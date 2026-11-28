@@ -168,7 +168,10 @@ test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
 
 test('workspace dialog: phone opens on the title and busy cannot dismiss', {tag:['@patterns','@mobile']}, async({page})=>{
   await open(page,'workspace-dialog','page');
-  if(isPhone(page))await expect(page.getByRole('heading',{name:'业务记录'})).toBeFocused();
+  if(isPhone(page)){
+    const title=page.getByRole('heading',{name:'业务记录'});await expect(title).toBeFocused();
+    expect(await title.evaluate(el=>getComputedStyle(el).outlineStyle)).toBe('none');
+  }
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toBeHidden();
   await open(page,'workspace-dialog','busy');
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toBeVisible();

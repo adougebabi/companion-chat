@@ -127,7 +127,7 @@ function ButtonPort({port}:{port:Port}){
  // Do not infer a second styling system from legacy class names.
  const variant=source.dataset.domainVariant||'outline',size=source.dataset.domainSize||'default';
  const activate=(event:any)=>{event.preventDefault();event.stopPropagation();if(source.isConnected&&!source.disabled)source.click();};
- const props:any={...copiedAttributes(source),...(source.hasAttribute('aria-pressed')?{'aria-pressed':source.getAttribute('aria-pressed')==='true'}:{}),variant,size,disabled:source.disabled,className:cn('max-w-full whitespace-normal text-left',source.className),onClick:activate};
+ const props:any={...copiedAttributes(source),'data-developer-detail':source.hasAttribute('data-developer-detail')?true:undefined,...(source.hasAttribute('aria-pressed')?{'aria-pressed':source.getAttribute('aria-pressed')==='true'}:{}),variant,size,disabled:source.disabled,className:cn('max-w-full whitespace-normal text-left',source.className),onClick:activate};
  return <ControlHint text={source.title}><Button {...props} type={anchor?undefined:'button'} asChild={anchor}>{anchor?<a href={source.getAttribute('href')||undefined} target={source.target||undefined} rel={source.getAttribute('rel')||undefined} download={source.getAttribute('download')||undefined}><OpaqueContent source={source}/></a>:<OpaqueContent source={source}/>}</Button></ControlHint>;
 }
 function DisclosurePort({port}:{port:Port}){

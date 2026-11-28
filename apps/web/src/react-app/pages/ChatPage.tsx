@@ -1,3 +1,4 @@
+import {DeveloperDetailsContext} from '../shared/JsonDetails';
 import { DetailSheet } from '@/components/patterns';
 import { useIsMobile } from '../hooks/use-mobile';
 import {MessageScrollerProvider,MessageScroller,MessageScrollerViewport,MessageScrollerContent,MessageScrollerItem,MessageScrollerButton} from '@/components/ui/message-scroller';
@@ -28,6 +29,7 @@ import ChatTurnFeedback from "../components/ChatTurnFeedback";
 import TurnDetailsDrawer from "../shared/TurnTimeline";
 import PersonaPreparationFeedback from '../shared/PersonaPreparationFeedback';
 import {
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -55,7 +57,7 @@ import { userInstant } from "@/v3/presentation-time.mjs";
 import {approvedRoute} from "@/approved-ui/routing.mjs";
 import DomainPage from "./DomainPage";
 import type { ConversationController } from "@/state/conversation";
-import {replyBodyText} from '@/lib/reply-body.mjs';
+import {chatMessageText} from '@/lib/reply-body.mjs';
 function messageDay(value:string|undefined){const at=Date.parse(value||'');return Number.isFinite(at)?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'long'}).format(new Date(at)):'日期未记录';}
 export default function ChatPage({
   preview,
@@ -70,6 +72,7 @@ export default function ChatPage({
   onPreviewChange?: (open:boolean)=>void;
   onGo: (page: string) => void;
 }) {
+  const {visible:developerDetails}=useContext(DeveloperDetailsContext);
   const workspace = useWorkspace(),
     store: ConversationController = workspace.conversation();
   const snapshot = useSyncExternalStore(
@@ -101,6 +104,7 @@ export default function ChatPage({
   const mobile = useIsMobile(), [mobileMenu,setMobileMenu] = useState(false), [mobileNow,setMobileNow] = useState(false);
   const [promptOffer,setPromptOffer]=useState('');
   const [readFailure,setReadFailure]=useState(''),[readLoading,setReadLoading]=useState(true);
+  const [dismissedError,setDismissedError]=useState('');
   const [readCause,setReadCause]=useState<ReturnType<typeof readErrorCause>|null>(null);
   const conversationUnavailable=!!readCause;
   const readNotice=readCause?serviceUnavailableNotice(readCause):null;
@@ -205,6 +209,7 @@ export default function ChatPage({
     const submitted = latestDraft.current,
       text = submitted.trim(), revision = draftRevision.current;
     if (archived || !text || submittedDraftRevision.current === revision || sendBusy || readLoading || conversationUnavailable || preparationBlocked || snapshot.fluctlightId!==character.id || !snapshot.conversation) return;
+    setDismissedError('');
     submittedDraftRevision.current=revision;
     try { await store.send(text, false, null, () => {
       if (
@@ -234,6 +239,13 @@ export default function ChatPage({
       message.kind === "user" &&
       ["pending", "running"].includes(message.turnStatus || ""),
   );
+  const currentTurnId=snapshot.activeTurnId||pending?.turnId;
+  const hasVisibleReply=messages.some(message=>message.kind==='assistant'&&
+    (message.id.startsWith('stream-')||!!currentTurnId&&message.turnId===currentTurnId));
+  const showCandidate=developerDetails&&!!visibleCandidate&&!hasVisibleReply;
+  const retryFeedbackVisible=snapshot.retrying&&messages.some(message=>
+    message.turnId===(snapshot.retryingTurnId||snapshot.retryTurn?.turnId||snapshot.activeTurnId)&&
+    ['failed','cancelled'].includes(message.turnStatus||'')&&!store.isTurnFeedbackDismissed(message.id));
   const waiting = chatWaitingPresentation(
     store,
     snapshot.attemptStartedAt ??
@@ -252,7 +264,7 @@ export default function ChatPage({
         )
       : readFailure;
   const latestUserMessage=messages.findLast(message=>message.kind==='user');
-  const messageOwnsError=!!latestUserMessage&&['failed','cancelled'].includes(latestUserMessage.turnStatus||'')&&
+  const messageOwnsError=!!turn&&messages.some(message=>message.turnId===turn&&['failed','cancelled'].includes(message.turnStatus||''))||!!latestUserMessage&&['failed','cancelled'].includes(latestUserMessage.turnStatus||'')&&
     /^(?:回复未完成[:：]|本次生成已执行部分操作|回复已取消|正在结束本次生成)/.test(snapshot.error||'');
   async function reread(){
     setReadLoading(true);setReadFailure('');
@@ -276,7 +288,7 @@ export default function ChatPage({
   const worldId=character.detail?.context?.world_id;
   const hasWorld=typeof worldId==='string'&&!!worldId.trim();
   const previewContent=<><Surface className="replica-moment-card">
-    <div className="replica-section-heading"><h2>{character.name}的此刻</h2><Badge variant="outline">实时预览</Badge></div>
+    {!mobile&&<div className="replica-section-heading"><h2>{character.name}的此刻</h2><Badge variant="outline">实时预览</Badge></div>}
     {currentReadError(workspace.state,'detail',scope)&&<Feedback kind="warning">角色资料暂未读全，可稍后再试。</Feedback>}
     <WorkspaceMomentArt/>
     <div className="companion-moment-copy">
@@ -375,16 +387,16 @@ export default function ChatPage({
                     >
                       {workspace.clock(message.createdAt, "Asia/Shanghai")}
                     </time></ControlHint>
-                    {!mine&&message.turnId&&<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground max-sm:-my-3 max-sm:size-10" aria-label="本轮详情" data-turn-details-trigger={message.turnId} onClick={event=>setTurnDetails({turnId:message.turnId!,trigger:event.currentTarget})}><ListTreeIcon aria-hidden="true"/></Button>}
+                    {developerDetails&&!mine&&message.turnId&&<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground max-sm:-my-3 max-sm:size-10" aria-label="本轮详情" data-turn-details-trigger={message.turnId} onClick={event=>setTurnDetails({turnId:message.turnId!,trigger:event.currentTarget})}><ListTreeIcon aria-hidden="true"/></Button>}
                   </MessageHeader>
                   <Bubble className="replica-message-bubble" variant={mine?"tinted":"outline"} align={mine?"end":"start"}>
                     <BubbleContent className="companion-bubble">
-                      {mine ? message.text : replyBodyText(message.text)}
+                      {chatMessageText(message)}
                       {!!message.attachmentRefs?.length&&<AttachmentGroup className="companion-message-attachments">{message.attachmentRefs.map(id=><ChatAttachment key={id} src={workspace.services.mediaClient.url(id)} alt={character.name+' 的附件'} onOpen={source=>{attachmentFocus.current=source;setAttachment(id);}}/>)}</AttachmentGroup>}
                     </BubbleContent>
                   </Bubble>
                   {mine&&message.turnStatus==='completed'&&<div className="companion-message-state"><CheckCheckIcon size={12}/>已送达</div>}
-                  {failed && (
+                  {failed && !store.isTurnFeedbackDismissed(message.id) && (
                     <ChatTurnFeedback
                       message={archived ? {...message,turnRetryable:false} : message}
                       messages={messages}
@@ -395,24 +407,19 @@ export default function ChatPage({
               </Message></MessageScrollerItem>
             );
           })}
-          {visibleCandidate && <MessageScrollerItem messageId={visibleCandidate.candidateId}>
+          {showCandidate && visibleCandidate && <MessageScrollerItem messageId={visibleCandidate.candidateId}>
             <section className="companion-message-body" aria-label="生成预览" data-candidate-preview>
               <p className="companion-message-meta">生成预览 · 尚未核验</p>
               <p className="whitespace-pre-wrap break-words">{visibleCandidate.text}</p>
             </section>
           </MessageScrollerItem>}
-          {(snapshot.sending || store.hasPendingTurn) && (
+          {(snapshot.sending || store.hasPendingTurn) && !hasVisibleReply && !showCandidate && !retryFeedbackVisible && (
             <MessageScrollerItem messageId="waiting"><Message><MessageContent role="status" className="companion-typing"><div className="replica-typing-dots" aria-hidden="true"><i/><i/><i/></div><div>
               {waiting.label}</div>
               {waiting.detail && <small>{waiting.detail}</small>}
-              {waiting.showDiagnostics && (
+              {developerDetails&&waiting.showDiagnostics && (
                 <Button variant="link" asChild>
                   <a href={diagnosticHref} onClick={openDiagnostic}>查看本次运行 <ExternalLinkIcon className="inline size-3.5 shrink-0" aria-hidden="true"/></a>
-                </Button>
-              )}
-              {!archived && store.canCancel && (
-                <Button variant="link" onClick={() => store.cancel()}>
-                  停止本次生成
                 </Button>
               )}
             </MessageContent></Message></MessageScrollerItem>
@@ -428,8 +435,8 @@ export default function ChatPage({
               <div><Button variant="link" asChild className="h-auto px-0"><a href={diagnosticHref} onClick={openDiagnostic}>查看本次运行 <ExternalLinkIcon className="inline size-3.5 shrink-0" aria-hidden="true"/></a></Button></div>
             </Alert>
           </MessageScrollerItem>}
-          {error && !readNotice && !messageOwnsError && (
-            <MessageScrollerItem messageId="error"><Feedback kind="error" actions={<>
+          {error && !readNotice && !messageOwnsError && dismissedError!==JSON.stringify([scope,turn,error]) && (
+            <MessageScrollerItem messageId="error"><Feedback kind="error" onDismiss={()=>setDismissedError(JSON.stringify([scope,turn,error]))} actions={<>
               <Button variant="outline" disabled={snapshot.loading||readLoading} onClick={()=>void reread()}>重新读取</Button>
               <Button variant="link" asChild>
                 <a href={diagnosticHref} onClick={openDiagnostic}>查看本次运行 <ExternalLinkIcon className="inline size-3.5 shrink-0" aria-hidden="true"/></a>
@@ -470,6 +477,7 @@ export default function ChatPage({
           />
           <div className="companion-composer-bottom">
             <span>{archived?"角色已归档，不能发送新消息":conversationUnavailable?"对话恢复后才可发送，草稿已保留":<>Enter 发送 <i/> Shift + Enter 换行</>}</span>
+            {!archived&&store.canCancel&&<Button variant="ghost" onClick={()=>void store.cancel()}>停止本次生成</Button>}
             <Button
               className="touch-target"
               aria-label={canQueueFollowUp ? "追加消息" : "发送消息"}

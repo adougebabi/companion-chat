@@ -35,7 +35,11 @@
     "tsconfig*.json",
     "src/react-app/shared/CommandDialog.tsx",
     "src/react-app/App.tsx",
-    "src/react-app/shared/WorkspaceNavigation.tsx"
+    "src/react-app/shared/WorkspaceNavigation.tsx",
+    "src/react-app/shared/JsonDetails.tsx",
+    "src/react-app/shared/WorkspaceMomentArt.tsx",
+    "src/v3/proto/components/records.js",
+    "src/lib/reply-body.mjs"
   ],
   "areas": {
     "@schedule": [
@@ -101,13 +105,17 @@
       "src/react-app/shared/ModelCallDetails.tsx",
       "src/approved-ui/task-model-call-presentation.mjs",
       "src/approved-ui/task-presentation.mjs",
-      "e2e/chat-turn-details.spec.ts"
+      "e2e/chat-turn-details.spec.ts",
+      "src/state/conversation.ts",
+      "src/react-app/shared/ChatAttachment.tsx",
+      "e2e/chat-lifecycle.spec.ts"
     ],
     "@patterns": [
       "src/react-app/shared/TurnTimeline.tsx",
       "e2e/gallery.spec.ts",
       "e2e/visual.spec.ts",
       "ui-lab/fixtures/gallery.tsx",
+      "ui-lab/fixtures/gallery-catalog.ts",
       "ui-lab/fixtures/gallery-catalog.ts"
     ],
     "@mobile": [
@@ -181,6 +189,13 @@
     "@data-closeout": [
       "src/v3-domain/data-tools.js",
       "e2e/data-closeout.spec.ts"
+    ],
+    "@full-page": [
+      "e2e/full-page-regression.spec.ts",
+      "src/v3-domain/diary.js",
+      "src/v3-domain/goal-planning.js",
+      "src/v3-domain/reflection.js",
+      "src/v3/proto/components/goal-ordering.js"
     ]
   },
   "nonUi": [

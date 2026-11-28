@@ -19,7 +19,7 @@ export function RawRecordDownload(value, label, filename = 'fluctlight-record.js
   const json = JSON.stringify(value, null, 2);
   if (json === undefined) return '';
   const href = 'data:application/json;charset=utf-8,' + encodeURIComponent(json);
-  return `<a data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" download="${esc(filename)}" href="${esc(href)}">${esc(label)}</a>`;
+  return `<a data-developer-detail data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" download="${esc(filename)}" href="${esc(href)}">${esc(label)}</a>`;
 }
 
 export function RecordDetails(rows,{empty='尚无记录'}={}) {

@@ -4,6 +4,7 @@ export function managementFixture({owner,fid,date,scenario='normal'}){
  const config={effective_values:{},endpoints:scenario==='empty'?[]:[{id:'fixture-model',kind:'openai-compatible',base_url:'http://fixture-model.invalid/v1',secret_configured:false}],bindings:scenario==='empty'?[]:[{role:'generic_llm',endpoint_id:'fixture-model',model_id:'fixture-model',timeout_seconds:120}],versions:{'endpoint:fixture-model':1,'binding:generic_llm':1}};
  const notices=[{id:'inbox-fixture-one',fluctlight_id:fid,title:'日常准备需要继续',body:'图片准备暂时中断，可以查看原任务与真实恢复方式。',link:'/diag/task/task-fixture',created_at:date},{id:'inbox-fixture-two',fluctlight_id:fid,title:'新的生活近况',body:'这是一条来自隔离验收环境的通知，标为已读不会处理其他事项。',link:'/c/'+fid+'/chat',created_at:date}];
  return {calls,async handler({path,method,body,url,json,res}){
+  if(path==='/api/owner-requests/request-missing'&&method==='GET'){json(res,{code:'owner_request_not_found',message:'这条请求记录不存在'},404);return true;}
   if(path==='/fixture/management-scenario'){scenario=url.searchParams.get('value')||'normal';if(scenario.startsWith('auth'))authenticated=false;json(res,{scenario,calls});return true;}
   if(scenario.startsWith('auth')&&path==='/auth/session'){json(res,authenticated?{authenticated:true,actorId:owner}:{authenticated:false});return true;}
   if(scenario.startsWith('auth')&&path==='/auth/setup-status'){if(scenario==='auth-loading')await new Promise(r=>setTimeout(r,2000));if(scenario==='auth-read-failure'){json(res,{message:'隔离账户状态读取失败'},503);return true;}json(res,{setupAvailable:scenario==='auth-setup'});return true;}

@@ -508,6 +508,8 @@ export const conversationDefinition = defineDomain({
     queuedTurn: persistedQueuedTurn(),
     recoveryStorageError: recoveryStorageFailure,
     dismissedTurnId: null as string | null,
+    dismissedFeedback: {} as Record<string, string>,
+    retryingTurnId: null as string | null,
     senderActorId: null as string | null,
   }),
   getters: {
@@ -801,6 +803,9 @@ export const conversationDefinition = defineDomain({
         .find(
           (message) => message.kind === "user" && !isTransientMessage(message),
         );
+      for (const message of this.messages) {
+        if (!['failed', 'cancelled'].includes(message.turnStatus || '')) delete this.dismissedFeedback[conversationId + ':' + message.id];
+      }
       if (!latest?.turnStatus) return;
       const currentRetry = this.retryTurn?.conversationId === conversationId && this.retryTurn?.fluctlightId === fluctlightId
         ? this.retryTurn
@@ -1400,6 +1405,7 @@ export const conversationDefinition = defineDomain({
       this.activeTurnId = null;
       this.activeTurnAccepted = false;
       this.retrying = false;
+      this.retryingTurnId = null;
     },
     promoteQueuedAfterAdmission() {
       if (!this.sending || !this.activeTurnAccepted || !this.queuedTurn ||
@@ -1548,13 +1554,14 @@ export const conversationDefinition = defineDomain({
       );
       if (!conversationId || !message?.turnId || this.sending || this.retrying || this.hasPendingTurn) return;
       this.retrying = true;
+      this.retryingTurnId = message.turnId;
       try {
         await client.retryReply(conversationId, message.turnId);
         if (this.conversation?.id === conversationId) {
           await this.refreshActiveTurn(true, message.turnId);
         }
       } finally {
-        if (this.conversation?.id === conversationId) this.retrying = false;
+        if (this.conversation?.id === conversationId) { this.retrying = false; this.retryingTurnId = null; }
       }
     },
     async retryMessage(messageId: string) {
@@ -1617,6 +1624,7 @@ export const conversationDefinition = defineDomain({
       )
         return;
       this.retrying = true;
+      this.retryingTurnId = pending.turnId;
       try {
         await this.send(pending.text, true);
         if (
@@ -1628,7 +1636,21 @@ export const conversationDefinition = defineDomain({
         }
       } finally {
         this.retrying = false;
+        this.retryingTurnId = null;
       }
+    },
+    isTurnFeedbackDismissed(messageId: string) {
+      const message = this.messages.find(row => row.id === messageId);
+      if (!message || !this.conversation) return false;
+      const key = this.conversation.id + ':' + messageId;
+      return this.dismissedFeedback[key] === JSON.stringify([message.turnStatus, message.turnErrorCode, message.turnRetryable, message.turnReplyRetryable]);
+    },
+    dismissTurnFeedback(messageId: string) {
+      const message = this.messages.find(row => row.id === messageId);
+      if (!message || !this.conversation || !['failed', 'cancelled'].includes(message.turnStatus || '')) return;
+      // Dismiss only this presentation. Original requests, drafts, server status
+      // and another turn's recovery remain available.
+      this.dismissedFeedback[this.conversation.id + ':' + messageId] = JSON.stringify([message.turnStatus, message.turnErrorCode, message.turnRetryable, message.turnReplyRetryable]);
     },
     dismissRetry() {
       const queued = this.queuedTurn;

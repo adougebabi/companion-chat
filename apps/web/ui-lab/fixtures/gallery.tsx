@@ -17,6 +17,7 @@ import DiagnosticRecords from '@/react-app/shared/DiagnosticRecords';
 import {userInstant} from '@/v3/presentation-time.mjs';
 import {diagnosticProjection} from '@/approved-ui/presentation.mjs';
 import WorkspaceDialog from '@/react-app/shared/WorkspaceDialog';
+import ChatAttachment from '@/react-app/shared/ChatAttachment';
 import { events } from './events';
 import { GALLERY_CATALOG, type GalleryId } from './gallery-catalog';
 
@@ -291,6 +292,7 @@ function WorkspaceDialogDemo({state}: {state: string}) {
   </WorkspaceDialog></>;
 }
 const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
+  'chat-attachment': s => <div className="replica-chat"><ChatAttachment src={`http://127.0.0.1:5196/fixture/attachment/${s}`} alt={s==='long'?LONG:'聊天图片预览样本'} onOpen={()=>record('attachment-open')}/></div>,
   'diagnostic-loops': s => <DiagnosticLoopsDemo state={s}/>,
   'turn-details': s => <TurnDetailsDemo state={s} />,
   'workspace-dialog': s => <WorkspaceDialogDemo state={s}/>,

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createElement} from 'react';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {createServer} from './support/module-server.mjs';
@@ -16,6 +17,7 @@ const vite = await createServer({
   server: {middlewareMode: true, ws: false},
 });
 test.after(async () => { await vite.close(); environment.restore(); });
+const {DeveloperDetailsContext}=await vite.ssrLoadModule('/src/react-app/shared/JsonDetails.tsx');
 
 const internal = {
   id: 'private-record-id',
@@ -88,7 +90,7 @@ for (const [file, records, reviewTitle] of [
       execute: async () => { throw Object.assign(Error('资料已更新，请先核对。'), {status: 409, code: 'revision_conflict'}); },
       readLatest: async () => latest,
     };
-    const view = await mountReact(vite, Dialog, {
+    const view = await mountReact(vite, props=>createElement(DeveloperDetailsContext.Provider,{value:{visible:false,enabled:false}},createElement(Dialog,props)), {
       workspace: {state: {session: {actorId: 'test-owner'}}},
       props: {action, onClose() {}},
     });
@@ -122,7 +124,7 @@ for (const [file, records, reviewTitle] of [
 
 test('未迁移命令的空对象提交仍可下载且无空值占位', async () => {
   const {default: Dialog} = await vite.ssrLoadModule('/src/react-app/shared/CommandDialog.tsx');
-  const view = await mountReact(vite, Dialog, {
+  const view = await mountReact(vite, props=>createElement(DeveloperDetailsContext.Provider,{value:{visible:false,enabled:false}},createElement(Dialog,props)), {
     workspace: {state: {session: {actorId: 'test-owner'}}},
     props: {
       action: {

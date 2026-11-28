@@ -3,6 +3,8 @@ import {readManifest,verifyBaselines} from './support/baselines.mjs';
 import {expectNoLayoutDefects} from './support/layout';
 const origin='http://127.0.0.1:5197',fid='fluctlight-fixture-one';
 test.beforeEach(async({page})=>{
+ // These recovery checks explicitly exercise complete diagnostic records.
+ await page.addInitScript(()=>sessionStorage.setItem('fluctlight:developer-details:human-fixture-owner','true'));
  await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
 });
 test('goal object URL uses the shared detail and editor even when the goal is outside the loaded list',{tag:['@goals','@visual']},async({page})=>{

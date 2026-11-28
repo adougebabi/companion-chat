@@ -8,6 +8,8 @@ const SCENARIO_ORIGIN = `http://127.0.0.1:${Number(process.env.UI_SCENARIO_PORT 
 const isPhone = (page: Page) => page.viewportSize()!.width < 640;
 
 async function openChat(page: Page) {
+  // This scenario explicitly exercises the opt-in developer tools.
+  await page.addInitScript(()=>sessionStorage.setItem('fluctlight:developer-details:scenario-owner','true'));
   await page.goto(`${SCENARIO_ORIGIN}/?scenario=chat-turn-details`);
   await expect(page.locator('[data-api-scenarios]')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('去了，人不多，下次一起去。')).toBeVisible({ timeout: 20_000 });

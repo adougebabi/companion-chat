@@ -219,7 +219,7 @@ export default function WorkspaceCommandDialog({
             action.pendingSummary ? <>
               {action.pendingSummary(state.pending.value)}
               <JsonDetails value={state.pending.value} title="原始提交内容（诊断）" downloadOnly />
-            </> : pendingFallback && <JsonDetails value={state.pending.value} title="原始提交记录（诊断）" downloadOnly downloadEmpty />
+            </> : pendingFallback && <JsonDetails value={state.pending.value} title="原始提交记录（诊断）" requiredForReview downloadOnly downloadEmpty />
           )}
           {state.review && (
             <section className="lp-stack">
@@ -227,7 +227,7 @@ export default function WorkspaceCommandDialog({
               {action.reviewSummary ? <>
                 {action.reviewSummary(state.review.object)}
                 <JsonDetails value={state.review.object} title="最新记录与来源（诊断）" downloadOnly />
-              </> : reviewFallback && <JsonDetails value={state.review.object} title="原始核对记录（诊断）" downloadOnly downloadEmpty />}
+              </> : reviewFallback && <JsonDetails value={state.review.object} title="原始核对记录（诊断）" requiredForReview downloadOnly downloadEmpty />}
               <Button
                 disabled={state.busy}
                 onClick={() => model.confirmLatest()}

@@ -73,6 +73,12 @@ export function diaryFixture({ owner, scenario }) {
       json(res, clone(request.value));
       return true;
     }
+    const overview=path.match(/^\/api\/fluctlights\/([^/]+)\/shared-experiences\/overview$/);
+    if(overview&&method==='GET'){
+      const fid=decodeURIComponent(overview[1]),known=value=>({value,available:true,complete:true});
+      json(res,{as_of:'2026-11-26T02:30:00Z',timezone:'Asia/Shanghai',fluctlight_id:fid,actor_id:owner,profile_id:'profile-fixture',first_communication_at:'2026-10-26T12:00:00Z',metrics:{companionship_days:known(32),completed_turns:known(12),relationship:known({role:'朋友'}),memories:known(2),diaries:known(rows(fid).length)},footprints:rows(fid).map(row=>({kind:'diary',id:row.id,title:'记得一起分享过的平常故事',at:row.created_at})),footprints_complete:true,semantics:{copresent:false}});
+      return true;
+    }
     const match = path.match(
       /^\/api\/fluctlights\/([^/]+)\/(diary(?:\/([^/]+))?(?:\/([^/]+))?|shared-experiences)$/,
     );

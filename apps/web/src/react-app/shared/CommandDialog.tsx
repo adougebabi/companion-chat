@@ -45,7 +45,7 @@ function OperationRecord({value, title}: {value: any; title: string}) {
   {value.claim && <ClaimValueSummary value={value.value} />}
   {value.identity && <ProfileFieldsSummary value={{identity: value.identity}} identity={value.identity} />}
   <ProfileTime value={value.created_at} />
-  <JsonDetails value={value} title={title} downloadOnly downloadEmpty />
+  <JsonDetails value={value} title={title} requiredForReview downloadOnly downloadEmpty />
  </div>;
 }
 

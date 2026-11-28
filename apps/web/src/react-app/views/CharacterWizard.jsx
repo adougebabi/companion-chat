@@ -199,6 +199,7 @@ export default function CharacterWizardView({ model: m }) {
     const heading = root?.querySelector('h1');
     if (!heading) return;
     heading.tabIndex = -1;
+    heading.classList.add('outline-none');
     heading.focus({preventScroll:true});
     heading.scrollIntoView?.({block:'start', behavior:'instant'});
     // The shell owns scrolling; revealing a heading alone can leave its

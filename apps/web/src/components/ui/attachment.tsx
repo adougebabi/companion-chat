@@ -52,11 +52,16 @@ const attachmentMediaVariants = cva(
       variant: {
         icon: "",
         image:
-          "opacity-60 group-data-[state=done]/attachment:opacity-100 group-data-[state=idle]/attachment:opacity-100 *:[img]:aspect-square *:[img]:w-full *:[img]:object-cover",
+          "opacity-60 group-data-[state=done]/attachment:opacity-100 group-data-[state=idle]/attachment:opacity-100",
+      },
+      fit: {
+        cover: "*:[img]:aspect-square *:[img]:w-full *:[img]:object-cover",
+        contain: "aspect-auto *:[img]:aspect-auto *:[img]:max-w-full *:[img]:object-contain",
       },
     },
     defaultVariants: {
       variant: "icon",
+      fit: "cover",
     },
   }
 )
@@ -64,13 +69,14 @@ const attachmentMediaVariants = cva(
 function AttachmentMedia({
   className,
   variant = "icon",
+  fit = "cover",
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof attachmentMediaVariants>) {
   return (
     <div
       data-slot="attachment-media"
       data-variant={variant}
-      className={cn(attachmentMediaVariants({ variant }), className)}
+      className={cn(attachmentMediaVariants({ variant, fit }), className)}
       {...props}
     />
   )

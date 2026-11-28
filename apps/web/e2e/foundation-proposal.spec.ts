@@ -3,6 +3,8 @@ import {expectNoLayoutDefects,expectTabsReachable} from './support/layout';
 import {readManifest,verifyBaselines} from './support/baselines.mjs';
 const origin='http://127.0.0.1:5197',fid='fluctlight-fixture-one';
 test.beforeEach(async({page})=>{
+ // These recovery checks explicitly exercise complete diagnostic records.
+ await page.addInitScript(()=>sessionStorage.setItem('fluctlight:developer-details:human-fixture-owner','true'));
  await page.clock.setFixedTime(new Date('2026-11-23T10:30:00+08:00'));
  await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
 });
