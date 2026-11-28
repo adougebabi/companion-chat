@@ -11,6 +11,23 @@ test.beforeEach(async({page})=>{
   await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
 });
 
+for(const setup of [false,true])test(`built account: ${setup?'initial setup':'login'} fields, validation and scroll frame`,{tag:'@full-page'},async({page})=>{
+  await page.route('**/auth/session',route=>route.fulfill({json:{authenticated:false}}));
+  await page.route('**/auth/setup-status',route=>route.fulfill({json:{setupAvailable:setup}}));
+  await page.goto(origin+'/#/auth');await page.waitForLoadState('networkidle');
+  const root=page.locator('.replica-auth-page');
+  await expect(root.getByRole('heading',{name:setup?'开始你的故事':'欢迎回来',exact:true})).toBeVisible();
+  await expect(root.locator('input[type=password]')).toHaveCount(setup?3:1);
+  await scrollToEnd(page,root);
+  expect(await findLayoutDefects(page,root,{minTarget:page.viewportSize()!.width<640?40:0})).toEqual([]);
+  await root.getByLabel('所有者密码',{exact:true}).fill('short');
+  await root.locator('button[type=submit]').click();
+  await expect(root.getByRole('alert').filter({hasText:'密码至少需要 12 个字符。'})).toBeVisible();
+  await expect(root.getByLabel('所有者密码',{exact:true})).toBeFocused();
+  await scrollToEnd(page,root);
+  await expect(root.locator('button[type=submit]')).toBeInViewport();
+});
+
 async function scrollToEnd(page:Page,root:Locator){
   const owner=await root.evaluateHandle(element=>{
     const visible=(el:Element)=>el.getBoundingClientRect().height>80&&!el.closest('[hidden],[aria-hidden="true"]');

@@ -214,7 +214,7 @@
     },
     {
       "path": "docs/frontend-ui-quality.md",
-      "hash": "aba32dfb57ed30eb128bc0517d83e52269cd970f4a5745e8970df99c83e81cb1",
+      "hash": "0d903551e59a2cc19bf545cc26426f91e5ba6e2bed3f1c31e85ca9ccf90f52ef",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -228,7 +228,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/frontend-ui-quality.md",
-        "hash": "aba32dfb57ed30eb128bc0517d83e52269cd970f4a5745e8970df99c83e81cb1",
+        "hash": "0d903551e59a2cc19bf545cc26426f91e5ba6e2bed3f1c31e85ca9ccf90f52ef",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -313,6 +313,27 @@
         "critical": false,
         "path": "docs/reports/frontend-closeout-1127.md",
         "hash": "24d9963f8dbaafcb350f0006e8d9edd05b793155601184b32ef96a9301ff7903",
+        "body": "",
+        "reason": "inherited baseline; implementation compliance has not been verified"
+      }
+    },
+    {
+      "path": "docs/reports/frontend-fullsite-regression-1128.md",
+      "hash": "3eb08eb2ed380e80bf9e7c80daf1631aef38a210ef8dfacc7ddae033ee8fbf8f",
+      "action": "historical",
+      "reason": "original file remains the sole authoritative source",
+      "record": {
+        "id": "source:docs/reports/frontend-fullsite-regression-1128.md",
+        "title": "frontend-fullsite-regression-1128.md",
+        "kind": "reference",
+        "status": "historical",
+        "paths": null,
+        "source": "docs/reports/frontend-fullsite-regression-1128.md",
+        "superseded_by": "",
+        "tasks": null,
+        "critical": false,
+        "path": "docs/reports/frontend-fullsite-regression-1128.md",
+        "hash": "3eb08eb2ed380e80bf9e7c80daf1631aef38a210ef8dfacc7ddae033ee8fbf8f",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -992,7 +1013,7 @@
   ],
   "counts": {
     "connected": 1,
-    "historical": 45,
+    "historical": 46,
     "retired": 1
   }
 }
