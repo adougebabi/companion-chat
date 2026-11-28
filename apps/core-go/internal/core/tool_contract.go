@@ -292,8 +292,8 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 					"type": "object", "additionalProperties": false, "required": []any{"in_frame"},
 					"properties": map[string]any{
 						"in_frame": map[string]any{"type": "string", "enum": []any{"me", "me_with_others", "others", "nobody"}},
-						"mode":    map[string]any{"type": "string", "enum": []any{"selfie", "mirror_selfie", "external_capture", "first_person", "self_timer"}},
-						"framing": map[string]any{"type": "string", "maxLength": 256, "description": "closeup, upper_body, full_body or scene."},
+						"mode":     map[string]any{"type": "string", "enum": []any{"selfie", "mirror_selfie", "external_capture", "first_person", "self_timer"}},
+						"framing":  map[string]any{"type": "string", "maxLength": 256, "description": "closeup, upper_body, full_body or scene."},
 					},
 				},
 			},
