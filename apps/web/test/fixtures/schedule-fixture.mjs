@@ -295,5 +295,7 @@ export function scheduleReplayFixture({
     handler,
     schedule: (fid, date = today()) => structuredClone(original(fid, date)),
     context,
+    replace: (fid,date,value)=>calendars.set(calendarKey(fid,date),structuredClone(value)),
+    touch: changed,
   };
 }

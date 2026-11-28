@@ -1090,12 +1090,10 @@ export default function VisualWorkspace({ model: m }) {
       <Surface className="panel r-padded">
         <h2 className="r-inline-title">角色设定图</h2>
         {visual?.character_sheet_asset_id ? (
-          <MediaById
-            id={visual.character_sheet_asset_id}
-            model={m}
-            className="r-sheet-image"
-            onOpen={m.openAsset}
-          />
+          <div className="r-form-stack">
+            <MediaById id={visual.character_sheet_asset_id} model={m} className="r-sheet-image"/>
+            <Button variant="ghost" onClick={event=>m.openAsset(visual.character_sheet_asset_id,event.currentTarget)}>查看实际素材</Button>
+          </div>
         ) : (
           <p className="r-muted">
             {session?.character_sheet_submission_uncertain

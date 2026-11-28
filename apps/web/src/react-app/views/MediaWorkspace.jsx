@@ -1,7 +1,8 @@
 import {useState} from 'react';
 import {DetailSheet} from '@/components/patterns';
 import {useIsMobile} from '../hooks/use-mobile';
-import { Eye, Upload, Sparkles, Search, RefreshCw } from "lucide-react";
+import { Eye, Upload, Sparkles, Search, RefreshCw, ChevronDown } from "lucide-react";
+import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -21,21 +22,7 @@ import { userInstant } from "@/v3/presentation-time.mjs";
 import {compactDateTime} from '@/approved-ui/presentation.mjs';
 export default function MediaWorkspaceView({ model: m }) {
   const mobile=useIsMobile(),[filterOpen,setFilterOpen]=useState(false);
-  const filterControls = (<>            <ChoiceSelect
-              aria-label="媒体类型"
-              value={m.filter.kind}
-              onChange={(event) =>
-                m.setFilter({ ...m.filter, kind: event.target.value })
-              }
-            >
-              <option value="">全部画面</option>
-              <option value="image">图片</option>
-              <option value="video">视频</option>
-              <option value="audio">音频</option>
-            </ChoiceSelect>
-            <span className="r-fineprint">保存的素材 · 画面不改变生活状态</span>
-            <Disclosure className="media-options" title="来源、角色与库中展示">
-              <div className="media-filter-details">
+  const sourceControls = (<div className="media-filter-details">
                 <ChoiceSelect
                   aria-label="媒体角色范围"
                   value={m.filter.fid}
@@ -80,8 +67,17 @@ export default function MediaWorkspaceView({ model: m }) {
                   />
                   只看已隐藏
                 </label>
-              </div>
-            </Disclosure></>);
+              </div>);
+  const filterControls = (<>
+    <ChoiceSelect aria-label="媒体类型" value={m.filter.kind} onChange={event=>m.setFilter({...m.filter,kind:event.target.value})}>
+      <option value="">全部画面</option><option value="image">图片</option><option value="video">视频</option><option value="audio">音频</option>
+    </ChoiceSelect>
+    <span className="r-fineprint">保存的素材 · 画面不改变生活状态</span>
+    {mobile?<Disclosure title="来源、角色与库中展示">{sourceControls}</Disclosure>:<Popover>
+      <PopoverTrigger asChild><Button type="button" variant="ghost" className="media-options">来源、角色与库中展示<ChevronDown size={13}/></Button></PopoverTrigger>
+      <PopoverContent aria-label="筛选媒体" align="end" className="replica-media w-[min(560px,85vw)]">{sourceControls}</PopoverContent>
+    </Popover>}
+  </>);
   return (
     <div className="replica-media resource-page">
       <WorkspacePageHeader

@@ -73,7 +73,12 @@ test('收件箱紧凑列表显示中文来源、角色和北京时间，诊断�
   assert.equal(row.querySelector('.pending-state').textContent, '执行失败');
   const links = [...row.querySelectorAll('a:not([download])')];
   assert.deepEqual(links.map(link => link.textContent), ['当日日程规划', '打开来源']);
-  assert.ok(links.every(link => link.getAttribute('href') === item.href));
+  for(const link of links){
+    const target=new URL(link.getAttribute('href').slice(1),'http://fixture.test');
+    assert.equal(target.searchParams.get('returnTo'),'#/inbox');
+    target.searchParams.delete('returnTo');
+    assert.equal('#'+target.pathname+target.search,item.href);
+  }
   assert.doesNotMatch(pending.textContent, /fluctlight_|inbox-private-|2026-11-23T17:06|#\/diag\/task\/|39277|87654|版本|标识|尚未记录|\b(?:id|href|revision|source[ _](?:id|ref)|idempotency(?:_key)?|metrics|correlation(?:_id)?|created_at)\b/i);
   assertDownload(row, item);
 });

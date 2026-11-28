@@ -108,7 +108,7 @@ export default function DiagnosticReplayPanel({correlationId}: {correlationId: s
       <DetailFields items={[{label:'记录时间',value:selected.occurred_at || '时间未记录'},{label:'记录引用',value:selected.ref},{label:'状态范围',value:selected.kind==='events'?'事件发生时的快照':'本次读取的来源记录'}]}/>
       {taskEventReason({...selected.data,...selected.data?.payload})&&<Feedback kind="information">{taskEventReason({...selected.data,...selected.data?.payload})}</Feedback>}
       <RawContent label="完整回放记录" value={selected} missing="记录未读到"/>
-      <Button asChild variant="link"><a href={'#/diag/record/'+encodeURIComponent(selected.kind)+'/'+encodeURIComponent(selected.ref)}>查看此条完整记录与来源</a></Button>
+      <Button asChild variant="link"><a href={'#/diag/record/'+encodeURIComponent(selected.kind)+'/'+encodeURIComponent(selected.ref)+'?returnTo='+encodeURIComponent(window.location.hash)}>查看此条完整记录与来源</a></Button>
     </article>}
     {!loading && !rows.length && !errors.length && <p>该关联范围没有可回放记录，原任务结果仍需核对。</p>}
     {sourceKinds.map(kind => {

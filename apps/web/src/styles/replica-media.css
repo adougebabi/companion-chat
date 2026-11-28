@@ -871,27 +871,6 @@
   min-height: 36px;
   font-size: 12px;
 }
-.replica-media .media-options {
-  position: relative;
-}
-.replica-media .media-options > .disclosure-summary {
-  height: 36px;
-  min-height: 36px;
-  font-size: 11px;
-  padding: 0 8px;
-}
-.replica-media .media-options > .disclosure-body {
-  position: absolute;
-  top: 42px;
-  right: 0;
-  width: min(560px, 85vw);
-  z-index: 20;
-  background: white;
-  border: 1px solid #e2e7de;
-  border-radius: 9px;
-  padding: 18px;
-  box-shadow: 0 6px 20px #35472c12;
-}
 .replica-media .replica-page-actions > .relative {
   width: 160px;
 }
@@ -928,10 +907,6 @@
   }
 }
 @media (max-width: 700px) {
-  .replica-media .media-options > .disclosure-body {
-    left: 0;
-    right: auto;
-  }
   .replica-media .replica-page-actions > .relative {
     width: 145px;
   }

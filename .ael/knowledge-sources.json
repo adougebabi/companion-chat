@@ -339,6 +339,27 @@
       }
     },
     {
+      "path": "docs/reports/frontend-mock-journeys-1128.md",
+      "hash": "cbe1817fbf357354d9860fe04d00ba12e71dd1b7f59a2a40ad40f1491cc75746",
+      "action": "historical",
+      "reason": "original file remains the sole authoritative source",
+      "record": {
+        "id": "source:docs/reports/frontend-mock-journeys-1128.md",
+        "title": "frontend-mock-journeys-1128.md",
+        "kind": "reference",
+        "status": "historical",
+        "paths": null,
+        "source": "docs/reports/frontend-mock-journeys-1128.md",
+        "superseded_by": "",
+        "tasks": null,
+        "critical": false,
+        "path": "docs/reports/frontend-mock-journeys-1128.md",
+        "hash": "cbe1817fbf357354d9860fe04d00ba12e71dd1b7f59a2a40ad40f1491cc75746",
+        "body": "",
+        "reason": "inherited baseline; implementation compliance has not been verified"
+      }
+    },
+    {
       "path": "docs/v3-llm-acceptance.md",
       "hash": "f27a8bccbcf69842f5d1a9c902ded4a31c2f311a282608a47f7a8f07a2407a4a",
       "action": "historical",
@@ -1013,7 +1034,7 @@
   ],
   "counts": {
     "connected": 1,
-    "historical": 46,
+    "historical": 47,
     "retired": 1
   }
 }

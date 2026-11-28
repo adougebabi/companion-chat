@@ -144,6 +144,9 @@ export default function MediaLifecycle({ model: m, asset, onAsset }) {
         )
           throw Error("原删除受理记录尚未读回。");
         if (m.live()) {
+          // Retrying keeps the deletion identity. Adopt the readback so the
+          // observer leaves its old terminal failure and follows this attempt.
+          if(deletionId===r.id)deletion.adopt({items:[{id:fresh.id,deletion:fresh,asset:row}],next_cursor:''});
           setDeletionId(r.id);
           onAsset(row);
           await references.load();

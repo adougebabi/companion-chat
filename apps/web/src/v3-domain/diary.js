@@ -197,7 +197,7 @@ export function renderRealShared(el,ctx){
     const time=storyTime(row.occurred_at),title=storyText(row.title);
     return `<div class="story-footprint">${time?`<p class="small muted">${esc(time)}</p>`:''}${title?`<p>${esc(title)}</p>`:''}<a data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" href="${esc(sourceHref(row.href,ctx,'返回共同交流'))}">查看原交流</a></div>`;
    }).join('')||'<p>当前读取范围没有交流记录。</p>'}</div>${CursorPager({more:!!page.next_cursor,previous:at>0,label:'交流'})}<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-story-back>返回共同经历</button></div>`;
-   el.querySelector('[data-story-back]').onclick=ctx.goBack;
+   el.querySelector('[data-story-back]').onclick=()=>ctx.navigate(`/c/${encodeURIComponent(fid)}/life/shared`);
    bindCursorPager(el,{next:()=>{cursors[++at]=page.next_cursor;void reload();},previous:()=>{at--;void reload();}});
   });
  }

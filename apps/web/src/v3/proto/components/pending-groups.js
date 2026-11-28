@@ -12,14 +12,15 @@ const pendingTitle=value=>({'daily_review.current_day':'日常回顾','schedule.
 const labels={capability:'能力请求',persona_proposal:'人格与身份提案',studio_apply:'待应用定义',failed_task:'失败任务',owner_request:'正在处理的请求'};
 const serviceWarning='<p data-domain-ui="alert" class="small banner warn">后台服务未完成这项工作，可在服务状态中查看恢复方式。</p>';
 
-function renderPendingItem(item,kind) {
+function renderPendingItem(item,kind,returnTo) {
   const source = labels[kind];
   const name = item.fluctlight_id && get('characters',item.fluctlight_id)?.name?.trim();
   const role = name && name !== item.fluctlight_id && !isInternalId(name) ? `角色：${esc(name)}` : '';
   const time = typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at))
     ? `<time>${esc(userInstant(item.created_at))}</time>` : '';
   const summary = [source && `来源：${esc(source)}`,item.fluctlight_id ? role : '系统任务',time].filter(Boolean).join(' · ');
-  const href = item.href?.trim() ? esc(item.href) : '';
+  const sourceHref=item.href?.trim(),local=sourceHref?.startsWith('#/')?sourceHref:sourceHref?.startsWith('/')&&!sourceHref.startsWith('//')?'#'+sourceHref:'';
+  const href = local ? esc(local+(local.includes('?')?'&':'?')+'returnTo='+encodeURIComponent(returnTo)) : '';
   const title = item.title ? `<b>${esc(pendingTitle(item.title))}</b>` : '';
 
   return `<div data-domain-ui="item" class="lrow pending-item">
@@ -35,6 +36,7 @@ function renderPendingItem(item,kind) {
 }
 
 export function mountPendingGroups(box,{fid='',alive=()=>true,compact=false}={}){
+  const returnTo=compact?'#/inbox':'#/diag/pending'+(fid?'?charId='+encodeURIComponent(fid):'');
   let disposed=false,epoch=0;const panels=[];
   const current=()=>!disposed&&alive()&&box.isConnected;
   async function load(){
@@ -57,7 +59,7 @@ export function mountPendingGroups(box,{fid='',alive=()=>true,compact=false}={})
             if(g.status!=='ok')throw new Error(g.message||'该来源读取失败，不能判断是否处理完');
             return {items:g.items,next_cursor:g.next_cursor};
           },
-          render:item=>renderPendingItem(item,group.kind),
+          render:item=>renderPendingItem(item,group.kind,returnTo),
         });
         panels.push(panel);
       }

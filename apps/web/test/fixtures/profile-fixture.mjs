@@ -4,6 +4,7 @@ export function profileFixture({
   scenario = "normal",
   baseDetail,
   onIdentity,
+  externalSelf = false,
 } = {}) {
   const stores = new Map(),
     calls = [],
@@ -337,7 +338,7 @@ export function profileFixture({
         npcs: [],
         scenes: [],
       });
-    if (end === "self-claims") return reply({ items: [], next_cursor: "" });
+    if (end === "self-claims") return externalSelf ? false : reply({ items: [], next_cursor: "" });
     if (end === "persona-preparation/recover") {
       d.persona_preparation = { status: "ready", can_recover: false };
       return reply(d.persona_preparation);

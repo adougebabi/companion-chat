@@ -27,7 +27,7 @@ add('/c/:charId/life/goal/:goalId', '目标', '目标详情', () => import('../r
 add('/c/:charId/life/planning', '目标', '目标规划', () => import('../v3-domain/goal-planning.js').then(module => module.renderRealGoalPlanning), 'renderRealGoalPlanning');
 add('/c/:charId/life/schedule/planning', '日程', '安排与调整日程', () => import('../v3-domain/life-schedule.js').then(module => module.renderRealSchedule), 'renderRealSchedule');
 add('/c/:charId/life/wardrobe/item/:itemId', '衣柜', '衣物与物品记录', () => import('../v3-domain/life-wardrobe.js').then(module => module.renderRealInventoryItem), 'renderRealInventoryItem');
-add('/c/:charId/life/diary/:entryId', '日记', '日记详情', () => import('../v3-domain/diary.js').then(module => module.renderRealDiaryEntry), 'renderRealDiaryEntry');
+add('/c/:charId/life/diary/:entryId', '日记', '日记详情', () => import('../react-app/pages/DiaryPage.jsx').then(module => module.default), 'DiaryPage', {native:'diary'});
 add('/c/:charId/life/shared', '日记', '共同经历', () => import('../v3-domain/diary.js').then(module => module.renderRealShared), 'renderRealShared');
 add('/c/:charId/chat/history', '聊天', '会话历史', () => import('../react-app/pages/ChatPage.tsx').then(module => module.default), 'ChatPage', {native:'chat-history'});
 add('/feed/:postId', '动态', '动态详情', () => import('../react-app/pages/FeedPage.jsx').then(module => module.default), 'FeedPage', {native:'feed'});

@@ -90,13 +90,22 @@ export default function ChatPage({
   const archived = ["retired", "archived", "已退休", "已归档"].includes(character.status) ||
     ["retired", "archived"].includes(character.detail?.status);
   const storageKey = "fluctlight:approved-chat-draft:" + scope;
-  const [draft, setDraft] = useState(() => {
+  const readDraft = (key:string) => {
     try {
-      return sessionStorage.getItem(storageKey) || "";
+      return sessionStorage.getItem(key) || "";
     } catch {
       return "";
     }
-  });
+  };
+  // Workspace subscribers can render once with a new role before the parent
+  // replaces this keyed page. Never persist the preceding role's hook value
+  // under that new role's storage key during that render.
+  const [draftState, setDraftState] = useState(() => ({key:storageKey,text:readDraft(storageKey)}));
+  const draft = draftState.key === storageKey ? draftState.text : readDraft(storageKey);
+  const setDraft = (value:string|((current:string)=>string)) => setDraftState(current=>({
+    key:storageKey,
+    text:typeof value==='function'?value(current.key===storageKey?current.text:readDraft(storageKey)):value,
+  }));
   const [diagnosticRoute,setDiagnosticRoute]=useState<any>(null);
   const [turnDetails,setTurnDetails]=useState<{turnId:string;trigger:HTMLElement|null}|null>(null);
   const [now, setNow] = useState(Date.now);

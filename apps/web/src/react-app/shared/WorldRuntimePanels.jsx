@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import {FormField} from '@/components/patterns';
 import {
   Surface,
   Badge,
@@ -161,17 +162,14 @@ export function WorldItemsPanel({ model: m }) {
       },
       fields: (d, edit) => (
         <WorldForm>
-          <div className="r-switch-row">
-            <div>
-              <h3>允许提出取得请求</h3>
-              <p>角色是否取得、何时行动，以实际处理为准。</p>
-            </div>
+          <FormField inline label="允许提出取得请求" hint="角色是否取得、何时行动，以实际处理为准。">{control=>(
             <Switch
+              {...control}
               aria-label="允许提出取得请求"
               checked={d.available}
               onCheckedChange={(available) => edit({ available })}
             />
-          </div>
+          )}</FormField>
           <label className="replica-field">
             <span>取得地点</span>
             <ChoiceSelect
@@ -675,7 +673,8 @@ export function WorldEventsPanel({ model: m }) {
                 · 模板 v{row.revision}
               </small>
             </div>
-            <Switch
+            <FormField inline label={<span className="sr-only">{"启用"+row.name}</span>}>{control=><Switch
+              {...control}
               aria-label={"启用" + row.name}
               disabled={m.readOnly}
               checked={row.enabled}
@@ -684,7 +683,7 @@ export function WorldEventsPanel({ model: m }) {
                   currentTarget: document.activeElement,
                 })
               }
-            />
+            />}</FormField>
             <Button
               variant="outline"
               size="sm"

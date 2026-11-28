@@ -1,6 +1,9 @@
 import { availableParallelism } from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
 import { baselineDir } from './support/baselines.mjs';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {journeyCatalogDigest} from './support/journey-coverage.mjs';
 
 // Real-browser UI acceptance. Chromium only; never replaced by jsdom checks.
 // Screenshots go to test-results/; visual baselines to <repo>/.ui-baselines/.
@@ -27,6 +30,7 @@ if (!approving && process.argv.some(arg => arg === '-u' || arg.startsWith('--upd
   throw new Error('禁止直接 --update-snapshots：视觉基准只能经设计审核后用 `pnpm ui:baselines approve --reason "<变更与审核说明>"` 更新。');
 
 export default defineConfig({
+  metadata:{gitHead:execFileSync('git',['rev-parse','HEAD'],{cwd:fileURLToPath(new URL('../../../',import.meta.url)),encoding:'utf8'}).trim(),journeyCatalogDigest:journeyCatalogDigest()},
   testDir: '.',
   globalSetup: './support/build-product.mjs',
   outputDir: '../test-results/ui',

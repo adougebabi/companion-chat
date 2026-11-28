@@ -13,6 +13,7 @@ import {Server} from 'lucide-react';
 import RecordView from '@/react-app/shared/RecordView';
 import CursorControls from '@/react-app/shared/CursorControls';
 import {Field,FieldLabel} from '@/components/ui/field';
+import {FormField} from '@/components/patterns';
 import {Input} from '@/components/ui/input';
 import {Switch} from '@/components/ui/switch';
 import {Button} from '@/components/ui/button';
@@ -320,7 +321,7 @@ export function ManagementPageView({ view: view }) {
               >
                 <h2>{"安静时段"}</h2>
                 <div className="form-grid">
-                  <Field orientation="horizontal" className="replica-quiet-toggle"><FieldLabel htmlFor="quiet-enabled">启用安静时段</FieldLabel><Switch id="quiet-enabled" checked={view.quiet.value.enabled} onCheckedChange={value=>view.quiet.value.enabled=value}/></Field>
+                  <FormField inline label="启用安静时段">{control=><Switch {...control} checked={view.quiet.value.enabled} onCheckedChange={value=>view.quiet.value.enabled=value}/>}</FormField>
                   <label>
                     {"适用角色"}
                     <ChoiceSelect

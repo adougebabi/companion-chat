@@ -471,7 +471,10 @@ export default function AboutYouPanel({ model: m, section = "you" }) {
                         "/c/" +
                           encodeURIComponent(fid) +
                           "/growth/memory/" +
-                          encodeURIComponent(row.id),
+                          encodeURIComponent(row.id) + '?' + new URLSearchParams({
+                            returnTo: window.location.hash,
+                            returnLabel: isOwner ? '返回关于你' : '返回人物资料',
+                          }),
                       )
                     }
                   >

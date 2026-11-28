@@ -196,6 +196,10 @@
       "src/v3-domain/goal-planning.js",
       "src/v3-domain/reflection.js",
       "src/v3/proto/components/goal-ordering.js"
+    ],
+    "@journeys": [
+      "e2e/journeys-*.spec.ts",
+      "e2e/journeys/**"
     ]
   },
   "nonUi": [

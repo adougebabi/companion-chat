@@ -6,7 +6,7 @@ import {Button} from '@/components/ui/button';
 import {Collapsible,CollapsibleContent,CollapsibleTrigger} from '@/components/ui/collapsible';
 import {CircleAlert,Info,CheckCircle2,Clock3,ListTodo,TriangleAlert,ChevronDown,X,Leaf} from 'lucide-react';
 import LoadingState from './LoadingState';
-import JsonDetails from './JsonDetails';
+import JsonDetails,{DeveloperDetails} from './JsonDetails';
 import {errorRecord,errorRecordTitle,readErrorMessage} from '@/v3/domain-presentation.mjs';
 import {cn} from '@/lib/utils';
 
@@ -25,7 +25,7 @@ export function Feedback({kind,title,children,actions,details,detailsLabel='查�
    {children&&<AlertDescription>{children}</AlertDescription>}
    {actions&&<div className="replica-feedback-actions">{actions}</div>}
    <ErrorRecordDownload error={failure}/>
-   {details&&<Collapsible className="replica-feedback-details" aria-live="off"><CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm">{detailsLabel}<ChevronDown size={13}/></Button></CollapsibleTrigger><CollapsibleContent>{details}</CollapsibleContent></Collapsible>}
+   {details&&<DeveloperDetails><Collapsible className="replica-feedback-details" aria-live="off"><CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm">{detailsLabel}<ChevronDown size={13}/></Button></CollapsibleTrigger><CollapsibleContent>{details}</CollapsibleContent></Collapsible></DeveloperDetails>}
   </div>
   {onDismiss&&<Button type="button" variant="ghost" size="icon" className="replica-feedback-dismiss" aria-label="关闭本次提示" onClick={onDismiss}><X size={13}/></Button>}
  </Alert>;

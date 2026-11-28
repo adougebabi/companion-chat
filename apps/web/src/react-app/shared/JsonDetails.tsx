@@ -1,9 +1,13 @@
 import {Disclosure} from '../controls';
 import {Button} from '@/components/ui/button';
 import RecordView from './RecordView';
-import {createContext,useContext} from 'react';
+import {createContext,useContext,type ReactNode} from 'react';
 
 export const DeveloperDetailsContext=createContext<{visible:boolean;enabled:boolean;setEnabled?:((enabled:boolean)=>void)}>({visible:true,enabled:false});
+
+export function DeveloperDetails({children}:{children:ReactNode}){
+ return useContext(DeveloperDetailsContext).visible?<>{children}</>:null;
+}
 
 export default function JsonDetails({value,title='技术详情',downloadOnly=false,downloadEmpty=false,downloadNull=false,filename='fluctlight-record.json',requiredForReview=false}:{value:any;title?:string;downloadOnly?:boolean;downloadEmpty?:boolean;downloadNull?:boolean;filename?:string;requiredForReview?:boolean}){
  const developer=useContext(DeveloperDetailsContext);

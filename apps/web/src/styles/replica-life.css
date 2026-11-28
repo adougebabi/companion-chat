@@ -555,7 +555,9 @@
   .replica-diary .replica-diary-search{grid-column:1 / -1;grid-row:1;width:100%;min-width:0;max-width:none}
   .replica-diary .replica-diary-search input{padding-right:12px}
   .replica-diary .replica-diary-options{grid-column:1;grid-row:2;display:block}
-  .replica-diary .replica-diary-refresh{grid-column:2;grid-row:2;position:static;transform:none;min-width:44px;min-height:44px}
+  /* Shared icon buttons own their ::after touch target. Static positioning
+     anchors that target to the whole toolbar and blocks the other filters. */
+  .replica-diary .replica-diary-refresh{grid-column:2;grid-row:2;position:relative;inset:auto;transform:none;min-width:44px;min-height:44px}
 }
 
 .replica-diary .lp-paper h2{font-size:25px;font-weight:500;line-height:1.65}.replica-diary .replica-inline-command .lp-form{display:flex;flex-direction:column;gap:16px}

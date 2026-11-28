@@ -25,6 +25,7 @@ import { errorMessage } from "@/v3/domain-presentation.mjs";
 import { userInstant } from "@/v3/presentation-time.mjs";
 import { requestDecisionText } from "@/v3/proto/components/request-failure.js";
 import WorkspacePageHeader from "../shared/WorkspacePageHeader";
+import RecordPageHeader from "../shared/RecordPageHeader";
 import WorkspaceCommandDialog from "../shared/WorkspaceCommandDialog";
 import RequestStatus from "../shared/RequestStatus";
 import JsonDetails from "../shared/JsonDetails";
@@ -38,7 +39,7 @@ const field = (label, control) => (
     {control}
   </label>
 );
-export function DiaryProvenance({ entry }) {
+export function DiaryProvenance({ entry, fid }) {
   const sources = entry.source_snapshot?.sources || [],
     refs = new Set(entry.refs || []),
     communication = sources.filter((source) => source.kind === "remote_communication").length;
@@ -51,6 +52,17 @@ export function DiaryProvenance({ entry }) {
         </p>
       )}
       {refs.size > 0 && <p className="lp-muted">正文引用来源 {refs.size} 条</p>}
+      {fid && sources.filter(source=>refs.has(source.ref)).map((source,index)=>{
+        const ref=typeof source.ref==='string'?source.ref:'',id=ref.replace(/^[^:]+:/,''),remote=source.kind==='remote_communication',event=source.kind==='confirmed_life_event'||ref.startsWith('event:');
+        const returnTo=window.location.hash.includes('/life/diary/')?window.location.hash:'#/c/'+encodeURIComponent(fid)+'/life/diary/'+encodeURIComponent(entry.id);
+        const target=remote&&source.conversation_id&&id?'/c/'+encodeURIComponent(fid)+'/chat?'+new URLSearchParams({conversation:source.conversation_id,message:id,returnTo,returnLabel:'返回日记'}):event&&id?'/c/'+encodeURIComponent(fid)+'/world/event/'+encodeURIComponent(id)+'?'+new URLSearchParams({returnTo,returnLabel:'返回日记'}):'';
+        const text=remote?source.text:[source.activity,source.scene,source.location].filter(value=>typeof value==='string'&&value.trim()).join(' · ');
+        return (remote||event)&&<div className="lp-source-card" key={ref||index}>
+          {target&&<Button variant="link" asChild><a href={'#'+target}>{remote?'原交流消息':'已确认生活事件'}</a></Button>}
+          {typeof text==='string'&&text.trim()&&<p className="whitespace-pre-wrap break-words">{text}</p>}
+          {(source.at||source.start_at)&&<p className="lp-muted">{userInstant(source.at||source.start_at)}</p>}
+        </div>;
+      })}
       {entry.attempts?.map((attempt, index) => (
         <div className="lp-source-card" key={attempt.id || index}>
           <p>
@@ -108,7 +120,8 @@ function DiaryReplySummary({ row }) {
   );
 }
 
-export default function DiaryPage() {
+export default function DiaryPage({route=null}={}) {
+  const objectId=route?.feature?.native==='diary'?route.feature.params.entryId:'';
   const mobile = useIsMobile(), [reading, setReading] = useState(false), readingTrigger = useRef(null);
   const w = useWorkspace(),
     c = w.current.value,
@@ -125,7 +138,7 @@ export default function DiaryPage() {
     }),
     [loading, setLoading] = useState({}),
     [errors, setErrors] = useState({}),
-    [selectedId, setSelectedId] = useState(""),
+    [selectedId, setSelectedId] = useState(objectId),
     [detail, setDetail] = useState(null),
     [detailBusy, setDetailBusy] = useState(false),
     [detailError, setDetailError] = useState(""),
@@ -147,7 +160,7 @@ export default function DiaryPage() {
     retry = useRef({}),
     trigger = useRef(null),
     replyTrigger = useRef(null),
-    pinned = useRef(""),
+    pinned = useRef(objectId),
     sequence = useRef(0),
     stamps = useRef(new Map());
   const live = () => mounted.current && !!fid && w.isCurrent(owner, fid),
@@ -319,7 +332,7 @@ export default function DiaryPage() {
   }, [scope]);
   useEffect(() => {
     if (
-      live() &&
+      !objectId && live() &&
       !lists[tab === "shared" ? "shared" : kind].ready &&
       !loading[tab === "shared" ? "shared" : kind]
     )
@@ -808,7 +821,7 @@ export default function DiaryPage() {
                     {!selected.active_attempt_id&&<p className="lp-muted">这篇日记尚无可留言的正文，形成正文后可以留下回应。</p>}
                     <p className="lp-muted">留言会进入处理流程，是否有回应以实际交流记录为准。</p>
                   </section>
-                  <DiaryProvenance entry={selected} />
+                  <DiaryProvenance entry={selected} fid={fid} />
                 </div>
               </article>
             ) : page.ready && !loading[kind] && !errors[kind] ? (
@@ -817,6 +830,16 @@ export default function DiaryPage() {
                 <p>真实经历会在一天结束后被回顾。</p>
               </EmptyState>
             ) : null;
+  const modal=action&&action.presentation!=="inline"&&<WorkspaceCommandDialog action={action} onClose={()=>setAction(null)} returnFocus={()=>trigger.current}/>;
+  if(objectId){
+    const requestedBack=route.query.get('returnTo'),back=requestedBack?.startsWith('#/')?requestedBack:'/c/'+encodeURIComponent(fid)+'/life/diary';
+    return <div className="replica-life replica-diary">
+      <RecordPageHeader eyebrow="生活与日记" title={selected?selected.date+' · 日记':'日记详情'} description="她的主观记录与你的留言分别保留。" back={back} backLabel={route.query.get('returnLabel')||'返回日记目录'} read={{loading:detailBusy,reload:()=>readEntry(objectId)}}/>
+      {notice&&<ResultFeedback notice={notice} onDismiss={value=>setNotice(current=>current===value?null:current)}/>}
+      {reader|| (detailError?<InlineFeedback role="alert">{detailError}<Button variant="outline" onClick={()=>void readEntry(objectId).catch(()=>{})}>重新读取这篇日记</Button></InlineFeedback>:<LoadingState label="正在读取这篇日记…"/>)}
+      {modal}
+    </div>;
+  }
   return (
     <div className="replica-life replica-diary">
       <WorkspacePageHeader
@@ -1024,13 +1047,7 @@ export default function DiaryPage() {
           )}
         </TabsContent>
       </Tabs>
-      {action && action.presentation !== "inline" && (
-        <WorkspaceCommandDialog
-          action={action}
-          onClose={() => setAction(null)}
-          returnFocus={() => trigger.current}
-        />
-      )}
+      {modal}
     </div>
   );
 }

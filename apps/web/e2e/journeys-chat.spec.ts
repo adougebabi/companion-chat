@@ -1,0 +1,66 @@
+import {journey,test,expect,press,choose,fid} from './support/journey';
+
+test.describe('chat streaming and queued followup',()=>{
+ test.use({journeyScenario:{CHAT:'journey-slow'}});
+ journey('chat-send-queue',async({page,app})=>{
+  await app.open('/c/'+fid+'/chat');const input=page.getByRole('textbox',{name:'聊天消息',exact:true});
+  const first='第一回合：窗边的日常',second='第二回合：再聊聊书店',draft='暂时不发送的第三条草稿';
+  await input.fill(first);await press(page,page.getByRole('button',{name:'发送消息',exact:true}));
+  await expect(page.locator('.companion-typing')).toHaveCount(1);
+  await expect(page.locator('[data-candidate-preview]')).toHaveCount(0);
+  await input.fill(second);await press(page,page.getByRole('button',{name:'追加消息',exact:true}));await input.fill(draft);
+  await expect(page.getByText('已收到：'+second,{exact:true})).toHaveCount(1,{timeout:15000});await expect(page.getByText('已收到：'+first,{exact:true})).toHaveCount(0);
+  await expect(input).toHaveValue(draft);await expect(page.getByRole('button',{name:'发送消息',exact:true})).toBeEnabled();
+  const writes=(await app.traffic()).filter(r=>r.method==='POST'&&r.path.endsWith('/turn'));
+  expect(writes.map(r=>r.body.text)).toEqual([first,second]);expect(new Set(writes.map(r=>r.body.turnId)).size).toBe(2);expect(new Set(writes.map(r=>r.body.idempotencyKey)).size).toBe(2);
+  const state=await(await page.request.get(app.origin+'/api/fluctlights/'+fid+'/conversation')).json();
+  for(const text of [first,second])expect(state.messages.filter((row:any)=>row.kind==='user'&&row.text===text)).toHaveLength(1);
+  expect(state.messages.filter((row:any)=>row.kind==='assistant'&&row.text==='已收到：'+first)).toHaveLength(0);expect(state.messages.filter((row:any)=>row.kind==='assistant'&&row.text==='已收到：'+second&&row.authorActorId===fid)).toHaveLength(1);expect(state.messages.find((row:any)=>row.kind==='user'&&row.text===first).turnStatus).toBe('completed');
+  await page.reload();await expect(input).toHaveValue(draft);await expect(page.getByText('已收到：'+second,{exact:true})).toHaveCount(1);await expect(page.locator('[data-candidate-preview],.companion-typing')).toHaveCount(0);
+ });
+});
+
+test.describe('chat failure retry then stop',()=>{
+ test.use({journeyScenario:{CHAT:'journey-failure'}});
+ journey('chat-stop-retry',async({page,app})=>{
+  await app.open('/c/'+fid+'/chat');const input=page.getByRole('textbox',{name:'聊天消息',exact:true}),first='保留原身份的失败回应';
+  await input.fill(first);await press(page,page.getByRole('button',{name:'发送消息',exact:true}));
+  await press(page,page.getByRole('button',{name:'重试原回应',exact:true}));
+  await expect(page.getByText('已收到：'+first,{exact:true})).toHaveCount(1,{timeout:15000});
+  const requests=(await app.traffic()).filter(r=>r.method==='POST'&&r.path.endsWith('/turn'));expect(requests).toHaveLength(2);expect(requests[1].body).toEqual(requests[0].body);
+  await input.fill('这次准备停止');await press(page,page.getByRole('button',{name:'发送消息',exact:true}));await press(page,page.getByRole('button',{name:'停止本次生成',exact:true}));
+  await expect(page.getByRole('button',{name:'停止本次生成',exact:true})).toHaveCount(0);await press(page,page.getByRole('button',{name:'关闭本次提示',exact:true}));
+  await input.fill('停止后仍然可以继续');await press(page,page.getByRole('button',{name:'发送消息',exact:true}));await expect(page.getByText('已收到：停止后仍然可以继续',{exact:true})).toHaveCount(1,{timeout:15000});
+  const rows=(await(await page.request.get(app.origin+'/api/fluctlights/'+fid+'/conversation')).json()).messages;
+  expect(rows.find((row:any)=>row.text==='这次准备停止').turnStatus).toBe('cancelled');expect(rows.filter((row:any)=>row.kind==='assistant'&&row.text==='已收到：这次准备停止')).toHaveLength(0);
+  await expect(page.locator('[data-candidate-preview],.companion-typing')).toHaveCount(0);
+ });
+});
+
+test.describe('dismiss failed response then continue',()=>{
+ test.use({journeyScenario:{CHAT:'journey-failure'}});
+ journey('chat-stop-retry',async({page,app})=>{
+  await app.open('/c/'+fid+'/chat');const input=page.getByRole('textbox',{name:'聊天消息',exact:true});await input.fill('这次失败提示需要能关闭');await press(page,page.getByRole('button',{name:'发送消息',exact:true}));
+  await press(page,page.getByRole('button',{name:'关闭本次提示',exact:true}));await expect(page.getByRole('button',{name:'重试原回应',exact:true})).toHaveCount(0);
+  await expect(input).toBeEnabled();await expect(page.getByRole('button',{name:'关闭本次提示',exact:true})).toHaveCount(0);
+  await input.fill('关闭提示后继续聊天');await press(page,page.getByRole('button',{name:'发送消息',exact:true}));await expect(page.getByText('已收到：关闭提示后继续聊天',{exact:true})).toHaveCount(1,{timeout:15000});
+ });
+});
+
+test.describe('history paging selection media and role drafts',()=>{
+ test.use({journeyScenario:{CHAT:'journey-paging'}});
+ journey('chat-history-media',async({page,app})=>{
+  await app.open('/c/'+fid+'/chat');const input=page.getByRole('textbox',{name:'聊天消息',exact:true});await input.fill('保留正在写的草稿');
+  await press(page,page.getByRole('button',{name:'加载更早消息',exact:true}));await press(page,page.getByRole('button',{name:'重试加载更早消息',exact:true}));await expect(page.getByText('分批读取的日常 3',{exact:true})).toBeVisible();
+  await press(page,page.getByRole('button',{name:'会话历史',exact:true}));const history=page.getByRole('dialog',{name:'那些聊过的日常',exact:true});
+  await history.getByLabel('搜索全部会话',{exact:true}).fill('河岸书店');await press(page,history.getByRole('button',{name:'搜索',exact:true}));await expect(history).toContainText('历史检索：河岸书店');
+  await press(page,history.getByRole('button',{name:/过去的阅读时光/}));await press(page,history.getByRole('button',{name:'继续这段对话',exact:true}));await expect(history).toHaveCount(0);
+  await expect(input).toHaveValue('保留正在写的草稿');await expect(page.locator('.companion-message:not(.is-mine)').filter({hasText:'那段阅读时光值得记住。'})).toBeVisible();await press(page,page.getByRole('button',{name:'查看对话附件',exact:true}));
+  const attachment=page.getByRole('dialog',{name:'对话附件',exact:true});await expect(attachment.getByRole('img')).toBeVisible();await press(page,attachment.getByRole('button',{name:'关闭',exact:true}));
+  const mobile=page.viewportSize()!.width<640;if(mobile)await press(page,page.getByRole('button',{name:'会话菜单',exact:true}));await choose(page,'切换聊天角色','季川 · 验收样本');await expect(input).toHaveValue('');await input.fill('另一位角色的草稿');
+  if(mobile)await press(page,page.getByRole('button',{name:'会话菜单',exact:true}));await choose(page,'切换聊天角色','林岚 · 验收样本');await expect(input).toHaveValue('保留正在写的草稿');await expect(page.locator('.companion-message:not(.is-mine)').filter({hasText:'那段阅读时光值得记住。'})).toBeVisible();
+  if(mobile){await press(page,page.getByRole('button',{name:/ 此刻$/}));await press(page,page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}));}
+  else{await press(page,page.getByTestId('chat-preview-toggle'));await press(page,page.getByTestId('chat-preview-toggle'));}
+  await expect(input).toHaveValue('保留正在写的草稿');
+ });
+});

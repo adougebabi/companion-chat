@@ -1,3 +1,4 @@
+import {DeveloperDetails} from "./JsonDetails";
 import { DetailDrawer } from "../components";
 import { Button } from "@/components/ui/button";
 import { PeopleFact } from "./PeopleParts";
@@ -12,12 +13,12 @@ export function SourceValue({ value }) {
   if (value === "") return "空文本";
   if (typeof value === "boolean") return value ? "是" : "否";
   if (typeof value !== "object") return String(value);
-  return "结构化资料（完整值见原始记录下载）";
+  return "结构化资料";
 }
 export function SourceDownload({ value, label = "下载完整原始记录" }) {
-  return <Button variant="outline" size="sm" asChild><a
+  return <DeveloperDetails><Button variant="outline" size="sm" asChild><a
     href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(value, null, 2))}
-    download="people-source.json">{label}</a></Button>;
+    download="people-source.json">{label}</a></Button></DeveloperDetails>;
 }
 export function SourceFact({ row }) {
   const label = [...aboutFields, ...extraAboutFields].find(([key]) => key === row.attribute)?.[1] || "其他资料";

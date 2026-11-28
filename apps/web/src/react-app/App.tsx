@@ -341,11 +341,17 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         <div
           ref={main}
           tabIndex={-1}
-          onScrollCapture={event=>{const target=event.target as HTMLElement;if(target!==main.current&&!target.matches('.replica-management-main, .replica-data-main'))return;scrollPositions.current.set(workspaceReadingKey(state.session?.actorId,route),target.scrollTop);const heading=main.current?.querySelector('.replica-page-heading');if(target.scrollTop>32&&heading&&!heading.classList.contains('is-scrolled')){
+          onScrollCapture={event=>{const target=event.target as HTMLElement;if(target!==main.current&&!target.matches('.replica-management-main, .replica-data-main'))return;const top=target.scrollTop;scrollPositions.current.set(workspaceReadingKey(state.session?.actorId,route),top);const heading=main.current?.querySelector('.replica-page-heading');let changed=false;if(top>32&&heading&&!heading.classList.contains('is-scrolled')){
             // Shrinking a header taller than the remaining scroll range can
             // clamp scrollTop to zero, expand it again, and trap a short page.
-            if(target.scrollHeight-target.clientHeight>heading.getBoundingClientRect().height+32)heading.classList.add('is-scrolled');
-          }else if(target.scrollTop<8)heading?.classList.remove('is-scrolled');}}
+            if(target.scrollHeight-target.clientHeight>heading.getBoundingClientRect().height+32){heading.classList.add('is-scrolled');changed=true;}
+          }else if(top<8&&heading?.classList.contains('is-scrolled')){heading.classList.remove('is-scrolled');changed=true;}
+          if(changed){
+            // Flush the header's new geometry, then preserve the user's offset.
+            // Native scroll anchoring otherwise compensates for its height,
+            // crosses the opposite threshold, and repeatedly expands/collapses.
+            target.scrollTop=Math.min(top,Math.max(0,target.scrollHeight-target.clientHeight));
+          }}}
           className={"workspace-page replica-page" + (page === "聊天" ? " replica-chat-main" : "") + (page === '管理中心' && (!route.feature || route.path === '/data') ? ' replica-page--managed' : '')}
         >
           {!(page==='世界'&&!route.feature)&&!(page==='人物关系'&&(!route.feature||route.feature.native==='people'))&&!(page==="管理中心"&&(!route.feature||route.feature.native==="task"||route.path==="/data"))&&!(page==="通知与待处理"&&!route.feature)&&!["角色库","聊天","此刻","日程","目标","衣柜","日记","记忆","角色详情","动态","媒体","创作中心","初始化角色"].includes(page)&&<div className="page-heading">

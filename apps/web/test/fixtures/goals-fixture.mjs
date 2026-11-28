@@ -1,5 +1,5 @@
 // Isolated production-build QA only. No real Provider, Core or persistent data.
-export function goalsFixture({ goals, owner, scenario, date }) {
+export function goalsFixture({ goals, owner, scenario, date, externalGoals, externalHistory, onChanged }) {
   const clone = (value) => JSON.parse(JSON.stringify(value)),
     scopes = new Map(),
     receipts = new Map(),
@@ -9,6 +9,7 @@ export function goalsFixture({ goals, owner, scenario, date }) {
     reads = 0,
     lost = false;
   function rows(fid) {
+    if(externalGoals)return externalGoals(fid);
     if (!scopes.has(fid))
       scopes.set(
         fid,
@@ -89,7 +90,7 @@ export function goalsFixture({ goals, owner, scenario, date }) {
       if (operation === "history")
         json(res, {
           items: clone(
-            histories.get(fid + id) || [
+            histories.get(fid + id) || externalHistory?.(fid,id) || [
               {
                 id: "history-" + id,
                 operation: "create",
@@ -103,7 +104,7 @@ export function goalsFixture({ goals, owner, scenario, date }) {
       else if (operation === "evidence")
         json(res, {
           items:
-            id === items[0]?.id
+            !externalGoals && id === items[0]?.id
               ? [
                   {
                     id: "evidence-sketch",
@@ -150,6 +151,8 @@ export function goalsFixture({ goals, owner, scenario, date }) {
         revision: 0,
         status: body.candidateOnly ? "candidate" : "active",
         scope: body.scope || "general",
+        ...(body.profileId?{profile_id:body.profileId}:{}),
+        ...(body.targetActorId||body.scope==='relationship'?{target_actor_id:body.targetActorId||owner}:{}),
         criteria_version: 0,
         execution: {},
         evaluations: [],
@@ -213,6 +216,7 @@ export function goalsFixture({ goals, owner, scenario, date }) {
       ...(histories.get(historyKey) || []),
     ]);
     receipts.set(receiptKey, { body: clone(body), result: clone(result) });
+    onChanged?.(fid,target);
     if (scenario === "unknown" && !lost) {
       lost = true;
       json(

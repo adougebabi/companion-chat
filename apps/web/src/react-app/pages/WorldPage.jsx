@@ -45,6 +45,7 @@ export default function WorldPage({ initialWorldId = "" } = {}) {
     [action, setAction] = useState(null),
     [history, setHistory] = useState(null),
     [instruction, setInstruction] = useState(""),
+    [expansionJob,setExpansionJob] = useState(null),
     [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
     [createRecovery, setCreateRecovery] = useState(readCreateRecovery);
@@ -55,7 +56,9 @@ export default function WorldPage({ initialWorldId = "" } = {}) {
   const active = useRef(true),
     trigger = useRef(null),
     listTop = useRef(0),
-    catalogRef = useRef(null);
+    catalogRef = useRef(null),
+    catalogAdoptions = useRef(0),
+    pendingCatalog = useRef(null);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -114,10 +117,15 @@ export default function WorldPage({ initialWorldId = "" } = {}) {
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [selected, tab, action, history, owner, fid]);
-  const busy = w.state.operations.some(
-    (row) =>
-      row.fid === fid && row.label === "世界" && row.status === "pending",
-  );
+  const worldOperations=w.state.operations.filter(row=>row.fid===fid&&row.label==='世界'),busy=worldOperations.some(row=>row.status==='pending'),waitingForWorldResult=worldOperations.some(row=>row.status==='pending'||row.readbackPending);
+  const successfulWorldOperations=worldOperations.filter(row=>row.status==='success'&&!row.readbackPending).map(row=>row.id),worldCompletion=successfulWorldOperations.join(':');
+  useEffect(()=>{
+    if(waitingForWorldResult){pendingCatalog.current??={adoptions:catalogAdoptions.current,successes:new Set(successfulWorldOperations)};return;}
+    const pending=pendingCatalog.current;pendingCatalog.current=null;
+    // An original operation can finish after its page was replaced by the
+    // sandbox. Its old callback cannot adopt data into this mounted reader.
+    if(pending&&successfulWorldOperations.some(id=>!pending.successes.has(id))&&catalogAdoptions.current===pending.adoptions&&live())void catalogRef.current?.load();
+  },[waitingForWorldResult,worldCompletion,owner,fid]);
   function openWorld(id) {
     listTop.current = document.querySelector(".workspace-page")?.scrollTop || 0;
     setSelected(id);
@@ -467,9 +475,10 @@ export default function WorldPage({ initialWorldId = "" } = {}) {
       owner,
       target: world,
       instruction,
+      onJobState:(job,resource)=>{if(live())setExpansionJob({id:job.id,resourceId:resource.id,status:job.status});},
       onSaved: async () => {
         const page = await readCatalog();
-        if (live()) catalogRef.current.adopt(page);
+        if (live()){catalogRef.current.adopt(page);catalogAdoptions.current++;setExpansionJob(null);}
       },
     });
     try {
@@ -514,6 +523,7 @@ export default function WorldPage({ initialWorldId = "" } = {}) {
           history,
           setHistory,
           instruction,
+          expansionJob,
           setInstruction,
           expandWorld,
           busy,

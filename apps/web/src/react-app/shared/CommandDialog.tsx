@@ -6,7 +6,7 @@ import {createDomainCommand} from '@/state/domain-command.mjs';
 import {stateLabel} from '@/v3/domain-presentation.mjs';
 import {useWorkspace, afterPaint} from '../page';
 import RecordEditor from './RecordEditor';
-import JsonDetails from './JsonDetails';
+import JsonDetails,{DeveloperDetails} from './JsonDetails';
 import CommandSyncAction from './CommandSyncAction';
 import {ClaimValueSummary, ProfileFieldsSummary, ProfileTime} from './ProfileRecordSummary';
 
@@ -27,7 +27,7 @@ const operationTextFields = {
  note: '审核说明',
 };
 
-function OperationRecord({value, title}: {value: any; title: string}) {
+function OperationRecord({value, title, requiredForReview=false}: {value: any; title: string; requiredForReview?:boolean}) {
  const status = typeof value.status === 'string' ? stateLabel(value.status, '') : '';
  const learning = value.learning_enabled ?? value.learningEnabled;
  const reference = value.use_enabled ?? value.useEnabled;
@@ -45,7 +45,7 @@ function OperationRecord({value, title}: {value: any; title: string}) {
   {value.claim && <ClaimValueSummary value={value.value} />}
   {value.identity && <ProfileFieldsSummary value={{identity: value.identity}} identity={value.identity} />}
   <ProfileTime value={value.created_at} />
-  <JsonDetails value={value} title={title} requiredForReview downloadOnly downloadEmpty />
+  <JsonDetails value={value} title={title} requiredForReview={requiredForReview} downloadOnly downloadEmpty />
  </div>;
 }
 
@@ -72,6 +72,8 @@ export default function CommandDialog({action, onClose}: any) {
  const pending = state.pending?.value;
  const snapshot = action.snapshot;
  const latest = state.review?.object;
+ const recovering=!!(state.pending||state.review||state.readbackPending);
+ const recordHelp=<p className="text-sm text-muted-foreground">这项操作的完整内容可在诊断记录中下载。</p>;
  return <WorkspaceDialog open onOpenChange={open=>!open&&onClose()} busy={state.busy} title={action.title}
   description={action.description || '核对当前输入后提交。原提交结果未知时，会保留原内容与身份。'}
   footer={state.draft&&<>
@@ -97,12 +99,12 @@ export default function CommandDialog({action, onClose}: any) {
      </div>
     </form>}
     {(pending != null || snapshot != null || latest != null) &&
-     <p className="text-sm text-muted-foreground">这项操作的完整内容可在诊断记录中下载。</p>}
-    {pending != null && <OperationRecord value={pending} title="原始提交记录（诊断）" />}
-    {snapshot != null && <OperationRecord value={snapshot} title="操作打开时的原始记录（诊断）" />}
+     (recovering?recordHelp:<DeveloperDetails>{recordHelp}</DeveloperDetails>)}
+    {pending != null && <OperationRecord value={pending} title="原始提交记录（诊断）" requiredForReview />}
+    {snapshot != null && <OperationRecord value={snapshot} title="操作打开时的原始记录（诊断）" requiredForReview={recovering} />}
     {state.review && <section className="grid gap-3">
      <h3 ref={reviewHeading} tabIndex={-1} className="font-medium">核对最新对象</h3>
-     {latest != null && <OperationRecord value={latest} title="原始核对记录（诊断）" />}
+     {latest != null && <OperationRecord value={latest} title="原始核对记录（诊断）" requiredForReview />}
      <Button type="button" disabled={state.busy} onClick={() => model.confirmLatest()}>已核对，采用最新基线</Button>
     </section>}
    </div>

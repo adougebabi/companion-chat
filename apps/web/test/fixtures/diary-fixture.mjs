@@ -1,5 +1,5 @@
 // Explicit loopback QA: fictional diary records, never imported into production.
-export function diaryFixture({ owner, scenario }) {
+export function diaryFixture({ owner, scenario, journeys=false }) {
   const scopes = new Map(),
     receipts = new Map(),
     requests = new Map(),
@@ -18,11 +18,11 @@ export function diaryFixture({ owner, scenario }) {
     last_error_code: null,
     body: "这是一篇隔离验收日记。\n\n今天读到一段平常的故事，也把手边的画作慢慢整理好。\n\n日子里有许多小事，认真记下来，之后还可以回来看看。",
     source: "agent",
-    refs: [],
+    refs: journeys?['message:shared-fixture-message']:[],
     created_at: date + "T14:00:00Z",
     updated_at: date + "T14:00:00Z",
     active_attempt_id: "attempt-" + id,
-    source_snapshot: { fixture: true },
+    source_snapshot: { fixture: true,...journeys?{sources:[{ref:'message:shared-fixture-message',kind:'remote_communication',text:'一起分享一段正在读的故事',conversation_id:'conversation-fixture',at:'2026-10-26T12:00:00Z'}]}:{} },
     persona_provenance: {},
     model_provenance: {},
     annotation: { note: "", favorite: false, revision: 0 },

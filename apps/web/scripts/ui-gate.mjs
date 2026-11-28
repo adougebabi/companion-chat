@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { repoRoot, verifyBaselines } from '../e2e/support/baselines.mjs';
+import {journeyCoverage} from '../e2e/support/journey-coverage.mjs';
 
 const web = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -118,7 +119,7 @@ function runPlaywright(grep, extra = []) {
   for (const suite of report.suites || []) walk(suite);
   for (const e of report.errors || []) failures.push(`运行错误：${(e.message || '').replace(/\x1b\[[0-9;]*m/g, '').split('\n')[0]}`);
   if (run.status !== 0 && !failures.length && !unverified.length) return { crashed: true, exit: run.status };
-  return { stats: report.stats, failures, unverified, exit: run.status };
+  return { stats: report.stats, failures, unverified, exit: run.status, journeys:!grep||grep.includes('@journeys')?journeyCoverage(report,{head:git('rev-parse','HEAD')}):null };
 }
 
 // CI: the committed lock file pins the approved baseline digest; anything else
@@ -184,6 +185,7 @@ if (p.scope === 'none') {
       result.failures = run.failures;
       if (run.failures.length) result.status = 'fail';
       else if (run.unverified.length) { result.status = 'unverified'; result.reasons.push(`${run.unverified.length} 项视觉比对因缺少已审核基准未执行。`); }
+      if(run.journeys){result.journeys=run.journeys;if(run.journeys.status!=='pass'){if(result.status!=='fail')result.status='unverified';result.reasons.push('主要操作旅程覆盖未完成：'+run.journeys.missing.join('、'));}}
     }
   }
   if (result.status === 'pass' && p.uncovered.length) {
