@@ -9,6 +9,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// OwnerTask returns source pointers and lifecycle state, not the workflow's
+// complete execution input. Full inputs remain in opt-in Owner diagnostics.
+const ownerTaskInputProjectionSQL = `jsonb_build_object(
+	'deletion_id',i.payload->'deletion_id','asset_id',i.payload->'asset_id','inbox_id',i.payload->'inbox_id',
+	'request_id',i.payload->'request_id','source_fact_id',i.payload->'source_fact_id','action_id',i.payload->'action_id',
+	'media_intent_id',i.payload->'media_intent_id','goal_id',i.payload->'goal_id','local_date',i.payload->'local_date',
+	'correlation_id',i.payload->'correlation_id','diary_attempt_id',i.payload->'diary_attempt_id','fluctlight_id',i.payload->'fluctlight_id',
+	'world_id',i.payload->'world_id','cycle_started_at',i.payload->'cycle_started_at','cycle_status',i.payload->'cycle_status',
+	'cycle_next_at',i.payload->'cycle_next_at','intent_id',i.payload->'intent_id')`
+
 func (a *App) OwnerTask(ctx context.Context, owner, id string) (map[string]any, error) {
 	if err := a.requireOwner(ctx, owner); err != nil {
 		return nil, err
@@ -18,7 +28,7 @@ func (a *App) OwnerTask(ctx context.Context, owner, id string) (map[string]any, 
 	var attempts int
 	var created time.Time
 	var started, completed, next *time.Time
-	err := a.DB.Pool().QueryRow(ctx, `SELECT i.intent_id,i.workflow_id,i.intent_type,i.status,i.payload,i.attempt_count,i.created_at,i.started_at,i.completed_at,i.next_attempt_at,COALESCE(i.last_error,'') FROM public.platform_workflow_intents i LEFT JOIN public.fluctlights f ON f.id=i.payload->>'fluctlight_id' WHERE (i.intent_id=$1 OR i.workflow_id=$1 OR 'go:'||i.workflow_id=$1) AND (f.created_by_actor_id=$2 OR (COALESCE(i.payload->>'fluctlight_id','')='' AND (COALESCE(i.payload->>'owner_actor_id','')='' OR i.payload->>'owner_actor_id'=$2)))`, id, owner).Scan(&intent, &workflow, &kind, &status, &payload, &attempts, &created, &started, &completed, &next, &lastError)
+	err := a.DB.Pool().QueryRow(ctx, `SELECT i.intent_id,i.workflow_id,i.intent_type,i.status,`+ownerTaskInputProjectionSQL+`,i.attempt_count,i.created_at,i.started_at,i.completed_at,i.next_attempt_at,COALESCE(i.last_error,'') FROM public.platform_workflow_intents i LEFT JOIN public.fluctlights f ON f.id=i.payload->>'fluctlight_id' WHERE (i.intent_id=$1 OR i.workflow_id=$1 OR 'go:'||i.workflow_id=$1) AND (f.created_by_actor_id=$2 OR (COALESCE(i.payload->>'fluctlight_id','')='' AND (COALESCE(i.payload->>'owner_actor_id','')='' OR i.payload->>'owner_actor_id'=$2)))`, id, owner).Scan(&intent, &workflow, &kind, &status, &payload, &attempts, &created, &started, &completed, &next, &lastError)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, &SurfaceError{Status: 404, Code: "task_not_found", Message: "Task is unavailable"}
 	}
@@ -57,7 +67,7 @@ func (a *App) OwnerTask(ctx context.Context, owner, id string) (map[string]any, 
 	}
 	if kind == "cognition.processing" && stringValue(input["inbox_id"]) != "" {
 		var raw []byte
-		if err := a.DB.Pool().QueryRow(ctx, `SELECT payload FROM public.cognition_inbox WHERE id=$1 AND fluctlight_id=$2`, input["inbox_id"], input["fluctlight_id"]).Scan(&raw); err != nil {
+		if err := a.DB.Pool().QueryRow(ctx, `SELECT jsonb_build_object('event_type',payload->'event_type','candidate',jsonb_build_object('interaction_id',payload#>'{candidate,interaction_id}')) FROM public.cognition_inbox WHERE id=$1 AND fluctlight_id=$2`, input["inbox_id"], input["fluctlight_id"]).Scan(&raw); err != nil {
 			return nil, err
 		}
 		var outcomeJSON []byte

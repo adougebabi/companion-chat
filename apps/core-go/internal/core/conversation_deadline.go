@@ -229,7 +229,7 @@ func (a *App) ExpireDueConversationTurns(ctx context.Context, limit int) (int, e
 	if err != nil {
 		return 0, err
 	}
-	rows, err := a.DB.Pool().Query(ctx, `SELECT id,payload FROM public.cognition_inbox WHERE event_type='conversation.turn' AND status IN ('pending','claimed','waiting_reply') AND COALESCE((payload->'reply_budget'->>'deadline_at')::timestamptz,occurred_at+($2*interval '1 second'))<=$1 ORDER BY occurred_at LIMIT $3`, a.now().UTC(), settings.TimeoutSeconds, limit)
+	rows, err := a.DB.Pool().Query(ctx, `SELECT id,payload->'reply_budget' FROM public.cognition_inbox WHERE event_type='conversation.turn' AND status IN ('pending','claimed','waiting_reply') AND COALESCE((payload->'reply_budget'->>'deadline_at')::timestamptz,occurred_at+($2*interval '1 second'))<=$1 ORDER BY occurred_at LIMIT $3`, a.now().UTC(), settings.TimeoutSeconds, limit)
 	if err != nil {
 		return 0, err
 	}
@@ -245,7 +245,7 @@ func (a *App) ExpireDueConversationTurns(ctx context.Context, limit int) (int, e
 			rows.Close()
 			return 0, err
 		}
-		items = append(items, candidate{id, mapValue(decodeObject(raw)["reply_budget"])})
+		items = append(items, candidate{id, decodeObject(raw)})
 	}
 	err = rows.Err()
 	rows.Close()

@@ -404,18 +404,32 @@ func (a *App) ListBrowserMedia(ctx context.Context, owner, fid, cursor string, l
 }
 
 func (a *App) BrowserSidebar(ctx context.Context, owner, fid string) (map[string]any, error) {
-	detail, err := a.FluctlightDetail(ctx, owner, fid)
+	var ownedID string
+	err := a.DB.Pool().QueryRow(ctx, `SELECT id FROM public.fluctlights WHERE id=$1 AND created_by_actor_id=$2`, fid, owner).Scan(&ownedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
-	a.DecorateBrowserDetail(ctx, owner, detail)
-	contextState := mapValue(detail["context"])
+	schedule, contextState, err := a.readLifeContextSnapshotAt(ctx, fid, a.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	goals, err := a.readSidebarIDs(ctx, `SELECT id FROM public.fluctlight_goals WHERE fluctlight_id=$1 ORDER BY created_at`, fid)
+	if err != nil {
+		return nil, err
+	}
+	memories, err := a.readSidebarIDs(ctx, `SELECT id FROM public.memories WHERE owner_fluctlight_id=$1 AND status='active' AND provenance_status NOT IN ('pending','invalid') ORDER BY created_at DESC,id DESC LIMIT 100`, fid)
+	if err != nil {
+		return nil, err
+	}
 	sidebar := map[string]any{
 		"location":      nil,
 		"doing":         nil,
 		"next_schedule": nil,
-		"goal_ids":      idsOf(detail["goals"]),
-		"memory_ids":    idsOf(detail["memories"]),
+		"goal_ids":      goals,
+		"memory_ids":    memories,
 	}
 	if value, exists := contextState["location"]; exists {
 		sidebar["location"] = value
@@ -423,13 +437,30 @@ func (a *App) BrowserSidebar(ctx context.Context, owner, fid string) (map[string
 	if value, exists := contextState["activity"]; exists {
 		sidebar["doing"] = value
 	}
-	if next := nextScheduleItem(detail["schedule"]); next != nil {
+	if next := nextScheduleItem(schedule); next != nil {
 		sidebar["next_schedule"] = next
 	}
 	if worn, ok := a.wornItemIDs(ctx, owner, fid); ok {
 		sidebar["worn_item_ids"] = worn
 	}
 	return sidebar, nil
+}
+
+func (a *App) readSidebarIDs(ctx context.Context, query, fid string) ([]any, error) {
+	rows, err := a.DB.Pool().Query(ctx, query, fid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]any, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (a *App) DecorateBrowserDetail(ctx context.Context, owner string, detail map[string]any) {
@@ -712,16 +743,6 @@ func annotateMoment(owner string, item map[string]any) {
 	if _, exists := item["source_action_id"]; !exists {
 		item["source_action_id"] = nil
 	}
-}
-
-func idsOf(value any) []any {
-	ids := make([]any, 0)
-	for _, item := range arrayValue(value) {
-		if id := stringValue(mapValue(item)["id"]); id != "" {
-			ids = append(ids, id)
-		}
-	}
-	return ids
 }
 
 func nextScheduleItem(value any) map[string]any {

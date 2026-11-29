@@ -45,7 +45,7 @@
     },
     {
       "path": "README.md",
-      "hash": "ab5be6727287587fd14f58975ec7feddec1265ac0bdc7bed34fdc28bbd5f4fde",
+      "hash": "39f717cc90790c377a224ee8c030dcc0c892c4c4cfbdf71180f3b0e9317a2d97",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -59,7 +59,7 @@
         "tasks": null,
         "critical": false,
         "path": "README.md",
-        "hash": "ab5be6727287587fd14f58975ec7feddec1265ac0bdc7bed34fdc28bbd5f4fde",
+        "hash": "39f717cc90790c377a224ee8c030dcc0c892c4c4cfbdf71180f3b0e9317a2d97",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }

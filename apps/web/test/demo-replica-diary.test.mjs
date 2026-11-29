@@ -343,7 +343,10 @@ test("reply uses diary day revision and displays the real pending request withou
     await v.dispose();
   }
 });
-test("generation rejects an unclosed date and observes actual ready/no_content vocabulary rather than a fake completed body", async () => {
+test("generation rejects an unclosed date and observes actual ready/no_content vocabulary rather than a fake completed body", async (t) => {
+  // Both selected dates stay in the same calendar view, including when the
+  // suite runs at a month boundary. Real timers still drive React updates.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 10, 15, 4) });
   const w = workspace(),
     v = await mount(w);
   try {

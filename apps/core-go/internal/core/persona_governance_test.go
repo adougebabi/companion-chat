@@ -90,6 +90,20 @@ func TestOwnerFoundationProposalConcurrentReplayAndSnapshot(t *testing.T) {
 	if len(seen) != 24 {
 		t.Fatalf("truncated proposals %d", len(seen))
 	}
+	// Ordinary detail keeps every proposal and its changes, while complete
+	// immutable personas stay behind the existing per-record governance read.
+	summaries, err := app.readFoundationRevisions(ctx, fid)
+	if err != nil || len(summaries) != 24 {
+		t.Fatalf("detail revision membership changed: rows=%d err=%v", len(summaries), err)
+	}
+	for _, summary := range summaries {
+		if _, exists := summary["core_persona"]; exists || len(mapValue(summary["changes"])) == 0 {
+			t.Fatal("detail revision loaded a complete persona or lost proposal changes")
+		}
+	}
+	if len(mapValue(row["core_persona"])) == 0 {
+		t.Fatal("complete governance record lost its immutable persona")
+	}
 	if _, err := repo.Pool().Exec(ctx, `UPDATE public.fluctlights SET current_revision=current_revision+1 WHERE id=$1`, fid); err != nil {
 		t.Fatal(err)
 	}
