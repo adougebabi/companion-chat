@@ -34,7 +34,7 @@ async function scrollToEnd(page:Page,root:Locator){
     const preferred=element.getAttribute('role')==='dialog'
       ?element.querySelector('[data-responsive-sheet-part="body"],.replica-dialog-body')
       :element.querySelector('.companion-message-list,.replica-management-main,.replica-data-main,.mobile-settings-directory');
-    if(preferred&&visible(preferred))return preferred;
+    if(preferred&&visible(preferred)&&['auto','scroll'].includes(getComputedStyle(preferred).overflowY))return preferred;
     if(element.scrollHeight>element.clientHeight+4)return element;
     return [...element.querySelectorAll<HTMLElement>('*')].find(el=>visible(el)&&el.scrollHeight>el.clientHeight+4&&['auto','scroll'].includes(getComputedStyle(el).overflowY))||element;
   });
@@ -174,9 +174,24 @@ for(const size of [{width:360,height:740},{width:430,height:932}])test(`built na
   }
 });
 
-for(const path of ['/data','/diag','/settings?section='+encodeURIComponent('服务地址')])test('built phone managed stack: opaque headings and reachable content '+path,{tag:['@full-page','@mobile']},async({page},info)=>{
-  test.skip(info.project.name!=='phone-390','The reported 390×844 phone geometry');
+test('built managed pages: resizing restores the reading position to the current scroll owner',{tag:['@full-page','@mobile']},async({page},info)=>{
+  test.skip(info.project.name!=='phone-390','Exercise the phone/wide boundary once.');
+  await page.goto(origin+'/#/settings?section='+encodeURIComponent('服务地址'));await page.waitForLoadState('networkidle');
+  const root=page.locator('.workspace-page'),pane=page.locator('.replica-management-main');
+  await expect(pane).toBeVisible();
+  await expect.poll(()=>root.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(180);
+  await root.evaluate(el=>el.scrollTop=180);
+  await expect.poll(()=>root.evaluate(el=>el.scrollTop)).toBe(180);
+  await page.setViewportSize({width:1280,height:800});
+  await expect.poll(()=>pane.evaluate(el=>el.scrollTop)).toBe(180);
+  expect(await root.evaluate(el=>el.scrollTop)).toBe(0);
   await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>root.evaluate(el=>el.scrollTop)).toBe(180);
+  expect(await pane.evaluate(el=>el.scrollTop)).toBe(0);
+  await expect(page.locator('.replica-management > .replica-page-heading')).not.toHaveClass(/is-scrolled/);
+});
+
+for(const path of ['/data','/diag',...['服务地址','模型用途','聊天回复','高级'].map(section=>'/settings?section='+encodeURIComponent(section))])test('built managed pages: one reading frame and reachable content '+path,{tag:['@full-page','@mobile']},async({page},info)=>{
   await page.goto(origin+'/#'+path);await page.waitForLoadState('networkidle');await page.evaluate(()=>document.fonts.ready);
   const root=page.locator('.replica-page--managed'),heading=root.locator('.replica-page-heading').first();
   const pane=root.locator('.replica-management-main,.replica-data-main').first();
@@ -184,6 +199,57 @@ for(const path of ['/data','/diag','/settings?section='+encodeURIComponent('服�
   await expect(pane).toBeVisible();await expect(sticky).toBeVisible();
   const before={heading:(await heading.boundingBox())!,pane:(await pane.boundingBox())!,range:await pane.evaluate(el=>el.scrollHeight-el.clientHeight)};
   expect(before.heading.y+before.heading.height).toBeLessThanOrEqual(before.pane.y+1);
+  if(page.viewportSize()!.width<640){
+    const bar=page.locator('.mobile-app-bar'),frame=(await root.boundingBox())!,barBox=(await bar.boundingBox())!;
+    // The page begins immediately below the global app bar. Extra headings,
+    // directories, the settings back button and section tabs cannot reserve a
+    // second permanent stack above its reading frame (reported y164/137/225).
+    expect(frame.y).toBeGreaterThanOrEqual(barBox.y+barBox.height-1);
+    expect(frame.y).toBeLessThanOrEqual(barBox.y+barBox.height+1);
+    expect(frame.height).toBeGreaterThan(page.viewportSize()!.height*.65);
+    expect(await root.evaluate(el=>getComputedStyle(el).overflowY)).toBe('auto');
+    expect(await pane.evaluate(el=>getComputedStyle(el).overflowY)).toBe('visible');
+    expect(await sticky.evaluate(el=>getComputedStyle(el).position)).toBe('static');
+    const range=await root.evaluate(el=>el.scrollHeight-el.clientHeight);
+    const inspect=async()=>{
+      const obscured=await root.evaluate(el=>{
+        const frame=el.getBoundingClientRect(),footer=el.querySelector('.settings-save-bar'),footerBox=footer?.getBoundingClientRect();
+        const bottom=footer&&getComputedStyle(footer).position==='fixed'&&footerBox!.height>0?Math.min(frame.bottom,footerBox!.top):frame.bottom;
+        return [...el.querySelectorAll('h2,h3,p,[role=tab]')].flatMap(node=>{
+          const box=node.getBoundingClientRect();
+          if(!box.width||!box.height||node.closest('[hidden],[aria-hidden="true"]')||box.top<frame.top+1||box.bottom>bottom-1)return [];
+          const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+          return hit&&node.contains(hit)?[]:[{text:node.textContent?.slice(0,90),box:box.toJSON(),hit:hit?.className}];
+        });
+      });
+      expect(obscured,'fully visible reading content must own its hit point').toEqual([]);
+      expect(await pane.evaluate(el=>el.scrollTop)).toBe(0);
+      expect((await root.boundingBox())!.y).toBeCloseTo(frame.y,0);
+    };
+    await inspect();
+    if(range>4){
+      const session=await page.context().newCDPSession(page);
+      try{
+        const start=await root.evaluate(el=>el.scrollTop);
+        await session.send('Input.synthesizeScrollGesture',{x:frame.x+frame.width*.65,y:frame.y+Math.min(frame.height*.6,320),yDistance:-180,gestureSourceType:'touch',speed:900});
+        await expect.poll(()=>root.evaluate(el=>el.scrollTop)).toBeGreaterThan(start);
+        await inspect();
+        const offset=await root.evaluate(el=>el.scrollTop),afterHeading=(await heading.boundingBox())!;
+        expect(afterHeading.y).toBeCloseTo(before.heading.y-offset,0);
+        await expect(heading).not.toHaveClass(/is-scrolled/);
+        await scrollToEnd(page,root);await inspect();
+      }finally{await session.detach();}
+    }
+    const last=pane.locator('button:visible,a[href]:visible,input:visible,textarea:visible').last();
+    if(await last.count()){
+      await last.scrollIntoViewIfNeeded();const target=(await last.boundingBox())!;
+      expect(target.y).toBeGreaterThanOrEqual(frame.y-1);expect(target.y+target.height).toBeLessThanOrEqual(frame.y+frame.height+1);
+      expect(await last.evaluate(el=>{const box=el.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);return !!hit&&el.contains(hit);}),'the final control remains unobscured').toBe(true);
+    }
+    await info.attach('managed-page-geometry',{body:JSON.stringify({path,viewport:page.viewportSize(),frame,bar:barBox,before,scrollTop:await root.evaluate(el=>el.scrollTop)}),contentType:'application/json'});
+    await page.screenshot({path:info.outputPath('managed-page.png')});
+    return;
+  }
   await scrollToEnd(page,root);
   if(before.range>before.heading.height+32)await expect(heading).toHaveClass(/is-scrolled/);
   const after={heading:(await heading.boundingBox())!,pane:(await pane.boundingBox())!,sticky:(await sticky.boundingBox())!};

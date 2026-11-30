@@ -71,6 +71,17 @@
 .replica-page--managed .replica-management-main,.replica-page--managed .replica-data-main{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:var(--replica-page-bottom)}
 .replica-page--managed .replica-page-heading{flex:none}
 @media(max-width:950px){.replica-page--managed .replica-management-layout{grid-template-rows:auto minmax(0,1fr)}.replica-page--managed .replica-management-nav{overflow-y:hidden}}
+/* Phones have one page scroller below the app bar. Management headings,
+   directories and section navigation travel with the content instead of
+   stacking above a second, shrinking scroll frame. */
+@media(width < 640px){
+ .react-workspace.replica-workspace .replica-page.replica-page--managed{display:block;overflow-y:auto;padding-bottom:var(--replica-page-bottom)}
+ .replica-page--managed>.page-content,.replica-page--managed>.page-content>div:not([hidden]),
+ .replica-page--managed .replica-management,.replica-page--managed .replica-data,.replica-page--managed .replica-data-domain,.replica-page--managed .domain-content,.replica-page--managed .domain-content>div{display:block;flex:none;min-height:0}
+ .replica-page--managed .replica-management-layout{grid-template-rows:auto auto;flex:none}
+ .replica-page--managed .replica-management-main,.replica-page--managed .replica-data-main{overflow:visible;overscroll-behavior:auto;padding-bottom:0}
+ .replica-page.replica-page--managed .replica-management-section-header,.replica-page.replica-page--managed .replica-data-main>.replica-settings-head{position:static}
+}
 .replica-required{color:#a04f47;font-size:12px;margin-left:2px}
 .replica-quick-dialog { width:calc(100vw - 34px);max-width:590px;padding:26px;max-height:89dvh;overflow:hidden;min-height:0; }
 .replica-quick-search{position:relative;min-width:0}.replica-quick-search>svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#9aa78d;pointer-events:none}.replica-quick-search input{padding-left:35px}.replica-quick-search input:focus-visible{box-shadow:none;outline:2px solid #92aa85;outline-offset:2px;border-color:#a9b99d}

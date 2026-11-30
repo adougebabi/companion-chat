@@ -125,14 +125,18 @@ test.describe('diagnostic business content',{tag:['@task-diagnostics','@visual']
   await page.keyboard.press('Escape');
   await expect(source).toBeFocused();
  });
- test('small phones keep Loop navigation and compact diagnostic tabs reachable',async({page})=>{
+ test('small phones use the page scroller and keep Loop navigation and diagnostic tabs reachable',async({page})=>{
   test.skip(test.info().project.name!=='phone-390','Small-phone widths are exercised once; main Loop cases cover every project.');
   for(const viewport of [{width:360,height:740},{width:390,height:844},{width:430,height:932}]){
    await page.setViewportSize(viewport);
    await page.goto(origin+'/?scenario=calls-loop');
    await expect(page.locator('[data-model-call-group]').first()).toBeVisible();
-   await page.locator('.replica-management-main').evaluate(el=>el.scrollTop=el.scrollHeight);
-   await expect(page.locator('.replica-management > .replica-page-heading')).toHaveClass(/is-scrolled/);
+   const root=page.locator('.workspace-page'),pane=page.locator('.replica-management-main');
+   await root.evaluate(el=>el.scrollTop=el.scrollHeight);
+   await expect(page.locator('.replica-management > .replica-page-heading')).not.toHaveClass(/is-scrolled/);
+   expect(await pane.evaluate(el=>el.scrollTop)).toBe(0);
+   expect(await pane.evaluate(el=>getComputedStyle(el).overflowY)).toBe('visible');
+   expect(await page.locator('.replica-management-section-header').evaluate(el=>getComputedStyle(el).position)).toBe('static');
    const heights=await page.locator('.replica-management-section-header [role=tab]').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
    expect(heights).toHaveLength(3);
    expect(heights.every(height=>height>=40)).toBe(true);

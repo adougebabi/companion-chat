@@ -30,6 +30,7 @@ import DiagnosticRecords from '@/react-app/shared/DiagnosticRecords';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { readValue, elementRef } from "@/state/view-model";
 import { cn } from "@/lib/utils";
+import {resetWorkspaceScroll} from '@/approved-ui/page-scroll.mjs';
 import {
   ActionButton,
   Surface,
@@ -58,7 +59,7 @@ export function ManagementPageView({ view: view }) {
   const category=readValue(view.tab)==='运行诊断'?'diagnostics':categories.find(c=>c.sections.includes(view.currentSection.value))?.id||'models';
   useEffect(()=>{const align=()=>{const nav=managementNav.current,active=nav?.querySelector('[aria-current=page]');if(!nav||!active||nav.scrollWidth<=nav.clientWidth)return;const box=nav.getBoundingClientRect(),item=active.getBoundingClientRect();if(item.left<box.left)nav.scrollLeft+=item.left-box.left;else if(item.right>box.right)nav.scrollLeft+=item.right-box.right;};align();window.addEventListener('resize',align);return()=>window.removeEventListener('resize',align);},[category]);
   const show=title=>categories.find(c=>c.id===category)?.sections.includes(title)&&(category!=='models'||view.currentSection.value===title);
-  const choose=id=>{setDirectory(false);const item=categories.find(c=>c.id===id);if(id==='data'){view.openData();return;}if(id==='diagnostics'){view.openDiagnostics();return;}view.tab.value='配置中心';view.openSettings(item.sections[0]);if(item.sections.length)void view.scrollTo(item.sections[0],false).then(()=>{document.querySelector('.replica-management-main')?.scrollTo({top:0,left:0,behavior:'instant'});});};
+  const choose=id=>{setDirectory(false);const item=categories.find(c=>c.id===id);if(id==='data'){view.openData();return;}if(id==='diagnostics'){view.openDiagnostics();return;}view.tab.value='配置中心';view.openSettings(item.sections[0]);if(item.sections.length)void view.scrollTo(item.sections[0],false).then(()=>resetWorkspaceScroll(managementNav.current?.closest('.workspace-page')));};
   return (
     <Tabs className="replica-management" value={view.tab.value} onValueChange={value=>view.tab.value=value}>
       <WorkspacePageHeader eyebrow="偏好与设置" title={readValue(view.tab)==='运行诊断'?'诊断与任务':'管理中心'} description={readValue(view.tab)==='运行诊断'?undefined:'让每一次相处，按你喜欢的方式发生。'} actions={readValue(view.tab)==='运行诊断'?undefined:view.accountActions()}/>
@@ -78,7 +79,7 @@ export function ManagementPageView({ view: view }) {
             >
               <div className="replica-management-section-header">
               <div className="replica-settings-head"><div><h2>{categories.find(c=>c.id===category)?.label}</h2><p>{category==='models'?'先连接服务，再为每一种能力选择合适的模型。':'修改正式配置；保存后读取实际回执。'}</p></div>{category==='models'&&<small className="replica-model-summary">{view.catalogReady.value?view.endpoints.value.length+' 个服务 · '+view.bindings.value.filter(binding=>!binding.role.startsWith('agent:')).length+' 个默认用途':'正在读取服务与用途'}</small>}{categories.filter(item=>item.id===category&&category!=='models').map(item=><item.icon key={item.id} size={25} className="replica-settings-section-icon"/>)}</div>
-              {category==='models'&&<Tabs value={view.currentSection.value} onValueChange={value=>void view.scrollTo(value,false).then(()=>document.querySelector('.replica-management-main')?.scrollTo({top:0,behavior:'instant'}))}><TabsList variant="line"><TabsTrigger value="服务地址">模型服务 <Badge variant="secondary">{view.endpoints.value.length}</Badge></TabsTrigger><TabsTrigger value="模型用途">用途分配 <Badge variant="secondary">{view.bindings.value.filter(binding=>!binding.role.startsWith('agent:')).length}</Badge></TabsTrigger></TabsList></Tabs>}
+              {category==='models'&&<Tabs value={view.currentSection.value} onValueChange={value=>void view.scrollTo(value,false).then(()=>resetWorkspaceScroll(managementNav.current?.closest('.workspace-page')))}><TabsList variant="line"><TabsTrigger value="服务地址">模型服务 <Badge variant="secondary">{view.endpoints.value.length}</Badge></TabsTrigger><TabsTrigger value="模型用途">用途分配 <Badge variant="secondary">{view.bindings.value.filter(binding=>!binding.role.startsWith('agent:')).length}</Badge></TabsTrigger></TabsList></Tabs>}
               </div>
               {category==='advanced'&&developer.setEnabled&&<FormSection title="显示偏好" description="只影响当前窗口的显示，切换后立即生效。">
                 <FormField label="在业务页面显示开发者详情" inline>{attrs=><Switch {...attrs} type="button" data-testid="business-developer-details" checked={developer.enabled} onCheckedChange={developer.setEnabled}/>}</FormField>

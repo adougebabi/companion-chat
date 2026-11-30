@@ -3,6 +3,7 @@ import { Tabs, TabsTrigger } from '@/components/ui/tabs';
 import CharacterAvatar from './shared/CharacterAvatar';
 import { StoryMark } from './shared/WorkspaceArtwork';
 import {workspaceReadFeedback} from '@/approved-ui/read-feedback.mjs';
+import {workspaceScrollOwner} from '@/approved-ui/page-scroll.mjs';
 import {InlineFeedback,Feedback} from '@/react-app/shared/Presentation';
 import {ReadState} from "@/react-app/shared/Presentation";
 import {Surface as CardSurface} from "@/react-app/controls";
@@ -153,6 +154,20 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
   const scrollPositions = useRef(new Map<string,number>());
   const main = useRef<HTMLDivElement>(null),
     page = route.removed||route.notFound?"页面暂不可用":route.page || state.page;
+  useEffect(()=>{
+    const root=main.current;if(!root)return;
+    let previous=workspaceScrollOwner(root);
+    const resize=()=>{
+      const target=workspaceScrollOwner(root);
+      if(target===previous)return;
+      const top=scrollPositions.current.get(workspaceReadingKey(state.session?.actorId,route))||0;
+      root.querySelector('.replica-page-heading')?.classList.remove('is-scrolled');
+      if(previous)previous.scrollTop=0;
+      target?.scrollTo({top});previous=target;
+    };
+    window.addEventListener('resize',resize);
+    return()=>window.removeEventListener('resize',resize);
+  },[route,state.session?.actorId]);
   const current = workspace.current.value;
   const directoryCharacterExists = !route.fid || state.characters.some((character: {id:string}) => character.id === route.fid);
   const directChat = page === "聊天" && !directoryCharacterExists && !route.removed && !route.notFound;
@@ -232,8 +247,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     ).then(() => {
       const restore = () => {
         const root = main.current;
-        const managed = page === '管理中心' && (!route.feature || route.path === '/data');
-        const target = managed ? root?.querySelector<HTMLElement>('.replica-management-main, .replica-data-main') : root;
+        const target = workspaceScrollOwner(root);
         if (!active || !target) return false;
         target.scrollTo({ top: scrollPositions.current.get(workspaceReadingKey(state.session?.actorId,route)) || 0 });
         return true;
@@ -341,7 +355,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         <div
           ref={main}
           tabIndex={-1}
-          onScrollCapture={event=>{const target=event.target as HTMLElement;if(target!==main.current&&!target.matches('.replica-management-main, .replica-data-main'))return;const top=target.scrollTop;scrollPositions.current.set(workspaceReadingKey(state.session?.actorId,route),top);const heading=main.current?.querySelector('.replica-page-heading');let changed=false;if(top>32&&heading&&!heading.classList.contains('is-scrolled')){
+          onScrollCapture={event=>{const target=event.target as HTMLElement;if(target!==workspaceScrollOwner(main.current))return;const top=target.scrollTop;scrollPositions.current.set(workspaceReadingKey(state.session?.actorId,route),top);const heading=main.current?.querySelector('.replica-page-heading');if(target===main.current&&target.classList.contains('replica-page--managed')){heading?.classList.remove('is-scrolled');return;}let changed=false;if(top>32&&heading&&!heading.classList.contains('is-scrolled')){
             // Shrinking a header taller than the remaining scroll range can
             // clamp scrollTop to zero, expand it again, and trap a short page.
             if(target.scrollHeight-target.clientHeight>heading.getBoundingClientRect().height+32){heading.classList.add('is-scrolled');changed=true;}

@@ -4,6 +4,7 @@
     "src/styles/**",
     "src/components/**",
     "src/lib/utils.ts",
+    "src/approved-ui/page-scroll.mjs",
     "src/react-app/controls.tsx",
     "src/react-app/components.tsx",
     "src/react-app/page.tsx",

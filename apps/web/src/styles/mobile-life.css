@@ -97,9 +97,6 @@
 }
 
 @media (width < 640px) {
-  .replica-management .mobile-settings-directory {overflow-y:auto;min-height:0;flex:1;overscroll-behavior:contain;padding-bottom:22px;}
-}
-@media (width < 640px) {
   .replica-diary .lp-diary-date[data-slot="button"] {grid-template-columns:47px minmax(0,1fr) 17px;justify-items:stretch;}
   .replica-diary .phone-diary-copy,.replica-diary .phone-diary-copy > :is(span,strong,small) {white-space:normal;overflow-wrap:anywhere;}
 }
