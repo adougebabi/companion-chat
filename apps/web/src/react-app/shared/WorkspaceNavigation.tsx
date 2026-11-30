@@ -1,5 +1,5 @@
 import type {LucideIcon} from 'lucide-react';
-import {useEffect,useRef,type ReactNode} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {BellIcon,BookOpenIcon,BrainIcon,CalendarDaysIcon,ChevronDownIcon,EarthIcon,HeartIcon,ImageIcon,LeafIcon,LibraryIcon,MessageCircleIcon,Settings2Icon,ShirtIcon,SproutIcon,TargetIcon,UsersIcon,WandSparklesIcon,XIcon} from 'lucide-react';
 import {SidebarHeader,SidebarContent,SidebarFooter,SidebarGroup,SidebarGroupLabel,SidebarGroupContent,SidebarMenu,SidebarMenuItem,SidebarMenuButton,useSidebar} from '@/components/ui/sidebar';
 import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem} from '@/components/ui/dropdown-menu';
@@ -23,7 +23,17 @@ export default function WorkspaceNavigation({page,character,characters=[],onChar
  const {setOpenMobile,state,isMobile}=useSidebar();
  const iconOnly=state==='collapsed'&&!isMobile;
  const content=useRef<HTMLDivElement>(null);
- useEffect(()=>{const scroller=content.current,active=scroller?.querySelector<HTMLElement>('[data-active="true"]');if(!scroller||!active)return;const bounds=scroller.getBoundingClientRect(),row=active.getBoundingClientRect();if(row.top<bounds.top)scroller.scrollTop+=row.top-bounds.top;else if(row.bottom>bounds.bottom)scroller.scrollTop+=row.bottom-bounds.bottom;},[page,character.name]);
+ const hintId=useId(),[overflow,setOverflow]=useState({above:false,below:false});
+ const hasOverflow=overflow.above||overflow.below;
+ useEffect(()=>{const scroller=content.current,active=scroller?.querySelector<HTMLElement>('[data-active="true"]');if(!scroller||!active)return;const bounds=scroller.getBoundingClientRect(),row=active.getBoundingClientRect();if(row.top<bounds.top)scroller.scrollTop+=row.top-bounds.top;else if(row.bottom>bounds.bottom)scroller.scrollTop+=row.bottom-bounds.bottom;},[page,character.name,iconOnly]);
+ useEffect(()=>{
+  const scroller=content.current;if(!scroller)return;
+  const update=()=>{const above=scroller.clientHeight>0&&scroller.scrollTop>1,below=scroller.clientHeight>0&&scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>1;setOverflow(old=>old.above===above&&old.below===below?old:{above,below});};
+  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(update);
+  observer?.observe(scroller);for(const group of scroller.children)observer?.observe(group);
+  scroller.addEventListener('scroll',update,{passive:true});window.addEventListener('resize',update);update();
+  return()=>{observer?.disconnect();scroller.removeEventListener('scroll',update);window.removeEventListener('resize',update);};
+ },[iconOnly]);
  const navigate=(target:string)=>{onNavigate(target);setOpenMobile(false);};
  return <TooltipProvider delayDuration={200}>
   <SidebarHeader className="replica-nav-header shrink-0">
@@ -35,10 +45,11 @@ export default function WorkspaceNavigation({page,character,characters=[],onChar
     </Button></DropdownMenuTrigger>
     <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-0">{characters.map(c=><DropdownMenuItem key={c.id} onSelect={()=>c.id&&onCharacterChange?.(c.id)}><CharacterAvatar className="small" name={c.name} initial={c.initial} color={c.color} src={c._directory?.avatar}/><span className="min-w-0 whitespace-normal break-words">{c.name}{c.job&&' · '+c.job}</span>{c.id===character.id&&<span className="sr-only">当前角色</span>}</DropdownMenuItem>)}</DropdownMenuContent>
    </DropdownMenu>{isMobile&&<Button variant="ghost" size="icon" aria-label="关闭导航" onClick={()=>setOpenMobile(false)}><XIcon/></Button>}</div>}
+   {hasOverflow&&<p id={hintId} data-testid="nav-overflow-hint" className={iconOnly?'sr-only':'px-3 pb-2 text-center text-xs text-muted-foreground'}>{overflow.above&&overflow.below?'上下还有页面，可继续滚动':overflow.above?'上方还有页面，可向上滚动':'下方还有页面，可向下滚动'}</p>}
   </SidebarHeader>
-  <SidebarContent ref={content} role="navigation" aria-label="工作区页面" className="replica-nav-content min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+  <SidebarContent ref={content} scrollbars="visible" role="navigation" aria-label="工作区页面" aria-describedby={hasOverflow?hintId:undefined} tabIndex={0} className="replica-nav-content min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
    {workspaceNavigationGroups.map(group=><SidebarGroup key={group.label} className="replica-nav-section"><SidebarGroupLabel className={iconOnly?'hidden':'replica-nav-label'}>{group.label}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{group.items.map(([value,label,Icon])=><SidebarMenuItem key={value}><SidebarMenuButton type="button" className="replica-nav-item" tooltip={label} aria-label={label} isActive={page===value||(page==='初始化角色'&&value==='角色库')} aria-current={page===value?'page':undefined} data-testid={'nav-'+value} disabled={characterScopedPages.includes(value)&&!character.id} onClick={()=>navigate(value)}><Icon aria-hidden="true"/><span>{label}</span>{value==='通知与待处理'&&unread>0&&<span className="replica-nav-count">{unread}</span>}</SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>)}
   </SidebarContent>
-  <SidebarFooter className="replica-nav-footer shrink-0 border-t bg-sidebar">{iconOnly?(accountMenu||<span className="replica-owner-avatar">我</span>):<><span className="replica-owner-avatar">我</span><div>我的空间<small>MY WORKSPACE</small></div>{accountMenu}</>}</SidebarFooter>
+  <SidebarFooter className="replica-nav-footer shrink-0 border-t bg-sidebar">{iconOnly?(accountMenu||<span className="replica-owner-avatar">我</span>):<><span className="replica-owner-avatar">我</span><div>我的空间<small>个人工作区</small></div>{accountMenu}</>}</SidebarFooter>
  </TooltipProvider>;
 }

@@ -54,6 +54,31 @@ test('mobile pages: production routes render using only mock data', {tag:'@mobil
   expect(defects).toEqual([]);
 });
 
+test('workspace navigation: overflow is discoverable and every destination remains reachable', {tag:'@mobile'}, async({page})=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  await page.goto(origin+'/#/c/'+fid+'/chat');
+  const nav=page.getByRole('navigation',{name:'工作区页面',exact:true});
+  if(page.viewportSize()!.width<640){
+    await expect(nav).toBeHidden();await expect(page.getByRole('navigation',{name:'手机主导航'}).getByRole('button')).toHaveCount(5);
+    await page.screenshot({path:test.info().outputPath('navigation-phone.png')});return;
+  }
+  await expect(nav).toBeVisible();await expect(nav.getByRole('button')).toHaveCount(16);
+  expect(await nav.evaluate(el=>el.classList.contains('no-scrollbar'))).toBe(false);
+  expect(await nav.evaluate(el=>getComputedStyle(el).scrollbarWidth)).toBe('thin');
+  const footer=page.locator('.replica-nav-footer');
+  const assertFooter=async()=>{const [contentBox,footerBox]=await Promise.all([nav.boundingBox(),footer.boundingBox()]);expect(contentBox!.y+contentBox!.height).toBeLessThanOrEqual(footerBox!.y+1);};
+  await assertFooter();
+  if(page.viewportSize()!.width>=1024){
+    await expect(page.getByTestId('nav-overflow-hint')).toBeVisible();await expect(page.getByTestId('nav-overflow-hint')).toContainText('下方');
+    await nav.hover();await page.mouse.wheel(0,1200);await expect(nav.getByRole('button',{name:'管理中心',exact:true})).toBeInViewport();
+    await expect(page.getByTestId('nav-overflow-hint')).toContainText('上方');await assertFooter();
+    await nav.getByRole('button',{name:'通知与待处理',exact:true}).click();await expect(page).toHaveURL(/#\/inbox/);
+    await nav.focus();await page.keyboard.press('Home');await expect(nav.getByRole('button',{name:'聊天',exact:true})).toBeInViewport();await expect(page.getByTestId('nav-overflow-hint')).toContainText('下方');
+    await page.screenshot({path:test.info().outputPath('navigation-1280x800.png')});
+    await page.setViewportSize({width:1280,height:1400});await expect(page.getByTestId('nav-overflow-hint')).toHaveCount(0);
+  }
+});
+
 test('phone reading and filters preserve navigation context', {tag:'@mobile'}, async({page})=>{
   test.skip(page.viewportSize()!.width>=640,'Phone presentation only');
   await page.goto(origin+'/#/c/'+fid+'/life/diary');
