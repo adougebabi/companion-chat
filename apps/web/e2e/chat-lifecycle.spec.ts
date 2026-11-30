@@ -108,6 +108,37 @@ test('built chat: portrait attachment preserves its full aspect ratio and opens 
   await expect(page.getByRole('dialog',{name:'对话附件',exact:true}).locator('img')).toHaveAttribute('src',/portrait-regression/);
 });
 
+test('built chat: readable phone previews preserve wide square and portrait images',{tag:['@chat-turn','@mobile']},async({page},info)=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  const shapes=[{name:'wide',width:1600,height:600},{name:'square',width:600,height:600},{name:'portrait',width:300,height:600}];
+  let shape=shapes[0];
+  const rewrite=async(route:any)=>{
+    const response=await route.fetch(),data=await response.json();
+    data.messages=[{...data.messages[0],id:'preview-message-'+shape.name,text:'图片已生成。',kind:'media_reference',attachmentRefs:['preview-regression-'+shape.name]}];
+    await route.fulfill({response,json:data});
+  };
+  await page.route('**/api/fluctlights/*/conversation',rewrite);await page.route('**/api/conversations/*/messages?*',rewrite);
+  await page.route('**/api/media/preview-regression-*',route=>{
+    const path=new URL(route.request().url()).pathname,source=shapes.find(item=>path.endsWith('-'+item.name))!;
+    return route.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="${source.width}" height="${source.height}"><rect width="100%" height="100%" fill="#edf2ec"/><rect x="8" y="8" width="${source.width-16}" height="${source.height-16}" fill="none" stroke="#295442" stroke-width="4"/></svg>`});
+  });
+  for(const current of shapes){
+    shape=current;await page.goto(origin+'/?preview-shape='+shape.name+'#/c/'+fid+'/chat');
+    const image=page.locator('.companion-message-image-preview img'),trigger=page.getByRole('button',{name:'查看对话附件',exact:true});
+    await expect(image).toHaveAttribute('src',new RegExp('preview-regression-'+shape.name));
+    await expect.poll(()=>image.evaluate((el:HTMLImageElement)=>el.naturalWidth)).toBe(shape.width);
+    const box=(await image.boundingBox())!,bubble=(await page.locator('.companion-bubble').first().boundingBox())!;
+    expect(box.width/box.height).toBeCloseTo(shape.width/shape.height,2);expect(await image.evaluate(el=>getComputedStyle(el).objectFit)).toBe('contain');
+    expect(box.x).toBeGreaterThanOrEqual(bubble.x);expect(box.x+box.width).toBeLessThanOrEqual(bubble.x+bubble.width+1);
+    expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    if(shape.name==='wide'&&page.viewportSize()!.width<640){expect(box.width).toBeGreaterThan(225);expect(box.height).toBeGreaterThanOrEqual(100);}
+    await page.screenshot({path:info.outputPath('chat-preview-'+shape.name+'.png')});
+    await trigger.click();const original=page.getByRole('dialog',{name:'对话附件',exact:true});
+    await expect(original.locator('img')).toHaveAttribute('src',new RegExp('preview-regression-'+shape.name));
+    await original.getByRole('button',{name:'关闭',exact:true}).click();await expect(trigger).toBeFocused();
+  }
+});
+
 test('built archived chat: its name remains visible outside the active directory',{tag:['@chat-turn','@mobile']},async({page},info)=>{
   if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
   await page.route(/\/api\/fluctlights(?:\?.*)?$/,async route=>{

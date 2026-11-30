@@ -241,3 +241,12 @@
   [data-responsive-tabs-toolbar] [data-responsive-tabs] [data-slot="tabs-trigger"],
   [data-responsive-tabs-toolbar] [data-responsive-tabs-actions] [data-slot="button"] {min-height:var(--touch-target);font-size:14px;}
 }
+
+/* Shared chat media sizing; business styles keep only its presentation. */
+[data-chat-attachment] {width:225px;max-width:100%;flex:0 1 225px;}
+[data-chat-attachment] [data-slot="attachment-media"] > img {width:auto;max-width:100%;height:auto;max-height:min(420px,55dvh);aspect-ratio:auto;object-fit:contain;}
+@media (width < 640px) {
+  /* Give fit-content bubbles a definite preferred width. The maximum keeps
+     the preview inside the bubble's available content width. */
+  [data-chat-attachment] {width:100vw;flex-basis:auto;}
+}

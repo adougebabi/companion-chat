@@ -3,6 +3,10 @@
 import { useState, type ReactNode } from 'react';
 import { MessageCircleIcon, InfoIcon, LeafIcon, SproutIcon, UsersIcon, LayoutGridIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {AttachmentGroup} from '@/components/ui/attachment';
+import {Bubble,BubbleContent} from '@/components/ui/bubble';
+import {Message,MessageContent,MessageHeader} from '@/components/ui/message';
+import CharacterAvatar from '@/react-app/shared/CharacterAvatar';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -304,8 +308,19 @@ function WorkspaceDialogDemo({state}: {state: string}) {
     <div className="ui-stack"><p>{state==='long'?LONG.repeat(10):'这里是同一业务记录的详情。'}</p><Input aria-label="补充说明" disabled={busy}/></div>
   </WorkspaceDialog></>;
 }
+function ChatAttachmentDemo({state}:{state:string}){
+  return <div className="replica-chat"><Message className="companion-message">
+    <CharacterAvatar className="replica-message-avatar" name="林岚" initial="岚" color="var(--secondary)"/>
+    <MessageContent className="companion-message-body"><MessageHeader className="companion-message-meta">林岚</MessageHeader>
+      <Bubble className="replica-message-bubble" variant="outline"><BubbleContent className="companion-bubble">
+        {state==='long'?LONG:'给你看看这里。'}
+        <AttachmentGroup className="companion-message-attachments"><ChatAttachment src={`http://127.0.0.1:5196/fixture/attachment/${state}`} alt={state==='long'?LONG:'聊天图片预览样本'} onOpen={()=>record('attachment-open')}/></AttachmentGroup>
+      </BubbleContent></Bubble>
+    </MessageContent>
+  </Message></div>;
+}
 const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
-  'chat-attachment': s => <div className="replica-chat"><ChatAttachment src={`http://127.0.0.1:5196/fixture/attachment/${s}`} alt={s==='long'?LONG:'聊天图片预览样本'} onOpen={()=>record('attachment-open')}/></div>,
+  'chat-attachment': s => <ChatAttachmentDemo state={s}/>,
   'diagnostic-loops': s => <DiagnosticLoopsDemo state={s}/>,
   'turn-details': s => <TurnDetailsDemo state={s} />,
   'workspace-dialog': s => <WorkspaceDialogDemo state={s}/>,

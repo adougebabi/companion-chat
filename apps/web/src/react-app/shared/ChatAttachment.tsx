@@ -6,7 +6,7 @@ import {Spinner} from '@/components/ui/spinner';
 export default function ChatAttachment({src,alt,onOpen}:{src:string;alt:string;onOpen:(source:HTMLButtonElement)=>void}) {
   const [state,setState]=useState<'loading'|'done'|'error'>('loading');
   const [attempt,setAttempt]=useState(0);
-  return <Attachment orientation="vertical" className="companion-message-image" state={state==='loading'?'processing':state}>
+  return <Attachment orientation="vertical" data-chat-attachment="" className="companion-message-image" state={state==='loading'?'processing':state}>
     <AttachmentMedia variant="image" fit="contain" className="companion-message-image-preview">
       <img key={src+attempt} src={src} alt={alt} onLoad={()=>setState('done')} onError={()=>setState('error')}/>
       {state==='loading'&&<span className="companion-image-status" role="status"><Spinner/>正在读取图片…</span>}

@@ -182,7 +182,7 @@ const server=http.createServer(async(req,res)=>{
   if(path==='/fixture/status')return json(res,{requests,settings,background,goals});
   if(path.startsWith('/fixture/attachment/')){
     if(path.endsWith('/error'))return json(res,{code:'fixture_image_unavailable'},404);
-    const [width,height]=path.endsWith('/portrait')?[300,600]:[600,300];
+    const [width,height]=path.endsWith('/portrait')?[300,600]:path.endsWith('/wide')?[1600,600]:path.endsWith('/square')?[600,600]:[600,300];
     res.writeHead(200,{'content-type':'image/svg+xml','cache-control':'no-store'});
     res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#edf2ec"/><rect x="8" y="8" width="${width-16}" height="${height-16}" fill="none" stroke="#295442" stroke-width="4"/></svg>`);return;
   }

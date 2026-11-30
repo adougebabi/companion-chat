@@ -1,7 +1,7 @@
 // Single source for the gallery's components and their applicable states.
 // Shared by the UI Lab page and e2e/gallery.spec.ts (plain data, no imports).
 export const GALLERY_CATALOG = {
-  'chat-attachment': { title: '聊天图片预览', overlay: false, states: ['normal','portrait','long','error'] },
+  'chat-attachment': { title: '聊天图片预览', overlay: false, states: ['normal','wide','square','portrait','long','error'] },
   'mobile-navigation': { title: '手机主导航', overlay: false, states: ['normal', 'long', 'disabled'] },
   'bottom-sheet': { title: '手机底部操作', overlay: true, states: ['normal', 'long', 'empty', 'loading', 'error'] },
   'workspace-dialog': { title: '业务详情与编辑浮层', overlay: true, states: ['page', 'sheet', 'dialog', 'long', 'busy', 'header-action'] },
