@@ -47,6 +47,32 @@ test.describe('dismiss failed response then continue',()=>{
  });
 });
 
+test.describe('history range failure isolation',()=>{
+ test.use({journeyScenario:{CHAT:'journey-paging'}});
+ journey('chat-history-media',async({page,app})=>{
+  let failSession=true,failSearch=true;const sessionReads:(string|null)[]=[];
+  await page.route(/\/api\/conversations\/conversation-history\/messages(?:\?|$)/,async route=>{
+   sessionReads.push(new URL(route.request().url()).searchParams.get('beforeSequence'));
+   if(failSession){failSession=false;await route.fulfill({status:503,json:{code:'history_temporarily_unavailable',message:'历史暂时无法读取'}});return;}
+   await route.continue();
+  });
+  await page.route(/\/api\/fluctlights\/[^/]+\/messages\/search(?:\?|$)/,async route=>{
+   if(new URL(route.request().url()).searchParams.get('q')==='新搜索'&&failSearch){failSearch=false;await route.fulfill({status:503,json:{code:'history_temporarily_unavailable',message:'搜索暂时无法读取'}});return;}
+   await route.continue();
+  });
+  await app.open('/c/'+fid+'/chat');await press(page,page.getByRole('button',{name:'会话历史',exact:true}));
+  const history=page.getByRole('dialog',{name:'那些聊过的日常',exact:true});
+  await expect(history).toContainText('分批读取的日常 63');
+  await press(page,history.getByRole('button',{name:'加载更多消息',exact:true}));await press(page,history.getByRole('button',{name:'重新读取历史',exact:true}));
+  await expect(history.getByText('分批读取的日常 3',{exact:true})).toBeVisible();await expect(history.getByRole('button',{name:'加载更多消息',exact:true})).toHaveCount(0);
+  await press(page,history.getByRole('button',{name:/过去的阅读时光/}));await expect(history.getByRole('alert')).toBeVisible();
+  await expect(history).not.toContainText('分批读取的日常');await expect(history.getByRole('button',{name:'加载更多消息',exact:true})).toHaveCount(0);
+  await press(page,history.getByRole('button',{name:'重新读取历史',exact:true}));await expect(history).toContainText('那段阅读时光值得记住。');expect(sessionReads).toEqual([null,null]);
+  const search=history.getByLabel('搜索全部会话',{exact:true});await search.fill('河岸书店');await press(page,history.getByRole('button',{name:'搜索',exact:true}));await expect(history).toContainText('历史检索：河岸书店');
+  await search.fill('新搜索');await press(page,history.getByRole('button',{name:'搜索',exact:true}));await expect(history.getByRole('alert')).toBeVisible();await expect(history).not.toContainText('历史检索：河岸书店');
+  await press(page,history.getByRole('button',{name:'重新读取历史',exact:true}));await expect(history).toContainText('当前范围没有匹配消息。');
+ });
+});
 test.describe('history paging selection media and role drafts',()=>{
  test.use({journeyScenario:{CHAT:'journey-paging'}});
  journey('chat-history-media',async({page,app})=>{

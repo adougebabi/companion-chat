@@ -18,6 +18,9 @@ export default function ConversationHistory({onClose,busy=false,returnFocus,init
  const live=()=>alive.current&&w.currentScope()===scope;
  async function readMessages(id:string,search='',append=false,readCursor=append?cursor:'',messageId=''){
   const token=++epoch.current;setLoading(true);setFailure('');
+  // A new reading range owns its rows and cursor, even when its first read fails.
+  // Only a failed next-page read may retain the already loaded page for retry.
+  if(!append){setRows([]);setCursor('');}retryRead.current=null;
   try{
    const anchor=messageId?await w.client.conversationMessage(id,messageId):null;
    if(!live()||token!==epoch.current)return;

@@ -29,6 +29,33 @@ test('history retries the exact failed search cursor while retaining previous ro
   await v.input(input,'尚未提交的新搜索');await v.click(button(dialog,'重新读取历史'));assert.deepEqual(calls[2],calls[1]);assert.equal(calls[2].cursor,'cursor-original');assert.equal(calls[2].q,'原搜索');assert.equal(input.value,'尚未提交的新搜索');assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/更早的匹配/);
  }finally{await v.dispose();}
 });
+test('a failed session change discards the previous session rows and cursor before retrying the new first page',async()=>{
+ const w=workspace(),calls=[];let fail=true;
+ w.client.messages=async(id,before)=>{calls.push([id,before]);if(id==='B'&&fail){fail=false;throw Error('会话暂时无法读取');}return {messages:[row(id+(before?'older':''),'正文 '+id+(before?' 更早':''))],nextBeforeSequence:before?null:id==='A'?101:51};};
+ const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
+ try{
+  const d=document.querySelector('[role=dialog]');assert.match(d.textContent,/正文 A/);assert.ok(button(d,'加载更多消息'));
+  await v.click([...d.querySelectorAll('.companion-history-list button')].find(node=>node.textContent.startsWith('会话 B')));
+  assert.doesNotMatch(d.textContent,/正文 A/);assert.equal(button(d,'加载更多消息'),undefined);assert.match(d.textContent,/会话暂时无法读取/);
+  await v.click(button(d,'重新读取历史'));assert.match(d.textContent,/正文 B/);await v.click(button(d,'加载更多消息'));
+  assert.deepEqual(calls,[['A',undefined],['B',undefined],['B',undefined],['B',51]]);assert.doesNotMatch(d.textContent,/正文 A/);assert.match(d.textContent,/正文 B 更早/);assert.equal(button(d,'加载更多消息'),undefined);
+ }finally{await v.dispose();}
+});
+test('a failed new search never presents an old search page or cursor as its results',async()=>{
+ const w=workspace(),calls=[];let fail=true;
+ w.client.searchConversationMessages=async(id,q,options)=>{calls.push({q,...options});if(q==='新搜索'&&fail){fail=false;throw Error('搜索暂时无法读取');}return {items:[row(q,`${q}的匹配`)],nextCursor:q==='旧搜索'?'old-search-cursor':''};};
+ const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
+ try{
+  const d=document.querySelector('[role=dialog]'),input=d.querySelector('input');await v.input(input,'旧搜索');await v.click(button(d,'搜索'));assert.match(d.textContent,/旧搜索的匹配/);
+  await v.input(input,'新搜索');await v.click(button(d,'搜索'));assert.doesNotMatch(d.textContent,/旧搜索的匹配/);assert.equal(button(d,'加载更多消息'),undefined);
+  await v.input(input,'尚未提交的搜索');await v.click(button(d,'重新读取历史'));assert.deepEqual(calls,[{q:'旧搜索',limit:50},{q:'新搜索',limit:50},{q:'新搜索',limit:50}]);assert.equal(input.value,'尚未提交的搜索');assert.match(d.textContent,/新搜索的匹配/);assert.doesNotMatch(d.textContent,/正文 A|旧搜索的匹配/);
+ }finally{await v.dispose();}
+});
+test('history reading paginates all messages to the oldest boundary without duplicate rows',async()=>{
+ const w=workspace(),calls=[];w.client.messages=async(id,before)=>{calls.push(before);const last=before?before-1:120,first=Math.max(1,last-49);return {messages:Array.from({length:last-first+1},(_,i)=>row(String(first+i),'完整历史 '+(first+i))),nextBeforeSequence:first>1?first:null};};
+ const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
+ try{const d=document.querySelector('[role=dialog]');await v.click(button(d,'加载更多消息'));await v.click(button(d,'加载更多消息'));assert.deepEqual(calls,[undefined,71,21]);assert.equal(d.querySelectorAll('.companion-history-reading p').length,120);assert.equal(new Set([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent)).size,120);assert.match(d.textContent,/完整历史 1\b/);assert.equal(button(d,'加载更多消息'),undefined);}finally{await v.dispose();}
+});
 test('history directory failure recovers the directory and only explicit resume switches a real session',async()=>{
  const w=workspace();let reads=0,switches=[],closed=0;w.client.conversationDirectory=async()=>{if(++reads===1)throw Error('目录读取失败');return {items:[session('A')],currentConversationId:'A',nextCursor:''};};w.client.selectDirectConversation=async(fid,id)=>switches.push([fid,id]);
  const v=await mountReact(vite,History,{workspace:w,props:{onClose:()=>closed++}});
