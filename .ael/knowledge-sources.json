@@ -214,7 +214,7 @@
     },
     {
       "path": "docs/frontend-ui-quality.md",
-      "hash": "0d903551e59a2cc19bf545cc26426f91e5ba6e2bed3f1c31e85ca9ccf90f52ef",
+      "hash": "01b6ff4927d0558cd30e3dc9d6e5b5d2ee49e2e01459addea2e27401aa8c0014",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -228,7 +228,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/frontend-ui-quality.md",
-        "hash": "0d903551e59a2cc19bf545cc26426f91e5ba6e2bed3f1c31e85ca9ccf90f52ef",
+        "hash": "01b6ff4927d0558cd30e3dc9d6e5b5d2ee49e2e01459addea2e27401aa8c0014",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
