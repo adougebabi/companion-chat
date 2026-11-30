@@ -22,7 +22,7 @@ test('task summaries map planning errors and internal titles without claiming a 
  assert.doesNotMatch(taskFailureReason({...task,source:{last_error:'provider role generic_llm preflight failed: sql: no rows in result set'}}),/没有找到对应资料/);
  assert.doesNotMatch(taskFailureReason({...task,source:{last_error:'unexpected driver failure'}}),/[a-z]/i);
  assert.doesNotMatch(taskEventReason(task.steps[0]),forbidden);
- assert.match(diagnosticInstant(task.created_at),/2026-11-16 08:00:00\.000（北京时间）/);
+ assert.match(diagnosticInstant(task.created_at),/2026-11-16 08:00:00（北京时间）/);
 });
 test('task dialog keeps original fields out of the DOM through all detail disclosures',async()=>{
  const {default:Dialog}=await vite.ssrLoadModule('/src/react-app/shared/TaskRecordDialog.tsx');
@@ -34,7 +34,7 @@ test('task dialog keeps original fields out of the DOM through all detail disclo
   assert.match(host.textContent,/独立目标规划/);assert.match(host.textContent,/规划任务没有找到对应资料，已停止/);assert.doesNotMatch(businessText(host),forbidden);
   await tab(v,'模型调用');assert.doesNotMatch(businessText(host),forbidden);await tab(v,'执行阶段');assert.doesNotMatch(businessText(host),forbidden);
   await v.click(button('生命周期原始记录'));assert.equal(host.querySelector('pre, code'),null);assert.doesNotMatch(host.textContent,forbidden);assert.ok(button('下载原始记录'));
-  await tab(v,'任务信息');assert.match(host.textContent,/2026-11-16 08:00:00\.000（北京时间）/);assert.match(host.textContent,/2026-11-17 08:00:00\.000（北京时间）/);
+  await tab(v,'任务信息');assert.match(host.textContent,/2026-11-16 08:00:00（北京时间）/);assert.match(host.textContent,/2026-11-17 08:00:00（北京时间）/);
   await v.click(button('查看完整任务记录'));
   for(const title of ['完整任务信息与关联来源','业务阶段依据与来源','管理命令与技术详情'])await v.click(button(title));
   assert.doesNotMatch(businessText(host),forbidden);

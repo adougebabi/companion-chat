@@ -9,7 +9,7 @@ const env=installDOM();
 const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),envFile:false,appType:'custom',logLevel:'silent',server:{middlewareMode:true}});
 test.after(async()=>{await vite.close();env.restore();});
 const button=(host,title)=>[...host.querySelectorAll('button')].find(node=>node.textContent.trim()===title);
-const task={task_id:'goal_planner_private',kind:'goal.plan',title:'goal.plan',fluctlight_id:'private-character',status:'failed',workflow_id:'workflow-private',correlation_id:'correlation-private',created_at:'2026-11-16T00:00:00Z',source:{last_error:'sql: no rows in result set'},steps:[{id:'diagnostic-private',event_type:'lifecycle.workflow.failed',reason_code:'workflow_describe_failed',status:'failed'}]};
+const task={task_id:'goal_planner_private',kind:'goal.plan',title:'goal.plan',fluctlight_id:'private-character',status:'failed',workflow_id:'workflow-private',correlation_id:'correlation-private',created_at:'2026-11-16T00:00:00.433Z',source:{last_error:'sql: no rows in result set'},steps:[{id:'diagnostic-private',event_type:'lifecycle.workflow.failed',reason_code:'workflow_describe_failed',status:'failed'}]};
 const command={id:'command-private',action:'private-action',status:'failed',reason:'sql: no rows in result set'};
 const workflow={intent:{intent_type:'goal.plan',status:'failed'},runtime_state:'available',runtime:{run_id:'run-private',status:'failed'},allowed_actions:[],commands:[command]};
 const event={id:'event-private',type:'lifecycle.workflow.failed',at:task.created_at,details:{error:'sql: no rows in result set',correlation_id:task.correlation_id}};
@@ -43,7 +43,7 @@ for(const presentation of ['sheet','dialog'])test(`${presentation}: every task d
   assert.match(host.textContent,/FT-白板.*独立目标规划/);assert.match(host.textContent,/规划任务没有找到对应资料，已停止/);clean(host);
   await tab(v,host,'执行阶段');await v.click(button(host,'生命周期原始记录'));clean(host);await v.click(button(host,'下载原始记录'));
   assert.deepEqual(JSON.parse(await blobs.at(-1).text()),task.steps);
-  await tab(v,host,'任务信息');assert.match(host.textContent,/2026-11-16 08:00:00\.000（北京时间）/);
+  await tab(v,host,'任务信息');assert.match(host.textContent,/2026-11-16 08:00:00（北京时间）/);
   await v.click(button(host,'查看完整任务记录'));await v.click(button(host,'完整任务信息与关联来源'));clean(host);
   await v.click(button(host,'下载原始记录'));assert.deepEqual(JSON.parse(await blobs.at(-1).text()),task);
   await v.click(button(host,'业务阶段依据与来源'));clean(host);

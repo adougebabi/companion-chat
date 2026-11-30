@@ -62,13 +62,12 @@ export function taskDisplayTitle(task,characters=[]){
  return [character,domainName(task.kind||task.type||task.title,'后台任务')].filter(Boolean).join(' · ');
 }
 export function diagnosticInstant(value){
- if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))return '未记录时间';
- const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3,hourCycle:'h23'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));
- return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}（北京时间）`;
+ const parts=diagnosticParts(value);if(!parts)return '未记录时间';
+ return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}（北京时间）`;
 }
 function diagnosticParts(value){
  if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))return null;
- return Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3,hourCycle:'h23'}).formatToParts(new Date(value)).map(part=>[part.type,part.value]));
+ return Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value)).map(part=>[part.type,part.value]));
 }
 export function diagnosticDateLabel(value,now=Date.now()){
  const parts=diagnosticParts(value);if(!parts)return '未记录时间';
@@ -77,7 +76,7 @@ export function diagnosticDateLabel(value,now=Date.now()){
  const date=sameDay?'今天':parts.year===today.year?`${parts.month}-${parts.day}`:`${parts.year}-${parts.month}-${parts.day}`;
  return `${date} ${parts.hour}:${parts.minute}`;
 }
-export function diagnosticTimeLabel(value){const parts=diagnosticParts(value);return parts?`${parts.hour}:${parts.minute}:${parts.second}${parts.fractionalSecond==='000'?'':'.'+parts.fractionalSecond}`:'未记录时间';}
+export function diagnosticTimeLabel(value){const parts=diagnosticParts(value);return parts?`${parts.hour}:${parts.minute}:${parts.second}`:'未记录时间';}
 // Keep the original timestamp as evidence and explain its hourly slot without
 // changing the backend clock or substituting a different lifecycle timestamp.
 export function worldEventClockLabel(startedAt,slotAt,includeDate=false){

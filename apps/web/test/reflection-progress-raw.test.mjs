@@ -167,7 +167,7 @@ test('原反思运行记录展开后保留执行摘要和完整诊断下载',asy
     await tab('任务信息');
     await view.click(button('查看完整任务记录'));
     await view.click(button('原始反思任务记录（诊断）'));
-    assert.match(host.textContent,/2026-11-20 11:32:00\.000（北京时间）/);
+    assert.match(host.textContent,/2026-11-20 11:32:00（北京时间）/);
     checkSummary();
     await checkRawDownload(task);
     await view.click(button('原始反思任务记录（诊断）'));

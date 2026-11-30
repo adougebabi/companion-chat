@@ -7,7 +7,7 @@ export const SCENARIO_MARKER='fluctlight.api-scenarios.v1';
 export const scenarioOwner='scenario-owner';
 export const scenarioCharacter={id:'fl-scn-linxia',identity:{name:'林夏'},status:'active',unread_count:0,last_conversation_at:'2026-11-24T09:12:00Z'};
 
-const at=(minute:number)=>new Date(Date.UTC(2026,10,24,8,minute,0)).toISOString();
+const at=(minute:number,milliseconds=0)=>new Date(Date.UTC(2026,10,24,8,minute,0,milliseconds)).toISOString();
 const recent=(minutesAgo:number)=>new Date(Date.now()-minutesAgo*60_000).toISOString();
 const longText=(label:string,lines:number)=>Array.from({length:lines},(_,i)=>`${label} 第 ${i+1} 段：林夏回顾了本周与你的对话、她在咖啡馆的排班和下周想去海边写生的计划，并逐条核对已有约定，保留原始措辞与上下文引用（reference-${i+1}）。`).join('\n');
 
@@ -44,7 +44,7 @@ export function createDataset():ScenarioDataset{
   // Relative to page load so it never trips the 15-minute staleness warning.
   running:task('running',{status:'running',runs:1,created_at:recent(3),started_at:recent(2),steps:[{...step('s1','intent.accepted','queued',0),at:recent(3)},{...step('s2','workflow.started','running',2),at:recent(2)}]}),
   succeeded:task('succeeded',{status:'completed',runs:1,started_at:at(2),completed_at:at(5),steps:[step('s1','intent.accepted','queued',0),step('s2','workflow.started','running',2),step('s3','workflow.completed','completed',5)]}),
-  failed:task('failed',{status:'failed',runs:3,started_at:at(2),completed_at:at(9),source:{last_error:'provider HTTP 503: upstream overloaded',error_code:'provider_unavailable'},steps:[step('s1','intent.accepted','queued',0),step('s2','workflow.started','running',2),step('s3','workflow.retry','retry',5,'provider_unavailable'),step('s4','workflow.failed','failed',9,'provider_unavailable')]}),
+  failed:task('failed',{status:'failed',runs:3,created_at:at(0,433),started_at:at(2),completed_at:at(9),source:{last_error:'provider HTTP 503: upstream overloaded',error_code:'provider_unavailable'},steps:[{...step('s1','intent.accepted','queued',0),at:at(0,433)},step('s2','workflow.started','running',2),step('s3','workflow.retry','retry',5,'provider_unavailable'),step('s4','workflow.failed','failed',9,'provider_unavailable')]}),
   'no-calls':task('no-calls',{status:'failed',runs:1,started_at:at(1),completed_at:at(1),source:{last_error:'目标资料缺失，规划未开始。',error_code:'goal_missing'},steps:[step('s1','intent.accepted','queued',0),step('s2','workflow.failed','failed',1,'goal_missing')]}),
   media:task('media',{kind:'media.generation',status:'running',correlation_id:'media:media-1',source:{media_intent_id:'media-1',correlation_id:'media:media-1'},runs:1,created_at:recent(4),started_at:recent(3),steps:[{...step('s1','intent.accepted','queued',0),at:recent(4)},{...step('s2','workflow.started','running',0),at:recent(3)}]}),
   control:task('control',{kind:'platform.control',status:'failed',runs:1,started_at:at(2),completed_at:at(3),source:{last_error:'provider HTTP 503: upstream overloaded',error_code:'provider_unavailable'},steps:[step('s1','intent.accepted','pending',0),step('s2','workflow.started','running',2),step('s3','workflow.failed','failed',3,'provider_unavailable')]}),
