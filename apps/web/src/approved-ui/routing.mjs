@@ -1,5 +1,6 @@
 import {featureRoute} from './feature-routes.mjs';
 import {legacySettingsSection} from './settings-sections.mjs';
+import {inboxViewPath} from './inbox-location.mjs';
 export const lifePages = [
   "此刻",
   "日程",
@@ -50,6 +51,10 @@ export function approvedRoute(hash) {
   if(autonomy){path='/settings';query.set('fid',decodeURIComponent(autonomy[1]));query.set('section','角色自主与主动联系');}
   if(path.startsWith('/studio/media/'))path='/media/'+path.slice('/studio/media/'.length);
   let redirectHash;
+  if(path==='/diag/pending'){
+    path='/inbox';query.set('mode','pending');query.set('charId',query.get('charId')||'');
+    redirectHash='#'+inboxViewPath({mode:'pending',fid:query.get('charId')},query);
+  }
   if(path.startsWith('/settings/')){
     query.set('section',legacySettingsSection(path));
     path='/settings';

@@ -18,7 +18,7 @@ test('studio notification and pending task labels localize the same actual kind'
  const {default:Inbox}=await load('react-app/pages/InboxPage.jsx');
  const w={state:{session:{actorId:'r34-notice'},selectedId:'A',characters:[{id:'A',name:'青岚'}],notificationCount:{count:0}},subscribe:()=>()=>{},getSnapshot:()=>w.state,current:{value:{id:'A',name:'青岚'}},isCurrent:()=>true,services:{operationsClient:{notifications:async()=>({items:[],as_of:'now',next_cursor:''}),pending:async()=>({groups:[{kind:'failed_task',status:'ok',count:1,items:[{id:'studio',title:'studio.generate',status:'failed',fluctlight_id:'A',href:'/diag/task/studio'}],next_cursor:''}]})}},client:{},navigatePath(){}};
  const view=await mountReact(vite,Inbox,{workspace:w});
- try{assert.match(view.host.querySelector('.replica-pending-card').textContent,/创作内容生成/);assert.doesNotMatch(view.host.textContent,/studio\.generate/);}finally{await view.dispose();}
+ try{assert.match(view.host.querySelector('[data-ui-record-item]').textContent,/创作内容生成/);assert.doesNotMatch(view.host.textContent,/studio\.generate/);}finally{await view.dispose();}
 });
 
 test('chat turn details open a right Sheet; ids and raw JSON stay collapsed; inspection never retries',async()=>{

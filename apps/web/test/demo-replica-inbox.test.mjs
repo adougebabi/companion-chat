@@ -71,6 +71,8 @@ test('each inbox reader retries its own failed source while preserving notificat
   const group=ui.host.querySelector('.replica-pending-group');
   assert.match(group.textContent,/来源读取失败/);
   await ui.click(button(group,'重新读取通知来源'));assert.match(group.textContent,/实际提议/);
+  assert.equal([...ui.host.querySelectorAll('[role=tab]')].find(node=>node.textContent.startsWith('待处理')).querySelector('[data-slot=badge]').textContent,'1','a recovered source updates its known decision count');
+  assert.equal([...ui.host.querySelectorAll('p')].some(node=>node.textContent==='需要你决定的事项暂未完整读到'),false);
   assert.deepEqual(calls.filter(c=>c[0]==='notices').map(c=>c[1]),['']);
   await ui.click(button(ui.host,'读取更多通知'));
   const panel=ui.host.querySelector('.replica-notice-panel');

@@ -16,8 +16,9 @@ test.describe('inbox: notifications and pending (scenario preview)', { tag: ['@i
     // The preview is the exact linked message, read through the conversation API.
     await expect(main).toContainText('今天的画画完了，傍晚的海很好看，回头给你看。');
     await expect(main.getByRole('tab', { name: '未读 1' })).toBeVisible();
-    const failed = main.getByRole('button', { name: /独立目标规划/ });
-    await expect(failed).toContainText('执行失败');
+    const failedRow=main.locator('[data-pending-kind="failed_task"] [data-ui-record-item]').filter({hasText:'独立目标规划'});
+    const failed = failedRow.getByRole('link', { name: /独立目标规划/ });
+    await expect(failedRow).toContainText('执行失败');
     await expectNoLayoutDefects(page, main, { minTarget: 0 });
 
     await main.getByRole('button', { name: '全部标为已读' }).click();

@@ -14,6 +14,7 @@ import {requestDecisionText,RequestFailureLink} from '../v3/proto/components/req
 import {isInternalId} from '../v3/internal-id.mjs';
 import {userInstant} from '../v3/presentation-time.mjs';
 import {esc,badge,confirm} from '../v3/proto/ui.js';
+import {pendingInboxPath} from '../approved-ui/inbox-location.mjs';
 
 const taskLink=id=>`#/diag/task/${encodeURIComponent(id)}`;
 export function requestTaskLinks(request){return `<p><a href="#/diag/request/${encodeURIComponent(request.id)}">请求详情与执行结果</a></p>${request.tasks_state==='failed'?'<p data-domain-ui="alert" class="banner warn">请求状态已读取，关联任务读取失败，请重新查询。</p>':request.tasks?.map(t=>`<p><a href="${taskLink(t.task_id)}">${esc(domainName(t.kind,'关联任务'))} · ${esc(stateLabel(t.status))}</a></p>`).join('')||''}`;}
@@ -22,7 +23,7 @@ async function refreshChrome(){try{await operationsClient.refresh();return '';}c
 export function renderRealInbox(el,ctx){
   const unread=ctx.query.tab==='未读',cursors=[''];let at=0,feedback='';
   return asyncPage(el,async()=>{const [page,count]=await Promise.allSettled([operationsClient.notifications(cursors[at],unread),operationsClient.notificationCount()]);if(page.status==='rejected')throw page.reason;return {...page.value,unreadCount:count.status==='fulfilled'?count.value.count:null};},(page,reload,alive)=>{
-    el.innerHTML=`<div class="grid g2 inbox-workspace"><div data-domain-ui="card" class="card"><p class="small muted">未读通知：${page.unreadCount===null?'暂时无法读取':esc(page.unreadCount)}。</p>${Tabs({value:unread?'未读':'全部',items:['全部','未读'].map(value=>({value,label:value,href:`#/inbox?tab=${value}${ctx.query.charId?'&charId='+encodeURIComponent(ctx.query.charId):''}`}))})}<div class="list">${page.items.map(n=>`<div data-domain-ui="item" class="lrow" data-test="notice-${esc(n.id)}"><a class="grow" href="${esc(n.link)}"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><span class="small muted">${InstantLabel(n.source_occurred_at)}${n.quiet?' · 静音通知':''}</span></a>${n.read_at?badge('已读','plain'):`${badge('未读')}<button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" data-one="${esc(n.id)}">标为已读</button>`}</div>`).join('')||(unread?'<p class="small muted">没有未读消息了。</p>':'<p class="small muted">还没有通知。交流和生活中的实际事件会在这里产生记录。</p>')}</div>${CursorPager({more:!!page.next_cursor,previous:at>0,label:'通知'})}<div class="row"><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" data-read-all ${page.unreadCount===0?'disabled':''}>将截至本次读取的通知全部标为已读</button><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" data-reload>重新读取</button></div><p role="status" data-feedback>${esc(feedback)}</p></div><div data-domain-ui="card" class="card"><h3>需要你决定</h3><div data-pending></div><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/diag/pending">按角色查看全部待处理 →</a></div></div>`;
+    el.innerHTML=`<div class="grid g2 inbox-workspace"><div data-domain-ui="card" class="card"><p class="small muted">未读通知：${page.unreadCount===null?'暂时无法读取':esc(page.unreadCount)}。</p>${Tabs({value:unread?'未读':'全部',items:['全部','未读'].map(value=>({value,label:value,href:`#/inbox?tab=${value}${ctx.query.charId?'&charId='+encodeURIComponent(ctx.query.charId):''}`}))})}<div class="list">${page.items.map(n=>`<div data-domain-ui="item" class="lrow" data-test="notice-${esc(n.id)}"><a class="grow" href="${esc(n.link)}"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><span class="small muted">${InstantLabel(n.source_occurred_at)}${n.quiet?' · 静音通知':''}</span></a>${n.read_at?badge('已读','plain'):`${badge('未读')}<button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" data-one="${esc(n.id)}">标为已读</button>`}</div>`).join('')||(unread?'<p class="small muted">没有未读消息了。</p>':'<p class="small muted">还没有通知。交流和生活中的实际事件会在这里产生记录。</p>')}</div>${CursorPager({more:!!page.next_cursor,previous:at>0,label:'通知'})}<div class="row"><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" data-read-all ${page.unreadCount===0?'disabled':''}>将截至本次读取的通知全部标为已读</button><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" data-reload>重新读取</button></div><p role="status" data-feedback>${esc(feedback)}</p></div><div data-domain-ui="card" class="card"><h3>需要你决定</h3><div data-pending></div><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#${pendingInboxPath()}">按角色查看全部待处理 →</a></div></div>`;
     const pendingBox=el.querySelector('[data-pending]'),fid=ctx.query.charId||'';pendingBox.insertAdjacentHTML('beforebegin',`<nav class="row" aria-label="待处理角色筛选"><a data-domain-ui="button" data-domain-variant="${!fid?'default':'outline'}" data-domain-size="sm" href="#/inbox?tab=${unread?'未读':'全部'}">所有角色</a>${store.list('characters').map(c=>`<a data-domain-ui="button" data-domain-variant="${fid===c.id?'default':'outline'}" data-domain-size="sm" href="#/inbox?tab=${unread?'未读':'全部'}&charId=${encodeURIComponent(c.id)}">${esc(c.name)}</a>`).join('')}</nav>`);
     const pending=mountPendingGroups(pendingBox,{alive,compact:true,fid});
     const execute=async(button,run)=>{button.disabled=true;try{await run();feedback='已读';feedback+=await refreshChrome();if(alive())await reload();}catch(error){if(alive()){el.querySelector('[data-feedback]').textContent=errorMessage(error);button.disabled=false;}}};
@@ -33,12 +34,6 @@ export function renderRealInbox(el,ctx){
     return()=>pending.dispose();
   });
 }
-export function renderRealPending(el,ctx){
-  const fid=ctx.query.charId||'';
-  el.innerHTML=`<div class="ui-stack" data-pending-page><div class="ui-actions"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/inbox">返回收件箱</a></div><p class="small muted">待处理事项来自各领域的实际状态。处理后会从对应来源消失；单一来源失败分别显示。</p><nav class="ui-actions" aria-label="待处理角色筛选"><a data-domain-ui="button" data-domain-variant="${!fid?'default':'outline'}" data-domain-size="default" ${!fid?'aria-current="page"':''} href="#/diag/pending">所有角色</a>${store.list('characters').map(c=>`<a data-domain-ui="button" data-domain-variant="${fid===c.id?'default':'outline'}" data-domain-size="default" ${fid===c.id?'aria-current="page"':''} href="#/diag/pending?charId=${encodeURIComponent(c.id)}">${esc(c.name)}</a>`).join('')}<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-reload>重新读取</button></nav><div class="ui-stack" data-pending></div></div>`;
-  const pending=mountPendingGroups(el.querySelector('[data-pending]'),{fid});el.querySelector('[data-reload]').onclick=()=>pending.reload();return()=>pending.dispose();
-}
-
 const requestKinds = new Map([
   ['reflection_feedback','反思反馈'], ['diary_reply','日记回复'],
   ['memory_suggestion','记忆建议'],
@@ -148,7 +143,7 @@ export function renderRealRequest(el,ctx){
         <div class="row">
           ${RawRecordDownload(request,'原始请求记录（诊断）')}
           <a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/inbox">返回收件箱</a>
-          <a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/diag/pending">全部待处理</a>
+          <a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#${pendingInboxPath()}">全部待处理</a>
           ${request.fluctlight_id ? `<a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(request.fluctlight_id)}/life/now">角色此刻</a>` : ''}
         </div>
       </section>`;

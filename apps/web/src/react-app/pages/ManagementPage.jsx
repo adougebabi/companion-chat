@@ -1,3 +1,4 @@
+import {pendingInboxPath} from '@/approved-ui/inbox-location.mjs';
 import {modelRouteLabel} from '@/approved-ui/model-route-presentation.mjs';
 import {normalizeSettingsSection} from '@/approved-ui/settings-sections.mjs';
 import {configurationTestSummary} from '@/v3/configuration-feedback.mjs';
@@ -1111,7 +1112,7 @@ function createManagementPageController(props, context, lifecycle) {
         sharedScenarios,
         ModelDirectory,
         SettingsField,
-        openTaskDiagnostics: () => w.navigatePath("/diag/pending"),
+        openTaskDiagnostics: () => w.navigatePath(pendingInboxPath()),
       }}
     />
   );

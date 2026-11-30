@@ -52,7 +52,6 @@ add('/diag/task/:taskId', '管理中心', '原任务与恢复', () => import('..
 add('/diag/request/:requestId', '管理中心', '请求处理详情', () => import('../v3-domain/operations.js').then(module => module.renderRealRequest), 'renderRealRequest');
 add('/diag/workflow/:workflowId', '管理中心', '工作流执行与恢复', () => import('../react-app/shared/WorkflowRecovery.tsx').then(module => module.default), 'WorkflowRecovery', {native:'workflow'});
 add('/diag/record/:kind/:recordRef', '管理中心', '完整诊断记录', () => import('../v3-domain/diagnostics.js').then(module => module.renderRealDiagnosticRecord), 'renderRealDiagnosticRecord');
-add('/diag/pending', '通知与待处理', '完整待处理事项', () => import('../v3-domain/operations.js').then(module => module.renderRealPending), 'renderRealPending');
 add('/diag/:section', '管理中心', '运行诊断', () => import('../v3-domain/diagnostics.js').then(module => module.renderRealDiagnosticRecords), 'renderRealDiagnosticRecords');
 add('/data/backup/:backupId', '管理中心', '备份与恢复记录', () => import('../v3-domain/backups.js').then(module => module.renderRealBackup), 'renderRealBackup');
 add('/data/pack/:packId', '管理中心', '导入草稿', () => import('../v3-domain/data-tools.js').then(module => module.renderRealPack), 'renderRealPack');

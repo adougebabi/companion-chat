@@ -125,28 +125,27 @@ test('item categories: Chinese presentation preserves raw diagnostic records', {
     await page.screenshot({path:test.info().outputPath('item-category-'+raw+'.png')});
   }
 });
-test('pending page: separated sections and compact reachable filters', {tag:'@mobile'}, async({page})=>{
+test('retired pending route: native pending tab and role filters remain reachable', {tag:'@mobile'}, async({page})=>{
   if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
   await page.goto(origin+'/#/diag/pending');
-  const pending=page.locator('[data-pending-page]');
-  await expect(pending.locator('[data-pending] .pending-groups')).toBeVisible();
+  const pending=page.locator('.replica-inbox');
+  await expect(page).toHaveURL(/#\/inbox\?mode=pending/);
+  await expect(page.locator('[data-pending-page]')).toHaveCount(0);
+  await expect(pending.locator('.replica-inbox-layout')).toHaveAttribute('data-mode','pending');
+  await expect(pending.getByRole('tab',{name:/^待处理/})).toHaveAttribute('aria-selected','true');
   await expect(page.locator('.replica-topbar .breadcrumb')).toContainText('通知与待处理');
   await expect(page.locator('.replica-topbar .breadcrumb')).not.toContainText('诊断与任务');
   if(page.viewportSize()!.width>=640)await expect(page.getByTestId('nav-通知与待处理')).toHaveAttribute('data-active','true');
-  const back=pending.getByRole('link',{name:'返回收件箱',exact:true});
-  const description=pending.locator(':scope > p');
-  const filters=pending.getByRole('navigation',{name:'待处理角色筛选'});
-  const results=pending.locator('[data-pending]');
-  const boxes=await Promise.all([back,description,filters,results].map(element=>element.boundingBox()));
-  for(let index=1;index<boxes.length;index++)expect(boxes[index]!.y-(boxes[index-1]!.y+boxes[index-1]!.height)).toBeGreaterThanOrEqual(11);
-  const all=filters.getByRole('link',{name:'所有角色',exact:true});
-  expect((await all.boundingBox())!.width).toBeLessThan((await filters.boundingBox())!.width/2);
+  const toolbar=pending.locator('.replica-inbox-toolbar'),filters=pending.getByRole('combobox',{name:'通知角色范围',exact:true}),results=pending.locator('.replica-inbox-layout');
+  const boxes=await Promise.all([toolbar,results].map(element=>element.boundingBox()));
+  expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y+boxes[0]!.height);
   await expectNoLayoutDefects(page,pending,{minTarget:page.viewportSize()!.width<640?40:0});
-  await filters.getByRole('link').nth(1).click();
+  await filters.click();const choice=page.getByRole('option').nth(1),name=(await choice.innerText()).trim();await choice.click();
   await expect(page).toHaveURL(/charId=/);
-  await expect(page.locator('[data-pending-page] nav [aria-current="page"]:visible')).toHaveCount(1);
-  await page.locator('[data-pending-page]').getByRole('button',{name:'重新读取',exact:true}).click();
-  await expect(page.locator('[data-pending] .pending-groups')).toBeVisible();
+  await expect(filters).toHaveText(name);
+  const url=new URL(page.url().split('#')[1],origin);expect(url.searchParams.getAll('charId')).toHaveLength(1);expect(url.searchParams.get('mode')).toBe('pending');
+  await pending.getByRole('button',{name:'重新读取待处理来源',exact:true}).click();
+  await expect(pending.locator('[data-pending-kind]').first()).toBeVisible();
 });
 test('pending title actions: long review titles have shared hit areas and preserve their source',{tag:'@mobile'},async({page})=>{
   if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
@@ -158,18 +157,19 @@ test('pending title actions: long review titles have shared hit areas and preser
     await route.fulfill({response,json:data});
   });
   await page.goto(origin+'/#/diag/pending');
-  const pending=page.locator('[data-pending-page]'),title=pending.getByRole('link',{name:label,exact:true});
+  const pending=page.locator('.replica-inbox'),title=pending.getByRole('link',{name:label,exact:true});
   await expect(title).toBeVisible();await expect(title).toHaveAttribute('data-slot','button');
-  const row=pending.locator('.pending-item').filter({has:page.getByRole('link',{name:label,exact:true})}),source=row.getByRole('link',{name:'打开来源',exact:true});
+  const row=pending.locator('[data-ui-record-item]').filter({has:page.getByRole('link',{name:label,exact:true})}),source=row.getByRole('link',{name:'打开来源',exact:true});
   await expect(source).toHaveAttribute('data-variant','outline');expect(await title.getAttribute('href')).toBe(await source.getAttribute('href'));
-  const target=new URL((await title.getAttribute('href'))!.slice(1),origin);expect(target.searchParams.get('returnTo')).toBe('#/diag/pending');
+  const target=new URL((await title.getAttribute('href'))!.slice(1),origin);expect(target.searchParams.get('returnTo')).toBe('#/inbox?mode=pending&charId=');
   for(const action of [title,source]){
     await action.scrollIntoViewIfNeeded();const box=(await action.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(page.viewportSize()!.width<640?40:32);expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   }
   await expectNoLayoutDefects(page,pending,{minTarget:page.viewportSize()!.width<640?40:0});
   await page.screenshot({path:test.info().outputPath('pending-long-review-action.png')});
-  await title.click();await expect(page).toHaveURL(new RegExp(target.pathname.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  await title.click();await expect(page).toHaveURL(/#\/inbox\?mode=pending/);
+  const canonical=new URL(page.url().split('#')[1],origin);expect(canonical.searchParams.getAll('returnTo')).toEqual(['#/inbox?mode=pending&charId=']);
 });
 test('media filters: desktop row and phone sheet keep their layout and values', {tag:'@mobile'}, async({page})=>{
   await page.goto(origin+'/#/c/'+fid+'/media');
