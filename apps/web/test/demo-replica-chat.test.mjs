@@ -41,6 +41,22 @@ test('a failed session change discards the previous session rows and cursor befo
   assert.deepEqual(calls,[['A',undefined],['B',undefined],['B',undefined],['B',51]]);assert.doesNotMatch(d.textContent,/正文 A/);assert.match(d.textContent,/正文 B 更早/);assert.equal(button(d,'加载更多消息'),undefined);
  }finally{await v.dispose();}
 });
+test('a failed older page retains history and focuses feedback inside the shared body, separate from resume',async()=>{
+ const w=workspace(),calls=[];let fail=true;
+ w.client.messages=async(id,before)=>{calls.push([id,before]);if(before&&fail){fail=false;throw Error('原历史页读取失败');}return {messages:[row(before?'older':'retained',before?'恢复后的更早记录':'已经读到的原记录')],nextBeforeSequence:before?null:51};};
+ const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
+ try{
+  const dialog=document.querySelector('[role=dialog]'),body=dialog.querySelector('[data-responsive-sheet-part=body]'),footer=dialog.querySelector('[data-responsive-sheet-part=footer]');
+  assert.ok(body);assert.ok(footer);assert.ok(footer.contains(button(dialog,'继续这段对话')));
+  await v.click(button(dialog,'加载更多消息'));
+  const feedback=dialog.querySelector('[data-history-read-error]');
+  assert.equal(document.activeElement,feedback);assert.ok(body.contains(feedback));assert.ok(!footer.contains(feedback));
+  assert.match(body.textContent,/已经读到的原记录/);assert.match(feedback.textContent,/原历史页读取失败/);
+  await v.input(dialog.querySelector('input'),'保留的新搜索草稿');await v.click(button(feedback,'重新读取历史'));
+  assert.deepEqual(calls,[['A',undefined],['A',51],['A',51]]);assert.equal(dialog.querySelector('[data-history-read-error]'),null);
+  assert.equal(dialog.querySelector('input').value,'保留的新搜索草稿');assert.match(body.textContent,/已经读到的原记录/);assert.match(body.textContent,/恢复后的更早记录/);
+ }finally{await v.dispose();}
+});
 test('a failed new search never presents an old search page or cursor as its results',async()=>{
  const w=workspace(),calls=[];let fail=true;
  w.client.searchConversationMessages=async(id,q,options)=>{calls.push({q,...options});if(q==='新搜索'&&fail){fail=false;throw Error('搜索暂时无法读取');}return {items:[row(q,`${q}的匹配`)],nextCursor:q==='旧搜索'?'old-search-cursor':''};};

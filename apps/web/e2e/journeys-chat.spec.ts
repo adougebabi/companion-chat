@@ -65,7 +65,24 @@ test.describe('history range failure isolation',()=>{
   await app.open('/c/'+fid+'/chat');await press(page,page.getByRole('button',{name:'会话历史',exact:true}));
   const history=page.getByRole('dialog',{name:'那些聊过的日常',exact:true});
   await expect(history).toContainText('分批读取的日常 63');
-  await press(page,history.getByRole('button',{name:'加载更多消息',exact:true}));await press(page,history.getByRole('button',{name:'重新读取历史',exact:true}));
+  await press(page,history.getByRole('button',{name:'加载更多消息',exact:true}));
+  const failure=history.locator('[data-history-read-error]'),retry=history.getByRole('button',{name:'重新读取历史',exact:true}),body=history.locator('[data-responsive-sheet-part=body]'),footer=history.locator('[data-responsive-sheet-part=footer]');
+  await expect(history.getByText('分批读取的日常 63',{exact:true})).toHaveCount(1);
+  await expect(failure).toBeFocused();
+  const assertFailureVisible=async()=>{
+    await expect(failure).toBeInViewport({ratio:1});await expect(retry).toBeInViewport({ratio:1});
+    const [errorBox,retryBox,bodyBox,footerBox]=await Promise.all([failure.boundingBox(),retry.boundingBox(),body.boundingBox(),footer.boundingBox()]);
+    expect(errorBox!.y).toBeGreaterThanOrEqual(bodyBox!.y);
+    expect(errorBox!.y+errorBox!.height).toBeLessThanOrEqual(bodyBox!.y+bodyBox!.height+1);
+    expect(retryBox!.y+retryBox!.height).toBeLessThanOrEqual(footerBox!.y);
+    expect(await retry.evaluate(el=>{const box=el.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);return !!hit&&el.contains(hit);}),'history retry must be fully reachable above resume').toBe(true);
+    expect(await history.locator('.companion-history-reading').evaluate(el=>getComputedStyle(el).overflowY)).toBe('visible');
+  };
+  await assertFailureVisible();
+  const viewport=page.viewportSize()!;
+  if(viewport.width>=1024){await page.setViewportSize({width:1280,height:800});await assertFailureVisible();await page.setViewportSize(viewport);}
+  await page.keyboard.press('Tab');await expect(retry).toBeFocused();await press(page,retry);
+  await expect(failure).toHaveCount(0);
   await expect(history.getByText('分批读取的日常 3',{exact:true})).toBeVisible();await expect(history.getByRole('button',{name:'加载更多消息',exact:true})).toHaveCount(0);
   await press(page,history.getByRole('button',{name:/过去的阅读时光/}));await expect(history.getByRole('alert')).toBeVisible();
   await expect(history).not.toContainText('分批读取的日常');await expect(history.getByRole('button',{name:'加载更多消息',exact:true})).toHaveCount(0);
