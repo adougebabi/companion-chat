@@ -3,7 +3,7 @@ import {isInternalId} from './internal-id.mjs';
 import {userInstant} from './presentation-time.mjs';
 import {inboxSourcePath} from '../approved-ui/inbox-location.mjs';
 
-const sources={capability:'能力请求',persona_proposal:'人格与身份提案',studio_apply:'待应用定义',failed_task:'失败任务',owner_request:'正在处理的请求'};
+const sources={capability:'能力请求',persona_proposal:'人格与身份提议',studio_apply:'待应用定义',failed_task:'失败任务',owner_request:'正在处理的请求'};
 const titles={'daily_review.current_day':'日常回顾','schedule.current_day':'当日日程规划','reflection.current_window':'当前阶段反思','visual_identity.prepare':'视觉身份准备'};
 /** Reading projection only. The complete item remains the diagnostic source. */
 export function pendingRecordPresentation(item,kind,characterName='',returnTo='#/inbox'){

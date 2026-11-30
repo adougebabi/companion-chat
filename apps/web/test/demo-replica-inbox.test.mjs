@@ -17,6 +17,10 @@ test('pending tab promotes one source panel and counts human decisions independe
   assert.equal(pendingTab.querySelector('[data-slot=badge]').textContent,'2');
   const reads=calls.filter(row=>row[0]==='pending').length;
   await selectMode('待处理');assert.equal(pendingTab.getAttribute('aria-selected'),'true');
+  const proposal=ui.host.querySelector('[data-pending-kind="persona_proposal"]');
+  assert.match(proposal.querySelector('h3').textContent,/^人格与身份提议/);
+  assert.match(proposal.querySelector('.ui-record-item__meta').textContent,/来源：人格与身份提议/);
+  assert.doesNotMatch(proposal.textContent,/提案/);
   assert.equal(ui.host.querySelector('.replica-notice-panel'),null);
   assert.equal(ui.host.querySelectorAll('.replica-inbox-aside').length,1);
   assert.equal(calls.filter(row=>row[0]==='pending').length,reads,'切换标签不重建来源 reader');

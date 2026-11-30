@@ -160,6 +160,10 @@ test('pending title actions: long review titles have shared hit areas and preser
   const pending=page.locator('.replica-inbox'),title=pending.getByRole('link',{name:label,exact:true});
   await expect(title).toBeVisible();await expect(title).toHaveAttribute('data-slot','button');
   const row=pending.locator('[data-ui-record-item]').filter({has:page.getByRole('link',{name:label,exact:true})}),source=row.getByRole('link',{name:'打开来源',exact:true});
+  const group=pending.locator('[data-pending-kind="persona_proposal"]');
+  await expect(group.getByRole('heading',{level:3})).toHaveText(/^人格与身份提议/);
+  await expect(row.locator('.ui-record-item__meta')).toContainText('来源：人格与身份提议');
+  await expect(group).not.toContainText('提案');
   await expect(source).toHaveAttribute('data-variant','outline');expect(await title.getAttribute('href')).toBe(await source.getAttribute('href'));
   const target=new URL((await title.getAttribute('href'))!.slice(1),origin);expect(target.searchParams.get('returnTo')).toBe('#/inbox?mode=pending&charId=');
   for(const action of [title,source]){
