@@ -107,13 +107,14 @@ test.describe('diagnostic business content',{tag:['@task-diagnostics','@visual']
  });
  test('small phones keep Loop navigation and compact diagnostic tabs reachable',async({page})=>{
   test.skip(test.info().project.name!=='phone-390','Small-phone widths are exercised once; main Loop cases cover every project.');
-  for(const viewport of [{width:360,height:740},{width:430,height:932}]){
+  for(const viewport of [{width:360,height:740},{width:390,height:844},{width:430,height:932}]){
    await page.setViewportSize(viewport);
    await page.goto(origin+'/?scenario=calls-loop');
    await expect(page.locator('[data-model-call-group]').first()).toBeVisible();
    await page.locator('.replica-management-main').evaluate(el=>el.scrollTop=el.scrollHeight);
    await expect(page.locator('.replica-management > .replica-page-heading')).toHaveClass(/is-scrolled/);
    const heights=await page.locator('.replica-management-section-header [role=tab]').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
+   expect(heights).toHaveLength(3);
    expect(heights.every(height=>height>=40)).toBe(true);
    await page.locator('[data-model-call-group]').first().locator('[data-testid^=diag-open-]').first().click();
    const dialog=page.getByRole('dialog').last();

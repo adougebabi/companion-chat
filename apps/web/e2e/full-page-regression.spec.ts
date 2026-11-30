@@ -173,3 +173,37 @@ for(const size of [{width:360,height:740},{width:430,height:932}])test(`built na
     });
   }
 });
+
+for(const path of ['/data','/diag','/settings?section='+encodeURIComponent('服务地址')])test('built phone managed stack: opaque headings and reachable content '+path,{tag:['@full-page','@mobile']},async({page},info)=>{
+  test.skip(info.project.name!=='phone-390','The reported 390×844 phone geometry');
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/#'+path);await page.waitForLoadState('networkidle');await page.evaluate(()=>document.fonts.ready);
+  const root=page.locator('.replica-page--managed'),heading=root.locator('.replica-page-heading').first();
+  const pane=root.locator('.replica-management-main,.replica-data-main').first();
+  const sticky=root.locator('.replica-management-section-header,.replica-data-main>.replica-settings-head').first();
+  await expect(pane).toBeVisible();await expect(sticky).toBeVisible();
+  const before={heading:(await heading.boundingBox())!,pane:(await pane.boundingBox())!,range:await pane.evaluate(el=>el.scrollHeight-el.clientHeight)};
+  expect(before.heading.y+before.heading.height).toBeLessThanOrEqual(before.pane.y+1);
+  await scrollToEnd(page,root);
+  if(before.range>before.heading.height+32)await expect(heading).toHaveClass(/is-scrolled/);
+  const after={heading:(await heading.boundingBox())!,pane:(await pane.boundingBox())!,sticky:(await sticky.boundingBox())!};
+  expect(after.heading.height).toBeLessThanOrEqual(before.heading.height);
+  if(before.range>before.heading.height+32)expect(after.heading.height).toBeLessThan(before.heading.height);
+  expect(after.heading.y+after.heading.height).toBeLessThanOrEqual(after.pane.y+1);
+  expect(Math.abs(after.sticky.y-after.pane.y)).toBeLessThanOrEqual(1);
+  expect(after.sticky.y+after.sticky.height).toBeLessThan(after.pane.y+after.pane.height);
+  expect(await root.evaluate(el=>el.scrollTop)).toBe(0);
+  const surface=await sticky.evaluate(el=>{
+    const color=getComputedStyle(el).backgroundColor,alpha=color==='transparent'?0:color.startsWith('rgba(')?Number(color.slice(5,-1).split(',').at(-1)):1;
+    const box=el.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+    return {color,alpha,ownsPoint:!!hit&&el.contains(hit)};
+  });
+  expect(surface.alpha,surface.color).toBe(1);expect(surface.ownsPoint,'body content must remain behind the opaque sticky surface').toBe(true);
+  const last=pane.locator('button:visible,a[href]:visible,input:visible,textarea:visible').last();
+  await expect(last).toBeVisible();const target=(await last.boundingBox())!;
+  expect(target.y).toBeGreaterThanOrEqual(after.sticky.y+after.sticky.height-1);
+  expect(target.y+target.height).toBeLessThanOrEqual(after.pane.y+after.pane.height+1);
+  expect(await last.evaluate(el=>{const box=el.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);return !!hit&&el.contains(hit);}), 'the final control must have an unobscured hit point').toBe(true);
+  await info.attach('managed-stack-geometry',{body:JSON.stringify({path,before,after,surface,target}),contentType:'application/json'});
+  await page.screenshot({path:info.outputPath('managed-stack-390x844.png')});
+});
