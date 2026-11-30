@@ -79,7 +79,7 @@ func TestInitialAutomaticWakeUpConsultsKevBeforeMainModel(t *testing.T) {
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
 			ids := 0
-			app.Kev = &decision.Service{Settings: &kevFixedSettings{config}, Store: &kevMemoryStore{}, HTTP: &http.Client{Transport: transport}, ID: func() string { ids++; return fmt.Sprint(ids) }}
+			app.Kev = &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}, HTTP: &http.Client{Transport: transport}, ID: func() string { ids++; return fmt.Sprint(ids) }}
 			if outcome == "manual-settings-error" {
 				app.Kev.Settings = wakeGateUnavailableSettings{}
 			}

@@ -173,7 +173,7 @@ func TestWorldEventGenerationRequiresKevAndRunsOncePerWorldHour(t *testing.T) {
 			if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.runtime_settings(key,value_json,revision) VALUES('kev',$1,1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=1`, jsonString(config)); err != nil {
 				t.Fatal(err)
 			}
-			f.app.Kev = &decision.Service{Settings: &kevFixedSettings{config}, Store: &kevStore{app: f.app, directory: t.TempDir()}, HTTP: server.Client(), ID: func() string { return randomID("world_kev_") }}
+			f.app.Kev = &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevStore{app: f.app, directory: t.TempDir()}, HTTP: server.Client(), ID: func() string { return randomID("world_kev_") }}
 			result, err := f.app.GenerateWorldEventCycle(f.ctx, world)
 			if err != nil {
 				t.Fatal(result, err)

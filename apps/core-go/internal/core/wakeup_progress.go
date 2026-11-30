@@ -23,6 +23,17 @@ func (wakeUpPhysicalRequestPolicy) DecidePhysicalModelRequest(ctx context.Contex
 }
 
 func wakeUpRepeatedRejectedArguments(trace *ADKCapabilityTrace, name string, arguments json.RawMessage) bool {
+	return repeatedRejectedArguments(trace, name, arguments, false)
+}
+
+// chatRepeatedFailedArguments bounds chat turns only for side actions whose
+// runtime failure was handed back to the model; handled rejections keep their
+// own conversation feedback budget.
+func chatRepeatedFailedArguments(trace *ADKCapabilityTrace, name string, arguments json.RawMessage) bool {
+	return repeatedRejectedArguments(trace, name, arguments, true)
+}
+
+func repeatedRejectedArguments(trace *ADKCapabilityTrace, name string, arguments json.RawMessage, failedOnly bool) bool {
 	if trace == nil {
 		return false
 	}
@@ -38,7 +49,7 @@ func wakeUpRepeatedRejectedArguments(trace *ADKCapabilityTrace, name string, arg
 			return false
 		}
 		out := mapValue(result.Output)
-		if result.CapabilityName == name && result.Status == "handled" && out["effect_applied"] == false && out["retry_same_arguments"] == false {
+		if result.CapabilityName == name && (result.Status == "failed" || !failedOnly && result.Status == "handled") && out["effect_applied"] == false && out["retry_same_arguments"] == false {
 			call, exists := byID[result.CallID]
 			if exists && jsonString(decodeObject(call.Arguments)) == jsonString(decodeObject(arguments)) {
 				return true

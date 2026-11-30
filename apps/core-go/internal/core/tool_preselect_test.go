@@ -69,3 +69,19 @@ func TestKevToolsFromDistribution(t *testing.T) {
 		t.Fatal("no distribution must fall back")
 	}
 }
+
+// With Kev off, the chat's text model answers the tool question through the
+// real provider path, and only offered tools come back.
+func TestChatToolPreselectLLMAnswersThroughTheProvider(t *testing.T) {
+	asked := 0
+	router := newFakeProviderRouter().on(chatToolPreselectSchema, func(payload map[string]any) fakeProviderResult {
+		asked++
+		return fakeProviderResult{Structured: map[string]any{"tools": []any{"promise.propose"}}}
+	})
+	ctx, _, app, _, _, _ := setupMixedMediaReplyTurnWithTransport(t, "preselect-llm", router)
+	app.skipChatToolPreselectLLM = false
+	selected, decided, trace := app.llmSelectChatTools(ctx, "约下周日两点在广场见面", []rankedTool{{Name: "promise.propose", Purpose: "promise.propose：记录约定"}, {Name: "moment.recall", Purpose: "moment.recall：查看动态"}})
+	if !decided || asked != 1 || len(selected) != 1 || selected[0] != "promise.propose" {
+		t.Fatalf("LLM preselection: decided=%v asked=%d selected=%v trace=%v", decided, asked, selected, trace)
+	}
+}

@@ -105,7 +105,7 @@ func TestKevAutomaticWakeGateIsBoundedAndNeverBlocks(t *testing.T) {
 				response := jsonString(map[string]any{"answers": map[string]any{"q_0001": map[string]any{"type": "choice", "choice": tc.choice, "confidence": 0.8, "probabilities": probabilities}}})
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response))}, nil
 			})
-			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: audit, HTTP: &http.Client{Transport: transport}, ID: func() string { ids++; return fmt.Sprint(ids) }}}
+			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: audit, HTTP: &http.Client{Transport: transport}, ID: func() string { ids++; return fmt.Sprint(ids) }}}
 			row := wakeGateRow{count: tc.count, until: tc.until}
 			if tc.count == 0 {
 				row.err = pgx.ErrNoRows

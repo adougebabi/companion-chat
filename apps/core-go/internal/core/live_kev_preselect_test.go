@@ -12,7 +12,8 @@ import (
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/decision"
 )
 
-// Opt-in: FLUCTLIGHT_LIVE_KEV_ENDPOINT=https://.../v1/systemone. Measures the
+// Opt-in: FLUCTLIGHT_LIVE_KEV_ENDPOINT=https://.../v1/systemone (optional
+// FLUCTLIGHT_LIVE_KEV_TOKEN for a Bearer-protected gateway). Measures the
 // real System One on chat tool preselection; logs answers and latency.
 func TestLiveKevChatToolPreselection(t *testing.T) {
 	endpoint := strings.TrimSpace(os.Getenv("FLUCTLIGHT_LIVE_KEV_ENDPOINT"))
@@ -28,7 +29,7 @@ func TestLiveKevChatToolPreselection(t *testing.T) {
 	config.Enabled, config.Endpoint = true, endpoint
 	ids := 0
 	store := &kevMemoryStore{}
-	service := &decision.Service{Settings: &kevFixedSettings{config}, Store: store, HTTP: &http.Client{Timeout: 70 * time.Second}, ID: func() string { ids++; return fmt.Sprint(ids) }}
+	service := &decision.Service{Settings: &kevFixedSettings{config: config, secret: strings.TrimSpace(os.Getenv("FLUCTLIGHT_LIVE_KEV_TOKEN"))}, Store: store, HTTP: &http.Client{Timeout: 70 * time.Second}, ID: func() string { ids++; return fmt.Sprint(ids) }}
 	names := []string{"promise.propose", "moment.inspect", "relationship.lookup", "memory.recall", "schedule.replan", "scene_event", "persona.detail", "capability.request"}
 	pool := []rankedTool{}
 	for _, name := range names {
@@ -38,6 +39,10 @@ func TestLiveKevChatToolPreselection(t *testing.T) {
 		"周末有空吗？\n那我们约下周日下午两点在广场见面吧",
 		"你上次发的那条动态是什么来着？",
 		"今天好累啊，随便聊聊吧",
+		"你还记得我上周说我养了只猫吗？它叫什么来着",
+		"说真的，我们俩现在算什么关系啊",
+		"那就这么定了，周六早上十点咖啡馆，别迟到哦",
+		"哈哈哈你好可爱",
 	} {
 		started := time.Now()
 		selected, decided, trace := kevSelectChatTools(context.Background(), service, decision.Scope{ActorSelf: "live-kev", RunID: fmt.Sprint(time.Now().UnixNano())}, dialogue, pool)

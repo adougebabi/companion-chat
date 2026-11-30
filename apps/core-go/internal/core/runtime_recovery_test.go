@@ -269,11 +269,11 @@ func TestADKFinalRepairIsolatesKevToolsAndPersona(t *testing.T) {
 			defer server.Close()
 			config := decision.DefaultConfig()
 			config.Enabled = true
-			state := &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config}}, original: defs, loaded: map[string]bool{"hidden": true}, version: 1}
+			state := &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: defs, loaded: map[string]bool{"hidden": true}, version: 1}
 			invoker := &kevDiscoveryInvoker{state: state}
 			ctx := withADKCapabilityContext(context.Background(), invoker, &ADKCapabilityTrace{}, nil)
 			ctx = context.WithValue(ctx, kevRunSelectionKey{}, state)
-			ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{evaluated: true, app: &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}}}})
+			ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{evaluated: true, app: &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}}}})
 			ctx = withPhysicalModelRequestPolicy(ctx, physicalModelRequestPolicyFunc(func(context.Context) (physicalModelRequestDecision, error) {
 				return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced}, nil
 			}))

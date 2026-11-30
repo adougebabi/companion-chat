@@ -221,7 +221,7 @@ func (a *App) preselectChatTools(ctx context.Context, projection ContextProjecti
 	}
 	// Kev off, slow or without a usable answer: the chat's text model answers
 	// the same multiple-choice question.
-	if a.Provider != nil && a.DB != nil {
+	if a.Provider != nil && a.DB != nil && !a.skipChatToolPreselectLLM {
 		started := time.Now()
 		selected, decided, llmTrace := a.llmSelectChatTools(ctx, query, pool)
 		llmTrace["elapsed_ms"] = time.Since(started).Milliseconds()
