@@ -103,6 +103,31 @@ test('built shared experience: relationship value, mobile links and long records
   }
 });
 
+test('built shared experience: empty relationship is omitted and record text aligns',{tag:['@full-page','@mobile']},async({page},info)=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  await page.route('**/api/fluctlights/'+fid+'/shared-experiences/overview',async route=>{
+    const response=await route.fetch(),data=await response.json();
+    data.metrics.relationship={available:true,complete:true,value:{role:null,summary:null}};
+    data.metrics.completed_turns={available:true,complete:true,value:0};
+    await route.fulfill({response,json:data});
+  });
+  await page.goto(origin+'/#/c/'+fid+'/life/shared');
+  await page.getByRole('button',{name:'共同经历详情',exact:true}).click();
+  await expect(page.getByRole('button',{name:/现在的我们/})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/完成回复轮次/})).toContainText('0 轮');
+  expect(await page.locator('.story-metric strong').allTextContents()).not.toContain('');
+  await page.screenshot({path:info.outputPath('shared-statistics-no-empty.png')});
+  const row=page.locator('.story-footprint').first(),action=row.getByRole('link',{name:'查看记录',exact:true});
+  await action.scrollIntoViewIfNeeded();
+  const textStart=async(locator:Locator)=>locator.evaluate(el=>{
+    const range=document.createRange();range.selectNodeContents(el);return range.getBoundingClientRect().left;
+  });
+  expect(Math.abs(await textStart(action)-await textStart(row.locator('.story-source-excerpt')))).toBeLessThanOrEqual(1);
+  if(page.viewportSize()!.width<640)expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  expect(await findLayoutDefects(page,page.locator('.workspace-page'),{minTarget:page.viewportSize()!.width<640?40:0})).toEqual([]);
+  await page.screenshot({path:info.outputPath('shared-record-links.png')});
+});
+
 test('built tabs: vertical touch reaches the page and horizontal touch still reaches more tabs',{tag:['@full-page','@mobile']},async({page})=>{
   test.skip(page.viewportSize()!.width>=640,'Phone touch gesture');
   await page.goto(origin+'/#/c/'+fid+'/profile');await page.waitForLoadState('networkidle');

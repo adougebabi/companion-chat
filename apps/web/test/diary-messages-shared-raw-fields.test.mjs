@@ -212,7 +212,7 @@ test('共同经历省略空时间、缺失统计和仅含内部标识的关系�
   };
   const host = await mountStory(t, record, fid);
   assertClean(host);
-  assert.deepEqual([...host.querySelectorAll('.story-metric')].map(node => node.textContent), ['现在的我们']);
+  assert.deepEqual([...host.querySelectorAll('.story-metric')].map(node => node.textContent), []);
   assert.doesNotMatch(host.textContent, /截至|正在读取/);
   const drawer = basis(host);
   assert.doesNotMatch(drawer.textContent, /截至|统计范围|回顾范围|完成回复轮次/);

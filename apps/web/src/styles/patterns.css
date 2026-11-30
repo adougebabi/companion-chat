@@ -198,6 +198,7 @@
   :is(.react-workspace.replica-workspace, .react-workspace[role="dialog"], [data-ui-lab-page]) :is([data-slot="button"], [data-variant][data-size]) {min-height: 44px; height: auto; padding: 10px 14px; font-size: 14px; line-height: 1.5; border-radius: var(--mobile-control-radius); gap: 7px;}
   :is(.react-workspace.replica-workspace, .react-workspace[role="dialog"], [data-ui-lab-page]) :is([data-slot="button"], [data-variant][data-size])[data-size^="icon"] {width: 44px; height: 44px; padding: 10px; flex-shrink: 0;}
   :is(.react-workspace.replica-workspace, .react-workspace[role="dialog"], [data-ui-lab-page]) :is([data-slot="button"], [data-variant][data-size])[data-size="sm"] {min-height: 40px; padding: 8px 12px;}
+  :is(.react-workspace.replica-workspace, .react-workspace[role="dialog"], [data-ui-lab-page]) :is([data-slot="button"], [data-variant][data-size])[data-variant="link"].px-0 {min-width:var(--touch-target);padding-inline:0;}
   .react-workspace :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {font-size: 16px; border-radius: var(--mobile-control-radius); min-width: 0;}
   .react-workspace :is([data-slot="input"], [data-slot="select-trigger"]) {min-height: 46px; height: auto;}
   .react-workspace [data-slot="select-trigger"] {white-space: normal; max-width: 100%;}

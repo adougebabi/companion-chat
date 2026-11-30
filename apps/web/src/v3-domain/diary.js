@@ -195,7 +195,7 @@ export function renderRealShared(el,ctx){
   return asyncPage(el,()=>diaryClient.shared(fid,cursors[at]),(page,reload)=>{
    el.innerHTML=`<div class="stack story-page"><h1 class="reading-business-title">交流记录</h1><p class="small muted">保留双方实际参与时段内的原交流；远程交流不表示物理同场。</p><div class="reading-paper life-reading-paper">${page.items.map(row=>{
     const time=storyTime(row.occurred_at),title=storyText(row.title);
-    return `<div class="story-footprint">${time?`<p class="small muted">${esc(time)}</p>`:''}${title?`<p>${esc(title)}</p>`:''}<a data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" href="${esc(sourceHref(row.href,ctx,'返回共同交流'))}">查看原交流</a></div>`;
+    return `<div class="story-footprint">${time?`<p class="small muted">${esc(time)}</p>`:''}${title?`<p>${esc(title)}</p>`:''}<a data-domain-ui="button" data-domain-variant="link" data-domain-size="default" class="justify-start px-0" href="${esc(sourceHref(row.href,ctx,'返回共同交流'))}">查看原交流</a></div>`;
    }).join('')||'<p>当前读取范围没有交流记录。</p>'}</div>${CursorPager({more:!!page.next_cursor,previous:at>0,label:'交流'})}<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-story-back>返回共同经历</button></div>`;
    el.querySelector('[data-story-back]').onclick=()=>ctx.navigate(`/c/${encodeURIComponent(fid)}/life/shared`);
    bindCursorPager(el,{next:()=>{cursors[++at]=page.next_cursor;void reload();},previous:()=>{at--;void reload();}});
@@ -214,6 +214,7 @@ export function renderRealShared(el,ctx){
    const value=metric(key).value,isRelationship=key==='relationship';
    if(!isRelationship&&!Number.isFinite(value))return '';
    const text=isRelationship?relationLabel||relationSummary:`${value} ${unit}`;
+   if(isRelationship&&!text)return '';
    return `<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" class="story-metric h-auto min-h-[72px] w-full justify-start p-4" data-story-metric="${key}"><span>${label}</span>${text?`<strong class="${isRelationship?'story-relationship-value':''}">${esc(text)}</strong>`:''}</button>`;
   }).join('');
   const targetHref=row=>row.kind==='memory'?`#/c/${fid}/growth/memory/${encodeURIComponent(row.id)}`:row.kind==='diary'?entryHref(fid,row.id):row.kind==='relationship'?`#/c/${fid}/people/owner`:`#/c/${fid}/chat?${new URLSearchParams({conversation:row.conversation_id,message:row.id})}`;
@@ -227,8 +228,8 @@ export function renderRealShared(el,ctx){
     <p class="small muted">${label}${time?' · '+esc(time):''}</p>
     ${title?`<p class="story-source-excerpt">${esc(title)}</p>`:''}
     ${row.kind==='promise'?`${promiseStatus?`<p class="small muted">${promiseStatus}</p>`:''}
-     <button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-story-promise="${esc(row.id)}">查看约定</button>`:
-     `<a data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" href="${esc(sourceHrefFromStory(row))}">查看记录</a>`}
+     <button data-domain-ui="button" data-domain-variant="link" data-domain-size="default" class="justify-start px-0" data-story-promise="${esc(row.id)}">查看约定</button>`:
+     `<a data-domain-ui="button" data-domain-variant="link" data-domain-size="default" class="justify-start px-0" href="${esc(sourceHrefFromStory(row))}">查看记录</a>`}
    </article>`;
   }).join('');
   const asOf=storyTime(snapshot?.as_of);
