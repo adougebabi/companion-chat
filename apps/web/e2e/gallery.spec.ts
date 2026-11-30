@@ -105,6 +105,21 @@ test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
     await open(page,'date-field','disabled');await expect(field).toBeDisabled();await expect(field).toHaveText('2026年11月30日');
   });
 
+  test('Chinese time inputs: hints preserve precision, form values and empty/disabled states',async({page})=>{
+    await open(page,'time-field','empty');
+    const time=page.getByRole('textbox',{name:'独立时间',exact:true}),dateTime=page.getByRole('textbox',{name:'履行起点时间',exact:true});
+    for(const control of [time,dateTime]){await expect(control).toHaveAttribute('placeholder','例如 09:30');await expect(control).toHaveValue('');}
+    await time.fill('25:01');expect(await time.evaluate(el=>(el as HTMLInputElement).checkValidity())).toBe(false);
+    await time.fill('09:30:15');expect(await time.evaluate(el=>(el as HTMLInputElement).checkValidity())).toBe(true);
+    await page.getByRole('combobox',{name:'履行起点日期',exact:true}).click();await page.locator('[data-slot="popover-content"] [data-day="2026/11/30"]').click();
+    await dateTime.fill('10:15:30.123');expect(await dateTime.evaluate(el=>(el as HTMLInputElement).checkValidity())).toBe(true);
+    await page.getByRole('button',{name:'读取表单值',exact:true}).click();
+    expect((await events(page)).find(event=>event.action==='time-fields')!.args[0]).toEqual({time:'09:30:15',localDateTime:'2026-11-30T10:15:30.123'});
+    await open(page,'time-field','normal');await expect(time).toHaveValue('09:30:15');await expect(dateTime).toHaveValue('10:15:30.123');
+    await open(page,'time-field','disabled');for(const control of [time,dateTime])await expect(control).toBeDisabled();
+    await expect(page.getByRole('combobox',{name:'履行起点日期',exact:true})).toBeDisabled();
+  });
+
   test('tabs with actions: diagnostic labels use the full phone row before any scroll',async({page})=>{
     await open(page,'tabs-actions','diagnostic');
     const list=page.getByRole('tablist',{name:'诊断分区',exact:true}),action=page.getByRole('button',{name:'系统事件',exact:true});

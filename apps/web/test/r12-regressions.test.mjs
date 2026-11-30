@@ -30,7 +30,7 @@ test('number controls update real values with decimal steps, boundaries, step an
 test('time defaults survive undefined carrier props and enforce the actual visible format',async()=>{
  function Time(){const [value,setValue]=React.useState('09:15');return React.createElement(FieldInput,{type:'time',value,pattern:undefined,placeholder:undefined,onChange:event=>setValue(event.target.value)});}
  const v=await mountReact(vite,Time);
- try{const input=v.host.querySelector('input');assert.equal(input.type,'text');assert.equal(input.placeholder,'HH:mm');await v.input(input,'25:01');assert.equal(input.checkValidity(),false);await v.input(input,'00:00:30');assert.equal(input.checkValidity(),true);}finally{await v.dispose();}
+ try{const input=v.host.querySelector('input');assert.equal(input.type,'text');assert.equal(input.placeholder,'例如 09:30');await v.input(input,'25:01');assert.equal(input.checkValidity(),false);await v.input(input,'00:00:30');assert.equal(input.checkValidity(),true);}finally{await v.dispose();}
 });
 test('diary generation records distinguish unknown progress, failure and absent body without fabricated percentage',async()=>{
  const {diaryGenerationRecord}=await load('v3-domain/diary.js');for(const status of ['pending','running','failed','inactive']){const html=diaryGenerationRecord('A',{id:'D',date:'2026-10-26',status});assert.doesNotMatch(html,/<progress|aria-valuenow|data-value=/);assert.match(html,/2026-10-26/);assert.match(html,/#\/c\/A\/life\/diary\/D/);if(['pending','running'].includes(status)){assert.match(html,/data-domain-ui="skeleton"/);assert.match(html,/查看生成进度/);}else if(status==='failed'){assert.match(html,/查看原因与恢复/);assert.match(html,/role="alert"/);}else assert.match(html,/还没有形成日记正文/);}

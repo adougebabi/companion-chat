@@ -8,10 +8,11 @@ import {Bubble,BubbleContent} from '@/components/ui/bubble';
 import {Message,MessageContent,MessageHeader} from '@/components/ui/message';
 import CharacterAvatar from '@/react-app/shared/CharacterAvatar';
 import DateField from '@/react-app/shared/DateField';
+import DateTimeField from '@/react-app/shared/DateTimeField';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
-import { ChoiceSelect, DrawerFrame } from '@/react-app/controls';
+import { ChoiceSelect, DrawerFrame, FieldInput } from '@/react-app/controls';
 import { DetailDrawer } from '@/react-app/components';
 import {
   MobileNavigation, ResponsiveSheet, AsyncTaskStatus, DataState, DetailFields, DetailSheet, EditSheet, Feedback, FormActions, FormField, FormSection,
@@ -107,6 +108,14 @@ const TAB_LABELS = ['当天安排', '接下来几天', '意向', '约定', '生�
 function DateFieldDemo({state}:{state:string}){
   const [value,setValue]=useState(state==='empty'?'':'2026-11-30');
   return <form className="ui-stack" onSubmit={event=>event.preventDefault()}><FormSection title="日程日期"><FormField label="查看日程日期">{attrs=><DateField {...attrs} name="localDate" displayFormat="chinese" value={value} disabled={state==='disabled'} onChange={(event:{target:{value:string}})=>{setValue(event.target.value);record('date',event.target.value);}}/>}</FormField></FormSection></form>;
+}
+function TimeFieldDemo({state}:{state:string}){
+  const [time,setTime]=useState(state==='normal'?'09:30:15':'');
+  const [dateTime,setDateTime]=useState(state==='normal'?'2026-11-30T10:15:30.123':'');
+  return <form className="ui-stack" onSubmit={event=>{event.preventDefault();record('time-fields',Object.fromEntries(new FormData(event.currentTarget)));}}><FormSection title="时间输入">
+    <FormField label="独立时间">{attrs=><FieldInput {...attrs} aria-label="独立时间" name="time" type="time" value={time} disabled={state==='disabled'} onChange={event=>setTime(event.target.value)}/>}</FormField>
+    <FormField label="履行起点">{attrs=><DateTimeField {...attrs} aria-label="履行起点" name="localDateTime" value={dateTime} disabled={state==='disabled'} onChange={(event:{target:{value:string}})=>setDateTime(event.target.value)}/>}</FormField>
+  </FormSection><Button type="submit" disabled={state==='disabled'}>读取表单值</Button></form>;
 }
 function TabsDemo({ state, withActions = false }: { state: string; withActions?: boolean }) {
   const labels = state === 'diagnostic' ? ['任务中心','模型调用记录','服务诊断'] : state === 'long' ? [...TAB_LABELS, '需要提前确认的重要约定', '历史记录与原始请求'] : TAB_LABELS;
@@ -337,6 +346,7 @@ const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
   'migrated-drawer-frame': s => <MigratedDrawerFrame state={s} />,
   page: s => <PageDemo state={s} />,
   'date-field': s => <DateFieldDemo state={s}/>,
+  'time-field': s => <TimeFieldDemo state={s}/>,
   'detail-sheet': s => <SheetDemo kind="detail" state={s} />,
   'edit-sheet': s => <SheetDemo kind="edit" state={s} />,
   tabs: s => <TabsDemo state={s} />,
