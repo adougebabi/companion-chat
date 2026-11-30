@@ -36,6 +36,11 @@ const labels = {
   eyes: '眼睛', boundaries: '边界',
   body_part: "身体部位", severity: "严重程度", impact: "影响",
   motivation: '动机',
+  initial_state: '初始状态', states: '状态', transitions: '转换规则',
+  from: '原状态', to: '目标状态', from_state: '原状态', to_state: '目标状态',
+  interruptions: '中断条件', mappings: '情境对应', overrides: '特殊调整',
+  disclosures: '透露条件', information_asymmetry: '了解差异',
+  edges: '影响关系', strategy: '处理方式', tie_breaker: '分歧裁定', fusion_progress: '整合进展',
 };
 const parts = {
   daily: '每日', weekly: '每周', monthly: '每月', max: '最多', min: '最少',
@@ -65,10 +70,11 @@ export function readingValueLabel(value, field) {
 export function readingFieldLabel(key) {
   if (Object.hasOwn(labels, key)) return labels[key];
   const label = semanticLabel(key);
-  if (label !== '自定义字段' && typeof label === 'string') return label;
+  if (typeof label === 'string' && !['自定义字段', '补充说明', '子项'].includes(label)) return label;
   const words = key.replace(/([a-z\d])([A-Z])/g, '$1_$2').toLowerCase().split(/[_ -]+/);
   const translated = words.map(word => (Object.hasOwn(parts, word) ? parts[word] : ''));
-  return translated.every(Boolean) ? translated.join('') : '补充说明';
+  if (translated.every(Boolean)) return translated.join('');
+  return /\p{Script=Han}/u.test(key) && !/[a-z\d]+_[a-z\d]+/i.test(key) ? key : '';
 }
 
 function readingMarkup(value, key) {
@@ -78,7 +84,8 @@ function readingMarkup(value, key) {
   if (value && typeof value === 'object') {
     return `<dl class="record-facts">${Object.entries(value).map(([field, child]) => {
       const path = profileFieldPath(field, key);
-      return `<div><dt>${esc(readingFieldLabel(path))}</dt><dd>${readingMarkup(child, path)}</dd></div>`;
+      const label = readingFieldLabel(path);
+      return `<div>${label ? `<dt>${esc(label)}</dt>` : ''}<dd>${readingMarkup(child, path)}</dd></div>`;
     }).join('')}</dl>`;
   }
   return SemanticValue(readingValueLabel(value, key), key);

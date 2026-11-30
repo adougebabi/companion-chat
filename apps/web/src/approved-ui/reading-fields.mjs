@@ -7,7 +7,7 @@ const extensionFields = Symbol('extensionFields');
 export const readingFields = keys => Object.fromEntries(keys.split(' ').map(key => [key, narrativeFields]));
 
 const technicalKey = /^(?:id|ids|version|revision|schema|protocol|provenance|source|extensions|metadata|metrics|telemetry|hash|digest|implementation|registry|update_policy|source_window|seed)$|(?:^|_)(?:id|ids|ref|refs|revision|version|idempotency|correlation|protocol|schema|digest|hash)(?:_|$)|^(?:implementation|registry|provider|runtime|source|internal|technical|execution|scheduling)_(?:key|name|kind|metrics|metadata|trace|token|debug)$|^(?:run_latency|latency_ms|api_key)$/i;
-const technicalValue = /^(?:v\d+(?:\.\d+)*|[a-z][\w.-]*[.-]v\d+(?:\.\d+)*|(?:actor|profile|req|task|audit|npc|goal|memory|event|ctx)_[\w-]+)$/i;
+const technicalValue = /^(?:v\d+(?:\.\d+)*|[a-z][\w.-]*[.-]v\d+(?:\.\d+)*|(?:actor|profile|req|task|audit|npc|goal|memory|event|ctx)_[\w-]+|trans_\d+)$/i;
 const normalizedKey = key => key.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/[ -]+/g, '_').toLowerCase();
 
 export function readingText(value) {

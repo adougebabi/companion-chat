@@ -115,10 +115,9 @@ function ExtensionValue({ value }) {
   }
   if (value && typeof value === "object") {
     return <dl className="approved-facts">{Object.entries(value).map(([field, item]) => {
-      const translated = readingFieldLabel(field);
-      const label = translated === "补充说明" ? field : translated;
+      const label = readingFieldLabel(field);
       return <div key={field}>
-        <dt>{/\p{Script=Han}/u.test(label) && !/[a-z\d]+_[a-z\d]+/i.test(label) ? label : "补充说明"}</dt>
+        {label && <dt>{label}</dt>}
         <dd><ExtensionValue value={item} /></dd>
       </div>;
     })}</dl>;
@@ -128,11 +127,7 @@ function ExtensionValue({ value }) {
 
 /** @param {{value: unknown}} props */
 export function ProfileExtensionsSummary({ value }) {
-  return [...readingExtensions(value)].map((item, index) => (
-    <dl className="approved-facts" key={index}>
-      <div><dt>补充说明</dt><dd><ExtensionValue value={item} /></dd></div>
-    </dl>
-  ));
+  return [...readingExtensions(value)].map((item, index) => <ExtensionValue key={index} value={item} />);
 }
 
 export function ProfileTime({ value }) {
@@ -231,7 +226,7 @@ export function WorkingPortraitSummary({ value, identity, activeProfileId, local
       const value = policy ? expressionValue(line.field, line.value) : line.value;
       return <p key={index}>
         {line.userSource && <span>用户原文 · </span>}
-        <b>{readingFieldLabel(line.field)}：</b>
+        {readingFieldLabel(line.field) && <b>{readingFieldLabel(line.field)}：</b>}
         {policy || line.userSource || profileExpressionTextFields.includes(line.field)
           ? typeof value === "string" ? profileEnumLabel(value, line.field) : value
           : <SemanticTree value={value} field={line.field} identity={identity} reading />}

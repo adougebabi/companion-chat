@@ -62,7 +62,7 @@ async function assertDownload(view, root, title, expected) {
   }
 }
 
-test("档案扩展按原顺序展示中文标签和补充说明，空值和内部字段仅存在于原始下载", async () => {
+test("档案扩展保留中文标签和原顺序，未知字段不重复占位标签，原始记录仍可下载", async () => {
   const { ProfileDiagnostic, ProfileExtensionsSummary, ProfileFieldsSummary } = await load("/src/react-app/shared/ProfileRecordSummary.jsx");
   const record = {
     identity: { name: "林青", unknown_outside: "正文之外的普通字段" },
@@ -90,10 +90,11 @@ test("档案扩展按原顺序展示中文标签和补充说明，空值和内�
   );
   const view = await mountReact(vite, Page);
   try {
-    assertReading(view.host, /林青/, /职业修复师/, /读书记录补充说明第一条补充补充说明第二条补充/,
-      /补充说明说明未知命名空间的简介/, /保留 <手稿> & 批注说明附页/, /否.*0/,
+    assertReading(view.host, /林青/, /职业修复师/, /读书记录第一条补充第二条补充/,
+      /说明未知命名空间的简介/, /保留 <手稿> & 批注说明附页/, /否.*0/,
       /摘要更深层的摘要/, /摘要嵌套扩展也可阅读/);
     assert.doesNotMatch(view.host.textContent, /正文之外的普通字段/);
+    assert.ok([...view.host.querySelectorAll('dt')].every(node=>node.textContent.trim()&&!/^(?:补充说明|子项)$/.test(node.textContent.trim())));
     assert.ok([...view.host.querySelectorAll("dd")].every(node => node.textContent.trim()));
     await assertDownload(view, view.host, title, record);
   } finally { await view.dispose(); }
@@ -164,7 +165,7 @@ test("成长认识、人格快照与身份提议都保留扩展正文和原始�
     await assertDownload(view, view.host, "原始认识记录（诊断）", claim);
     await view.update({ route: route("snapshot") });
     assertReading(view.host, /性格沉着/, /摘要喜欢独立思考/, /说明说话留有余地/,
-      /早餐后散步/, /补充说明沿河慢走/, /摘要来自近期观察/);
+      /早餐后散步/, /沿河慢走/, /摘要来自近期观察/);
     await assertDownload(view, view.host, "原始人格快照（诊断）", { personality, persona_compilation: compilation });
     await assertDownload(view, view.host, "原始身份提议记录（诊断）", proposal);
   } finally { await view.dispose(); }

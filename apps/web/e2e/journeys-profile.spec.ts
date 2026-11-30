@@ -1,5 +1,35 @@
 import {journey,test,expect,press,choose,fid} from './support/journey';
 
+test('profile reading gives state transitions useful labels without exposing local keys',{tag:['@journeys']},async({page,app})=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  await page.route('**/api/fluctlights/'+fid+'/detail',async route=>{
+    const response=await route.fetch(),detail=await response.json();
+    detail.core_persona.personality_system.behavior_state_machine={
+      initial_state:'平静',states:[{name:'平静',description:'先听对方说完'}],
+      transitions:[{id:'trans_2',from:'平静',to:'专注',condition:'聊到想认真讨论的事'},'trans_3'],
+      unfamiliar_notes:{nested_notes:{summary:'依然保留自己的节奏'}},
+    };
+    const social={craft_history:{unmapped_detail:'偶尔修补旧书',enabled:false,count:0}};
+    detail.life_profile.social_background=social;
+    detail.core_persona.life_profile.social_background=social;
+    await route.fulfill({response,json:detail});
+  });
+  await app.open('/c/'+fid+'/profile');
+  await press(page,page.getByRole('tab',{name:'性格与人格',exact:true}));
+  await expect(page.getByText('聊到想认真讨论的事',{exact:true})).toBeVisible();
+  await expect(page.getByText('依然保留自己的节奏',{exact:true})).toBeVisible();
+  const pane=page.getByRole('tabpanel');
+  await expect(pane).not.toContainText(/trans_[23]|补充说明|子项/);
+  const labels=await pane.locator('dt').allTextContents();
+  expect(labels).toContain('初始状态');expect(labels).toContain('转换规则');
+  expect(labels.every(label=>label.trim()&&/\p{Script=Han}/u.test(label))).toBe(true);
+  await app.checkpoint('profile-state-transitions');
+  await press(page,page.getByRole('tab',{name:'生活与此刻',exact:true}));
+  await expect(page.getByText('偶尔修补旧书',{exact:true})).toBeVisible();
+  await expect(pane).not.toContainText(/unmapped_detail|补充说明|子项/);
+  await app.checkpoint('profile-readable-life');
+});
+
 journey('profile-edit',async({page,app})=>{
   await app.open('/c/'+fid+'/profile');
   const resource=app.origin+'/api/fluctlights/'+fid+'/detail',before=await(await page.request.get(resource)).json();

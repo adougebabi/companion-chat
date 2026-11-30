@@ -130,7 +130,7 @@ export default function SemanticTree(input = {}) {
         const label = metric?.label || (props.reading || fieldLabel(key) !== '自定义字段' ? fieldLabel(key) : key);
         const score = metric?.value ?? (props.reading && Number.isFinite(value) && value >= 0 && value <= 1 ? value : null);
         return <div key={key}>
-          <dt>{label}</dt>
+          {label && <dt>{label}</dt>}
           <dd>{score === null
             ? <SemanticTree value={value} field={key} depth={props.depth + 1} identity={props.identity} reading={props.reading} />
             : <span>{percent.format(score)}</span>}</dd>
@@ -248,7 +248,7 @@ export default function SemanticTree(input = {}) {
           const field = profileFieldPath(key, props.field);
           return (
             <div key={key}>
-              {fieldLabel(field)!=="自定义字段"&&<dt>{displayText(fieldLabel(field))}</dt>}
+              {!!fieldLabel(field)&&fieldLabel(field)!=="自定义字段"&&<dt>{displayText(fieldLabel(field))}</dt>}
               <dd>
                 <_component_SemanticTree
                   value={item}

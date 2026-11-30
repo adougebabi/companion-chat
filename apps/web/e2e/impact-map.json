@@ -39,6 +39,10 @@
     "src/react-app/App.tsx",
     "src/react-app/shared/WorkspaceNavigation.tsx",
     "src/react-app/shared/JsonDetails.tsx",
+    "src/react-app/shared/SemanticTree.jsx",
+    "src/react-app/shared/ProfileRecordSummary.jsx",
+    "src/approved-ui/reading-fields.mjs",
+    "src/v3/proto/components/reading-fields.js",
     "src/react-app/shared/WorkspaceMomentArt.tsx",
     "src/v3/proto/components/records.js",
     "src/lib/reply-body.mjs"

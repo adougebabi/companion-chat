@@ -83,12 +83,33 @@ test("生活设定恢复媒体偏好、关系起点及社交背景，完整原�
   try {
     assertFacts(view.host, /媒体偏好动态频率偶尔触发条件修复完一页旧书/, /画作画作频率每周一次/, /自拍触发条件.*完成高满意度作品时拍自拍/,
       /关系起点关系角色挚友.*互相尊重的挚友.*趋势改善/, /关系评估尊重80%信任0%合作程度60%/,
-      /社交背景家庭背景在古籍书店长大/, /成长经历童年长期搬家/, /工作经历职业书籍修复师/, /技艺经历补充说明记录颜料配方/,
+      /社交背景家庭背景在古籍书店长大/, /成长经历童年长期搬家/, /工作经历职业书籍修复师/, /技艺经历记录颜料配方/,
       /金棕色眼睛/, /初始衣物设定亚麻衬衫/, /偏好.*画水彩.*也喜欢修复旧书/, /生活习惯行动每周日整理工作台/,
       /固定承诺条件每周日有空/, /性格边界.*不喜欢被催促/);
     assert.doesNotMatch(view.host.textContent, /actor_user|profile_twilight|custom_detail|painting_frequency|creative_medium|7629|教育经历/);
     await assertRecord(view, "原始生活设定记录（诊断）", life);
     assert.match(source("react-app/views/CharacterDetailPage.jsx"), /value=\{core\.life_profile\} shape=\{lifeShape\}/);
+  } finally { await view.dispose(); }
+});
+
+test("档案转换编号只在原始记录中保留，未知结构合并阅读且不改用户叙述", async () => {
+  const { ProfileFieldsSummary, ProfileDiagnostic } = await load("react-app/shared/ProfileRecordSummary.jsx");
+  const record = { behavioral_policy: { behavior_state_machine: {
+    initial_state: '平静',
+    transitions: [{ id: 'trans_2', from: '平静', to: '专注', condition: '先听对方说完' }, 'trans_3'],
+    unfamiliar_notes: { nested_value: '用户把 trans_2 当成故事里的名字。', enabled: false, count: 0 },
+  } } };
+  const Page = () => React.createElement(React.Fragment, null,
+    React.createElement(ProfileFieldsSummary, { value: record }),
+    React.createElement(ProfileDiagnostic, { value: record, title: '原始转换记录（诊断）' }),
+  );
+  const view = await mountReact(vite, Page);
+  try {
+    assertFacts(view.host, /初始状态平静/, /转换规则原状态平静目标状态专注条件先听对方说完/,
+      /用户把 trans_2 当成故事里的名字。/, /否.*0/);
+    assert.ok([...view.host.querySelectorAll('dt')].every(node=>node.textContent.trim()&&!/^(?:补充说明|子项)$/.test(node.textContent.trim())));
+    assert.equal([...view.host.querySelectorAll('span')].some(node=>/^trans_[23]$/.test(node.textContent.trim())), false);
+    await assertRecord(view, '原始转换记录（诊断）', record);
   } finally { await view.dispose(); }
 });
 
