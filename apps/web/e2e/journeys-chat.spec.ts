@@ -85,7 +85,12 @@ test.describe('history range failure isolation',()=>{
   const history=page.getByRole('dialog',{name:'那些聊过的日常',exact:true});
   await visibleHistorySessions(page,history);
   await expect(history).toContainText('分批读取的日常 63');
-  await press(page,history.getByRole('button',{name:'加载更多消息',exact:true}));
+  const earlier=history.getByRole('button',{name:'加载更多消息',exact:true}),firstRecord=history.locator('[data-history-record]').first();
+  await expect(earlier).toBeInViewport({ratio:1});
+  const [control,record]=await Promise.all([earlier.boundingBox(),firstRecord.boundingBox()]);
+  expect(control!.y+control!.height).toBeLessThanOrEqual(record!.y);
+  expect(await earlier.evaluate(el=>{const first=el.parentElement!.querySelector('[data-history-record]');return !!first&&!!(el.compareDocumentPosition(first)&Node.DOCUMENT_POSITION_FOLLOWING);})).toBe(true);
+  await press(page,earlier);
   const failure=history.locator('[data-history-read-error]'),retry=history.getByRole('button',{name:'重新读取历史',exact:true}),body=history.locator('[data-responsive-sheet-part=body]'),footer=history.locator('[data-responsive-sheet-part=footer]');
   await expect(failure.getByRole('alert')).toContainText('更早的对话记录暂时无法读取，请重试。');
   await expect(failure).not.toContainText(/服务暂时无法连接|history_temporarily_unavailable/);

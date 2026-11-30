@@ -41,7 +41,11 @@ test('history retries the exact failed search cursor while retaining previous ro
  w.client.searchConversationMessages=async(id,q,options)=>{calls.push({id,q,...options});if(options.cursor&&!failed){failed=true;throw Error('历史读取失败');}return {items:[row(options.cursor?'older':'newer',options.cursor?'更早的匹配':'原来的匹配')],nextCursor:options.cursor?'':'cursor-original'};};
  const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
  try{
-  const dialog=document.querySelector('[role=dialog]'),input=dialog.querySelector('input');await v.input(input,'原搜索');await v.click(button(dialog,'搜索'));await v.click(button(dialog,'加载更多消息'));assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/历史读取失败/);
+  const dialog=document.querySelector('[role=dialog]'),input=dialog.querySelector('input');await v.input(input,'原搜索');await v.click(button(dialog,'搜索'));
+  const reading=dialog.querySelector('.companion-history-reading'),more=button(dialog,'加载更多消息');
+  assert.equal(reading.lastElementChild,more,'search appends results, so its pagination follows the loaded records');
+  assert.ok(reading.querySelector('[data-history-record]').compareDocumentPosition(more)&window.Node.DOCUMENT_POSITION_FOLLOWING);
+  await v.click(more);assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/历史读取失败/);
   await v.input(input,'尚未提交的新搜索');await v.click(button(dialog,'重新读取历史'));assert.deepEqual(calls[2],calls[1]);assert.equal(calls[2].cursor,'cursor-original');assert.equal(calls[2].q,'原搜索');assert.equal(input.value,'尚未提交的新搜索');assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/更早的匹配/);
   assert.deepEqual([...dialog.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),['原来的匹配','更早的匹配'],'search pagination preserves the server result order');
  }finally{await v.dispose();}
@@ -87,7 +91,14 @@ test('a failed new search never presents an old search page or cursor as its res
 test('history reading prepends every older page in chronological order and deduplicates overlapping boundaries',async()=>{
  const w=workspace(),calls=[];w.client.messages=async(id,before)=>{calls.push(before);const last=before?before-1:120,first=Math.max(1,last-49),messages=Array.from({length:last-first+1},(_,i)=>row(String(first+i),'完整历史 '+(first+i)));if(before)messages.push(row(String(before),'完整历史 '+before));return {messages,nextBeforeSequence:first>1?first:null};};
  const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
- try{const d=document.querySelector('[role=dialog]');await v.click(button(d,'加载更多消息'));assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:100},(_,i)=>'完整历史 '+(i+21)));await v.click(button(d,'加载更多消息'));assert.deepEqual(calls,[undefined,71,21]);assert.equal(d.querySelectorAll('.companion-history-reading p').length,120);assert.equal(new Set([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent)).size,120);assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:120},(_,i)=>'完整历史 '+(i+1)));assert.match(d.textContent,/完整历史 1\b/);assert.equal(button(d,'加载更多消息'),undefined);}finally{await v.dispose();}
+ try{
+  const d=document.querySelector('[role=dialog]'),reading=d.querySelector('.companion-history-reading');
+  assert.equal(reading.firstElementChild,button(d,'加载更多消息'),'older history is requested before the loaded slice');
+  await v.click(button(d,'加载更多消息'));
+  assert.equal(reading.firstElementChild,button(d,'加载更多消息'),'the control stays above the newly prepended slice');
+  assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:100},(_,i)=>'完整历史 '+(i+21)));
+  await v.click(button(d,'加载更多消息'));assert.deepEqual(calls,[undefined,71,21]);assert.equal(d.querySelectorAll('.companion-history-reading p').length,120);assert.equal(new Set([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent)).size,120);assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:120},(_,i)=>'完整历史 '+(i+1)));assert.match(d.textContent,/完整历史 1\b/);assert.equal(button(d,'加载更多消息'),undefined);
+ }finally{await v.dispose();}
 });
 test('history directory failure recovers the directory and only explicit resume switches a real session',async()=>{
  const w=workspace();let reads=0,switches=[],closed=0;w.client.conversationDirectory=async()=>{if(++reads===1)throw Error('目录读取失败');return {items:[session('A')],currentConversationId:'A',nextCursor:''};};w.client.selectDirectConversation=async(fid,id)=>switches.push([fid,id]);
