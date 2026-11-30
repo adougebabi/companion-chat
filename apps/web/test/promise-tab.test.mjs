@@ -129,3 +129,16 @@ test('logout clears proposal identities, receipts and drafts for exactly their O
  const key=promiseCommandKey(owner,fid,''),draft='fluctlight-studio:'+owner+':promise:draft',foreign=promiseCommandKey('another-owner',fid,'');
  try{store.replaceSnapshot({...previous,session:{actorId:owner}});for(const name of [key,key+':outcome',draft,foreign])sessionStorage.setItem(name,'original');store.replaceSnapshot({...store.get(),session:null});for(const name of [key,key+':outcome',draft])assert.equal(sessionStorage.getItem(name),null);assert.equal(sessionStorage.getItem(foreign),'original');}finally{for(const name of [key,key+':outcome',draft,foreign])sessionStorage.removeItem(name);store.replaceSnapshot(previous);}
 });
+
+test('promise windows read as Beijing days and only Chinese history reasons are shown',async()=>{
+ const {promiseWindow,promiseWindowLabel,promisePlaceMatched,readableReason}=await load('approved-ui/promise-presentation.mjs');
+ assert.equal(promiseWindowLabel('2026-11-22T14:00:00+08:00','2026-11-22T15:30:00+08:00'),'11月22日 周日 14:00–15:30');
+ assert.equal(promiseWindowLabel('','2026-11-30T23:00:00+08:00'),'最迟 11月30日 周一 23:00');
+ assert.equal(promiseWindowLabel('2026-11-22T23:00:00+08:00','2026-11-23T01:00:00+08:00'),'11月22日 周日 23:00 — 11月23日 周一 01:00');
+ assert.equal(promiseWindowLabel('nope','also-nope'),'');
+ assert.equal(promiseWindow({request:{payload:{due_at:'2026-11-30T15:00:00Z'}}}),'最迟 11月30日 周一 23:00');
+ assert.equal(promisePlaceMatched({request:{place:{id:'square',name:'中央广场'}}}),true);
+ assert.equal(promisePlaceMatched({request:{place:{text:'城东的美术馆'}}}),false);
+ assert.equal(readableReason('owner_requested_cancel'),'');
+ assert.equal(readableReason(' 那天临时有事 '),'那天临时有事');
+});

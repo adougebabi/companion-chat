@@ -1325,6 +1325,25 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                   过去和未来的安排供查阅，条目建议面向今天。
                 </p>
               )}
+              {selected.item._source.promise_request_id && (
+                <div className="lp-action-row">
+                  <p className="lp-muted">
+                    {selected.item._source.promise_schedule_valid === false
+                      ? "这项约定已取消、完成或改了时间，这里保留原安排。"
+                      : "这是和你约好的安排，排进日程不代表已经赴约。"}
+                  </p>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const id = selected.item._source.promise_request_id;
+                      setSelected(null);
+                      w.navigatePath("/c/" + encodeURIComponent(fid) + "/life/schedule?tab=promises&promiseId=" + encodeURIComponent(id));
+                    }}
+                  >
+                    查看这条约定
+                  </Button>
+                </div>
+              )}
               <ProfileFieldsSummary value={selected.item._source.action_plan} shape={scheduleActionShape} title="行动安排" />
               <JsonDetails title="原始日程记录（诊断）" value={selected.item._source} downloadOnly />
                 <Button

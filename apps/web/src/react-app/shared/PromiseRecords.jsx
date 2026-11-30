@@ -1,9 +1,10 @@
 import {PageSection,DataState,RecordList,RecordListItem,DetailFields,FormSection,FormField} from '@/components/patterns';
 import {Button} from '@/components/ui/button';
-import {FieldInput,Textarea} from '../controls';
+import {Textarea} from '../controls';
+import DateTimeField from './DateTimeField';
 import JsonDetails from './JsonDetails';
 import {userInstant} from '@/v3/presentation-time.mjs';
-import {promiseLabel,promiseWindow,promisePlace,promiseActivity,promiseHistoryLabel,intentionText,intentionLabel,promiseSourceHref} from '@/approved-ui/promise-presentation.mjs';
+import {promiseLabel,promiseWindow,promisePlace,promiseActivity,promiseHistoryLabel,intentionText,intentionLabel,promiseSourceHref,promisePlaceMatched,readableReason} from '@/approved-ui/promise-presentation.mjs';
 import {requestDecisionText} from '@/v3/proto/components/request-failure.js';
 
 const failure=source=><>{source.error}{source.failure&&<JsonDetails value={source.failure} title="读取失败记录（诊断）" downloadOnly/>}</>;
@@ -14,7 +15,7 @@ function More({source,label}){return source.cursor?<Button variant="outline" dis
 export function PromiseRecords({promises,intentions,fid,readonly=false,writeDisabled=readonly,onPropose,onOpen,returnTo}){
  return <div className="ui-stack" data-testid="promise-workspace">
   {readonly&&<p className="text-sm text-muted-foreground">当前角色只供阅读，约定和意向的历史仍可查看。</p>}
-  <PageSection title="我们的约定" description="提出、接受、安排和履行分别记录；履行以实际证据与评估为依据。" actions={<div className="ui-actions"><Button variant="outline" disabled={promises.busy} onClick={promises.load}>刷新约定</Button><Button disabled={writeDisabled} onClick={onPropose}>和她约定</Button></div>}>
+  <PageSection title="我们的约定" description="提出、接受、安排和履行分别记录；履行以实际证据与评估为依据。" actions={<div className="ui-actions"><Button variant="outline" disabled={promises.busy} onClick={promises.load}>刷新约定</Button><Button asChild variant="outline"><a href={'#/c/'+encodeURIComponent(fid)+'/chat'}>到聊天中约她</a></Button><Button disabled={writeDisabled} onClick={onPropose}>和她约定</Button></div>}>
    <State source={promises} label="约定" emptyTitle="还没有约定" emptyDescription="可以提出内容与履行期限，由她判断是否接受。" emptyAction={<Button disabled={writeDisabled} onClick={onPropose}>提出第一条约定</Button>}>
     <RecordList label="我们的约定">{promises.items.map(p=><RecordListItem key={p.request_id} title={p.title||'约定内容尚未读到'} status={promiseLabel(p.lifecycle)} meta={<div className="ui-stack">{promiseWindow(p)&&<p>{promiseWindow(p)}</p>}{promiseActivity(p)&&<p>活动：{promiseActivity(p)}</p>}{promisePlace(p)&&<p>地点：{promisePlace(p)}</p>}</div>} actions={<Button variant="outline" onClick={event=>onOpen(p.request_id,event)}>查看约定</Button>}/>)}</RecordList>
     <More source={promises} label="约定"/>
@@ -29,7 +30,7 @@ export function PromiseRecords({promises,intentions,fid,readonly=false,writeDisa
 }
 
 export function PromiseRecordContent({promise:p,history,fid,returnTo}){
- const fields=[{label:'约定内容',value:p.title},{label:'状态',value:promiseLabel(p.lifecycle)},...(promiseWindow(p)?[{label:'时间窗',value:promiseWindow(p)}]:[]),...(promiseActivity(p)?[{label:'活动',value:promiseActivity(p)}]:[]),...(promisePlace(p)?[{label:'地点',value:promisePlace(p)}]:[])];
+ const fields=[{label:'约定内容',value:p.title},{label:'状态',value:promiseLabel(p.lifecycle)},...(promiseWindow(p)?[{label:'时间窗',value:promiseWindow(p)}]:[]),...(promiseActivity(p)?[{label:'活动',value:promiseActivity(p)}]:[]),...(promisePlace(p)?[{label:'地点',value:promisePlace(p)+(promisePlaceMatched(p)?'（世界里的地点）':'（没有对应到世界里的地点）')}]:[])];
  const decision=requestDecisionText(p.request||{});
  return <div className="ui-stack">
   <DetailFields items={fields}/>
@@ -43,7 +44,7 @@ export function PromiseRecordContent({promise:p,history,fid,returnTo}){
   {!!p.scheduled_items?.length&&<PageSection title="关联日程"><RecordList label="约定的关联日程">{p.scheduled_items.map((item,index)=><RecordListItem key={item.schedule_item_id||index} title={item.local_date||'日期尚未读到'} meta={[item.start_at&&userInstant(item.start_at),item.end_at&&userInstant(item.end_at)].filter(Boolean).join(' — ')} status={item.valid?'当前关联有效':'保留的历史安排'} actions={item.local_date?<Button asChild variant="link"><a href={promiseSourceHref('/c/'+encodeURIComponent(fid)+'/life/schedule?tab=timeline&date='+encodeURIComponent(item.local_date),returnTo)}>查看已关联日程</a></Button>:undefined}><p className="text-sm text-muted-foreground">{item.valid?'排入日程不代表执行或履约。':'这项约定已结束或改变时段，此处保留原安排记录。'}</p></RecordListItem>)}</RecordList></PageSection>}
   <PageSection title="修订历史">
    <State source={history} label="约定历史" emptyTitle="尚无可读取的修订历史" emptyDescription={p.legacy_unlinked?'历史提议保留原请求结果，没有补造修订历史。':undefined}>
-    <RecordList label="约定修订历史">{history.items.map((row,index)=><RecordListItem key={row.id||index} title={promiseHistoryLabel(row.operation)} meta={row.occurred_at?userInstant(row.occurred_at):undefined}>{row.reason&&<p>{row.reason}</p>}<JsonDetails value={{source_ref:row.source_ref,before:row.before_value,after:row.after_value}} title="修订来源与版本（诊断）" downloadOnly/></RecordListItem>)}</RecordList><More source={history} label="约定历史"/>
+    <RecordList label="约定修订历史">{history.items.map((row,index)=><RecordListItem key={row.id||index} title={promiseHistoryLabel(row.operation)} meta={row.occurred_at?userInstant(row.occurred_at):undefined}>{readableReason(row.reason)&&<p>{readableReason(row.reason)}</p>}<JsonDetails value={{source_ref:row.source_ref,before:row.before_value,after:row.after_value}} title="修订来源与版本（诊断）" downloadOnly/></RecordListItem>)}</RecordList><More source={history} label="约定历史"/>
    </State>
   </PageSection>
   <JsonDetails value={p} title="原始约定记录（诊断）" downloadOnly/>
@@ -55,8 +56,8 @@ export function PromiseFormFields({mode,draft,onChange}){
  return <>
   {mode==='propose'?<FormSection title="约定内容"><FormField label="约定内容" required>{attrs=><Textarea {...attrs} name="title" value={draft.title} onChange={event=>onChange({title:event.target.value})}/>}</FormField></FormSection>:draft.title&&<p>{draft.title}</p>}
   {time&&<FormSection title="履行时间窗" description="按北京时间填写；最早开始可留空，最迟履行期限需要在未来。">
-   <FormField label="最早开始（可选）">{attrs=><FieldInput {...attrs} type="datetime-local" aria-label="最早开始（可选）" value={draft.startsLocal} onChange={event=>onChange({startsLocal:event.target.value})}/>}</FormField>
-   <FormField label="最迟履行期限" required>{attrs=><FieldInput {...attrs} type="datetime-local" aria-label="最迟履行期限" value={draft.dueLocal} onChange={event=>onChange({dueLocal:event.target.value})}/>}</FormField>
+   <FormField label="最早开始（可选）">{attrs=><DateTimeField {...attrs} aria-label="最早开始（可选）" value={draft.startsLocal} onChange={event=>onChange({startsLocal:event.target.value})}/>}</FormField>
+   <FormField label="最迟履行期限" required>{attrs=><DateTimeField {...attrs} aria-label="最迟履行期限" value={draft.dueLocal} onChange={event=>onChange({dueLocal:event.target.value})}/>}</FormField>
   </FormSection>}
   <FormSection title={mode==='propose'?'提出原因':'想对她说的话'}><FormField label={mode==='propose'?'提出原因':'理由'} required>{attrs=><Textarea {...attrs} name="reason" value={draft.reason} onChange={event=>onChange({reason:event.target.value})}/>}</FormField></FormSection>
  </>;
