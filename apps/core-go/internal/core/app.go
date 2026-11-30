@@ -27,6 +27,9 @@ import (
 // App serves as the Composition Root and Application Module Container for Go Core.
 // Domain services receive narrow interfaces rather than holding the entire *App.
 type App struct {
+	// chatToolEmbedder overrides the embedding call used by chat tool
+	// preselection (tests); nil uses RunEmbeddingTask.
+	chatToolEmbedder func(context.Context, string) (string, []float64, error)
 	Kev *decision.Service
 	// logicalAgentLeases is an optional test seam for the same durable logical
 	// run policy used by production entries. Production uses PostgreSQL.

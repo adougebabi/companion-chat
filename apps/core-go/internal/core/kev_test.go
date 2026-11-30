@@ -77,6 +77,14 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 		answers := map[string]any{}
 		for id := range request.Questions {
 			answers[id] = map[string]any{"type": "choice", "choice": "yes", "confidence": 0.5, "probabilities": map[string]float64{"yes": 0.8, "no": 0.1, "unclear": 0.1}}
+			if _, tools := request.Questions[id].Criteria["none"]; tools {
+				probabilities := map[string]float64{}
+				for option := range request.Questions[id].Criteria {
+					probabilities[option] = 0.01
+				}
+				probabilities["test.capability.03"] = 0.89
+				answers[id] = map[string]any{"type": "choice", "choice": "test.capability.03", "confidence": 0.9, "probabilities": probabilities}
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 	}))
@@ -130,7 +138,9 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 	for index := range definitions {
 		originalNames[index] = definitions[index].Name
 	}
-	toolCtx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": "current task"}}}, Capability: &ADKCapabilityRequest{Projection: ContextProjection{FluctlightID: "actor"}, Surface: CapabilitySurfaceConversation}})
+	// Kev picks second-tier tools up front with one multiple-choice question
+	// (no embeddings here, so all 11 candidates are options).
+	toolCtx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": "current task"}}}, Capability: &ADKCapabilityRequest{Projection: ContextProjection{FluctlightID: "actor", CurrentUserText: "下周日两点广场见"}, Surface: CapabilitySurfaceConversation}})
 	if err != nil || len(prepared) != 12 {
 		t.Fatal("tool selection failed", err)
 	}
@@ -139,19 +149,25 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 			t.Fatal("tool caller definitions mutated")
 		}
 	}
-	if len(requests) != 2 {
-		t.Fatal("assembly called Kev before a named request")
+	options := 0
+	if len(requests) == 3 {
+		for _, question := range requests[2].Questions {
+			options = len(question.Criteria)
+		}
 	}
-	if _, _, err := kevSelection(toolCtx).load(toolCtx, originalNames[:8]); err != nil {
-		t.Fatal(err)
+	if len(requests) != 3 || options != 12 {
+		t.Fatalf("expected context 8+3 and one preselection question with 11 tools + none, got %d", len(requests))
 	}
+	if selected := kevSelection(toolCtx).preselected; len(selected) != 1 || !selected["test.capability.03"] {
+		t.Fatalf("Kev's choice should be preselected, got %v trace=%v", selected, kevSelection(toolCtx).preselectTrace)
+	}
+	// A tool the model names itself is loaded without asking Kev again.
 	if _, _, err := kevSelection(toolCtx).load(toolCtx, originalNames[8:]); err != nil {
 		t.Fatal(err)
 	}
-	if len(requests) != 4 {
-		t.Fatalf("expected context 8+3 and named tools 8+3, got %d", len(requests))
+	if len(requests) != 3 {
+		t.Fatal("an explicit catalog request was sent to Kev for approval")
 	}
-	assertBatches(2, "capabilities")
 }
 
 func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptionalTool(t *testing.T) {
@@ -222,16 +238,18 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 	if len(store.records) != 0 {
 		t.Fatal("preemptively selected every optional tool")
 	}
-	// media.image.generate is a first-round chat tool, so Kev is asked only about the rest.
-	if _, _, err := selection.load(ctx, []string{"media.image.generate", "visual_identity.initialize", "reply.like.optional", "memory.recall"}); err != nil {
+	// Tools the model names itself are loaded directly; Kev chooses only up
+	// front (preselection), never as an after-the-fact gate.
+	loaded, _, err := selection.load(ctx, []string{"media.image.generate", "visual_identity.initialize", "reply.like.optional", "memory.recall"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	candidates := map[string]bool{}
 	for _, record := range store.records {
 		candidates[record.CandidateID] = true
 	}
-	if len(candidates) != 3 || candidates["media.image.generate"] || !candidates["visual_identity.initialize"] || !candidates["reply.like.optional"] || !candidates["memory.recall"] {
-		t.Fatalf("optional Tool candidates=%#v", candidates)
+	if len(candidates) != 0 || len(loaded) != 4 {
+		t.Fatalf("explicit load consulted Kev or lost tools: candidates=%#v loaded=%v", candidates, loaded)
 	}
 	for _, name := range []string{capabilityCatalogName} {
 		if !visibleNames[name] {
