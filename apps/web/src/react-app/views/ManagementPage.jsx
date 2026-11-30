@@ -5,7 +5,7 @@ import {modelRouteGroups,modelRouteLabel} from '@/approved-ui/model-route-presen
 import {Select,SelectTrigger,SelectValue,SelectContent,SelectGroup,SelectLabel,SelectItem} from '@/components/ui/select';
 import SettingsSections from '../shared/SettingsSections';
 import DiagnosticsWorkspace from "@/react-app/shared/DiagnosticsWorkspace";
-import {useRef,useState,useEffect} from 'react';
+import {useRef,useState,useEffect,useContext} from 'react';
 import WorkspaceDialog from '../shared/WorkspaceDialog';
 import WorkspacePageHeader from "@/react-app/shared/WorkspacePageHeader";
 import {managementCategories as categories} from '@/approved-ui/management-navigation.mjs';
@@ -13,7 +13,7 @@ import {Server} from 'lucide-react';
 import RecordView from '@/react-app/shared/RecordView';
 import CursorControls from '@/react-app/shared/CursorControls';
 import {Field,FieldLabel} from '@/components/ui/field';
-import {FormField} from '@/components/patterns';
+import {FormField,FormSection} from '@/components/patterns';
 import {Input} from '@/components/ui/input';
 import {Switch} from '@/components/ui/switch';
 import {Button} from '@/components/ui/button';
@@ -23,7 +23,7 @@ import {InlineFeedback as OperationStatus} from "@/react-app/shared/Presentation
 import {Feedback,InlineFeedback} from "@/react-app/shared/Presentation";
 import ModelCallDetails from '@/react-app/shared/ModelCallDetails';
 import {Collapsible,CollapsibleContent,CollapsibleTrigger} from '@/components/ui/collapsible';
-import JsonDetails from '@/react-app/shared/JsonDetails';
+import JsonDetails,{DeveloperDetailsContext} from '@/react-app/shared/JsonDetails';
 import {ScrollArea} from '@/components/ui/scroll-area';
 import {ToggleGroup,ToggleGroupItem} from '@/components/ui/toggle-group';
 import DiagnosticRecords from '@/react-app/shared/DiagnosticRecords';
@@ -47,6 +47,7 @@ import {
 } from "@/react-app/render-helpers";
 const Yi = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 export function ManagementPageView({ view: view }) {
+  const developer=useContext(DeveloperDetailsContext);
   const mobile=useIsMobile(), [directory,setDirectory]=useState(() => !new URLSearchParams(location.hash.split('?')[1] || '').has('section'));
   useEffect(() => {const sync=()=>setDirectory(!new URLSearchParams(location.hash.split('?')[1] || '').has('section'));window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync);},[]);
   const recordTrigger=useRef(null),managementNav=useRef(null),[callTechnicalTarget,setCallTechnicalTarget]=useState(null);
@@ -79,6 +80,9 @@ export function ManagementPageView({ view: view }) {
               <div className="replica-settings-head"><div><h2>{categories.find(c=>c.id===category)?.label}</h2><p>{category==='models'?'先连接服务，再为每一种能力选择合适的模型。':'修改正式配置；保存后读取实际回执。'}</p></div>{category==='models'&&<small className="replica-model-summary">{view.catalogReady.value?view.endpoints.value.length+' 个服务 · '+view.bindings.value.filter(binding=>!binding.role.startsWith('agent:')).length+' 个默认用途':'正在读取服务与用途'}</small>}{categories.filter(item=>item.id===category&&category!=='models').map(item=><item.icon key={item.id} size={25} className="replica-settings-section-icon"/>)}</div>
               {category==='models'&&<Tabs value={view.currentSection.value} onValueChange={value=>void view.scrollTo(value,false).then(()=>document.querySelector('.replica-management-main')?.scrollTo({top:0,behavior:'instant'}))}><TabsList variant="line"><TabsTrigger value="服务地址">模型服务 <Badge variant="secondary">{view.endpoints.value.length}</Badge></TabsTrigger><TabsTrigger value="模型用途">用途分配 <Badge variant="secondary">{view.bindings.value.filter(binding=>!binding.role.startsWith('agent:')).length}</Badge></TabsTrigger></TabsList></Tabs>}
               </div>
+              {category==='advanced'&&developer.setEnabled&&<FormSection title="显示偏好" description="只影响当前窗口的显示，切换后立即生效。">
+                <FormField label="在业务页面显示开发者详情" inline>{attrs=><Switch {...attrs} type="button" data-testid="business-developer-details" checked={developer.enabled} onCheckedChange={developer.setEnabled}/>}</FormField>
+              </FormSection>}
               {view.catalogLoading.value&&<p role="status" data-feedback-kind="progress">正在读取正式配置…</p>}
               {!view.catalogReady.value&&view.error.value&&<InlineFeedback role="alert">{view.error.value}<ActionButton type="button" variant="outline" onClick={view.retryCatalog}>重新读取配置</ActionButton></InlineFeedback>}
               <Surface

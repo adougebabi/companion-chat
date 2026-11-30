@@ -18,7 +18,6 @@
 .replica-diagnostics .replica-diagnostic-search>button{position:absolute;right:2px}
 .replica-diagnostics .replica-diagnostic-filters{display:grid;grid-template-columns:215px;gap:12px;width:auto}
 .replica-diagnostics .replica-diagnostic-filters>span{width:215px}
-.replica-diagnostic-secondary-entry{justify-self:start}
 .replica-service-diagnostics{padding:24px}
 .replica-service-heading{align-items:center;gap:15px;margin-bottom:19px}
 .replica-service-heading h2{font-size:14px;font-weight:600;letter-spacing:.15px;color:inherit}

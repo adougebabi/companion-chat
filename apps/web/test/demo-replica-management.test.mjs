@@ -16,6 +16,21 @@ function configurationWorkspace(owner,client){
  const state=proxy({session:{actorId:owner},managementTab:'配置中心',characters:[],operations:[],runtimeCatalog:{}});
  return {state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state),services:{configurationClient:{models:async()=>({models:[]}),catalog:async()=>({agents:[]}),...client},diagnosticsClient:{page:async()=>({items:[],next_cursor:''})}},notify(){},navigatePath(){}};
 }
+test('advanced developer display preference is immediate and independent of configuration readiness and saving',async()=>{
+ const {default:Management}=await load('react-app/pages/ManagementPage.jsx'),{DeveloperDetailsContext}=await load('react-app/shared/JsonDetails.tsx');
+ for(const unavailable of [false,true]){
+  let writes=0,submits=0;const changes=[];
+  const w=configurationWorkspace('developer-local-'+unavailable,{read:async()=>{if(unavailable)throw Error('fetch failed');return {effective_values:{},versions:{},endpoints:[],bindings:[]};},save:async()=>{writes++;}});w.state.managementSection='高级';
+  const Scope=()=>{const [enabled,setEnabled]=React.useState(false);return React.createElement(DeveloperDetailsContext.Provider,{value:{visible:true,enabled,setEnabled:value=>{changes.push(value);setEnabled(value);}}},React.createElement(Management));};
+  const ui=await mountReact(vite,Scope,{workspace:w});
+  try{
+   const control=ui.host.querySelector('[data-testid=business-developer-details]'),form=ui.host.querySelector('form');form.addEventListener('submit',()=>submits++);
+   assert.ok(control);assert.equal(control.getAttribute('role'),'switch');assert.equal(control.getAttribute('aria-checked'),'false');assert.match(control.closest('label').textContent,/在业务页面显示开发者详情/);
+   await ui.click(control);assert.equal(control.getAttribute('aria-checked'),'true');assert.deepEqual(changes,[true]);assert.equal(submits,0);assert.equal(writes,0);
+   const save=ui.host.querySelector('[data-testid=config-save]');if(unavailable){assert.equal(save,null);assert.ok(ui.host.querySelector('[role=alert]'));}else assert.equal(save.disabled,true);
+  }finally{await ui.dispose();}
+ }
+});
 test('r18 opening settings and reading the model directory cannot create a recovered connection draft',async()=>{
  const {default:Management}=await load('react-app/pages/ManagementPage.jsx'),owner='r18-clean-settings',key=`fluctlight-studio:${owner}:configuration:connections:draft`;
  const catalog={effective_values:{},versions:{'endpoint:S':1},endpoints:[{id:'S',kind:'openai-compatible',base_url:'https://model.invalid/v1'}],bindings:[]};

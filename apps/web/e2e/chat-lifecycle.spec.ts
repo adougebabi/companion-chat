@@ -49,21 +49,24 @@ test('built chat: original retry has one progress display and streaming preserve
   expect(await page.evaluate(()=>(window as any).__lifecycleRequests.map((request:any)=>[request.turnId,request.idempotencyKey,request.text]))).toEqual([['turn-current','key-current','原消息 current']]);
 });
 
-test('built app: ordinary pages hide developer records and one diagnostic preference restores them',{tag:['@chat-turn','@full-page']},async({page})=>{
+test('built app: ordinary pages hide developer records and one advanced preference restores them',{tag:['@chat-turn','@full-page']},async({page})=>{
   await page.goto(origin+'/#/c/'+fid+'/profile');
   await expect(page.locator('.replica-profile')).toBeVisible();
   await expect(page.getByRole('button',{name:/（诊断）/})).toHaveCount(0);
   await page.goto(origin+'/#/diag');
-  const toggle=page.getByRole('button',{name:/业务页面的开发者详情/});
-  await expect(toggle).toHaveAttribute('aria-pressed','false');await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('button',{name:'查看完整待处理事项与来源',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/业务页面的开发者详情/})).toHaveCount(0);
+  await page.goto(origin+'/#/settings?section='+encodeURIComponent('高级'));
+  const toggle=page.getByRole('switch',{name:'在业务页面显示开发者详情',exact:true});
+  await expect(toggle).toHaveAttribute('aria-checked','false');await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked','true');await expect(page.getByTestId('config-save')).toBeDisabled();
   await page.goto(origin+'/#/c/'+fid+'/profile');
   await page.getByRole('tab',{name:/修订与来源/}).click();
   await page.getByRole('button',{name:'查看完整设定与来源',exact:true}).click();
   await expect(page.getByRole('button',{name:'原始角色档案（诊断）',exact:true})).toBeVisible();
   await page.goto(origin+'/#/c/'+fid+'/world/items/'+fid+'-world-item');
   await expect(page.getByRole('link',{name:'原始世界物品记录（诊断）',exact:true})).toBeVisible();
-  await page.goto(origin+'/#/diag');await toggle.click();
+  await page.goto(origin+'/#/settings?section='+encodeURIComponent('高级'));await expect(toggle).toHaveAttribute('aria-checked','true');await toggle.click();
   await page.goto(origin+'/#/c/'+fid+'/world/items/'+fid+'-world-item');
   await expect(page.getByRole('link',{name:'原始世界物品记录（诊断）',exact:true})).toBeHidden();
 });

@@ -2,9 +2,9 @@ import {journey,test,expect,press,choose,fid} from './support/journey';
 
 test('feed detail groups responses and leaves one gap before comments',{tag:['@journeys']},async({page,app})=>{
   if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
-  await app.open('/diag');
-  const preference=page.getByRole('button',{name:/业务页面的开发者详情/});
-  if(await preference.getAttribute('aria-pressed')==='false')await press(page,preference);
+  await app.open('/settings?section='+encodeURIComponent('高级'));
+  const preference=page.getByRole('switch',{name:'在业务页面显示开发者详情',exact:true});
+  if(await preference.getAttribute('aria-checked')==='false')await press(page,preference);
   await app.open('/feed');
   await press(page,page.getByTestId('feed-post-post-two').getByRole('button',{name:'查看详情',exact:true}));
   const detail=page.getByRole('dialog',{name:'一个生活片刻',exact:true});

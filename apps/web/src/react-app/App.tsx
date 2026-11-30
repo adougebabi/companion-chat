@@ -320,7 +320,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
   const pageReadErrors=page==='此刻'?reading.errors.filter(error=>error.key!=='schedule'):reading.errors;
   const readError=state.errors.directory||state.errors.session||'';
   const isLifeRoute=lifePages.includes(page)||route.path?.includes('/life/');
-  const ancestors=route.feature&&route.path?.startsWith('/diag/')?[{label:'管理中心',href:'#/settings?section='+encodeURIComponent('服务地址')},{label:'诊断与任务',href:'#/diag'}]:isLifeRoute&&page!=='此刻'?[{label:'生活',href:approvedHref('此刻',state.selectedId)}]:page==='管理中心'&&state.managementTab==='运行诊断'&&!route.feature?[{label:'管理中心',href:'#/settings?section='+encodeURIComponent('服务地址')}]:[];
+  const ancestors=route.feature&&page==='通知与待处理'?[{label:'通知与待处理',href:'#/inbox'}]:route.feature&&page==='管理中心'&&route.path?.startsWith('/diag/')?[{label:'管理中心',href:'#/settings?section='+encodeURIComponent('服务地址')},{label:'诊断与任务',href:'#/diag'}]:isLifeRoute&&page!=='此刻'?[{label:'生活',href:approvedHref('此刻',state.selectedId)}]:page==='管理中心'&&state.managementTab==='运行诊断'&&!route.feature?[{label:'管理中心',href:'#/settings?section='+encodeURIComponent('服务地址')}]:[];
   const mobileLifePages = ['此刻', '日程', '目标', '衣柜', '日记', '记忆'];
   const mobileSection = page === '聊天' ? 'chat' : page === '动态' ? 'feed' : mobileLifePages.includes(page) ? 'life' : ['角色库', '角色详情', '初始化角色'].includes(page) ? 'library' : 'more';
   const focusPage = page === '初始化角色' || page === '登录';

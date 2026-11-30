@@ -128,6 +128,9 @@ test('pending page: separated sections and compact reachable filters', {tag:'@mo
   await page.goto(origin+'/#/diag/pending');
   const pending=page.locator('[data-pending-page]');
   await expect(pending.locator('[data-pending] .pending-groups')).toBeVisible();
+  await expect(page.locator('.replica-topbar .breadcrumb')).toContainText('通知与待处理');
+  await expect(page.locator('.replica-topbar .breadcrumb')).not.toContainText('诊断与任务');
+  if(page.viewportSize()!.width>=640)await expect(page.getByTestId('nav-通知与待处理')).toHaveAttribute('data-active','true');
   const back=pending.getByRole('link',{name:'返回收件箱',exact:true});
   const description=pending.locator(':scope > p');
   const filters=pending.getByRole('navigation',{name:'待处理角色筛选'});
