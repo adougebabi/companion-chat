@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Badge, Disclosure } from "../controls";
+import { Badge } from "../controls";
 import { Feedback } from "./Presentation";
+import JsonDetails,{DeveloperDetails} from "./JsonDetails";
 import LoadingState from "./LoadingState";
 import { jsonValueSnapshot } from "@/state/view-model";
 import { useWorkspace } from "../page";
@@ -199,7 +200,7 @@ export default function RequestStatus({
           {record.tasks_state === "failed" && (
             <p role="status">关联任务尚未完整读到，可以重新读取。</p>
           )}
-          <div className="lp-action-row">
+          <DeveloperDetails><div className="lp-action-row">
             {kind === "owner" && (
               <Button variant="link" asChild>
                 <a href={"#/diag/request/" + encodeURIComponent(requestId)}>
@@ -221,12 +222,8 @@ export default function RequestStatus({
                 </a>
               </Button>
             ))}
-          </div>
-          {!renderRecord && <Disclosure title="原请求与运行记录">
-            <pre className="replica-source-record">
-              {JSON.stringify(record, null, 2)}
-            </pre>
-          </Disclosure>}
+          </div></DeveloperDetails>
+          {!renderRecord && <JsonDetails value={record} title="原请求与运行记录"/>}
         </>
       )}
       {paused && (

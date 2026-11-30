@@ -5,7 +5,7 @@ import {asyncPage,instant} from '../v3/proto/components/async-page.js';
 import {CursorPager,bindCursorPager} from '../v3/proto/components/cursor-pager.js';
 import {esc,badge} from '../v3/proto/ui.js';
 
-const growthNavigation=(fid,current)=>`<nav class="reading-module-nav" aria-label="记忆成长">${[['memory','记忆',`#/c/${fid}/growth`],['reflection','反思',`#/c/${fid}/growth/reflection`],['self','成长认识',`#/c/${fid}/growth/self`],['snapshot','人格快照',`#/c/${fid}/growth/self?view=snapshot`]].map(([key,label,href])=>`<a href="${href}" ${current===key?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
+const growthNavigation=(fid,current)=>`<nav data-domain-ui="tabs" class="reading-module-nav" aria-label="记忆成长">${[['memory','记忆',`#/c/${fid}/growth`],['reflection','反思',`#/c/${fid}/growth/reflection`],['self','成长认识',`#/c/${fid}/growth/self`],['snapshot','人格快照',`#/c/${fid}/growth/self?view=snapshot`]].map(([key,label,href])=>`<a href="${href}" ${current===key?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
 
 const href=(fid,id)=>`#/c/${encodeURIComponent(fid)}/growth/reflection/${encodeURIComponent(id)}`;
 const stateLabel={applied:'已应用',no_change:'无变化',proposed:'历史提案'};

@@ -45,12 +45,14 @@ test('日记工具栏使用独立搜索框、带文字的收藏开关及独立�
 
 test('窄屏限定为单列 Tabs、整行搜索和下一行收藏/刷新，桌面保留原布局规则', async () => {
   const css = await readFile(new URL('../src/styles/replica-life.css', import.meta.url), 'utf8');
-  const mobile = css.slice(css.indexOf('@media(max-width:600px){\n  .replica-diary .lp-toolbar'), css.indexOf('\n\n.replica-diary .lp-paper h2'));
+  const mobile = css.slice(css.indexOf('@media(width < 640px){\n  .replica-diary .lp-toolbar'), css.indexOf('\n\n.replica-diary .lp-paper h2'));
   assert.match(mobile, /\.lp-toolbar\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
   assert.match(mobile, /\.replica-diary-search\{[^}]*grid-column:1 \/ -1;grid-row:1;[^}]*width:100%/);
   assert.match(mobile, /\.replica-diary-search input\{padding-right:12px\}/);
   assert.match(mobile, /\.replica-diary-options\{grid-column:1;grid-row:2;display:block\}/);
-  assert.match(mobile, /\.replica-diary-refresh\{grid-column:2;grid-row:2;position:static;transform:none/);
+  // The shared icon hit plane must stay relative to its own button. A static
+  // button makes the whole filter row intercept clicks (browser journey).
+  assert.match(mobile, /\.replica-diary-refresh\{grid-column:2;grid-row:2;position:relative;inset:auto;transform:none/);
   assert.match(css, /\.replica-life \.lp-toolbar\{display:flex;justify-content:space-between/);
   assert.match(css, /\.replica-diary-controls \.replica-diary-search\{width:320px\}/);
   assert.doesNotMatch(css, /replica-diary-options\{display:none/);

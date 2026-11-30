@@ -15,11 +15,12 @@
 //   node scripts/ui-gate.mjs --full          # every spec + every visual baseline (nightly / release)
 //   node scripts/ui-gate.mjs --failed        # rerun only what failed last time (fix loop; never acceptance)
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { repoRoot, verifyBaselines } from '../e2e/support/baselines.mjs';
+import {journeyCoverage} from '../e2e/support/journey-coverage.mjs';
 
 const web = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -95,9 +96,16 @@ function runPlaywright(grep, extra = []) {
   mkdirSync(join(web, 'test-results'), { recursive: true });
   const cli = join(web, 'node_modules/@playwright/test/cli.js');
   const argv = [cli, 'test', '-c', 'e2e/playwright.config.ts', '--reporter=list,json', ...(grep ? ['--grep', grep] : []), ...extra];
+  // A configuration/build/browser failure may produce no report. Never read a
+  // previous invocation's successful JSON as evidence for the current run.
+  rmSync(out, { force: true });
+  const startedAt = Date.now();
   const run = spawnSync(process.execPath, argv, { cwd: web, stdio: 'inherit', env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: out } });
-  if (!existsSync(out)) return { crashed: true, exit: run.status };
-  const report = JSON.parse(readFileSync(out, 'utf8'));
+  if (run.error || run.signal || run.status === null || !existsSync(out)) return { crashed: true, exit: run.status };
+  let report;
+  try { report = JSON.parse(readFileSync(out, 'utf8')); } catch { return { crashed: true, exit: run.status }; }
+  const reportStartedAt=Date.parse(report.stats?.startTime || '');
+  if (!Number.isFinite(reportStartedAt) || reportStartedAt < startedAt || !Number.isInteger(report.stats?.expected)) return { crashed: true, exit: run.status };
   const failures = [], unverified = [];
   const walk = suite => {
     for (const spec of suite.specs || []) for (const t of spec.tests) for (const r of t.results) {
@@ -110,7 +118,8 @@ function runPlaywright(grep, extra = []) {
   };
   for (const suite of report.suites || []) walk(suite);
   for (const e of report.errors || []) failures.push(`运行错误：${(e.message || '').replace(/\x1b\[[0-9;]*m/g, '').split('\n')[0]}`);
-  return { stats: report.stats, failures, unverified, exit: run.status };
+  if (run.status !== 0 && !failures.length && !unverified.length) return { crashed: true, exit: run.status };
+  return { stats: report.stats, failures, unverified, exit: run.status, journeys:!grep||grep.includes('@journeys')?journeyCoverage(report,{head:git('rev-parse','HEAD')}):null };
 }
 
 // CI: the committed lock file pins the approved baseline digest; anything else
@@ -168,7 +177,7 @@ if (p.scope === 'none') {
     result.reasons.push(`浏览器环境不可用：${browser.detail}`);
   } else {
     const baselines = verifyBaselines();
-    if (baselines.status !== 'ok') result.reasons.push(`视觉基准未验证：${baselines.detail}`);
+    if (baselines.status !== 'ok') { result.status = 'unverified'; result.reasons.push(`视觉基准未验证：${baselines.detail}`); }
     const run = runPlaywright(p.scope === 'uncovered' ? '@gate' : p.grep);
     if (run.crashed) { result.status = 'unverified'; result.reasons.push(`Playwright 未产生报告（退出码 ${run.exit}），无法确认结果。`); }
     else {
@@ -176,6 +185,7 @@ if (p.scope === 'none') {
       result.failures = run.failures;
       if (run.failures.length) result.status = 'fail';
       else if (run.unverified.length) { result.status = 'unverified'; result.reasons.push(`${run.unverified.length} 项视觉比对因缺少已审核基准未执行。`); }
+      if(run.journeys){result.journeys=run.journeys;if(run.journeys.status!=='pass'){if(result.status!=='fail')result.status='unverified';result.reasons.push('主要操作旅程覆盖未完成：'+run.journeys.missing.join('、'));}}
     }
   }
   if (result.status === 'pass' && p.uncovered.length) {

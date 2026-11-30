@@ -225,6 +225,7 @@ const schema = {
       BrowserFluctlightDirectory: {type:"array",items:{$ref:"#/components/schemas/BrowserFluctlightSummary"}},
       BrowserFluctlightDetail: {
         type: "object",
+        description: "Ordinary instance read projection. wake_ups omits capability_invocations and supplies diagnostic_kind/diagnostic_ref for the opt-in single-record Owner audit. foundation_revisions omits complete core_persona snapshots; the existing foundation revision detail retains them.",
         additionalProperties: true,
         properties: {
           personality_runtime: {$ref:"#/components/schemas/BrowserPersonalityRuntime"},

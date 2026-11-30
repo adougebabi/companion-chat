@@ -5,6 +5,8 @@ export function peopleFixture({
   baseDetail,
   worldState,
   externalMemories = false,
+  journeys = false,
+  foundationRevisions,
 } = {}) {
   const stores = new Map(),
     resources = new Map(),
@@ -273,6 +275,8 @@ export function peopleFixture({
           base_revision: 1,
           role: clone(r.role),
           metrics: clone(r.metrics),
+          trend:r.trend,
+          emotional_association:clone(r.emotional_association||{}),
           summary: r.summary,
           evidence_refs: ["event:fixture-source"],
           actor_id: owner,
@@ -356,6 +360,7 @@ export function peopleFixture({
       status: s.seed.status || "active",
       actor_user: { background: clone(s.actors.get(owner).background) },
       relationships: clone(s.relations),
+      ...(foundationRevisions?{foundation_revisions:clone(foundationRevisions(fid))}:{}),
       current_facts_revision: "facts_gen_" + s.factsGeneration,
       context: { ...s.seed.context, context_revision: s.lifeRevision },
       editable_actor_ids: [owner],
@@ -425,6 +430,7 @@ export function peopleFixture({
       end?.startsWith("world/events") ||
       end === "npcs" ||
       end?.startsWith("npcs/") ||
+      (journeys&&end?.startsWith("relationships/")) ||
       end === "actor-user-background" ||
       end?.startsWith("actor-context/") ||
       (end === "memories" && !externalMemories);
@@ -477,6 +483,7 @@ export function peopleFixture({
       );
       return reply({
         available: true,
+        ...(journeys?{active_binding:clone(s.world.binding)}:{}),
         world: world || null,
         places: s.world.places.filter((p) => p.world_id === world?.id),
         npcs: s.world.npcs.filter((p) => p.world_id === world?.id),
@@ -530,6 +537,30 @@ export function peopleFixture({
         ),
         next_cursor: null,
       });
+    }
+    if(journeys&&end?.startsWith('relationships/')){
+      const rollback=end==='relationships/rollback';
+      if(method!==(rollback?'POST':'PUT'))return false;
+      const actor=rollback?body.targetActorId:decodeURIComponent(end.slice('relationships/'.length));
+      const profile=body.profileId||s.seed.personality_runtime?.active_profile_id||'sunny';
+      const candidates=s.relations.filter(row=>row.target_actor_id===actor&&(row.profile_id===profile||row.profile_id==null));
+      const relation=candidates.find(row=>row.profile_id===profile)||candidates[0];if(!relation)return missing();
+      if(!Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0||!Array.isArray(body.evidenceRefs)||!body.evidenceRefs.length||body.evidenceRefs.some(value=>typeof value!=='string'||!value.trim()))return reply({code:'invalid_request'},400);
+      if(body.expectedRevision!==relation.revision)return conflict();
+      let value=body;
+      if(rollback){
+        if(!Number.isSafeInteger(body.targetRevision)||body.targetRevision<0)return reply({code:'invalid_request'},400);
+        value=s.relationHistory.find(row=>row.relationship_id===relation.id&&row.revision===body.targetRevision);if(!value)return missing();
+      }
+      if(value.metrics&&Object.values(value.metrics).some(number=>typeof number!=='number'||!Number.isFinite(number)||number<0||number>1))return reply({code:'relationship_metrics_invalid'},400);
+      const before=relation.revision;
+      for(const key of ['summary','role','metrics','trend','emotional_association'])if(Object.hasOwn(value,key))relation[key]=clone(value[key]);
+      if(Object.hasOwn(value,'emotionalAssociation'))relation.emotional_association=clone(value.emotionalAssociation);
+      relation.revision++;relation.updated_at=stamp();
+      const evidence=[...body.evidenceRefs,...rollback?['rollback:'+body.targetRevision]:[]];
+      relation.provenance={source:'manual',actor_id:owner,evidence_refs:evidence,...rollback?{action:'rollback'}:{}};
+      s.relationHistory.unshift({id:'people-relation-history-'+ ++sequence,relationship_id:relation.id,revision:relation.revision,base_revision:before,role:clone(relation.role),metrics:clone(relation.metrics),trend:relation.trend,summary:relation.summary,emotional_association:clone(relation.emotional_association||{}),evidence_refs:evidence,actor_id:owner,created_at:stamp()});
+      return reply({id:relation.id,relationship_id:relation.id,profile_id:relation.profile_id||profile,revision:relation.revision,...rollback?{target_revision:body.targetRevision,status:'rolled_back'}:{...clone(relation),status:'updated'}});
     }
     if (end?.startsWith("actor-context/") || end === "actor-user-background") {
       const actor =

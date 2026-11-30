@@ -76,6 +76,7 @@ test('phone reading and filters preserve navigation context', {tag:'@mobile'}, a
   await expect(page.getByRole('dialog').getByRole('combobox',{name:'记忆类型'})).toContainText('经历');
 });
 test('item categories: Chinese presentation preserves raw diagnostic records', {tag:'@mobile'}, async({page})=>{
+  await page.addInitScript(()=>sessionStorage.setItem('fluctlight:developer-details:human-fixture-owner','true'));
   if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
   let category='personal';
   await page.route('**/api/fluctlights/'+fid+'/world/items/*',async route=>{
@@ -171,7 +172,9 @@ test('phone wardrobe: choose, name, save; current wear stays separate', {tag:'@m
   test.skip(page.viewportSize()!.width>=640,'Phone presentation only');
   await page.goto(origin+'/#/c/'+fid+'/life/wardrobe?tab=compose');
   const wearing=page.locator('.r-wearing-strip');await expect(wearing).toBeVisible();
-  const before=await wearing.textContent();
+  const actualWear=wearing.getByRole('list',{name:'当前穿着的衣物',exact:true});
+  await expect(actualWear).toBeVisible();
+  const before=await actualWear.textContent();
   await page.getByRole('combobox',{name:'挑选衣物的场景'}).click();
   await page.getByRole('option').first().click();
   await page.locator('.r-compose-item.choice').first().click();
@@ -183,7 +186,7 @@ test('phone wardrobe: choose, name, save; current wear stays separate', {tag:'@m
   await summary.getByRole('button',{name:'保存为穿搭方案'}).click();
   await expect(page.getByRole('tab',{name:/穿搭方案/})).toHaveAttribute('data-state','active');
   await expect(page.getByRole('heading',{name:'手机回归搭配',exact:true})).toBeVisible();
-  await expect(wearing).toHaveText(before || '');
+  await expect(actualWear).toHaveText(before || '');
 });
 test('phone creation: shared world, blank preview, summary and back', {tag:'@mobile'}, async({page})=>{
   test.skip(page.viewportSize()!.width>=640,'Phone presentation only');
@@ -192,6 +195,7 @@ test('phone creation: shared world, blank preview, summary and back', {tag:'@mob
   await page.getByRole('radio').first().click();
   await page.getByTestId('wizard-world-next').click();
   await expect(page.locator('.creation-mobile-intro h1')).toBeFocused();
+  expect(await page.locator('.creation-mobile-intro h1').evaluate(el=>getComputedStyle(el).outlineStyle)).toBe('none');
   await page.getByRole('button',{name:/从空白开始/}).click();
   await page.getByTestId('wizard-name').fill('手机测试相识');
   await page.getByTestId('wizard-analyze').click();

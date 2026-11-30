@@ -4,7 +4,7 @@ import {ArrowUpRightIcon as ExternalLinkIcon,MoreHorizontalIcon as MoreActionsIc
 import {ToggleGroup,ToggleGroupItem} from '@/components/ui/toggle-group';
 import {Alert,AlertDescription} from '@/components/ui/alert';
 import {toast} from '@/v3/proto/components/toast.js';
-import {InputGroup,InputGroupAddon,InputGroupButton} from '@/components/ui/input-group';
+import {InputGroup,InputGroupAddon,InputGroupButton,InputGroupInput} from '@/components/ui/input-group';
 import {SearchIcon} from 'lucide-react';
 import {ScrollArea} from '@/components/ui/scroll-area';
 import * as React from "react";
@@ -177,9 +177,7 @@ export function FilterChips({
     <section className="grid min-w-0 gap-3" data-testid={prefix}>
       <InputGroup className="h-auto min-h-11">
         <InputGroupAddon><SearchIcon/></InputGroupAddon>
-        <FieldInput
-          data-slot="input-group-control"
-          className="min-w-0 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0"
+        <InputGroupInput
           value={search}
           type="search"
           placeholder={placeholder}

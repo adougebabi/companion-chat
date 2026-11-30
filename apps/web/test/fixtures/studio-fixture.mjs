@@ -6,14 +6,18 @@ export function studioFixture({
   fid = "A",
   scenario = "normal",
   autoJobs = false,
+  journeys = false,
   externalWorld = false,
   worldRuntime,
+  resourceRuntime,
+  onImageResult,
 } = {}) {
   const date = "2026-10-27T08:00:00Z",
     resources = new Map(),
     publications = new Map(),
     jobs = new Map(),
     materials = new Map(),
+    materialHistories = new Map(),
     receipts = new Map(),
     runtimeCommands = new Map(),
     calls = [];
@@ -145,42 +149,36 @@ export function studioFixture({
         updated_at: date,
         referenced_by: [],
       };
+      if((journeys||resourceRuntime)&&kind==='outfit'&&!r.body.members.length){const member=resources.get('studio-item');r.body.members=[{resource_id:member.id,resource_version:member.published_version}];}
       if (kind !== "place") publish(r);
       resources.set(r.id, r);
     }
   const page = (items) => ({ items: clone(items), next_cursor: "" });
   function completeJob(job) {
     if (job.status !== "queued" && job.status !== "running") return;
-    job.status = "completed";
-    job.revision++;
-    job.result =
-      job.kind === "assistant"
-        ? {
-            disposition: "proposal",
-            name: job.snapshot.name,
-            body: {
-              ...clone(job.snapshot.body),
-              background: "小镇的河岸增添了一座可供阅读的花园。",
-            },
-            reply: "这是基于本次冻结草稿的建议，采用前可以核对。",
-          }
-        : job.kind === "text_preview"
-          ? { text: "窗边的光线慢慢铺开，故事从这里开始。" }
-          : { asset_id: "studio-picture", status: "ready" };
-    job.attempts = [
-      {
-        id: "attempt-" + job.id,
-        job_id: job.id,
-        attempt: 1,
-        status: "completed",
-        output: clone(job.result),
-        provenance: { isolated_fixture: true },
-        created_at: date,
-        finished_at: date,
-      },
-    ];
+    const attempt=job.latest_attempt||1;
+    const ambiguous=resourceRuntime&&scenario==='job-media-uncertain'&&job.kind==='image_preview';
+    if(ambiguous&&!job.media_requests){
+      const media={id:'studio_media_'+job.id,workflow_id:'original-media-workflow-'+job.id,status:'submission_unknown',submission_uncertain:true,revision:3,review_ready:false,quality_verdict:'accept',workflows:[]};
+      job.status='failed';job.error_code='media_submission_ambiguous';job.submission_uncertain=true;job.revision++;job.result={media_intent_id:media.id,workflow_id:media.workflow_id};job.media_requests=[media];
+      job.attempts=[{id:'attempt-'+job.id+'-'+attempt,job_id:job.id,attempt,status:'failed',output:clone(job.result),error_code:job.error_code,provenance:{isolated_fixture:true},created_at:date,finished_at:date}];onImageResult?.(job,'asset_'+media.id);return;
+    }
+    const fail=resourceRuntime&&scenario==='job-failure-once'&&attempt===1;
+    const kind=job.fixtureResourceKind||resources.get(job.resource_id)?.kind;
+    let proposal={...clone(job.snapshot.body),background:"小镇的河岸增添了一座可供阅读的花园。"};
+    if(resourceRuntime&&kind==='world')proposal={...clone(job.snapshot.body),framework:{schema:'world-framework.v1',venues:[{key:'reading-garden',name:'阅读花园',places:[{key:'riverside',name:'河畔阅读园',description:'沿河的阅读空间',layout:'长椅与花架'}]}]}};
+    if(resourceRuntime&&kind==='character_template')proposal={schema:'character-template.v1',initialization:{core_persona:{identity:{name:job.snapshot.name},personality_system:{mode:'single',active_profile_id:'default',profiles:[{id:'default',name:job.snapshot.name,identity:{name:job.snapshot.name},personality:{description:'温和细致'}}]}}}};
+    job.status=fail?'failed':'completed';job.revision++;job.updated_at=date;job.error_code=fail?'provider_request_failed':null;
+    const assetId=ambiguous?'asset_'+job.media_requests[0].id:resourceRuntime?'studio-picture-'+job.id:'studio-picture';
+    job.result=fail?{}:job.kind==='assistant'?{disposition:'proposal',name:job.snapshot.name,body:proposal,reply:'这是基于本次冻结草稿的建议，采用前可以核对。'}:job.kind==='text_preview'?{text:'窗边的光线慢慢铺开，故事从这里开始。'}:{asset_id:assetId,status:'ready'};
+    if(!fail&&job.kind==='image_preview')onImageResult?.(job,assetId);
+    const existing=job.attempts?.find(row=>row.attempt===attempt),finished={...existing,id:existing?.id||'attempt-'+job.id+'-'+attempt,job_id:job.id,attempt,status:job.status,output:{...existing?.output,...clone(job.result)},error_code:job.error_code,provenance:existing?.provenance||{isolated_fixture:true},created_at:date,finished_at:date};
+    job.attempts=[...(job.attempts||[]).filter(row=>row.attempt!==attempt),finished];
   }
   async function handler({ path, url, method, body = {}, json, res }) {
+    if(resourceRuntime&&scenario==='job-media-uncertain'&&path==='/fixture/studio/review-image'&&method==='POST'){
+      const job=jobs.get(body.jobId);if(!job?.media_requests?.[0]){json(res,{code:'not_found'},404);return true;}job.media_requests[0].review_ready=true;json(res,{id:job.id,review_ready:true});return true;
+    }
     if (
       path === "/api/media/reference-grants" &&
       url.searchParams.get("target_scope") !== "studio_resource"
@@ -218,14 +216,13 @@ export function studioFixture({
     const originalKey = body.idempotencyKey;
     if (method !== "GET" && originalKey && receipts.has(originalKey)) {
       const prior = runtimeCommands.get(originalKey);
-      const runtimeApply = worldRuntime && /\/apply$/.test(path) &&
-        resources.get(decodeURIComponent(path.split('/')[4] || ''))?.kind === 'world';
-      if ((prior || runtimeApply) && (!prior || prior.path !== path || prior.method !== method || !isDeepStrictEqual(prior.body, body)))
+      const runtimeApply = /\/apply$/.test(path) && (resourceRuntime || worldRuntime && resources.get(decodeURIComponent(path.split('/')[4] || ''))?.kind === 'world');
+      if ((resourceRuntime || prior || runtimeApply) && (!prior || prior.path !== path || prior.method !== method || !isDeepStrictEqual(prior.body, body)))
         return send({ code: "idempotency_conflict" }, 409);
       return send(receipts.get(originalKey));
     }
     const ack = (v, status = 200) => {
-      if (originalKey) receipts.set(originalKey, clone(v));
+      if (originalKey) {receipts.set(originalKey, clone(v));if(resourceRuntime)runtimeCommands.set(originalKey,{path,method,body:clone(body)});}
       if (scenario === "unknown" && firstUnknown && method !== "GET") {
         firstUnknown = false;
         return send({ code: "fixture_response_lost" }, 503);
@@ -324,9 +321,8 @@ export function studioFixture({
       }
       if (op === "copy" && method === "POST") {
         if (body.expectedRevision !== r.revision) return conflict();
-        const v = body.sourceVersion
-          ? publications.get(id + ":" + body.sourceVersion)
-          : r;
+        const v = body.source==='draft'&&body.sourceVersion===r.draft_version?r:body.sourceVersion?publications.get(id+':'+body.sourceVersion):r;
+        if(resourceRuntime&&(!v||!['draft','published'].includes(body.source)))return send({code:'source_version_not_found'},422);
         const copy = {
           ...clone(r),
           id: "studio-copy-" + ++serial,
@@ -346,6 +342,7 @@ export function studioFixture({
         (op === "restore" && method === "POST")
       ) {
         if (body.expectedRevision !== r.revision) return conflict();
+        if(resourceRuntime&&!op&&r.referenced_by.length)return send({code:'resource_referenced'},409);
         r.status =
           op === "restore"
             ? r.published_version
@@ -368,8 +365,8 @@ export function studioFixture({
             runtime_revision: 0,
             semantics: "先解析已发布文本，再审阅完整定义。",
           });
-        if (v.kind === "world" && worldRuntime) {
-          const result = worldRuntime(v, body, true);
+        if (resourceRuntime || v.kind === "world" && worldRuntime) {
+          const result = (resourceRuntime||worldRuntime)(v, body, true);
           return send(result.error || result.value, result.status || 200);
         }
         const target = {
@@ -401,13 +398,13 @@ export function studioFixture({
       if (op === "apply" && method === "POST") {
         const v = publications.get(id + ":" + body.resourceVersion);
         if (!v) return send({ code: "not_found" }, 404);
-        if (v.kind === "world" && worldRuntime) {
+        if (resourceRuntime || v.kind === "world" && worldRuntime) {
           if (scenario === "runtime-rejected") return send({ code: "invalid_request", message: "受控应用拒绝" }, 422);
-          const result = worldRuntime(v, body);
+          const result = (resourceRuntime||worldRuntime)(v, body);
           if (result.error) return send(result.error, result.status);
           if (originalKey) runtimeCommands.set(originalKey, { path, method, body: clone(body) });
           const ref = { fluctlight_id: body.fluctlightId, runtime_id: result.value.id,
-            running_version: v.version, instance_revision: result.value.runtime_revision, status: "applied" };
+            running_version: v.version, instance_revision: result.value.runtime_revision??result.value.instance_revision, status: result.value.status, target_kind:result.value.target_kind||"world" };
           r.referenced_by = r.referenced_by.filter(ref => ref.fluctlight_id !== body.fluctlightId || ref.runtime_id !== result.value.id);
           r.referenced_by.push(ref);
           if (scenario === "runtime-pending") {
@@ -479,6 +476,7 @@ export function studioFixture({
         attempts: [],
         life_write: false,
       };
+      Object.defineProperty(j,'fixtureResourceKind',{value:r.kind});
       jobs.set(j.id, j);
       return ack(j, 201);
     }
@@ -494,8 +492,17 @@ export function studioFixture({
       }
       if (method === "POST") {
         if (body.expectedRevision !== j.revision) return conflict();
+        if(op==='resume-reviewed'){
+          const attempt=j.attempts.find(row=>row.attempt===j.latest_attempt),media=j.media_requests?.find(row=>row.id===attempt?.output.media_intent_id&&row.workflow_id===attempt.output.workflow_id);
+          if(body.submissionReviewed!==true||!media?.review_ready)return send({code:'media_submission_review_required'},409);
+          if(!['failed','running'].includes(j.status)||body.expectedAttempt!==j.latest_attempt||body.expectedMediaRevision!==media.revision||!media.submission_uncertain)return send({code:'studio_media_review_stale'},409);
+          if(['retry','retry_accepted','reject'].includes(media.quality_verdict))return send({code:'media_quality_rejected'},409);
+          const workflow='reviewed-media-workflow-'+j.id;attempt.provenance.submission_review={previous_workflow_id:media.workflow_id,asset_id:'asset_'+media.id,reason:body.reason};Object.assign(media,{workflow_id:workflow,status:'reviewed_ready',submission_uncertain:false,revision:media.revision+1});Object.assign(attempt,{status:'running',finished_at:null,error_code:null,output:{...attempt.output,workflow_id:workflow}});Object.assign(j,{status:'running',error_code:null,submission_uncertain:false,revision:j.revision+1,result:clone(attempt.output)});return ack(j);
+        }
         if (op === "retry") {
+          if(resourceRuntime&&j.status!=='failed')return send({code:'job_retry_not_allowed'},422);
           j.status = "queued";
+          if(resourceRuntime){j.latest_attempt++;j.error_code=null;}
           j.revision++;
           return ack(j);
         }
@@ -518,7 +525,9 @@ export function studioFixture({
             released_at: null,
             created_at: date,
           };
+          if(resourceRuntime&&j.status!=='completed')return send({code:'job_material_not_available'},422);
           materials.set(m.id, m);
+          materialHistories.set(m.id,[{id:'retention-'+ ++serial,operation:'retain',revision:1,created_at:date,reason:body.reason,after_value:clone(m)}]);
           return ack({
             id: m.id,
             job_id: id,
@@ -551,20 +560,13 @@ export function studioFixture({
       if (!m) return send({ code: "not_found" }, 404);
       if (!op && method === "GET") return send(m);
       if (op === "history")
-        return send(
-          page([
-            {
-              operation: m.released_at ? "release" : "retain",
-              revision: m.revision,
-              created_at: date,
-              reason: "隔离样本",
-            },
-          ]),
-        );
+        return send(page(resourceRuntime?(materialHistories.get(m.id)||[]):[{operation:m.released_at?'release':'retain',revision:m.revision,created_at:date,reason:'隔离样本'}]));
       if (["retain", "release"].includes(op) && method === "POST") {
         if (body.expectedRevision !== m.revision) return conflict();
+        const before=clone(m);
         m.revision++;
         m.released_at = op === "release" ? date : null;
+        if(resourceRuntime)materialHistories.get(m.id).unshift({id:'retention-'+ ++serial,operation:op,revision:m.revision,created_at:date,reason:body.reason,before_value:before,after_value:clone(m)});
         return ack(m);
       }
     }
@@ -576,6 +578,7 @@ export function studioFixture({
     publications,
     jobs,
     materials,
+    materialHistories,
     calls,
     completeJob,
   };

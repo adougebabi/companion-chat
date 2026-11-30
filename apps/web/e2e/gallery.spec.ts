@@ -23,6 +23,21 @@ test('gallery index lists every component and links to its first state', { tag: 
 });
 
 test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
+  test('inline form keeps the input and action aligned and protects composition confirmation', async ({page}) => {
+    await open(page, 'inline-form', 'empty');
+    const input=page.getByRole('textbox',{name:'留言内容',exact:true}),submit=page.getByRole('button',{name:'留言',exact:true});
+    await expect(submit).toBeDisabled();
+    await input.fill('确认输入后再留下回应');
+    const prevented=await input.evaluate(el=>{const event=new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true});el.dispatchEvent(event);return event.defaultPrevented;});
+    expect(prevented).toBe(true);
+    expect((await events(page)).filter(event=>event.action==='inline-submit')).toHaveLength(0);
+    await input.press('Enter');
+    expect((await events(page)).find(event=>event.action==='inline-submit')!.args[0]).toBe('确认输入后再留下回应');
+    await open(page, 'inline-form', 'disabled');
+    await expect(page.getByRole('textbox',{name:'留言内容',exact:true})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'留言',exact:true})).toBeDisabled();
+  });
+
   test('new settings form built from shared patterns submits native form data', async ({ page }) => {
     await open(page, 'settings-form', 'normal');
     const sheet = page.getByRole('dialog', { name: '通知偏好设置' });
@@ -168,7 +183,10 @@ test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
 
 test('workspace dialog: phone opens on the title and busy cannot dismiss', {tag:['@patterns','@mobile']}, async({page})=>{
   await open(page,'workspace-dialog','page');
-  if(isPhone(page))await expect(page.getByRole('heading',{name:'业务记录'})).toBeFocused();
+  if(isPhone(page)){
+    const title=page.getByRole('heading',{name:'业务记录'});await expect(title).toBeFocused();
+    expect(await title.evaluate(el=>getComputedStyle(el).outlineStyle)).toBe('none');
+  }
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toBeHidden();
   await open(page,'workspace-dialog','busy');
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toBeVisible();

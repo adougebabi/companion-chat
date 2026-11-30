@@ -1,5 +1,7 @@
 import { Wand2, BookOpen, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {Checkbox} from '@/components/ui/checkbox';
+import {FormField} from '@/components/patterns';
 import {
   Surface,
   Badge,
@@ -419,16 +421,7 @@ export default function StudioJobsView({ model: m }) {
         <Surface className="panel r-padded">
           <div className="r-sandbox-material-heading"><h2 className="r-inline-title">已保存的创作素材</h2>
           {ui && (
-            <Label className="r-inline-check">
-              <FieldInput
-                type="checkbox"
-                checked={!!ui.materialReleased}
-                onChange={(event) =>
-                  m.edit({ materialReleased: event.target.checked })
-                }
-              />
-              查看已取消保留
-            </Label>
+            <FormField inline label="查看已取消保留">{control=>(<Checkbox {...control} checked={!!ui.materialReleased} onCheckedChange={checked=>m.edit({materialReleased:!!checked})}/>)}</FormField>
           )}
           </div><div className="r-material-grid">
             {materials.items.map((item) => (
@@ -493,7 +486,7 @@ export default function StudioJobsView({ model: m }) {
         description="保留原任务、来源和状态修订"
         className="replica-studio"
       >
-        <StudioMaterialPage id={m.materialId} embedded />
+        {m.materialId&&<StudioMaterialPage key={m.materialId} id={m.materialId} embedded />}
       </WorkspaceDialog>
     </div>
   );

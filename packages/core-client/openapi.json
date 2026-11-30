@@ -16890,6 +16890,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "title": "Response Get Fluctlight Detail Internal Fluctlights  Fluctlight Id  Detail Get",
+                  "description": "Ordinary instance read projection. wake_ups omits capability_invocations and supplies diagnostic_kind/diagnostic_ref for the opt-in single-record Owner audit. foundation_revisions omits complete core_persona snapshots; the existing foundation revision detail retains them.",
                   "type": "object"
                 }
               }

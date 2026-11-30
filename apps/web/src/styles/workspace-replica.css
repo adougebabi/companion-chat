@@ -90,7 +90,7 @@
 .replica-library .library-actions { display:flex;gap:9px;align-items:center;flex-wrap:wrap; }
 .replica-library .library-search { display:flex;align-items:center;position:relative;width:188px; }
 .replica-library .library-search > svg { position:absolute;left:11px;color:#a0aa92;pointer-events:none; }
-.replica-library .library-search input { font-size:11px;min-height:39px;height:39px;padding:0 28px 0 32px;background:white;border-color:#dfe5db;border-radius:7px;box-shadow:none; }
+.replica-library .library-search input { font-size:11px;min-height:var(--control-height);height:var(--control-height);padding:0 28px 0 32px;background:white;border-color:#dfe5db;border-radius:7px;box-shadow:none; }
 .replica-library .library-search > button { position:absolute;right:2px; }
 .replica-library .library-view { display:flex;border:1px solid #e2e7de;border-radius:7px;overflow:hidden; }
 .replica-library .library-view > button { border-radius:0; }

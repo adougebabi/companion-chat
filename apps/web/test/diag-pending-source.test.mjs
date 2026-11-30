@@ -70,7 +70,12 @@ test('完整待处理显示中文来源、角色和北京时间，诊断下载�
   assert.equal(row.querySelector('time').hasAttribute('datetime'), false);
   const navigation = [...row.querySelectorAll('a:not([download])')];
   assert.deepEqual(navigation.map(link => link.textContent), ['人格资料整理', '打开来源']);
-  assert.ok(navigation.every(link => link.getAttribute('href') === item.href));
+  for(const link of navigation){
+    const target=new URL(link.getAttribute('href').slice(1),'http://fixture.test');
+    assert.equal(target.searchParams.get('returnTo'),'#/diag/pending');
+    target.searchParams.delete('returnTo');
+    assert.equal('#'+target.pathname+target.search,item.href);
+  }
   assert.doesNotMatch(host.textContent, /fluctlight_|private-(?:pending|source|retry|correlation)|2026-11-23T17:06|#\/diag\/task\/|98765|76543|版本|标识|事项来源与标识|尚未记录|\b(?:id|href|revision|source[ _](?:id|ref)|idempotency(?:_key)?|metrics|correlation(?:_id)?|created_at)\b/i);
   assertDownload(row, item);
 });

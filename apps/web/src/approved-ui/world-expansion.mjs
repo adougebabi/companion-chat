@@ -8,6 +8,7 @@ export function runWorldExpansion({
   target,
   instruction,
   onSaved,
+  onJobState,
 }) {
   const source = target._source || target;
   const input = {
@@ -72,6 +73,7 @@ export function runWorldExpansion({
           throw Error("已暂停后台观察，返回后可重试读取原扩写任务");
         job = await w.services.studioClient.job(accepted.id);
         if (!live()) throw Error("角色已变化");
+        onJobState?.(job,resource);
         if (!["queued", "running"].includes(job.status)) break;
         await new Promise((resolve) => setTimeout(resolve, 3000));
       }

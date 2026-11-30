@@ -1,4 +1,5 @@
 import { ResponsiveTabsList } from '@/components/patterns';
+import {useIsMobile} from '../hooks/use-mobile';
 import { useEffect, useState } from "react";
 import WorldAutomaticEvents from "../shared/WorldAutomaticEvents";
 import {
@@ -53,6 +54,7 @@ const Search = ({ value, onChange, label }) => (
 );
 const Tiny = ({ children }) => <span className="r-tiny-label">{children}</span>;
 export function WorldPageView({ view: m }) {
+  const mobile=useIsMobile();
   const now = useMinuteClock();
   const [archived, setArchived] = useState(false);
   useEffect(() => setArchived(false), [m.selected]);
@@ -353,7 +355,7 @@ export function WorldPageView({ view: m }) {
             <TabsContent value="places">
               <div className="mobile-only r-phone-category"><ChoiceSelect aria-label="地点分类" value={m.category} onChange={e => m.setCategory(e.target.value)}><option value="all">全部地点</option>{groups.map(g => <option key={g.id} value={g.id}>{g.name} · {g.places.length}</option>)}</ChoiceSelect><Button variant="outline" disabled={m.readOnly} onClick={m.addCategory}>添加分类</Button></div>
               <div className="r-place-workspace">
-                <Surface className="r-place-tree">
+                {!mobile && <Surface className="r-place-tree">
                   <h3>场地分类</h3>
                   <Button
                     variant="ghost"
@@ -388,7 +390,7 @@ export function WorldPageView({ view: m }) {
                     <PlusIcon size={13} />
                     添加分类
                   </Button>
-                </Surface>
+                </Surface>}
                 <div>
                   <div className="r-toolbar">
                     <Search
@@ -625,6 +627,7 @@ export function WorldPageView({ view: m }) {
                     >
                       AI 扩展世界
                     </Button>
+                    {m.expansionJob?.status==='failed'&&<Button variant="outline" onClick={()=>go('/studio/preview?res='+encodeURIComponent(m.expansionJob.resourceId)+'&job='+encodeURIComponent(m.expansionJob.id))}>继续原创作任务</Button>}
                     <p className="r-fineprint">
                       使用实际创作任务的结果，保留原任务和分阶段提交。
                     </p>

@@ -1,5 +1,5 @@
 // Explicit loopback QA: fictional diary records, never imported into production.
-export function diaryFixture({ owner, scenario }) {
+export function diaryFixture({ owner, scenario, journeys=false }) {
   const scopes = new Map(),
     receipts = new Map(),
     requests = new Map(),
@@ -18,11 +18,11 @@ export function diaryFixture({ owner, scenario }) {
     last_error_code: null,
     body: "这是一篇隔离验收日记。\n\n今天读到一段平常的故事，也把手边的画作慢慢整理好。\n\n日子里有许多小事，认真记下来，之后还可以回来看看。",
     source: "agent",
-    refs: [],
+    refs: journeys?['message:shared-fixture-message']:[],
     created_at: date + "T14:00:00Z",
     updated_at: date + "T14:00:00Z",
     active_attempt_id: "attempt-" + id,
-    source_snapshot: { fixture: true },
+    source_snapshot: { fixture: true,...journeys?{sources:[{ref:'message:shared-fixture-message',kind:'remote_communication',text:'一起分享一段正在读的故事',conversation_id:'conversation-fixture',at:'2026-10-26T12:00:00Z'}]}:{} },
     persona_provenance: {},
     model_provenance: {},
     annotation: { note: "", favorite: false, revision: 0 },
@@ -48,6 +48,14 @@ export function diaryFixture({ owner, scenario }) {
         fid,
         scenario === "empty"
           ? []
+          : scenario === "long-directory"
+          ? Array.from({length:42}, (_, index) => {
+              const date = new Date(Date.UTC(2026, 9, 26 - index)).toISOString().slice(0,10);
+              const row = make(fid, `diary-directory-${index}`, date);
+              row.body = index === 41 ? '目录末尾那一天。\n\n仍然可以从原记录读到完整正文。'
+                : `第${index + 1}段日常。\n\n` + row.body.repeat(index === 0 ? 12 : 1);
+              return row;
+            })
           : [
               make(fid, "diary-fixture-one", "2026-10-26"),
               {
@@ -71,6 +79,12 @@ export function diaryFixture({ owner, scenario }) {
       request.reads++;
       if (request.reads >= 3) request.value.status = "completed";
       json(res, clone(request.value));
+      return true;
+    }
+    const overview=path.match(/^\/api\/fluctlights\/([^/]+)\/shared-experiences\/overview$/);
+    if(overview&&method==='GET'){
+      const fid=decodeURIComponent(overview[1]),known=value=>({value,available:true,complete:true});
+      json(res,{as_of:'2026-11-26T02:30:00Z',timezone:'Asia/Shanghai',fluctlight_id:fid,actor_id:owner,profile_id:'profile-fixture',first_communication_at:'2026-10-26T12:00:00Z',metrics:{companionship_days:known(32),completed_turns:known(12),relationship:known({role:'朋友'}),memories:known(2),diaries:known(rows(fid).length)},footprints:rows(fid).map(row=>({kind:'diary',id:row.id,title:'记得一起分享过的平常故事',at:row.created_at})),footprints_complete:true,semantics:{copresent:false}});
       return true;
     }
     const match = path.match(

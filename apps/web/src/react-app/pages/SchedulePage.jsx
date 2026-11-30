@@ -25,7 +25,7 @@ import WorkspacePageHeader from "../shared/WorkspacePageHeader";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import ScheduleTimeline from "../shared/ScheduleTimeline";
 import { scheduleItemDisplay } from "../shared/schedule-presentation.mjs";
-import JsonDetails from "../shared/JsonDetails";
+import JsonDetails,{DeveloperDetails} from "../shared/JsonDetails";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import RequestStatus from "../shared/RequestStatus";
 import DateField, { civilDate } from "../shared/DateField";
@@ -1284,7 +1284,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                       onChange={(event) => field("scene", event.target.value)}
                     />
                   </Field>
-                  <Disclosure title="高级地点关联">
+                  <DeveloperDetails><Disclosure title="高级地点关联">
                     <Field label="地点 ID">
                       <FieldInput
                         value={draft.placeId}
@@ -1292,7 +1292,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                         onChange={(event) => field("placeId", event.target.value)}
                       />
                     </Field>
-                  </Disclosure>
+                  </Disclosure></DeveloperDetails>
                 </section>
               )}
               <WorkspaceInfo>

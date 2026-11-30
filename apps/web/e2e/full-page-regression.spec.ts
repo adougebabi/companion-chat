@@ -1,0 +1,150 @@
+import {test,expect,type Page,type Locator} from '@playwright/test';
+import {featureRouteInventory} from '../src/approved-ui/feature-routes.mjs';
+import {findLayoutDefects} from './support/layout';
+const origin='http://127.0.0.1:5196',fid='fluctlight-fixture-one';
+const values:Record<string,string>={charId:fid,resId:'studio-world',materialId:'material-missing',mdId:'replica-landscape',governanceKind:'foundation',governanceId:fid+'-foundation-initial',claimId:fid+'-claim-one',memId:fid+'-memory-one',refId:fid+'-reflection-one',goalId:'goal-fixture-one',itemId:fid+'-world-item',entryId:'diary-fixture-one',postId:'feed-fixture-one',worldId:'fixture-world',placeId:fid+'-room',evId:'event-missing',npcId:fid+'-npc-one',relId:'relationship-fixture',taskId:'task-fixture',requestId:'request-missing',workflowId:'workflow-fixture',kind:'model-runs',recordRef:'model-runs-fixture',section:'events',backupId:'backup-completed',packId:'pack-fixture'};
+const roots=['/library','/library/create','/worlds','/c/'+fid+'/chat',...['now','schedule','goals','wardrobe','diary'].map(name=>'/c/'+fid+'/life/'+name),...['growth','profile','world','people'].map(name=>'/c/'+fid+'/'+name),'/feed','/media','/studio','/settings','/diag','/inbox'];
+const routes=[...new Set([...roots,...featureRouteInventory.map(row=>row.path.replace(/:([a-zA-Z]+)/g,(_:string,key:string)=>encodeURIComponent(key==='itemId'&&row.path.includes('/life/wardrobe/item/')?'clothing-0':key==='resId'&&row.path.startsWith('/studio/npc/')?'studio-npc':values[key])))])];
+
+test.beforeEach(async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-11-26T02:30:00Z'));
+  await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
+});
+
+for(const setup of [false,true])test(`built account: ${setup?'initial setup':'login'} fields, validation and scroll frame`,{tag:'@full-page'},async({page})=>{
+  await page.route('**/auth/session',route=>route.fulfill({json:{authenticated:false}}));
+  await page.route('**/auth/setup-status',route=>route.fulfill({json:{setupAvailable:setup}}));
+  await page.goto(origin+'/#/auth');await page.waitForLoadState('networkidle');
+  const root=page.locator('.replica-auth-page');
+  await expect(root.getByRole('heading',{name:setup?'开始你的故事':'欢迎回来',exact:true})).toBeVisible();
+  await expect(root.locator('input[type=password]')).toHaveCount(setup?3:1);
+  await scrollToEnd(page,root);
+  expect(await findLayoutDefects(page,root,{minTarget:page.viewportSize()!.width<640?40:0})).toEqual([]);
+  await root.getByLabel('所有者密码',{exact:true}).fill('short');
+  await root.locator('button[type=submit]').click();
+  await expect(root.getByRole('alert').filter({hasText:'密码至少需要 12 个字符。'})).toBeVisible();
+  await expect(root.getByLabel('所有者密码',{exact:true})).toBeFocused();
+  await scrollToEnd(page,root);
+  await expect(root.locator('button[type=submit]')).toBeInViewport();
+});
+
+async function scrollToEnd(page:Page,root:Locator){
+  const owner=await root.evaluateHandle(element=>{
+    const visible=(el:Element)=>el.getBoundingClientRect().height>80&&!el.closest('[hidden],[aria-hidden="true"]');
+    const preferred=element.getAttribute('role')==='dialog'
+      ?element.querySelector('[data-responsive-sheet-part="body"],.replica-dialog-body')
+      :element.querySelector('.companion-message-list,.replica-management-main,.replica-data-main,.mobile-settings-directory');
+    if(preferred&&visible(preferred))return preferred;
+    if(element.scrollHeight>element.clientHeight+4)return element;
+    return [...element.querySelectorAll<HTMLElement>('*')].find(el=>visible(el)&&el.scrollHeight>el.clientHeight+4&&['auto','scroll'].includes(getComputedStyle(el).overflowY))||element;
+  });
+  const measure=()=>owner.evaluate((el:any)=>({top:el.scrollTop,max:el.scrollHeight-el.clientHeight,box:el.getBoundingClientRect().toJSON(),name:el.className}));
+  const session=page.viewportSize()!.width<640?await page.context().newCDPSession(page):null;
+  async function gesture(distance:number){
+    const {box}=await measure(),x=box.x+box.width*.65,y=Math.min(page.viewportSize()!.height-110,box.y+box.height*.7);
+    if(session)await session.send('Input.synthesizeScrollGesture',{x,y,yDistance:-distance,gestureSourceType:'touch',speed:Math.min(12000,Math.abs(distance)*4)});
+    else{await page.mouse.move(x,y);await page.mouse.wheel(0,distance);}
+  }
+  try{
+    const before=await measure();
+    if(before.max>4){
+      await gesture(before.top>=before.max-2?-350:350);
+      await expect.poll(async()=>Math.abs((await measure()).top-before.top),{message:JSON.stringify(before)}).toBeGreaterThan(1);
+      for(let attempt=0;attempt<16;attempt++){
+        const current=await measure();if(current.max-current.top<=2)break;
+        await gesture(Math.min(8000,current.max-current.top+100));
+        await page.evaluate(()=>new Promise(requestAnimationFrame));
+      }
+      await expect.poll(async()=>{const current=await measure();return Math.abs(current.max-current.top);}).toBeLessThanOrEqual(2);
+      const last=await owner.evaluate((el:any)=>{
+        const leaves=[...el.querySelectorAll('button,a[href],p,li,dd,input,textarea')].filter((node:any)=>node.getBoundingClientRect().height>0&&!node.closest('[hidden],[aria-hidden="true"],[inert]'));
+        const node=leaves.at(-1);if(!node)return true;
+        const bounds=node.getBoundingClientRect(),frame=el.getBoundingClientRect();
+        return bounds.bottom<=Math.min(innerHeight,frame.bottom)+2;
+      });
+      expect(last,'the final content/action must be in the visible scroll frame').toBe(true);
+    }
+  }finally{await session?.detach();await owner.dispose();}
+}
+
+for(const content of ['normal','long'])for(const path of routes)test('built full page '+content+': '+path,{tag:['@full-page','@mobile']},async({page},info)=>{
+  const errors:string[]=[],missing:string[]=[],responses:Promise<void>[]=[];page.on('pageerror',error=>errors.push(error.message));
+  page.on('response',response=>{if(response.status()>=400&&response.url().includes('/api/'))responses.push(response.json().then(body=>{if(body.code==='fixture_route_missing')missing.push(body.message);}).catch(()=>{}));});
+  if(content==='long')await page.route('**/api/**',async route=>{
+    if(route.request().method()!=='GET')return route.continue();
+    const response=await route.fetch().catch(cause=>{if(page.isClosed())return null;throw cause;});if(!response)return;let data;try{data=await response.json();}catch{return route.fulfill({response});}
+    const expand=(value:any):any=>Array.isArray(value)?value.map(expand):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,item])=>[key,typeof item==='string'&&item&&['text','body','content','summary','description','motivation','background_story'].includes(key)?(item+'。').repeat(12):expand(item)])):value;
+    await route.fulfill({response,json:expand(data)});
+  });
+  await page.goto(origin+'/#'+path);
+  const root=page.locator('.workspace-page');await expect(root).toBeVisible();
+  await expect(root.locator('[data-slot="skeleton"]')).toHaveCount(0,{timeout:15000});
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(()=>document.fonts.ready);
+  await expect(root).not.toContainText('这个页面暂时无法访问');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  const dialog=page.getByRole('dialog').last();
+  const foreground=await dialog.isVisible()?dialog:root;
+  await scrollToEnd(page,foreground);
+  const defects=await findLayoutDefects(page,foreground,{minTarget:page.viewportSize()!.width<640?40:0});
+  await info.attach('page-state',{body:JSON.stringify({path,viewport:page.viewportSize(),text:(await root.innerText()).slice(0,2000),defects}),contentType:'application/json'});
+  await Promise.all(responses);
+  expect(missing).toEqual([]);expect(errors).toEqual([]);expect(defects).toEqual([]);
+});
+
+test('built shared experience: relationship value, mobile links and long records remain reachable',{tag:['@full-page','@mobile']},async({page})=>{
+  await page.goto(origin+'/#/c/'+fid+'/life/shared');
+  await page.getByRole('button',{name:'共同经历详情',exact:true}).click();
+  const metric=page.getByRole('button',{name:/现在的我们/});
+  await expect(metric).toContainText('朋友');
+  for(const name of ['她记得的事','我们的约定']){
+    const link=page.getByRole('link',{name,exact:true});
+    if(page.viewportSize()!.width<640)expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  }
+});
+
+test('built tabs: vertical touch reaches the page and horizontal touch still reaches more tabs',{tag:['@full-page','@mobile']},async({page})=>{
+  test.skip(page.viewportSize()!.width>=640,'Phone touch gesture');
+  await page.goto(origin+'/#/c/'+fid+'/profile');await page.waitForLoadState('networkidle');
+  const root=page.locator('.workspace-page'),list=page.locator('.profile-main-tabs [data-responsive-tabs]');
+  await list.scrollIntoViewIfNeeded();
+  const before=await root.evaluate(el=>el.scrollTop),selected=await list.locator('[aria-selected="true"]').innerText(),box=(await list.boundingBox())!;
+  const session=await page.context().newCDPSession(page);
+  await session.send('Input.synthesizeScrollGesture',{x:box.x+box.width*.5,y:box.y+box.height*.5,yDistance:-300,gestureSourceType:'touch',speed:1200});
+  await expect.poll(()=>root.evaluate(el=>el.scrollTop)).toBeGreaterThan(before);
+  await expect(list.locator('[aria-selected="true"]')).toHaveText(selected);
+  expect(await list.evaluate(el=>el.scrollTop)).toBe(0);
+  await list.scrollIntoViewIfNeeded();
+  const horizontal=(await list.boundingBox())!,left=await list.evaluate(el=>el.scrollLeft);
+  await session.send('Input.synthesizeScrollGesture',{x:horizontal.x+horizontal.width*.7,y:horizontal.y+horizontal.height*.5,xDistance:-220,gestureSourceType:'touch',speed:880});
+  await expect.poll(()=>list.evaluate(el=>el.scrollLeft)).toBeGreaterThan(left);
+  await session.detach();
+});
+
+for(const size of [{width:360,height:740},{width:430,height:932}])test(`built narrow pages: touch scrolling and closing navigation at ${size.width}`,{tag:['@full-page','@mobile']},async({page})=>{
+  test.skip(page.viewportSize()!.width>=640,'Runs from the phone project');test.setTimeout(90_000);
+  await page.setViewportSize(size);
+  await page.route('**/api/fluctlights/*/detail',async route=>{
+    const response=await route.fetch(),data=await response.json();
+    data.identity={...data.identity,background_story:'这段真实形状的长背景用于检查窄屏阅读时，正文和末尾入口始终可以通过手指滚动到达。'.repeat(80)};
+    await route.fulfill({response,json:data});
+  });
+  for(const path of roots.filter(path=>!path.endsWith('/chat'))){
+    await test.step(path,async()=>{
+      await page.goto(origin+'/#'+path);
+      const root=page.locator('.workspace-page');await expect(root).toBeVisible();
+      await expect(root.locator('[data-slot="skeleton"]')).toHaveCount(0);
+      await page.waitForLoadState('networkidle');
+      if(path.endsWith('/profile')){
+        await page.getByRole('button',{name:'打开全部功能',exact:true}).first().click();
+        await expect(page.getByRole('dialog',{name:'探索你的世界',exact:true})).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.locator('[data-slot="sheet-overlay"],[data-slot="dialog-overlay"]')).toHaveCount(0);
+        await expect.poll(()=>page.evaluate(()=>document.body.hasAttribute('data-scroll-locked'))).toBe(false);
+      }
+      await scrollToEnd(page,root);
+      expect(await findLayoutDefects(page,root,{minTarget:40})).toEqual([]);
+    });
+  }
+});

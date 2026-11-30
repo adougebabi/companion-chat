@@ -10,13 +10,14 @@ import { ChoiceSelect, DrawerFrame } from '@/react-app/controls';
 import { DetailDrawer } from '@/react-app/components';
 import {
   MobileNavigation, ResponsiveSheet, AsyncTaskStatus, DataState, DetailFields, DetailSheet, EditSheet, Feedback, FormActions, FormField, FormSection,
-  PageContainer, PageSection, RecordList, RecordListItem, ResponsiveTabs, type AsyncTaskState, type FeedbackKind,
+  PageContainer, PageSection, RecordList, RecordListItem, ResponsiveTabs, InlineForm, type AsyncTaskState, type FeedbackKind,
 } from '@/components/patterns';
 import TurnDetailsDrawer, { type TurnRecord, type TurnRecordReader } from '@/react-app/shared/TurnTimeline';
 import DiagnosticRecords from '@/react-app/shared/DiagnosticRecords';
 import {userInstant} from '@/v3/presentation-time.mjs';
 import {diagnosticProjection} from '@/approved-ui/presentation.mjs';
 import WorkspaceDialog from '@/react-app/shared/WorkspaceDialog';
+import ChatAttachment from '@/react-app/shared/ChatAttachment';
 import { events } from './events';
 import { GALLERY_CATALOG, type GalleryId } from './gallery-catalog';
 
@@ -122,6 +123,17 @@ function FormDemo({ state }: { state: string }) {
       </FormActions>
     </form>
   );
+}
+
+function InlineFormDemo({ state }: { state: string }) {
+  const [text, setText] = useState(state === 'empty' ? '' : state === 'long' ? LONG_WORD : '这一天的小事也值得记住。');
+  const disabled = state === 'disabled' || state === 'loading';
+  return <InlineForm onSubmit={event => {event.preventDefault(); record('inline-submit', text);}}
+    actions={<Button type="submit" disabled={disabled || !text.trim()}>{state === 'loading' ? '正在处理…' : '留言'}</Button>}>
+    <FormField label={state === 'long' ? LONG : '读完后，想对她说'} error={state === 'error' ? '这次留言未能送达，输入已保留。' : undefined}>
+      {props => <Input {...props} aria-label="留言内容" value={text} placeholder="留下你的回应…" disabled={disabled} onChange={event => setText(event.target.value)} />}
+    </FormField>
+  </InlineForm>;
 }
 
 function TaskDemo({ state }: { state: string }) {
@@ -291,6 +303,7 @@ function WorkspaceDialogDemo({state}: {state: string}) {
   </WorkspaceDialog></>;
 }
 const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
+  'chat-attachment': s => <div className="replica-chat"><ChatAttachment src={`http://127.0.0.1:5196/fixture/attachment/${s}`} alt={s==='long'?LONG:'聊天图片预览样本'} onOpen={()=>record('attachment-open')}/></div>,
   'diagnostic-loops': s => <DiagnosticLoopsDemo state={s}/>,
   'turn-details': s => <TurnDetailsDemo state={s} />,
   'workspace-dialog': s => <WorkspaceDialogDemo state={s}/>,
@@ -304,6 +317,7 @@ const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
   'edit-sheet': s => <SheetDemo kind="edit" state={s} />,
   tabs: s => <TabsDemo state={s} />,
   form: s => <FormDemo state={s} />,
+  'inline-form': s => <InlineFormDemo state={s} />,
   'task-status': s => <TaskDemo state={s} />,
   feedback: s => <FeedbackDemo state={s} />,
   'record-list': s => <Records state={s} />,

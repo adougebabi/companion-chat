@@ -104,3 +104,27 @@ export function FormActions({
     </div>
   );
 }
+
+/** A labelled field and its primary action on one row, for short in-page replies. */
+export function InlineForm({
+  children,
+  actions,
+  className,
+  onKeyDown,
+  ...props
+}: React.ComponentProps<"form"> & { actions: React.ReactNode }) {
+  return (
+    <form
+      {...props}
+      className={cn("ui-inline-form", className)}
+      onKeyDown={event => {
+        // Confirming a Chinese/Japanese composition must not send the reply.
+        if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
+        onKeyDown?.(event);
+      }}
+    >
+      <div className="ui-inline-form__fields">{children}</div>
+      <div className="ui-inline-form__actions">{actions}</div>
+    </form>
+  );
+}

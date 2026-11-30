@@ -2,7 +2,7 @@
 // Catalogue and rules: .impeccable.md; live states: apps/web/ui-lab (?fixture=gallery).
 export { PageContainer, PageSection } from "./page";
 export { DetailSheet, EditSheet } from "./sheets";
-export { FormSection, FormField, FormActions } from "./form";
+export { FormSection, FormField, FormActions, InlineForm } from "./form";
 export { AsyncTaskStatus, type AsyncTaskState } from "./status";
 export { DataState, RecordList, RecordListItem, DetailFields } from "./data";
 export { ResponsiveSheet } from "@/components/ui/responsive-sheet";

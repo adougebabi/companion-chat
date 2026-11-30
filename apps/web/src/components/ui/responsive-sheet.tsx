@@ -105,7 +105,7 @@ export function ResponsiveSheet({
         {...contentProps}
       >
         <SheetHeader data-responsive-sheet-part="header" className={hideHeader ? "sr-only" : undefined}>
-          <SheetTitle ref={titleRef} tabIndex={-1}>{title}</SheetTitle>
+          <SheetTitle ref={titleRef} tabIndex={-1} className="outline-none">{title}</SheetTitle>
           <SheetDescription className={hideDescription ? "sr-only" : undefined}>
             {description ?? "查看资料并完成当前操作。"}
           </SheetDescription>

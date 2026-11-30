@@ -1,4 +1,5 @@
 /* Unique R10 domain tools inside the React workspace; no app/router styles. */
+html[data-developer-details="false"] [data-developer-detail]{display:none;}
 .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:16px;}
 .media-card{width:auto;min-width:0;overflow:hidden;}
 .media-card .media-preview{display:block;}
@@ -29,6 +30,12 @@
 .approved-domain .av{width:32px;height:32px;border-radius:50%;flex:none;object-fit:cover;}
 .approved-domain .av.lg{width:56px;height:56px;}
 .approved-domain .stack{display:flex;flex-direction:column;gap:16px;}
+.approved-domain .story-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;}
+.approved-domain .story-metrics>[data-domain-react-control]{display:block;min-width:0;}
+.approved-domain .story-metric .domain-rich-label{display:flex;flex-direction:column;align-items:flex-start;gap:6px;}
+.approved-domain .story-metric strong{font-size:17px;line-height:1.5;overflow-wrap:anywhere;}
+.approved-domain .story-footprint{padding-block:16px;border-bottom:1px solid var(--border);}
+.approved-domain .story-footprint p{margin:0 0 10px;overflow-wrap:anywhere;}
 .approved-domain .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .approved-domain .grow{flex:1;min-width:0;}
 .approved-domain .grid{display:grid;gap:18px;}

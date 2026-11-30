@@ -197,7 +197,7 @@ export function renderRealShared(el,ctx){
     const time=storyTime(row.occurred_at),title=storyText(row.title);
     return `<div class="story-footprint">${time?`<p class="small muted">${esc(time)}</p>`:''}${title?`<p>${esc(title)}</p>`:''}<a data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" href="${esc(sourceHref(row.href,ctx,'返回共同交流'))}">查看原交流</a></div>`;
    }).join('')||'<p>当前读取范围没有交流记录。</p>'}</div>${CursorPager({more:!!page.next_cursor,previous:at>0,label:'交流'})}<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-story-back>返回共同经历</button></div>`;
-   el.querySelector('[data-story-back]').onclick=ctx.goBack;
+   el.querySelector('[data-story-back]').onclick=()=>ctx.navigate(`/c/${encodeURIComponent(fid)}/life/shared`);
    bindCursorPager(el,{next:()=>{cursors[++at]=page.next_cursor;void reload();},previous:()=>{at--;void reload();}});
   });
  }
@@ -208,13 +208,13 @@ export function renderRealShared(el,ctx){
  const known=name=>metric(name)?.available&&metric(name)?.complete;
  function paint(){if(!live())return;
   const relation=known('relationship')?metric('relationship').value:null;
-  const relationLabel=storyText(relation?.role?.label),relationSummary=storyText(relation?.summary);
+  const relationLabel=storyText(typeof relation?.role==='string'?relation.role:relation?.role?.label),relationSummary=storyText(relation?.summary);
   const cards=storyCards.map(([key,label,unit])=>{
    if(!known(key))return '';
    const value=metric(key).value,isRelationship=key==='relationship';
    if(!isRelationship&&!Number.isFinite(value))return '';
    const text=isRelationship?relationLabel||relationSummary:`${value} ${unit}`;
-   return `<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" class="story-metric" data-story-metric="${key}"><span>${label}</span>${text?`<strong class="${isRelationship?'story-relationship-value':''}">${esc(text)}</strong>`:''}</button>`;
+   return `<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" class="story-metric h-auto min-h-[72px] w-full justify-start p-4" data-story-metric="${key}"><span>${label}</span>${text?`<strong class="${isRelationship?'story-relationship-value':''}">${esc(text)}</strong>`:''}</button>`;
   }).join('');
   const targetHref=row=>row.kind==='memory'?`#/c/${fid}/growth/memory/${encodeURIComponent(row.id)}`:row.kind==='diary'?entryHref(fid,row.id):row.kind==='relationship'?`#/c/${fid}/people/owner`:`#/c/${fid}/chat?${new URLSearchParams({conversation:row.conversation_id,message:row.id})}`;
   const sourceHrefFromStory=row=>sourceHref(targetHref(row),ctx,'返回共同经历');
@@ -237,7 +237,7 @@ export function renderRealShared(el,ctx){
     <p>${esc(relationSummary||relationLabel||'从每一次真实交流，慢慢积累共同经历。')}</p>
     ${asOf?`<p class="small muted">截至 ${esc(asOf)}</p>`:busy&&!snapshot?'<p class="small muted">正在读取已有记录…</p>':''}
    </section>
-   <nav class="row" aria-label="我们的事"><a href="#/c/${encodeURIComponent(fid)}/growth?aboutOwner=true">她记得的事</a><a href="#/c/${encodeURIComponent(fid)}/life/schedule?section=promises">我们的约定</a></nav>
+   <nav class="row" aria-label="我们的事"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/growth?aboutOwner=true">她记得的事</a><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/life/schedule?section=promises">我们的约定</a></nav>
    ${cards?`<details data-domain-ui="disclosure" class="reading-secondary"><summary>共同经历详情</summary><div class="story-metrics">${cards}</div></details>`:''}
    ${failure?`<p data-domain-ui="alert" class="banner info" role="status">部分概览暂不可读取，已知内容保留：${esc(failure)}</p>`:''}
    <div class="row"><h3 class="grow">共同经历与原交流</h3><details data-domain-ui="disclosure"><summary>阅读选项</summary><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-basis ${snapshot?'':'disabled'}>回顾依据</button></details></div>

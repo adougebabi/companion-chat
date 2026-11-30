@@ -2,6 +2,7 @@ import {Field,FieldLabel,FieldSet,FieldLegend,FieldGroup,FieldError} from '@/com
 import { useId } from "react";
 import {Slider} from '@/components/ui/slider';
 import {Input} from '@/components/ui/input';
+import {FormField} from '@/components/patterns';
 import { FieldInput, ChoiceSelect, Textarea, Label } from "../controls";
 import { autonomyActionChoices,configurationChoiceLabel,configurationPoints } from "@/v3/proto/components/configuration-fields.js";
 export default function SettingsField({ field }: any) {
@@ -44,11 +45,9 @@ export default function SettingsField({ field }: any) {
       </FieldGroup>{field.validationError&&<FieldError id={validationId} data-feedback-kind="error">{field.validationError}</FieldError>}</FieldSet>
     );
   }
-  if (field.type === "checkbox") return <Field data-setting-field={identity} data-invalid={!!field.validationError}>
-    <FieldLabel htmlFor={id} className="settings-switch-row"><span>{field.label}</span><FieldInput id={id} type="checkbox" aria-label={field.label} aria-invalid={!!field.validationError} aria-describedby={describedBy} checked={!!field.value} onChange={(event:any) => update(event.target.checked)}/></FieldLabel>
-    {hint && <p id={hintId} className="settings-field-hint">{hint}</p>}
-    {field.validationError && <FieldError id={validationId} data-feedback-kind="error">{field.validationError}</FieldError>}
-  </Field>;
+  if (field.type === "checkbox") return <div data-setting-field={identity} data-invalid={!!field.validationError} className="min-w-0">
+    <FormField inline label={field.label} hint={hint} error={field.validationError}>{control=><FieldInput {...control} type="checkbox" aria-label={field.label} checked={!!field.value} onChange={(event:any)=>update(event.target.checked)}/>}</FormField>
+  </div>;
   return (
     <Field data-setting-field={identity} data-invalid={!!field.validationError} orientation={field.type === "checkbox" ? "horizontal" : "vertical"} className={field.type==='json'?'min-w-0 full-field':'min-w-0'}>
       <FieldLabel htmlFor={id}>{field.label}</FieldLabel>

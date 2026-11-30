@@ -1,3 +1,4 @@
+import { DeveloperDetails } from './JsonDetails';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '../controls';
 import { creationPreviewLabel } from './CreationPreviewValue';
@@ -33,8 +34,8 @@ function WorldValue({ value, field = '' }) {
 export default function WorldRecord({ value }) {
   return <Disclosure title="当前世界完整记录">
     <WorldValue value={value}/>
-    <Button variant="outline" size="sm" asChild><a
+    <DeveloperDetails><Button variant="outline" size="sm" asChild><a
       href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(value, null, 2))}
-      download="world-source.json">下载原始记录</a></Button>
+      download="world-source.json">下载原始记录</a></Button></DeveloperDetails>
   </Disclosure>;
 }

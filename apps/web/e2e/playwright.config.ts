@@ -1,6 +1,9 @@
 import { availableParallelism } from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
 import { baselineDir } from './support/baselines.mjs';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {journeyCatalogDigest} from './support/journey-coverage.mjs';
 
 // Real-browser UI acceptance. Chromium only; never replaced by jsdom checks.
 // Screenshots go to test-results/; visual baselines to <repo>/.ui-baselines/.
@@ -8,6 +11,11 @@ import { baselineDir } from './support/baselines.mjs';
 const port = Number(process.env.UI_LAB_PORT || 5199);
 const scenarioPort = Number(process.env.UI_SCENARIO_PORT || 5198);
 const desktopChrome = devices['Desktop Chrome'];
+const workerSetting=process.env.UI_GATE_WORKERS?.trim();
+const workers=workerSetting?.endsWith('%')&&/^[1-9]\d*%$/.test(workerSetting)?workerSetting as `${number}%`
+  :workerSetting&&/^[1-9]\d*$/.test(workerSetting)&&Number.isSafeInteger(Number(workerSetting))?Number(workerSetting)
+  :!workerSetting?Math.max(1,availableParallelism()-1):null;
+if(workers===null)throw new Error('UI_GATE_WORKERS 必须是正整数或正整数百分比，例如 6 或 50%。');
 // Interaction-only specs assert the same behaviour at every width; their
 // phone- and desktop-specific branches (tap targets, sheet width) have no
 // tablet variant. Tablet keeps every layout and visual check (visual.spec,
@@ -22,6 +30,7 @@ if (!approving && process.argv.some(arg => arg === '-u' || arg.startsWith('--upd
   throw new Error('禁止直接 --update-snapshots：视觉基准只能经设计审核后用 `pnpm ui:baselines approve --reason "<变更与审核说明>"` 更新。');
 
 export default defineConfig({
+  metadata:{gitHead:execFileSync('git',['rev-parse','HEAD'],{cwd:fileURLToPath(new URL('../../../',import.meta.url)),encoding:'utf8'}).trim(),journeyCatalogDigest:journeyCatalogDigest()},
   testDir: '.',
   globalSetup: './support/build-product.mjs',
   outputDir: '../test-results/ui',
@@ -30,7 +39,7 @@ export default defineConfig({
   fullyParallel: true,
   // All cores but one: the default (half) left the gate CPU-idle, while every
   // core starved the two Vite dev servers and made scenario reloads time out.
-  workers: process.env.UI_GATE_WORKERS || Math.max(1, availableParallelism() - 1),
+  workers,
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: process.env.CI ? [['list'], ['html', { outputFolder: '../playwright-report', open: 'never' }]] : [['list']],

@@ -25,3 +25,20 @@ func TestWorldEventDiagnosticFiltersPassThroughBrowserBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestSingleWakeUpAuditRefPassesThroughBrowserBoundary(t *testing.T) {
+	backend := &fakeBackend{}
+	handler := newBrowserTestHandler(backend)
+	ref := "WyJ3YWtldXBzIiwid2FrZS1vbmUiXQ"
+	path := "/api/diagnostic-records/wakeups/" + ref
+	response := invokeBrowser(handler, http.MethodGet, "https://api.test"+path, "", nil, map[string]string{sessionCookieName: "opaque"})
+	if response.Code != http.StatusOK {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	for _, call := range backend.calls {
+		if strings.HasSuffix(call, "/internal/diagnostic-records/wakeups/"+ref) {
+			return
+		}
+	}
+	t.Fatal("lost single-record audit ref", backend.calls)
+}

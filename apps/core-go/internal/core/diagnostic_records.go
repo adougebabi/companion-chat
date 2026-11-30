@@ -72,6 +72,13 @@ func ownerDiagnosticSourceSnapshot(kind, visible string) (string, error) {
 		agentMembership = " AND pg_visible_in_snapshot(ar.recorded_xid," + visible + "::pg_snapshot)"
 	}
 	switch kind {
+	case "wakeups":
+		// Domain execution audits are read one at a time from a detail's ref,
+		// never bulk-listed or cleared as operational diagnostics.
+		if visible != "" {
+			return "", ErrNotFound
+		}
+		return `SELECT t.id AS key,t.occurred_at AS at,to_jsonb(t) AS data FROM public.cognition_wakeups t JOIN public.fluctlights f ON f.id=t.fluctlight_id WHERE f.created_by_actor_id=$1`, nil
 	case "world-event-generations":
 		membership := ""
 		if visible != "" {

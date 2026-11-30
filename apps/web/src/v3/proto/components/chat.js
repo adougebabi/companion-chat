@@ -1,5 +1,4 @@
 import { esc, icon, badge } from './controls.js';
-import { TextComposer } from './forms.js';
 import {Avatar} from './avatar.js';
 
 const PHASES = ['待请求', '请求中', '已接受', '执行中', '完成'];
@@ -38,18 +37,4 @@ export function MessageBubble(m, { actionById, mediaById, link, mediaUrl, charac
 export function MessageLog(messages, options = {}) {
   if (options.variant === 'assistant') return `<div class="log">${messages.map(message => message.u ? `<div class="u">${esc(message.u)}</div>` : `<div class="a">${esc(message.a)}</div>`).join('')}</div>`;
   return `<div class="stream" data-test="stream">${messages.map(message => MessageBubble(message, options)).join('')}</div>`;
-}
-export function TypingMessage(character={}) {
-  return `${Avatar({src:character.avatar,name:character.name})}<div><div class="bubble typing"></div><div class="meta">正在输入…</div></div>`;
-}
-export function ChatPanel({ character, summary='', messages, messageOptions, sidebar,viewMode='交流',senderName='你',worldName='' }) {
-  return `<div class="chatwrap"><section class="chatcol">
-    <div class="chathead"><div class="grow"><h2>${esc(character.name)}</h2><p class="small muted" data-chat-now hidden></p></div>
-      <div class="chat-head-actions"><details data-domain-ui="disclosure" class="chat-more"><summary aria-label="更多聊天选项">···</summary><div class="chat-secondary-actions"><a data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" href="#/c/${character.id}/chat/history">历史与搜索</a><div class="ident" role="group" aria-label="聊天查看方式">${['交流','管理'].map(mode=>`<button data-domain-ui="button" type="button" data-chat-view="${mode}" aria-pressed="${mode===viewMode}" data-domain-variant="${mode===viewMode?'secondary':'outline'}" data-domain-size="default">${mode}</button>`).join('')}</div></div></details></div></div>
-    <p class="small muted chat-view-help" data-chat-view-help ${viewMode==='管理'?'':'hidden'}>管理视图可查看每条回复的来源与处理记录。</p>
-    ${summary}
-    <div class="message-area">${MessageLog(messages, messageOptions)}<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" class="latest-messages" data-latest hidden aria-label="回到最新消息">⇊ <span data-new-count></span></button></div>
-    ${TextComposer({ placeholder: '和小遥说点什么…' })}
-  </section>
-  ${sidebar}</div>`;
 }

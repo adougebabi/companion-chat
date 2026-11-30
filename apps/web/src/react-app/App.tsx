@@ -16,6 +16,7 @@ import {Toaster} from '@/components/ui/sonner';
 import {toast} from 'sonner';
 import LoadingState from './shared/LoadingState';
 import PageSkeleton from './shared/PageSkeleton';
+import {DeveloperDetailsContext} from './shared/JsonDetails';
 import {
   lazy,
   Suspense,
@@ -106,6 +107,12 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     workspace.getSnapshot,
   );
   const [route, setRoute] = useState<Route>(() => approvedRoute(location.hash));
+  const developerKey='fluctlight:developer-details:'+String(state.session?.actorId||'');
+  const [developerDetails,setDeveloperDetails]=useState(false);
+  useEffect(()=>{try{setDeveloperDetails(sessionStorage.getItem(developerKey)==='true');}catch{setDeveloperDetails(false);}},[developerKey]);
+  const showDeveloperDetails=developerDetails||route.page==='管理中心';
+  useEffect(()=>{document.documentElement.dataset.developerDetails=String(showDeveloperDetails);return()=>{delete document.documentElement.dataset.developerDetails;};},[showDeveloperDetails]);
+  function changeDeveloperDetails(enabled:boolean){setDeveloperDetails(enabled);try{sessionStorage.setItem(developerKey,String(enabled));}catch{/* Keep the current presentation when preference storage is unavailable. */}}
   useEffect(() => {
     if (route.redirectHash) history.replaceState(history.state, '', route.redirectHash);
   }, [route]);
@@ -318,7 +325,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
   const mobileSection = page === '聊天' ? 'chat' : page === '动态' ? 'feed' : mobileLifePages.includes(page) ? 'life' : ['角色库', '角色详情', '初始化角色'].includes(page) ? 'library' : 'more';
   const focusPage = page === '初始化角色' || page === '登录';
   return (
-    <>
+    <DeveloperDetailsContext.Provider value={{visible:showDeveloperDetails,enabled:developerDetails,setEnabled:changeDeveloperDetails}}>
       <Sidebar collapsible="icon" variant="inset" className="replica-sidebar" returnFocus={()=>navigationTrigger.current}><WorkspaceNavigation page={page} character={current.id?current:character} characters={state.characters} onCharacterChange={(id)=>{workspace.select(id);navigate(page==="初始化角色"?"聊天":page);}} onNavigate={navigate} unread={state.notificationCount?.count||0} accountMenu={<DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="ghost" size={sidebarOpen?"icon":"icon-lg"} aria-label="账户菜单"><LogOutIcon size={14}/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={()=>navigate('管理中心')}><UserRoundIcon/>账户与设置</DropdownMenuItem><DropdownMenuItem disabled={accountBusy} className="text-destructive focus:text-destructive" onSelect={logout}><LogOutIcon/>{accountBusy?'正在退出…':'退出登录'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}/><SidebarRail aria-label="切换导航宽度"/></Sidebar>
       <SidebarInset tabIndex={-1} className="replica-main min-w-0 min-h-0 overflow-hidden" data-workspace-page={page} data-focus-page={focusPage || undefined}>
       <header className="mobile-app-bar">
@@ -334,7 +341,17 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         <div
           ref={main}
           tabIndex={-1}
-          onScrollCapture={event=>{const target=event.target as HTMLElement;if(target!==main.current&&!target.matches('.replica-management-main, .replica-data-main'))return;scrollPositions.current.set(workspaceReadingKey(state.session?.actorId,route),target.scrollTop);const heading=main.current?.querySelector('.replica-page-heading');if(target.scrollTop>32)heading?.classList.add('is-scrolled');else if(target.scrollTop<8)heading?.classList.remove('is-scrolled');}}
+          onScrollCapture={event=>{const target=event.target as HTMLElement;if(target!==main.current&&!target.matches('.replica-management-main, .replica-data-main'))return;const top=target.scrollTop;scrollPositions.current.set(workspaceReadingKey(state.session?.actorId,route),top);const heading=main.current?.querySelector('.replica-page-heading');let changed=false;if(top>32&&heading&&!heading.classList.contains('is-scrolled')){
+            // Shrinking a header taller than the remaining scroll range can
+            // clamp scrollTop to zero, expand it again, and trap a short page.
+            if(target.scrollHeight-target.clientHeight>heading.getBoundingClientRect().height+32){heading.classList.add('is-scrolled');changed=true;}
+          }else if(top<8&&heading?.classList.contains('is-scrolled')){heading.classList.remove('is-scrolled');changed=true;}
+          if(changed){
+            // Flush the header's new geometry, then preserve the user's offset.
+            // Native scroll anchoring otherwise compensates for its height,
+            // crosses the opposite threshold, and repeatedly expands/collapses.
+            target.scrollTop=Math.min(top,Math.max(0,target.scrollHeight-target.clientHeight));
+          }}}
           className={"workspace-page replica-page" + (page === "聊天" ? " replica-chat-main" : "") + (page === '管理中心' && (!route.feature || route.path === '/data') ? ' replica-page--managed' : '')}
         >
           {!(page==='世界'&&!route.feature)&&!(page==='人物关系'&&(!route.feature||route.feature.native==='people'))&&!(page==="管理中心"&&(!route.feature||route.feature.native==="task"||route.path==="/data"))&&!(page==="通知与待处理"&&!route.feature)&&!["角色库","聊天","此刻","日程","目标","衣柜","日记","记忆","角色详情","动态","媒体","创作中心","初始化角色"].includes(page)&&<div className="page-heading">
@@ -388,6 +405,6 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         <div className="mobile-navigation-footer"><Button variant="outline" onClick={() => navigate('管理中心')}><UserRoundIcon/>账户与设置</Button><Button variant="ghost" disabled={accountBusy} onClick={logout}><LogOutIcon/>{accountBusy ? '正在退出…' : '退出登录'}</Button></div>
       </DetailSheet>
       </SidebarInset>
-    </>
+    </DeveloperDetailsContext.Provider>
   );
 }

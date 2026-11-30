@@ -185,6 +185,38 @@ function createManagementPageController(props, context, lifecycle) {
     pending = new Map(),
     recovery = lifecycle.cell(null);
   const configForm = lifecycle.cell(null);
+  const packSuggestion=lifecycle.cell(null);
+  let packReadEpoch=0;
+  const packId=()=>new URLSearchParams((globalThis.location?.hash||'').split('?')[1]||'').get('pack')||'';
+  async function readPackSuggestion(force=false){
+    const id=packId();if(!id){packReadEpoch++;packSuggestion.value=null;return;}
+    if(!force&&packSuggestion.value?.id===id&&packSuggestion.value.status==='ready')return;
+    const epoch=++packReadEpoch;packSuggestion.value={id,status:'loading',preferences:{},error:''};
+    try{
+      const pack=await w.client.resourcePack(id);if(!live()||epoch!==packReadEpoch||packId()!==id)return;
+      if(pack.id!==id)throw Error('导入包的读取范围已经变化，请重新打开。');
+      const raw=pack.preferences?.['product.notifications'];
+      const preferences={};
+      if(raw!=null){
+        if(typeof raw!=='object'||Array.isArray(raw))throw Error('包内通知偏好格式不正确，请回到导入草稿核对。');
+        for(const key of ['messages','goals','media'])if(Object.hasOwn(raw,key)){
+          if(typeof raw[key]!=='boolean')throw Error('包内通知偏好缺少明确的开启或关闭值。');
+          preferences[key]=raw[key];
+        }
+      }
+      packSuggestion.value={id,status:Object.keys(preferences).length?'ready':'empty',preferences,error:''};
+    }catch(cause){if(live()&&epoch===packReadEpoch&&packId()===id)packSuggestion.value={id,status:'error',preferences:{},error:errorMessage(cause,'包内通知建议暂未读到，请重新读取。')};}
+  }
+  function canAdoptPackSuggestion(){return live()&&catalogReady.value&&!catalogLoading.value&&!saving.value&&!recovery.value&&!policyRecovery.value&&!pending.size&&!configurationStorageProblem.value&&packSuggestion.value?.id===packId()&&packSuggestion.value?.status==='ready';}
+  function adoptPackSuggestion(){
+    if(!canAdoptPackSuggestion())return;
+    const preferences=packSuggestion.value.preferences;
+    settings.value=settings.value.map(group=>({...group,fields:group.fields.map(field=>field._settingKey==='product.notifications'&&Object.hasOwn(preferences,field._key)?{...field,value:preferences[field._key],validationError:''}:field)}));
+    saveKind.value='information';saveStatus.value='已采用包内通知偏好到草稿，尚未保存；核对后请点击保存设置。';
+  }
+  const packRouteChanged=()=>void readPackSuggestion();
+  lifecycle.onStart(()=>{window.addEventListener('hashchange',packRouteChanged);packRouteChanged();});
+  lifecycle.onDispose(()=>{packReadEpoch++;window.removeEventListener('hashchange',packRouteChanged);});
   let sectionObserver=null;
   function observeSections(){sectionObserver?.disconnect();}
   lifecycle.onDispose(()=>sectionObserver?.disconnect());
@@ -996,6 +1028,7 @@ function createManagementPageController(props, context, lifecycle) {
         referenceTitle:record=>record.kind==='world-event-generations'?(record.data?.world_name?record.data.world_name+' · ':'')+(record.data?.title||'世界事件生成'):domainName(record.data?.event_type||record.data?.intent_type||record.data?.agent_id||record.data?.boundary,({"agent-runs":"逻辑执行记录",events:"系统事件",links:"关联信息",kev:"辅助决策",harm:"安全拦截"})[record.kind]||"后台运行记录"),
         referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待 Kev 审核',awaiting_kev:'待 Kev 审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
         currentSection,
+        packSuggestion,adoptPackSuggestion,canAdoptPackSuggestion:selector(canAdoptPackSuggestion),retryPackSuggestion:()=>void readPackSuggestion(true),
         dirty:selector(()=>loaded&&confirmedEditable()!==editableConfiguration(settings.value,endpoints.value,bindings.value,quiet.value)),
         canDiscard:selector(()=>!saving.value&&!recovery.value&&!policyRecovery.value&&!pending.size&&!configurationStorageProblem.value),
         discard:async()=>{if(saving.value||recovery.value||policyRecovery.value||pending.size||configurationStorageProblem.value||!inspectConfigurationRecords()||recovery.value||policyRecovery.value)return;validationPending.value=false;loaded=false;try{sessionStorage.removeItem(connectionDraftKey(scope));await readCatalog();saveKind.value='information';saveStatus.value="已放弃未保存修改";}catch(cause){if(live()){loaded=true;error.value=errorMessage(cause);}}},

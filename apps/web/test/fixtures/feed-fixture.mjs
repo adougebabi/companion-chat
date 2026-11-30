@@ -3,11 +3,13 @@ export function feedFixture({
   owner = "feed-owner",
   fid = "A",
   scenario = "normal",
+  journeys = false,
 } = {}) {
   const clone = (v) => JSON.parse(JSON.stringify(v)),
     calls = [],
     receipts = new Map(),
     requests = new Map();
+  let npcReads = 0;
   let seq = 10,
     firstList = 0,
     lost = false,
@@ -120,6 +122,11 @@ export function feedFixture({
       result: { error_code: "provider_unavailable", mutation_committed: false },
       created_at: date,
       tasks: [],
+      updated_at: date,
+      decided_by: null,
+      decision_reason: null,
+      result_refs: [],
+      tasks_state: "complete",
     });
   const asset = {
     id: "feed-image",
@@ -213,8 +220,12 @@ export function feedFixture({
       const r = requests.get(path.split("/").at(-1));
       if (!r) return error("not_found", 404);
       if (r.status === "pending" && ++r.reads >= 3) {
-        r.status = "completed";
+        r.status = scenario === "suggestion-declined" ? "rejected" : "completed";
         r.revision++;
+        r.updated_at = date;
+        r.decided_by = r.fluctlight_id;
+        r.decision_reason = scenario === "suggestion-declined" ? "今天想先把阅读留给自己，暂时不分享。" : "愿意分享这段阅读近况。";
+        if (scenario === "suggestion-declined") { r.result = { effects: [] }; return send(r); }
         const p = make(
           "published-" + r.id,
           "窗边的光很好，想把这段阅读时光留在这里。",
@@ -226,12 +237,14 @@ export function feedFixture({
         r.result = {
           effects: [{ output: { target_kind: "moment", target_ref: p.id } }],
         };
+        r.result_refs = [{kind:"moment",id:p.id}];
       }
       return send(r);
     }
     if (method === "POST" && path.endsWith("/moment-suggestions")) {
       const hit = replay();
       if (hit) return hit;
+      if (journeys && (!body.idempotencyKey || typeof body.text !== 'string' || !body.text.trim() || [...body.text].length>2000 || !Array.isArray(body.mediaIds) || body.mediaIds.length>8 || new Set(body.mediaIds).size!==body.mediaIds.length || Object.keys(body).some(key=>!['text','mediaIds','idempotencyKey'].includes(key)))) return error('invalid_request',422);
       const target = path.split("/")[3],
         id = "suggestion-" + ++seq,
         r = {
@@ -244,6 +257,11 @@ export function feedFixture({
           result: {},
           created_at: date,
           tasks: [],
+          updated_at: date,
+          decided_by: null,
+          decision_reason: null,
+          result_refs: [],
+          tasks_state: "complete",
           reads: 0,
         };
       requests.set(id, r);
@@ -293,6 +311,10 @@ export function feedFixture({
           "comments",
         ),
       );
+    if (journeys && method === "GET" && tail.startsWith("npc-interactions") && npc.status==='pending' && ++npcReads>=2) {
+      npc.status='skipped';npc.revision++;npc.error_code=null;
+      npc.response={decision:'pass',text:'',reaction:'none',reason:'这次先不回应。'};
+    }
     if (tail === "npc-interactions" && method === "GET")
       return send({
         items: p.id === "post-one" && scenario !== "empty" ? [npc] : [],
@@ -304,11 +326,13 @@ export function feedFixture({
       const hit = replay();
       if (hit) return hit;
       if (tail.endsWith("/retry")) {
+        if (journeys && (tail!=="npc-interactions/"+npc.id+"/retry" || !['failed','suppressed'].includes(npc.status) || !body.idempotencyKey || !body.reason?.trim())) return error('invalid_request',422);
         if (body.expectedRevision !== npc.revision)
           return error("revision_conflict");
         npc.status = "pending";
         npc.revision++;
         npc.attempt++;
+        npcReads=0;
         remember(npc);
         return send(npc);
       }

@@ -6,6 +6,7 @@ import {Surface,Disclosure} from '../controls';
 import {isInternalId} from '@/v3/internal-id.mjs';
 import {autonomyActionChoices} from '@/v3/proto/components/configuration-fields.js';
 import JsonDetails from './JsonDetails';
+import {Feedback} from './Presentation';
 
 const snakeCasePluginName = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/i;
 
@@ -73,7 +74,12 @@ export default function SettingsSections({group,view,visible=true}){
  else if(title==='角色自主与主动联系'){
   const allowed=field('allowed_actions'),confirmed=field('confirm_action_types');
   content=<><Surface className="settings-card"><div className="replica-settings-section-head"><div><h2>自主行动</h2><p>在你的授权范围内，保留角色独立判断和实际执行的区分。</p></div></div>{allowed&&confirmed&&<ActionCards allowed={allowed} confirmed={confirmed}/>} {input(fields.filter(f=>!['allowed_actions','confirm_action_types'].includes(f._key)))}</Surface></>;
- }else if(title==='通知')content=card('想收到的通知',fields,'关闭某一类提醒后仍保留通知记录。');
+ }else if(title==='通知'){
+  const suggestion=view.packSuggestion?.value;
+  content=<>{card('想收到的通知',fields,'关闭某一类提醒后仍保留通知记录。')}{suggestion&&<Feedback kind={suggestion.status==='loading'?'progress':suggestion.status==='error'?'error':'information'} title="导入包内的通知偏好" actions={suggestion.status==='error'?<Button type="button" variant="outline" onClick={view.retryPackSuggestion}>重新读取包内通知建议</Button>:suggestion.status==='ready'?<Button type="button" variant="outline" disabled={!view.canAdoptPackSuggestion.value} onClick={view.adoptPackSuggestion}>采用到通知草稿</Button>:undefined}>
+   {suggestion.status==='loading'?'正在读取包内建议，当前草稿保持。':suggestion.status==='error'?suggestion.error:suggestion.status==='empty'?'这份包没有通知偏好建议，当前草稿保持。':<><p>先明确采用到当前草稿，核对后再保存；采用不会立即修改已保存设置。</p><dl className="grid gap-2">{fields.filter(field=>field._settingKey==='product.notifications').map(field=><div key={field._key}><dt className="font-medium">{field.label}</dt><dd>当前已保存：{typeof field._initial==='boolean'?(field._initial?'开启':'关闭'):'尚未记录'}；包内建议：{Object.hasOwn(suggestion.preferences,field._key)?suggestion.preferences[field._key]?'开启':'关闭':'未包含，保持当前草稿'}</dd></div>)}</dl></>}
+  </Feedback>}</>;
+ }
  else if(title==='作息与后台节奏')content=<>{card('后台节奏',[...bySetting('product.wakeup'),...bySetting('product.summary')],'定时唤醒与对话摘要分别按已保存的设置运行。')}{card('目标失败后的重试',bySetting('product.goal_retry'),'调整重试次数和等待间隔，实际状态以原任务记录为准。')}</>;
  else if(title==='资源与预算')content=card('模型并发',fields,'生成与记忆检索使用各自的排队设置。');
  else if(title==='高级'){

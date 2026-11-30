@@ -44,7 +44,8 @@ env:
 jobs:
   ui-gate:
     if: github.event_name != 'workflow_dispatch' || inputs.mode != 'approve-baselines'
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 supports Ubuntu 24.04; ubuntu-latest can advance beyond it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -105,7 +106,7 @@ jobs:
 
   approve-baselines:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'approve-baselines'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: ui-baseline-approval # configure required reviewers in repo settings
     timeout-minutes: 60
     steps:

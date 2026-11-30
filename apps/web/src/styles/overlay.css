@@ -246,6 +246,9 @@
 [data-responsive-tabs] {
   max-width: 100%;
   overflow-x: auto;
+  /* Indicators/rounding can add a 1px vertical range. An implicit auto Y axis
+     then captures a vertical touch gesture before the page can scroll. */
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
   scroll-padding-inline: 8px;
   scrollbar-width: none;

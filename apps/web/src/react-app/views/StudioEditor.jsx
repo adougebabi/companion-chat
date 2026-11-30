@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {useIsMobile} from '../hooks/use-mobile';
 import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import {
   ArrowLeft,
@@ -36,6 +37,7 @@ import {
 } from "@/approved-ui/studio-presentation.mjs";
 export default function StudioEditorView({ model: m }) {
   const [mobileSection,setMobileSection]=useState(m.initialSection || "edit");
+  const narrow=useIsMobile(1001);
   const { w, controller: c, state: s, d, r, readOnly, changes, jobs } = m;
   const creating = m.resourceId === "new";
   return (
@@ -310,8 +312,8 @@ export default function StudioEditorView({ model: m }) {
                   </Surface>
                 )}
               </div>
-              <div className="r-form-stack">
-                <Surface className="panel r-padded r-sticky-panel">
+              <aside className="r-form-stack">
+                <Surface className={'panel r-padded'+(narrow?'':' r-sticky-panel')}>
                   <h2 className="r-inline-title">保存与发布</h2>
                   <div className="studio-key-value">
                     <span>保存版本</span>
@@ -433,7 +435,7 @@ export default function StudioEditorView({ model: m }) {
                     historyReturnFocus={() => m.dialogTriggers.current.history}
                   />
                 )}
-              </div>
+              </aside>
             </div>
           )}
         </>

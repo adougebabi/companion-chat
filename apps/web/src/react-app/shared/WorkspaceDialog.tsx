@@ -87,7 +87,7 @@ export default function WorkspaceDialog({
         }
       >
         <DialogHeader className="text-center sm:text-left">
-          <DialogTitle ref={titleRef} tabIndex={-1}>{title}</DialogTitle>
+          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">{title}</DialogTitle>
           <DialogDescription>
             {description || "查看详细信息与相关操作。"}
           </DialogDescription>

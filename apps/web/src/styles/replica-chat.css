@@ -381,17 +381,20 @@
 }
 .replica-chat .companion-message-image-preview {
   width: 100%;
-  aspect-ratio: 3 / 2;
+  aspect-ratio: auto;
   border-radius: 0;
   background: #f3f5ec;
   opacity: 1;
 }
 .replica-chat .companion-message-image-preview > img {
-  width: 100%;
-  height: 100%;
-  aspect-ratio: 3 / 2;
-  object-fit: cover;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(420px, 55dvh);
+  aspect-ratio: auto;
+  object-fit: contain;
 }
+.replica-chat .companion-message-image[data-state="processing"] .companion-message-image-preview { min-height: 150px; }
 .replica-chat .companion-message-image[data-state="error"] img { visibility: hidden; }
 .replica-chat .companion-image-status {
   position: absolute;
