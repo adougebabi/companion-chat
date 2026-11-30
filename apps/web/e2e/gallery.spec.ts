@@ -95,6 +95,16 @@ test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
     await expect(active).toBeInViewport({ ratio: 1 });
   });
 
+  test('Chinese date field: readable labels keep the selected civil date and empty/disabled states',async({page})=>{
+    await open(page,'date-field','normal');
+    const field=page.getByRole('combobox',{name:'查看日程日期',exact:true});await expect(field).toHaveText('2026年11月30日');
+    await field.click();await page.locator('[data-slot="popover-content"] [data-day="2026/11/29"]').click();
+    await expect(field).toHaveText('2026年11月29日');await expect(page.locator('[data-gallery-target] input[name="localDate"]')).toHaveValue('2026-11-29');
+    expect((await events(page)).some(event=>event.action==='date'&&event.args[0]==='2026-11-29')).toBe(true);
+    await open(page,'date-field','empty');await expect(field).toHaveText('选择日期');
+    await open(page,'date-field','disabled');await expect(field).toBeDisabled();await expect(field).toHaveText('2026年11月30日');
+  });
+
   test('tabs with actions: diagnostic labels use the full phone row before any scroll',async({page})=>{
     await open(page,'tabs-actions','diagnostic');
     const list=page.getByRole('tablist',{name:'诊断分区',exact:true}),action=page.getByRole('button',{name:'系统事件',exact:true});

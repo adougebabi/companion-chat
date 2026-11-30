@@ -7,6 +7,7 @@ export const GALLERY_CATALOG = {
   'workspace-dialog': { title: '业务详情与编辑浮层', overlay: true, states: ['page', 'sheet', 'dialog', 'long', 'busy', 'header-action'] },
   'compact-dialog': { title: '手机简短确认', overlay: true, states: ['normal', 'long', 'busy'] },
   page: { title: '页面容器与内容区', overlay: false, states: ['normal', 'long', 'empty', 'loading', 'error'] },
+  'date-field': { title: '中文日期阅读与日历选择', overlay: false, states: ['normal','empty','disabled'] },
   'detail-sheet': { title: '详情抽屉', overlay: true, states: ['normal', 'long', 'empty', 'loading', 'error'] },
   'edit-sheet': { title: '编辑抽屉', overlay: true, states: ['normal', 'long', 'disabled', 'busy', 'error'] },
   tabs: { title: '响应式标签导航', overlay: false, states: ['normal', 'long', 'disabled'] },

@@ -52,6 +52,7 @@
   ],
   "areas": {
     "@schedule": [
+      "e2e/timeline-date.spec.ts",
       "src/react-app/pages/SchedulePage.jsx",
       "src/react-app/shared/SchedulePromises.jsx",
       "src/react-app/shared/PromiseRecords.jsx",

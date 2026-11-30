@@ -7,6 +7,7 @@ import {AttachmentGroup} from '@/components/ui/attachment';
 import {Bubble,BubbleContent} from '@/components/ui/bubble';
 import {Message,MessageContent,MessageHeader} from '@/components/ui/message';
 import CharacterAvatar from '@/react-app/shared/CharacterAvatar';
+import DateField from '@/react-app/shared/DateField';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -103,6 +104,10 @@ function SheetDemo({ kind, state, mobileMode = "page" }: { kind: 'detail' | 'edi
 }
 
 const TAB_LABELS = ['当天安排', '接下来几天', '意向', '约定', '生活倾向'];
+function DateFieldDemo({state}:{state:string}){
+  const [value,setValue]=useState(state==='empty'?'':'2026-11-30');
+  return <form className="ui-stack" onSubmit={event=>event.preventDefault()}><FormSection title="日程日期"><FormField label="查看日程日期">{attrs=><DateField {...attrs} name="localDate" displayFormat="chinese" value={value} disabled={state==='disabled'} onChange={(event:{target:{value:string}})=>{setValue(event.target.value);record('date',event.target.value);}}/>}</FormField></FormSection></form>;
+}
 function TabsDemo({ state, withActions = false }: { state: string; withActions?: boolean }) {
   const labels = state === 'diagnostic' ? ['任务中心','模型调用记录','服务诊断'] : state === 'long' ? [...TAB_LABELS, '需要提前确认的重要约定', '历史记录与原始请求'] : TAB_LABELS;
   return (
@@ -331,6 +336,7 @@ const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
   'migrated-detail-drawer': s => <MigratedDetailDrawer state={s} />,
   'migrated-drawer-frame': s => <MigratedDrawerFrame state={s} />,
   page: s => <PageDemo state={s} />,
+  'date-field': s => <DateFieldDemo state={s}/>,
   'detail-sheet': s => <SheetDemo kind="detail" state={s} />,
   'edit-sheet': s => <SheetDemo kind="edit" state={s} />,
   tabs: s => <TabsDemo state={s} />,

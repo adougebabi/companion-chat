@@ -763,7 +763,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
             >
               <ChevronLeftIcon size={15} />
             </Button>
-            <Input type="date"
+            <DateField displayFormat="chinese"
               aria-label="查看日程日期"
               value={actualDate}
               disabled={calendar?.unavailable}
