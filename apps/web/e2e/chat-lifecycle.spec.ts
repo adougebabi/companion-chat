@@ -107,3 +107,32 @@ test('built chat: portrait attachment preserves its full aspect ratio and opens 
   await page.getByRole('button',{name:'查看对话附件',exact:true}).click();
   await expect(page.getByRole('dialog',{name:'对话附件',exact:true}).locator('img')).toHaveAttribute('src',/portrait-regression/);
 });
+
+test('built archived chat: its name remains visible outside the active directory',{tag:['@chat-turn','@mobile']},async({page},info)=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  await page.route(/\/api\/fluctlights(?:\?.*)?$/,async route=>{
+    const response=await route.fetch(),rows=await response.json();
+    await route.fulfill({response,json:rows.filter((row:any)=>row.id!==fid)});
+  });
+  await page.route('**/api/fluctlights/'+fid+'/detail',async route=>{
+    const response=await route.fetch(),detail=await response.json();
+    await route.fulfill({response,json:{...detail,status:'retired',identity:{...detail.identity,name:'归档的林岚'}}});
+  });
+  await page.goto(origin+'/#/c/'+fid+'/chat');
+  const panel=page.locator('.companion-chat-panel'),notice=page.getByTestId('chat-archived');
+  await expect(notice).toContainText('角色已归档');
+  await expect(page.getByRole('textbox',{name:'聊天消息',exact:true})).toBeDisabled();
+  await expect(panel.getByRole('button',{name:'发送消息',exact:true})).toBeDisabled();
+  const card=(await panel.boundingBox())!,box=(await notice.boundingBox())!;
+  expect(box.x-card.x).toBeGreaterThanOrEqual(16);
+  expect(card.x+card.width-box.x-box.width).toBeGreaterThanOrEqual(16);
+  if(page.viewportSize()!.width<640)await page.getByRole('button',{name:'会话菜单',exact:true}).click();
+  const selector=page.getByRole('combobox',{name:'切换聊天角色',exact:true});
+  await expect(selector).toContainText('归档的林岚');
+  await selector.click();
+  await expect(page.getByRole('option',{name:'归档的林岚',exact:true})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  if(page.viewportSize()!.width<640)await page.getByRole('dialog',{name:'会话菜单',exact:true}).getByRole('button',{name:'关闭',exact:true}).click();
+  await expectNoLayoutDefects(page,panel,{minTarget:page.viewportSize()!.width<640?40:0});
+  await page.screenshot({path:info.outputPath('archived-chat.png')});
+});

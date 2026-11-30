@@ -343,7 +343,7 @@ export default function ChatPage({
               {character.job && <span> · {character.job}</span>}
             </span>
           </div>
-          <Select value={character.id} onValueChange={id=>{workspace.select(id);onGo("聊天");}}><SelectTrigger className="companion-select" aria-label="切换聊天角色"><SelectValue/></SelectTrigger><SelectContent>{(workspace.state.characters||[]).map((value:any)=><SelectItem key={value.id} value={value.id}>{value.name}</SelectItem>)}</SelectContent></Select>
+          <Select value={character.id} onValueChange={id=>{workspace.select(id);onGo("聊天");}}><SelectTrigger className="companion-select" aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger><SelectContent>{(workspace.state.characters||[]).map((value:any)=><SelectItem key={value.id} value={value.id}>{value.name}</SelectItem>)}</SelectContent></Select>
           <span className="companion-private">
             <ShieldCheckIcon size={13} />
             只属于你们的对话
@@ -351,11 +351,11 @@ export default function ChatPage({
           <div className="mobile-chat-actions"><Button ref={mobile ? historyFocus : undefined} variant="ghost" size="icon" aria-label="会话历史" onClick={() => setHistoryOpen(true)}><HistoryIcon/></Button><Button variant="ghost" size="icon" aria-label="会话菜单" onClick={() => setMobileMenu(true)}><MoreActionsIcon/></Button></div>
         </header>
         <Button variant="ghost" className="mobile-moment-peek" onClick={() => setMobileNow(true)}><span><LeafIcon/><span>{activity || mood || nowEmptyText}</span></span><small>此刻<ChevronRightIcon/></small></Button>
-        {archived&&<Alert data-testid="chat-archived" className="min-w-0 gap-3 p-4">
+        {archived&&<div className="shrink-0 px-[22px] py-3 max-sm:px-[var(--mobile-card-pad)]"><Alert data-testid="chat-archived" className="min-w-0 gap-3 p-4">
           <AlertTitle>角色已归档</AlertTitle>
           <AlertDescription>可以查看历史对话，已归档角色不能发送新消息。</AlertDescription>
           <Button asChild variant="outline"><a href="#/library">返回角色库</a></Button>
-        </Alert>}
+        </Alert></div>}
         {!archived&&<PersonaPreparationFeedback key={scope} character={character}/>}
         <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={80}>
           <MessageScroller className="replica-chat-scroller">
@@ -503,7 +503,7 @@ export default function ChatPage({
       </div>
       <DetailSheet open={mobileNow && mobile} onOpenChange={setMobileNow} title={character.name + '的此刻'}>{previewContent}</DetailSheet>
       <DetailSheet mobileMode="sheet" open={mobileMenu && mobile} onOpenChange={setMobileMenu} title="会话菜单">
-        <div className="ui-stack"><Select value={character.id} onValueChange={id => {setMobileMenu(false);workspace.select(id);onGo('聊天');}}><SelectTrigger aria-label="切换聊天角色"><SelectValue/></SelectTrigger><SelectContent>{workspace.state.characters.map((c:any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
+        <div className="ui-stack"><Select value={character.id} onValueChange={id => {setMobileMenu(false);workspace.select(id);onGo('聊天');}}><SelectTrigger aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger><SelectContent>{workspace.state.characters.map((c:any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
           <Button variant="outline" onClick={() => {setMobileMenu(false);setHistoryOpen(true);}}><HistoryIcon/>会话历史</Button>
           <Button variant="outline" onClick={() => {setMobileMenu(false);onGo('角色详情');}}>角色档案</Button>
           <Button variant="outline" onClick={() => {setMobileMenu(false);onGo('此刻');}}>走进生活</Button>
