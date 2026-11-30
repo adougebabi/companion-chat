@@ -38,6 +38,9 @@ test('运行记录入口在桌面、窄屏和滚动紧凑态可见，点击进�
     assert.equal(entry.textContent,'系统事件');
     assert.equal(entry.getAttribute('href'),'#/diag/events');
     assert.equal(entry.closest('button'),null);
+    assert.equal(entry.closest('[role="tablist"]'),null,'系统事件是独立入口，不属于诊断分区标签');
+    assert.ok(entry.closest('[data-responsive-tabs-actions]'));
+    assert.equal(entry.dataset.variant,'outline');
     style.textContent=styles.join('\n');
     const rules=[...style.sheet.cssRules];
     // jsdom does not apply viewport media queries; select the matching CSSOM
@@ -57,7 +60,7 @@ test('运行记录入口在桌面、窄屏和滚动紧凑态可见，点击进�
           assert.notEqual(computed.display,'none',`${width}px scrolled=${scrolled}: ${node.className}`);
           assert.notEqual(computed.visibility,'hidden');
         }
-        assert.equal(window.getComputedStyle(entry).minHeight,'32px');
+        // Real geometry is covered by diagnostic-content's browser baseline check.
       }
     }
     await v.click(entry);

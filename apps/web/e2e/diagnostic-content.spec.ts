@@ -11,6 +11,26 @@ function approved(name:string){
  const store=verifyBaselines(),file=test.info().project.name+'/'+name;
  if(store.status!=='ok'||!readManifest()?.files?.[file])throw Error('UI_BASELINE_UNVERIFIED: '+file);
 }
+test('diagnostic tabs and system events share text baselines and keep separate roles',{tag:'@task-diagnostics'},async({page})=>{
+ if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+ await page.goto(origin+'/?scenario=calls-loop');await settle(page);
+ const list=page.getByRole('tablist',{name:'诊断分区',exact:true}),event=page.getByRole('link',{name:'系统事件',exact:true});
+ await expect(list.getByRole('tab')).toHaveCount(3);await expect(event).toHaveAttribute('data-variant','outline');
+ expect(await event.evaluate(el=>!!el.closest('[role="tablist"]'))).toBe(false);
+ const metrics=await Promise.all([list.getByRole('tab').first(),event].map(node=>node.evaluate(el=>{
+  const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let text:Node|null=null;
+  while(walker.nextNode())if(walker.currentNode.textContent?.trim()){text=walker.currentNode;break;}
+  if(!text)throw Error('Expected a readable control label');
+  const range=document.createRange();range.selectNodeContents(text);const style=getComputedStyle(text.parentElement!);
+  return {textBottom:range.getBoundingClientRect().bottom,font:style.fontSize,line:style.lineHeight,box:el.getBoundingClientRect().toJSON()};
+ })));
+ expect(metrics[0].font).toBe(metrics[1].font);expect(metrics[0].line).toBe(metrics[1].line);
+ expect(Math.abs(metrics[0].textBottom-metrics[1].textBottom)).toBeLessThanOrEqual(1);
+ for(const row of metrics)expect(row.box.height).toBeGreaterThanOrEqual(40);
+ expect(metrics[0].box.right).toBeLessThanOrEqual(metrics[1].box.left);
+ await page.screenshot({path:test.info().outputPath('diagnostic-tabs-system-events.png')});
+ await event.click();await expect(page).toHaveURL(/#\/diag\/events/);
+});
 test.describe('diagnostic business content',{tag:['@task-diagnostics','@visual']},()=>{
  test('call content, immediate technical navigation, read-only replay and original record',async({page})=>{
   await page.clock.setFixedTime(new Date('2026-11-16T10:30:00+08:00'));

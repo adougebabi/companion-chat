@@ -227,3 +227,17 @@
 .mobile-bottom-nav {height:auto;min-height:var(--mobile-nav-height);}
 .mobile-bottom-nav :is([data-slot="button"], [data-variant][data-size])[data-size] {height:auto;min-height:54px;min-width:0;padding:0;gap:2px;font-size:11px;line-height:1.2;white-space:normal;}
 .mobile-bottom-nav [data-slot="button"] > span:last-child {max-width:100%;overflow-wrap:anywhere;}
+
+/* A tab strip and its independent action share a type scale and text baseline.
+   Only the strip scrolls; its action remains outside the tablist semantics. */
+[data-responsive-tabs-toolbar] {display:flex;align-items:center;gap:var(--form-gap);min-width:0;}
+[data-responsive-tabs-toolbar] > [data-responsive-tabs] {flex:1;min-width:0;width:auto;padding:0;}
+[data-responsive-tabs-actions] {display:flex;flex:none;align-items:center;}
+[data-responsive-tabs-toolbar] [data-responsive-tabs] [data-slot="tabs-trigger"],
+[data-responsive-tabs-toolbar] [data-responsive-tabs-actions] [data-slot="button"] {height:auto;min-height:var(--control-height);font-size:12px;line-height:1.5;}
+[data-responsive-tabs-toolbar] [data-responsive-tabs] [data-slot="tabs-trigger"] {flex:none;padding:calc(2 * var(--spacing)) var(--form-gap);}
+[data-responsive-tabs-toolbar] [data-responsive-tabs][data-variant="line"] [data-slot="tabs-trigger"]::after {bottom:0;}
+@media (width < 640px) {
+  [data-responsive-tabs-toolbar] [data-responsive-tabs] [data-slot="tabs-trigger"],
+  [data-responsive-tabs-toolbar] [data-responsive-tabs-actions] [data-slot="button"] {min-height:var(--touch-target);font-size:14px;}
+}

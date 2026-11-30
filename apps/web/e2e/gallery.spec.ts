@@ -95,6 +95,18 @@ test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
     await expect(active).toBeInViewport({ ratio: 1 });
   });
 
+  test('tabs with actions: long labels scroll while the independent action stays reachable',async({page})=>{
+    await open(page,'tabs-actions','long');
+    const list=page.getByRole('tablist',{name:'日程分区',exact:true}),action=page.getByRole('button',{name:'系统事件',exact:true});
+    await expect(list.getByRole('tab',{selected:true})).toBeInViewport({ratio:1});
+    await expect(action).toBeInViewport({ratio:1});expect(await action.evaluate(el=>!!el.closest('[role="tablist"]'))).toBe(false);
+    await action.click();expect((await events(page)).some(event=>event.action==='tabs-action')).toBe(true);
+    await open(page,'tabs-actions','disabled');await expect(page.getByRole('button',{name:'系统事件',exact:true})).toBeDisabled();
+    await expect(page.getByRole('tab',{name:'意向',exact:true})).toBeDisabled();
+    await page.getByRole('tab',{name:'当天安排',exact:true}).click();await page.keyboard.press('ArrowRight');await expect(page.getByRole('tab',{name:'接下来几天',exact:true})).toBeFocused();
+    await page.keyboard.press('ArrowRight');await expect(page.getByRole('tab',{name:'约定',exact:true})).toBeFocused();
+  });
+
   test('migrated DetailDrawer keeps its test ids, footer and close behaviour', async ({ page }) => {
     await open(page, 'migrated-detail-drawer', 'normal');
     const sheet = page.getByTestId('migrated-drawer');

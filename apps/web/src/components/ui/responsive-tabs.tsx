@@ -11,9 +11,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export function ResponsiveTabsList({
   className,
   value,
+  actions,
   ...props
-}: React.ComponentProps<typeof TabsList> & { value?: string }) {
+}: React.ComponentProps<typeof TabsList> & { value?: string; actions?: React.ReactNode }) {
   const ref = React.useRef<HTMLDivElement>(null);
+  const hasActions = Boolean(actions);
   React.useLayoutEffect(() => {
     const list = ref.current;
     if (!list) return;
@@ -30,7 +32,7 @@ export function ResponsiveTabsList({
       list.removeEventListener("scroll", update);
       observer?.disconnect();
     };
-  }, []);
+  }, [hasActions]);
   React.useLayoutEffect(() => {
     const list = ref.current;
     const active = list?.querySelector<HTMLElement>('[data-slot="tabs-trigger"][data-state="active"]');
@@ -39,8 +41,8 @@ export function ResponsiveTabsList({
     const end = active.offsetLeft + active.offsetWidth + 8;
     if (start < list.scrollLeft) list.scrollLeft = start;
     else if (end > list.scrollLeft + list.clientWidth) list.scrollLeft = end - list.clientWidth;
-  }, [value]);
-  return (
+  }, [value, hasActions]);
+  const list = (
     <TabsList
       ref={ref}
       data-responsive-tabs=""
@@ -51,6 +53,12 @@ export function ResponsiveTabsList({
       {...props}
     />
   );
+  return hasActions ? (
+    <div data-responsive-tabs-toolbar="">
+      {list}
+      <div data-responsive-tabs-actions="">{actions}</div>
+    </div>
+  ) : list;
 }
 
 export type ResponsiveTabItem = {
@@ -68,6 +76,8 @@ export function ResponsiveTabs({
   defaultValue,
   onValueChange,
   className,
+  actions,
+  variant,
 }: {
   label: string;
   items: ResponsiveTabItem[];
@@ -75,6 +85,8 @@ export function ResponsiveTabs({
   defaultValue?: string;
   onValueChange?: (value: string) => void;
   className?: string;
+  actions?: React.ReactNode;
+  variant?: React.ComponentProps<typeof TabsList>["variant"];
 }) {
   const [internal, setInternal] = React.useState(defaultValue ?? items[0]?.value ?? "");
   const current = value ?? internal;
@@ -87,7 +99,7 @@ export function ResponsiveTabs({
       }}
       className={cn("min-w-0 w-full", className)}
     >
-      <ResponsiveTabsList value={current} aria-label={label}>
+      <ResponsiveTabsList value={current} aria-label={label} actions={actions} variant={variant}>
         {items.map((item) => (
           <TabsTrigger key={item.value} value={item.value} disabled={item.disabled} className="shrink-0 flex-none whitespace-nowrap">
             {item.label}
