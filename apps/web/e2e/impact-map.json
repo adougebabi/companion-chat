@@ -50,20 +50,21 @@
   ],
   "areas": {
     "@schedule": [
-      "src/v3-domain/life-schedule.js",
-      "src/v3/proto/components/schedule-records.js",
+      "src/react-app/pages/SchedulePage.jsx",
+      "src/react-app/shared/SchedulePromises.jsx",
+      "src/react-app/shared/PromiseRecords.jsx",
+      "src/state/promise-command.mjs",
+      "src/approved-ui/promise-presentation.mjs",
+      "src/approved-ui/routing.mjs",
       "src/v3/proto/components/schedule-request.js",
-      "src/v3/proto/components/promise-catalogue.js",
-      "src/v3/proto/components/cards.js",
-      "src/v3/proto/components/cursor-records.js",
-      "src/v3/proto/components/async-page.js",
+      "src/v3/proto/components/studio-draft-storage.js",
       "src/v3/presentation-time.mjs",
       "src/v3/zoned-input.mjs",
       "src/react-app/pages/DomainPage.tsx",
       "e2e/schedule-settings.spec.ts",
       "e2e/visual.spec.ts",
       "e2e/layout-checker.self-test.spec.ts",
-      "ui-lab/fixtures/schedule-settings.ts"
+      "ui-lab/fixtures/promises.tsx"
     ],
     "@overlay": [
       "src/react-app/shared/PeopleSourceSheet.jsx"
@@ -206,6 +207,12 @@
       "src/v3/proto/components/goal-ordering.js"
     ],
     "@journeys": [
+      "src/react-app/pages/LifePage.jsx",
+      "src/react-app/views/LifePage.jsx",
+      "src/react-app/shared/SchedulePromises.jsx",
+      "src/react-app/shared/PromiseRecords.jsx",
+      "src/state/promise-command.mjs",
+      "src/approved-ui/promise-presentation.mjs",
       "src/react-app/pages/PeoplePage.jsx",
       "src/react-app/shared/FeedPost.jsx",
       "src/react-app/pages/AuthPage.tsx",

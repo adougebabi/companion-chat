@@ -13,7 +13,7 @@ export const JOURNEYS=[
   row('now-destinations','此刻',c+'/life/now',['聊天/日程/世界/衣柜/日记往返','手机生活快捷入口','换装后同步回读']),
   row('schedule-edit','日程',c+'/life/schedule',['日期/时间线详情','调整/取消建议/原因校验','原请求进度/日程回读']),
   row('schedule-generation','日程',c+'/life/schedule',['空白日期规划','已有记录保护','任务受理/完成/打开生成日期']),
-  row('schedule-promises','约定意向',c+'/life/schedule/planning',['新增日程建议','提出约定/安排/改期/取消参与','约定详情/来源/意向/未来七天']),
+  row('schedule-promises','约定意向',c+'/life/schedule?tab=promises',['原生日程新增建议/提出约定','安排/改期/取消参与','约定详情/来源/意向/关联日程事实与原提交恢复']),
   row('goal-crud','目标',c+'/life/goals',['添加/详情/重新打开','编辑取消/保存','范围/期限/条件/原始版本']),
   row('goal-lifecycle','目标',c+'/life/goals',['暂停/继续','评估/证据/修订','放下/历史回读']),
   row('goal-policy','目标规划',c+'/life/planning',['自动/手动排序/上限/依赖','保存策略/回读','冲突核对/恢复原提交']),

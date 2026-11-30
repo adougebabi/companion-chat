@@ -4,6 +4,7 @@ import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {proxy,snapshot,subscribe} from 'valtio/vanilla';
 import {React,act,installDOM,mountReact} from './helpers/react-dom.mjs';
+import {nativeScheduleWorkspace} from './support/native-schedule-workspace.mjs';
 const env=installDOM(),vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),appType:'custom',logLevel:'silent',server:{middlewareMode:true}});
 test.after(async()=>{await vite.close();env.restore();});
 const load=path=>vite.ssrLoadModule('/src/'+path);
@@ -18,11 +19,10 @@ for(const kind of ['media','studio'])test(kind+' append controls retain rows and
  const v=await mountReact(vite,Page,{workspace:w,props:{route:{query:new URLSearchParams()}}});
  try{const label=kind==='media'?'素材':'资源',query=v.host.querySelector('input[id$="query"]');assert.ok(v.host.querySelector('[data-slot=pagination]'));await v.input(query,'未提交的筛选');await v.click(button(v.host,'加载更多'+label));assert.match(v.host.textContent,/第一项/);assert.match(v.host.textContent,/目录读取暂时失败/);await v.input(query,'另一个未提交筛选');await v.click(button(v.host,'重新读取'+label));assert.deepEqual(calls[2],calls[1]);assert.equal(calls[1].q,undefined);assert.equal(calls[1].cursor,'next-cursor');assert.match(v.host.textContent,/第一项/);assert.match(v.host.textContent,/第二项/);assert.doesNotMatch(v.host.textContent,/上一页|下一页/);assert.equal(button(v.host,'加载更多'+label),undefined);}finally{await v.dispose();}
 });
-test('schedule planning mounts through the current domain context without a legacy ctx.store',async()=>{
- const services=await load('v3/proto/services.js'),store=await load('v3/proto/store.js');const {renderRealSchedule}=await load('v3-domain/life-schedule.js'),{default:Domain}=await load('react-app/pages/DomainPage.tsx');const w=workspace();store.replaceSnapshot({...store.get(),session:{actorId:'r13-planning-owner'},characters:{A:{id:'A'}},ui:{charId:'A'}});
- const page={timezone:'Asia/Shanghai',today:'2026-10-26',from:'2026-10-26',to:'2026-10-26',days:[{local_date:'2026-10-26',schedule:{items:[]}}]};services.configureDomainService('life',{detail:async()=>({context:{},schedule:{items:[]}}),schedules:async()=>page,requests:async()=>({items:[],next_cursor:''}),promises:async()=>({items:[],next_cursor:''})});
- let context;const route={page:'日程',path:'/c/A/life/schedule/planning',query:new URLSearchParams(),feature:{title:'安排与调整日程',params:{},load:async()=> (element,ctx)=>{context=ctx;return renderRealSchedule(element,ctx);}}};
- const v=await mountReact(vite,Domain,{workspace:w,props:{route}});try{await v.flush();assert.equal(context.store,undefined);assert.equal(context.charId,'A');assert.ok(v.host.querySelector('[data-date-query]'));assert.match(v.host.textContent,/约定与意向/);assert.doesNotMatch(v.host.textContent,/这个功能暂时无法读取/);await v.click(button(v.host,'刷新'));assert.ok(v.host.querySelector('[data-date-query]'));}finally{await v.dispose();}
+test('schedule promises use the native Owner context without a legacy ctx.store',async()=>{
+ const {approvedRoute}=await load('approved-ui/routing.mjs'),{default:Page}=await load('react-app/pages/SchedulePage.jsx'),calls=[];
+ const f=nativeScheduleWorkspace({owner:'r13-planning-owner',life:{promises:async id=>{calls.push(id);return {items:[],next_cursor:''};}}}),route=approvedRoute('#/c/A/life/schedule/planning?date='+f.date);
+ const v=await mountReact(vite,Page,{workspace:f.workspace,props:{route}});try{await v.flush();assert.equal(route.feature,undefined);assert.equal(f.workspace.store,undefined);assert.deepEqual(calls,['A']);assert.ok(v.host.querySelector('[data-testid=promise-workspace]'));assert.doesNotMatch(v.host.textContent,/这个功能暂时无法读取/);await v.click(button(v.host,'刷新约定'));assert.deepEqual(calls,['A','A']);}finally{await v.dispose();}
 });
 test('domain shell keeps the business heading once through renderer repaints',async()=>{
  const {default:Domain}=await load('react-app/pages/DomainPage.tsx');const w=workspace();let repaint;const route={page:'人物关系',path:'/c/A/people/owner',query:new URLSearchParams(),feature:{title:'关于你',params:{},load:async()=>element=>{repaint=()=>element.innerHTML='<h2>关于你</h2><h3>来源与修订历史</h3>';repaint();return()=>{};}}};

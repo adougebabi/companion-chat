@@ -11,7 +11,7 @@
 | 部分 | 位置 |
 | --- | --- |
 | 共享组件 | `apps/web/src/components/patterns/`、`responsive-sheet.tsx`、`responsive-tabs.tsx` |
-| UI Lab（仅开发与测试，固定 fixture） | `apps/web/ui-lab/`，`/ui-lab/?fixture=gallery`、`?fixture=schedule-settings` |
+| UI Lab（仅开发与测试，固定 fixture） | `apps/web/ui-lab/`，`/ui-lab/?fixture=gallery`；约定列表、详情和表单分别为 `component=promises`、`promise-detail`、`promise-form` |
 | 布局检查器 | `apps/web/e2e/support/layout.ts` |
 | 用例 | `e2e/visual.spec.ts`（@visual，每个组件状态在三个视口各打开一次：先做布局检查，再截图对比基准）、`e2e/gallery.spec.ts`（@patterns，组件交互与索引页）、`e2e/schedule-settings.spec.ts`（@schedule）、各业务场景 spec、`e2e/layout-checker.self-test.spec.ts`（@gate） |
 | 改动影响映射 | `e2e/impact-map.json` |
@@ -44,7 +44,7 @@
 pnpm --filter @fluctlight/web test:ui:install      # 首次：安装 Chromium
 pnpm --filter @fluctlight/web ui-lab                # 浏览 UI Lab
 pnpm --filter @fluctlight/web ui:gate               # 按改动范围检查（相对默认分支）
-pnpm --filter @fluctlight/web ui:gate -- --files src/v3-domain/life-schedule.js
+pnpm --filter @fluctlight/web ui:gate -- --files src/react-app/pages/SchedulePage.jsx
 pnpm --filter @fluctlight/web ui:gate:full          # 发布前 / 全站
 pnpm --filter @fluctlight/web ui:gate:failed        # 修复回路：只重跑上次失败的用例（结果不算验收）
 pnpm --filter @fluctlight/web ui:baselines status   # 基准审核状态

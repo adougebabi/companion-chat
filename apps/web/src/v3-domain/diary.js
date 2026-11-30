@@ -1,6 +1,5 @@
 import {errorMessage} from '../v3/domain-presentation.mjs';
 import {diaryAttemptStatus} from '../approved-ui/diary-generation.mjs';
-import {openPromise} from '../v3/proto/components/promise-catalogue.js';
 import {sourceHref,sourceReturn} from '../v3/proto/components/source-navigation.js';
 import {mountCalendarReading,localDate,reconcileReadingRecord} from '../v3/proto/components/calendar-reading.js';
 import {diaryClient} from '../v3/proto/services.js';
@@ -238,14 +237,14 @@ export function renderRealShared(el,ctx){
     <p>${esc(relationSummary||relationLabel||'从每一次真实交流，慢慢积累共同经历。')}</p>
     ${asOf?`<p class="small muted">截至 ${esc(asOf)}</p>`:busy&&!snapshot?'<p class="small muted">正在读取已有记录…</p>':''}
    </section>
-   <nav class="row" aria-label="我们的事"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/growth?aboutOwner=true">她记得的事</a><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/life/schedule?section=promises">我们的约定</a></nav>
+   <nav class="row" aria-label="我们的事"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/growth?aboutOwner=true">她记得的事</a><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/life/schedule?tab=promises">我们的约定</a></nav>
    ${cards?`<details data-domain-ui="disclosure" class="reading-secondary"><summary>共同经历详情</summary><div class="story-metrics">${cards}</div></details>`:''}
    ${failure?`<p data-domain-ui="alert" class="banner info" role="status">部分概览暂不可读取，已知内容保留：${esc(failure)}</p>`:''}
    <div class="row"><h3 class="grow">共同经历与原交流</h3><details data-domain-ui="disclosure"><summary>阅读选项</summary><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-basis ${snapshot?'':'disabled'}>回顾依据</button></details></div>
    <section class="reading-paper life-reading-paper">${footprints||`<p class="muted">${snapshot?'还没有可回顾的足印，可以从真实交流开始。':'已有资料暂未读取。'}</p>`}</section>
    <div class="row"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="${esc(recordsHref)}">查看全部交流</a><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-story-refresh ${busy?'disabled':''}>重新读取概览</button></div>
   </div>`;
-  el.querySelectorAll('[data-story-promise]').forEach(button=>button.onclick=()=>openPromise(fid,button.dataset.storyPromise,()=>void load(),live));
+  el.querySelectorAll('[data-story-promise]').forEach(button=>button.onclick=()=>ctx.navigate('/c/'+encodeURIComponent(fid)+'/life/schedule?tab=promises&promiseId='+encodeURIComponent(button.dataset.storyPromise)+'&returnTo='+encodeURIComponent('#'+(ctx.raw||'/c/'+encodeURIComponent(fid)+'/life/shared'))));
   el.querySelector('[data-story-refresh]').onclick=()=>void load();
   el.querySelector('[data-basis]').onclick=()=>drawer({title:'这次回顾的依据',body:storyBasis(snapshot,rows,recordsHref,storyText(store.get('characters',fid)?.name))});
   el.querySelectorAll('[data-story-metric]').forEach(button=>button.onclick=()=>{const key=button.dataset.storyMetric;if(key==='diaries')ctx.navigate(`#/c/${fid}/life/diary`);else if(key==='memories')ctx.navigate(`#/c/${fid}/growth?aboutOwner=true&status=active`);else if(key==='relationship')ctx.navigate(`#/c/${fid}/people/owner`);else el.querySelector('[data-basis]').click();});

@@ -10,6 +10,9 @@ import {ReadingFields} from '../src/v3/proto/components/reading-fields.js';
 import {readingFields} from '../src/approved-ui/reading-fields.mjs';
 import {userInstant} from '../src/v3/presentation-time.mjs';
 import {stateLabel,domainName} from '../src/v3/domain-presentation.mjs';
+import {createServer} from './support/module-server.mjs';
+import {fileURLToPath} from 'node:url';
+import {installDOM,mountReact,React} from './helpers/react-dom.mjs';
 
 const failed={id:'original-request',status:'failed',decision_reason:'The request did not produce a committed result',created_at:'2026-10-20T15:01:58.000+00:00',payload:{text:'我的建议',stance:'agree'},result:{error_code:'owner_life_request_not_applied',disposition:'not_applied'}};
 const bindings={get:()=>({actorId:"owner"}),errorMessage:()=>"读取暂不可用",domainName,esc,badge,JsonDetails,userInstant,instant:userInstant,domainStateLabel:stateLabel,requestDecisionText,RequestDecisionSource,RequestFailureLink};
@@ -61,9 +64,10 @@ test('actual dynamic suggestion renderer localizes the exact failure and convert
 });
 
 test('promise details localize decisions and preserve their original records',async()=>{
- const d={el:element(),close(){}};
- const {openPromise}=load('components/promise-catalogue.js',['openPromise'],{subscribe(){},get:()=>null,drawer:()=>d,lifeClient:{},asyncPage:(_el,_read,paint)=>paint({title:'约定',lifecycle:'failed',legacy_unlinked:true,request:failed},()=>{},()=>true),mountCursorRecords:()=>({dispose(){}})});
- openPromise('role','original-request');checkDecision(d.el.querySelector('[data-promise-detail]').innerHTML);
+ const env=installDOM(),vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),appType:'custom',logLevel:'silent',server:{middlewareMode:true}});
+ const {PromiseRecordContent}=await vite.ssrLoadModule('/src/react-app/shared/PromiseRecords.jsx'),record={request_id:'original-request',title:'约定',lifecycle:'failed',legacy_unlinked:true,request:failed},history={items:[],ready:true,busy:false,error:'',cursor:'',retry(){}};
+ const v=await mountReact(vite,PromiseRecordContent,{props:{promise:record,history,fid:'role'}}),button=text=>[...v.host.querySelectorAll('button')].find(node=>node.textContent.trim()===text),captured=[],create=URL.createObjectURL,revoke=URL.revokeObjectURL,click=window.HTMLAnchorElement.prototype.click;
+ try{assert.match(v.host.textContent,/没有可确认的已提交结果/);assert.doesNotMatch(v.host.textContent,/The request|2026-10-20T15:01:58/);await v.click(button('原始约定记录（诊断）'));URL.createObjectURL=blob=>{captured.push(blob);return 'blob:fictional';};URL.revokeObjectURL=()=>{};window.HTMLAnchorElement.prototype.click=()=>{};await v.click(button('下载原始记录'));assert.equal(captured.length,1);assert.deepEqual(JSON.parse(await captured[0].text()),record);}finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;window.HTMLAnchorElement.prototype.click=click;await v.dispose();await vite.close();env.restore();}
 });
 
 test('terminal request receipt keeps original identity and exposes raw diagnostic record without resubmission',async()=>{

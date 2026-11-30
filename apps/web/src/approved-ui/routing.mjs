@@ -55,6 +55,14 @@ export function approvedRoute(hash) {
     path='/settings';
     redirectHash='#/settings?'+query.toString();
   }
+  const oldPlanning=/^\/c\/([^/]+)\/life\/schedule\/planning$/.exec(path),oldScheduleSection=/^\/c\/([^/]+)\/life\/schedule$/.exec(path);
+  if(oldPlanning||oldScheduleSection&&query.has('section')){
+    const section=query.get('section'),current=query.get('tab');
+    path='/c/'+(oldPlanning||oldScheduleSection)[1]+'/life/schedule';
+    query.set('tab',section==='today'?'timeline':section==='habits'?'habits':['promises','intentions','upcoming'].includes(section)?'promises':['timeline','suggestions','habits','promises'].includes(current)?current:'promises');
+    query.delete('section');
+    redirectHash='#'+path+'?'+query.toString();
+  }
   if(path==='/auth')return {page:'登录',auth:true,path,query};
   if(path==='/media')return {page:'媒体',path,query,fid:null,global:true};
   if(path==='/worlds')return {page:'世界',path,query,fid:null,global:true};
@@ -68,7 +76,7 @@ export function approvedRoute(hash) {
     return {page:modules[suffix],fid:decodeURIComponent(match[1]),path,query};
   }
   if (match && modules[match[2]])
-    return { page: modules[match[2]], fid: decodeURIComponent(match[1]), path, query };
+    return { page: modules[match[2]], fid: decodeURIComponent(match[1]), path, query, ...(redirectHash?{redirectHash}:{}) };
   const global = {
     "/feed": "动态",
     "/inbox": "通知与待处理",

@@ -24,6 +24,7 @@ import WorkspaceDialog from '@/react-app/shared/WorkspaceDialog';
 import ChatAttachment from '@/react-app/shared/ChatAttachment';
 import { events } from './events';
 import { GALLERY_CATALOG, type GalleryId } from './gallery-catalog';
+import PromisesFixture from './promises';
 
 const LONG = '在旧街尽头那家只在周末营业、需要提前两天预约座位并且会根据天气调整菜单的小咖啡馆里，一边整理这周拍下的照片一边写下明天想去的地方';
 const LONG_WORD = 'https://example.invalid/fluctlight/records/2026-11-16/very-long-identifier-without-any-spaces-0123456789abcdef';
@@ -334,6 +335,9 @@ const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
   'edit-sheet': s => <SheetDemo kind="edit" state={s} />,
   tabs: s => <TabsDemo state={s} />,
   'tabs-actions': s => <TabsDemo state={s} withActions />,
+  promises: s => <PromisesFixture state={s}/>,
+  'promise-detail': s => <PromisesFixture state={s} view="detail"/>,
+  'promise-form': s => <PromisesFixture state={s} view="form"/>,
   form: s => <FormDemo state={s} />,
   'inline-form': s => <InlineFormDemo state={s} />,
   'task-status': s => <TaskDemo state={s} />,

@@ -2,14 +2,15 @@
 // isolated in-memory calendar. Acceptance never fabricates fulfillment.
 import {isDeepStrictEqual} from 'node:util';
 export function promiseJourneyFixture({owner,date,schedule,onGoal=()=>{},scenario='normal'}){
- const clone=value=>structuredClone(value),promises=new Map(),requests=new Map(),plans=new Map(),histories=new Map(),receipts=new Map();let serial=0;
+ const clone=value=>structuredClone(value),promises=new Map(),requests=new Map(),plans=new Map(),histories=new Map(),receipts=new Map(),cursors=new Map();let serial=0;
  const instant=()=>new Date().toISOString(),civil=value=>new Date(Date.parse(value)+8*3600000).toISOString().slice(0,10);
  const intention=p=>({id:p.intention_id,goal_id:p.goal_id,profile_id:'sunny',action_intent:p.title,status:p.lifecycle==='cancelled'?'cancelled':'qualified',confidence:.8,starts_at:p.window_start,due_at:p.window_end});
  function projection(p){const result=clone(p);result.request=clone(requests.get(p.request_id));if(p.intention_id){result.intention=intention(p);result.commitment={id:p.commitment_id,goal_id:p.goal_id,description:p.title,status:p.lifecycle==='cancelled'?'cancelled':'active',starts_at:p.window_start,due_at:p.window_end};}result.scheduled_items=(p.scheduled_items||[]).map(row=>({...row,valid:p.lifecycle!=='cancelled'&&Date.parse(row.start_at)>=Date.parse(p.window_start)&&Date.parse(row.end_at)<=Date.parse(p.window_end)}));return result;}
  function refreshScheduleProjection(p){
   for(const link of p.scheduled_items){const calendar=schedule.schedule(p.fluctlight_id,link.local_date),item=calendar?.items.find(row=>row.id===link.schedule_item_id);if(!item)continue;const within=Date.parse(item.start_at)>=Date.parse(p.window_start)&&Date.parse(item.end_at)<=Date.parse(p.window_end);item.promise_schedule_valid=p.lifecycle!=='cancelled'&&within;item.promise_state=p.lifecycle==='cancelled'?'cancelled':within?'active':'window_changed';item.action_status=intention(p).status;schedule.replace(p.fluctlight_id,link.local_date,calendar);}
  }
- function history(p,operation,reason,before){const rows=histories.get(p.request_id)||[];rows.unshift({id:'promise-history-'+ ++serial,operation,reason,occurred_at:instant(),source_ref:p.request_id,before_value:clone(before),after_value:clone(p)});histories.set(p.request_id,rows);}
+ function history(p,operation,reason,before){const rows=histories.get(p.request_id)||[];rows.unshift({id:'promise-history-'+ ++serial,request_id:p.request_id,fluctlight_id:p.fluctlight_id,revision:p.revision,operation,reason,occurred_at:instant(),source_ref:p.request_id,before_value:clone(before),after_value:clone(p)});histories.set(p.request_id,rows);}
+ function page(items,scope,cursor){const continuation=cursor?cursors.get(cursor):null;if(cursor&&(!continuation||continuation.scope!==scope))return null;const at=continuation?.at||0,result={items:items.slice(at,at+2),next_cursor:''};if(at+2<items.length){result.next_cursor='promise-cursor-'+ ++serial;cursors.set(result.next_cursor,{scope,at:at+2});}return result;}
  function ownerRequest(fid,kind,payload){const id='promise-owner-'+ ++serial,row={id,kind,fluctlight_id:fid,status:'pending',revision:1,payload:clone(payload),created_at:instant(),updated_at:instant(),decided_by:null,decision_reason:null,result:{},result_refs:[],tasks_state:'available',tasks:[]};requests.set(id,row);return row;}
  function advance(row){
   if(row.status==='pending'){row.status='processing';row.revision++;return;}
@@ -26,28 +27,31 @@ export function promiseJourneyFixture({owner,date,schedule,onGoal=()=>{},scenari
   p.lifecycle='accepted';p.revision++;refreshScheduleProjection(p);row.status='accepted';row.decision_reason='已记录行动意向；是否履行仍需后续实际证据。';row.result={promise_request_id:p.request_id,goal_id:p.goal_id,intention_id:p.intention_id};history(p,row.kind==='promise'?'accepted':'rescheduled',row.payload.reason,before);
  }
  function completePlan(plan){const p=promises.get(plan.promise_request_id),before=clone(p),original=schedule.schedule(plan.fluctlight_id,plan.local_date),calendar=original||{id:'promise-schedule-'+plan.request_id,revision:0,status:'accepted',local_date:plan.local_date,timezone:'Asia/Shanghai',items:[]};
-  const item={id:'promise-item-'+plan.request_id,activity:p.title,start_at:plan.start_at,end_at:plan.end_at,status:'scheduled',action_status:null,scene:'约定安排',location:'书桌前',promise_request_id:p.request_id,intention_id:p.intention_id,promise_schedule_valid:true};calendar.items.push(item);calendar.revision++;schedule.replace(plan.fluctlight_id,plan.local_date,calendar);schedule.touch(plan.fluctlight_id);
+  const request=requests.get(p.request_id),item={id:'promise-item-'+plan.request_id,activity:request?.activity||p.title,start_at:plan.start_at,end_at:plan.end_at,status:'scheduled',action_status:null,scene:'约定安排',location:request?.place?.name||'',...(request?.place?.id?{place_id:request.place.id}:{}),promise_request_id:p.request_id,intention_id:p.intention_id,promise_schedule_valid:true};calendar.items.push(item);calendar.revision++;schedule.replace(plan.fluctlight_id,plan.local_date,calendar);schedule.touch(plan.fluctlight_id);
   p.scheduled_items.push({schedule_id:calendar.id,schedule_item_id:item.id,local_date:calendar.local_date,start_at:item.start_at,end_at:item.end_at,valid:true});p.revision++;refreshScheduleProjection(p);plan.status='completed';plan.result={disposition:'scheduled',local_date:calendar.local_date,schedule_id:calendar.id,schedule_item_id:item.id,promise_request_id:p.request_id};history(p,'scheduled',plan.reason,before);
  }
- return {promises,requests,plans,histories,receipts,intentions:fid=>[...promises.values()].filter(p=>p.fluctlight_id===fid&&p.intention_id).map(intention),handler({path,method,body={},url,json,res}){
-  const match=path.match(/^\/api\/fluctlights\/([^/]+)\/(promises(?:\/([^/]+)(?:\/(history|reschedule|cancel))?)?|schedules\/([^/]+)\/items|schedules\/requests(?:\/([^/]+))?|owner-requests)$/),readOwner=path.match(/^\/api\/owner-requests\/([^/]+)$/);
+ return {promises,requests,plans,histories,receipts,intentions:fid=>[...promises.values()].filter(p=>p.fluctlight_id===fid&&p.intention_id).map(p=>{const row=intention(p);return {id:row.id,goal_id:row.goal_id,profile_id:row.profile_id,action:row.action_intent,status:row.status,confidence:row.confidence};}),handler({path,method,body={},url,json,res}){
+  const match=path.match(/^\/api\/fluctlights\/([^/]+)\/(promises(?:\/([^/]+)(?:\/(history|reschedule|cancel|retry))?)?|schedules\/([^/]+)\/items|schedules\/requests(?:\/([^/]+))?|owner-requests)$/),readOwner=path.match(/^\/api\/owner-requests\/([^/]+)$/);
   if(!match&&!readOwner)return false;if(readOwner&&!requests.has(readOwner[1]))return false;
   const send=(value,status=200)=>{json(res,clone(value),status);return true;},error=(code,message,status=409)=>send({code,message},status);
   if(readOwner){const row=requests.get(readOwner[1]);if(method==='GET'){advance(row);return send(row);}return false;}
   const fid=decodeURIComponent(match[1]),part=match[2],id=match[3]&&decodeURIComponent(match[3]),operation=match[4],scheduleId=match[5],planId=match[6]&&decodeURIComponent(match[6]);
   if(method==='GET'){
    if(part==='owner-requests')return send({items:[...requests.values()].filter(row=>row.fluctlight_id===fid),next_cursor:''});
-   if(part==='promises')return send({items:[...promises.values()].filter(p=>p.fluctlight_id===fid).map(projection),next_cursor:''});
-   if(id){const p=promises.get(id);if(!p||p.fluctlight_id!==fid)return error('not_found','原约定不存在',404);return operation==='history'?send({items:histories.get(id)||[],next_cursor:''}):send(projection(p));}
+   if(part==='promises'){const result=page([...promises.values()].filter(p=>p.fluctlight_id===fid).reverse().map(projection),JSON.stringify([owner,fid,'promises']),url.searchParams.get('cursor'));return result?send(result):error('invalid_cursor','目录游标不属于当前范围',400);}
+   if(id){const p=promises.get(id);if(!p||p.fluctlight_id!==fid)return error('not_found','原约定不存在',404);if(operation==='history'){const result=page(histories.get(id)||[],JSON.stringify([owner,fid,id,'history']),url.searchParams.get('cursor'));return result?send(result):error('invalid_cursor','历史游标不属于当前约定',400);}return send(projection(p));}
    if(planId){const plan=plans.get(planId);if(!plan)return false;if(plan.fluctlight_id!==fid)return error('not_found','原安排请求不存在',404);if(plan.status==='queued')plan.status='running';else if(plan.status==='running')completePlan(plan);return send(plan);}
    return false;
   }
   if(method!=='POST')return false;if(part==='schedules/requests'&&!body.promiseId)return false;
-  const key=owner+':'+fid+':'+body.idempotencyKey,prior=receipts.get(key),fingerprint={path,body};if(prior)return isDeepStrictEqual(prior.fingerprint,fingerprint)?send(prior.value,prior.status):error('idempotency_conflict','原请求输入与身份必须保持');
+  const key=owner+':'+body.idempotencyKey,prior=receipts.get(key),fingerprint={method,path,body};if(prior)return isDeepStrictEqual(prior.fingerprint,fingerprint)?send(prior.value,prior.status):error('idempotency_key_reused','原请求输入与身份必须保持',422);
   if(!body.idempotencyKey||!body.reason?.trim())return error('invalid_request','请保留原请求身份并填写理由',422);
   const accepted=(value,status=202)=>{receipts.set(key,{fingerprint:clone(fingerprint),value:clone(value),status});return send(value,status);};
-  const validWindow=(start,end)=>Number.isFinite(Date.parse(end))&&Date.parse(end)>Date.now()&&(!start||Number.isFinite(Date.parse(start))&&Date.parse(start)<Date.parse(end));
+  const rejected=(code,message,status=409)=>accepted({code,message},status);
+  const validInstant=value=>typeof value==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value));
+  const validWindow=(start,end)=>validInstant(end)&&Date.parse(end)>Date.now()&&(!start||validInstant(start)&&Date.parse(start)<Date.parse(end));
   if(part==='promises'){
+   if(Object.keys(body).some(key=>!['title','dueAt','startsAt','reason','idempotencyKey'].includes(key)))return error('invalid_request','普通约定提议不接收额外字段',400);
    if(!body.title?.trim()||!validWindow(body.startsAt,body.dueAt))return error('invalid_request','约定内容和未来窗口需要核对',422);const row=ownerRequest(fid,'promise',{title:body.title,starts_at:body.startsAt||instant(),due_at:body.dueAt,reason:body.reason});
    promises.set(row.id,{request_id:row.id,fluctlight_id:fid,title:body.title,revision:1,timezone:'Asia/Shanghai',window_start:row.payload.starts_at,window_end:body.dueAt,lifecycle:'pending',fulfillment_authority:'goal_commitment_evaluation',scheduled_items:[],evaluations:[],planning:[]});return accepted({request:row,audit_id:'promise-audit-'+serial});
   }
@@ -55,9 +59,10 @@ export function promiseJourneyFixture({owner,date,schedule,onGoal=()=>{},scenari
    const row=ownerRequest(fid,'schedule_item_suggestion',{operation:'create',schedule_id:calendar.id,item_id:'suggested-item-'+ ++serial,local_date:calendar.local_date,activity:body.activity,start_at:body.startAt,end_at:body.endAt,scene:body.scene,location:body.location,evidence_refs:body.evidenceRefs,reason:body.reason});return accepted({request:row,audit_id:'schedule-audit-'+serial});
   }
   const p=promises.get(id||body.promiseId);if(!p||p.fluctlight_id!==fid)return error('not_found','原约定不存在',404);
-  if(operation){if(body.expectedRevision!==p.revision)return error('revision_conflict','约定版本已变化');if(p.lifecycle!=='accepted')return error('invalid_request','只允许修改仍有效的原约定',422);
-   if(operation==='reschedule'){if(!validWindow(body.startsAt,body.dueAt))return error('invalid_request','请核对新的未来期限',422);const row=ownerRequest(fid,'promise_reschedule',{promise_id:p.request_id,starts_at:body.startsAt,due_at:body.dueAt,reason:body.reason});return accepted({request:row,audit_id:'promise-audit-'+serial});}
-   if(operation==='cancel'){const before=clone(p);p.lifecycle='cancelled';p.revision++;refreshScheduleProjection(p);history(p,'cancelled',body.reason,before);return accepted({promise:projection(p),audit_id:'promise-audit-'+serial,operation:'cancel'},200);}
+  if(operation){if(body.expectedRevision!==p.revision)return rejected('revision_conflict','约定版本已变化');
+   if(operation==='reschedule'){if(!p.intention_id||['fulfilled','cancelled'].includes(p.lifecycle))return rejected('invalid_request','原约定当前不能改期',422);if(Object.keys(body).some(key=>!['expectedRevision','dueAt','startsAt','reason','idempotencyKey'].includes(key))||!validWindow(body.startsAt||p.window_start,body.dueAt))return rejected('invalid_request','请核对新的未来期限',422);const row=ownerRequest(fid,'promise_reschedule',{promise_id:p.request_id,starts_at:body.startsAt,due_at:body.dueAt,reason:body.reason});return accepted({request:row,audit_id:'promise-audit-'+serial});}
+   if(operation==='cancel'){if(p.lifecycle==='fulfilled')return rejected('invalid_request','已履行约定保留原事实',422);const before=clone(p);p.lifecycle='cancelled';p.revision++;const original=requests.get(p.request_id);if(original){original.status='cancelled';original.revision++;}refreshScheduleProjection(p);history(p,'cancelled',body.reason,before);return accepted({promise:clone(p),audit_id:'promise-audit-'+serial,operation:'cancel'},200);}
+   if(operation==='retry'){if(p.intention_id||!['failed','deferred','awaiting_goal'].includes(p.lifecycle)||Date.parse(p.window_end)<=Date.now())return rejected('invalid_request','原约定当前不能重试',422);const before=clone(p),original=requests.get(p.request_id);original.status='pending';original.revision++;p.lifecycle='pending';p.revision++;history(p,'retry_requested',body.reason,before);return accepted({promise:clone(p),audit_id:'promise-audit-'+serial,operation:'retry'},200);}
   }
   if(part==='schedules/requests'){
    const calendar=schedule.schedule(fid,body.localDate);if(p.revision!==body.expectedPromiseRevision||(calendar?.revision||0)!==body.expectedRevision||schedule.context(fid)!==body.expectedLifeContextRevision)return error('revision_conflict','约定或日程版本已变化');
