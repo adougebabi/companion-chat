@@ -30,7 +30,10 @@ type App struct {
 	// chatToolEmbedder overrides the embedding call used by chat tool
 	// preselection (tests); nil uses RunEmbeddingTask.
 	chatToolEmbedder func(context.Context, string) (string, []float64, error)
-	Kev              *decision.Service
+	// skipChatToolPreselectLLM turns off the per-turn text-model tool choice
+	// (used by fixtures whose fake providers script every model request).
+	skipChatToolPreselectLLM bool
+	Kev                      *decision.Service
 	// logicalAgentLeases is an optional test seam for the same durable logical
 	// run policy used by production entries. Production uses PostgreSQL.
 	logicalAgentLeases logicalAgentLeaseStore

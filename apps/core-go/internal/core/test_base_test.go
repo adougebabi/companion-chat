@@ -457,7 +457,9 @@ func (capture *wireCaptureTransport) count() int {
 // never reach the model want.
 func newTestApp(t *testing.T, repository *PostgresRepository, transport http.RoundTripper) *App {
 	t.Helper()
-	app := &App{DB: repository}
+	// Fixtures script every model request; the per-turn LLM tool choice is
+	// exercised by its own tests (tool_preselect_test.go).
+	app := &App{DB: repository, skipChatToolPreselectLLM: true}
 	app.Provider = &ProviderClient{DB: repository}
 	if transport != nil {
 		app.Provider.HTTP = &http.Client{Transport: transport}

@@ -176,6 +176,17 @@ func chatMarkdownTime(value string) (string, bool) {
 	return fmt.Sprintf("%d月%d日 %s %02d:%02d", parsed.Month(), parsed.Day(), weekdays[parsed.Weekday()], parsed.Hour(), parsed.Minute()), true
 }
 
+// chatMarkdownFullTime is the reading for "now": year, weekday and the UTC
+// offset, so appointment times can be written as explicit RFC3339 values.
+func chatMarkdownFullTime(value string) (string, bool) {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return "", false
+	}
+	weekdays := []string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
+	return fmt.Sprintf("%d年%d月%d日 %s %02d:%02d（UTC%s）", parsed.Year(), parsed.Month(), parsed.Day(), weekdays[parsed.Weekday()], parsed.Hour(), parsed.Minute(), parsed.Format("-07:00")), true
+}
+
 // chatMarkdownKeyed keeps the original UTC offset for sender-side snapshots:
 // a sender's own clock is a separate authority from the self's display zone.
 func chatMarkdownKeyed(key string, value any) string {
@@ -510,6 +521,9 @@ func renderChatTimeView(view map[string]any) string {
 	if local := stringValue(view["actor_self_local_time"]); local != "" {
 		zone := stringValue(view["reference_timezone"])
 		line := "- 你这边：" + chatMarkdownScalar(local)
+		if full, ok := chatMarkdownFullTime(local); ok {
+			line = "- 你这边：" + full
+		}
 		if zone != "" {
 			line += "（" + zone + "）"
 		}

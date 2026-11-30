@@ -256,7 +256,7 @@
     },
     {
       "path": "docs/llm-prompt-composition.md",
-      "hash": "7b8620c8f4aef34206bf04b5e56d1315e087cb1c030304c2456d07b8bed0d2e8",
+      "hash": "eb7145d468606e1cff887570d5448b28f69a24ce34081e8ebf9d30069703388a",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -270,7 +270,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-prompt-composition.md",
-        "hash": "7b8620c8f4aef34206bf04b5e56d1315e087cb1c030304c2456d07b8bed0d2e8",
+        "hash": "eb7145d468606e1cff887570d5448b28f69a24ce34081e8ebf9d30069703388a",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }

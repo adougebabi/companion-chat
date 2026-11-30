@@ -335,7 +335,7 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 			return "", errors.New("adk_tool_result_missing")
 		}
 	}
-	if i.request.Surface == CapabilitySurfaceWakeUp && wakeUpRepeatedRejectedArguments(i.trace, capabilityName, arguments) {
+	if i.request.Surface == CapabilitySurfaceWakeUp && wakeUpRepeatedRejectedArguments(i.trace, capabilityName, arguments) || i.request.Surface == CapabilitySurfaceConversation && chatRepeatedFailedArguments(i.trace, capabilityName, arguments) {
 		return "", newCapabilityError("tool_progress_stalled", false, errors.New("tool_progress_stalled: identical arguments were rejected with retry_same_arguments=false"))
 	}
 	if selection := kevSelection(ctx); selection != nil && selection.permits(ctx, capabilityName) {
@@ -418,7 +418,8 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 	var runFailure error
 	if execErr != nil && result.Retryable {
 		runFailure = &agentRunFailure{stage: "tool", code: result.ErrorCode, cause: fmt.Errorf("tool execution %s: %w", result.ErrorCode, execErr)}
-		if i.request.Surface == CapabilitySurfaceConversation && capabilityName != conversationReplyCapabilityName {
+		// Persona takeover/switch failures stay fatal: they decide who answers.
+		if i.request.Surface == CapabilitySurfaceConversation && capabilityName != conversationReplyCapabilityName && capabilityName != personaTakeoverCapabilityName && capabilityName != personaSwitchCapabilityName {
 			// In a chat turn a failed side action (planner, catalogue, image
 			// setup) is reported to the model, which can still answer honestly;
 			// aborting would lose the whole reply. Its transaction already
@@ -433,7 +434,7 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 			} else if execErr != nil {
 				output["cause"] = execErr.Error()
 			}
-			output["retry_same_arguments"] = false
+			output["retry_same_arguments"], output["effect_applied"] = false, false
 			output["detail"] = "This action failed and changed nothing. Do not claim it happened; you may tell the user it did not work this time."
 			result.Output = output
 			receipt.Result = result

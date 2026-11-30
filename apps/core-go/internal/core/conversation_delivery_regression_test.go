@@ -38,7 +38,7 @@ func TestDirectConversationMessageIsDurableDuringCognitionAndNoReplyCannotComple
 	providerReceived := make(chan struct{})
 	var providerReceivedOnce sync.Once
 	releaseProvider := make(chan struct{})
-	app := &App{DB: repository}
+	app := &App{DB: repository, skipChatToolPreselectLLM: true}
 	providerHTTP := &http.Client{Transport: projectHealthRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		_, _ = io.ReadAll(request.Body)
 		providerReceivedOnce.Do(func() { close(providerReceived) })
@@ -150,7 +150,7 @@ func TestDirectConversationStreamsCommittedUserBeforeProviderAndAssistantAfterCo
 	var providerReceivedOnce sync.Once
 	releaseProvider := make(chan struct{})
 	providerRequests := 0
-	app := &App{DB: repository}
+	app := &App{DB: repository, skipChatToolPreselectLLM: true}
 	app.Provider = &ProviderClient{DB: repository, HTTP: &http.Client{Transport: projectHealthRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		requestBody, _ := io.ReadAll(request.Body)
 		requestPayload := decodeObject(requestBody)
@@ -509,7 +509,7 @@ func TestDirectConversationSourceFactConflictRollsBackNewUserMessage(t *testing.
 			t.Fatal(err)
 		}
 	}
-	app := &App{DB: repository}
+	app := &App{DB: repository, skipChatToolPreselectLLM: true}
 	_, err := app.HandleTurn(ctx, ownerID, conversationID, map[string]any{
 		"fluctlight_id": fluctlightID, "text": "new text", "idempotency_key": "atomic-idempotency", "turn_id": "atomic-turn", "attachment_refs": []any{},
 	})

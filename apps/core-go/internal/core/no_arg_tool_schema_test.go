@@ -30,7 +30,7 @@ func TestNoArgToolPropertiesOnNativeProviderWire(t *testing.T) {
 				var state *kevRunSelection
 				if strings.HasPrefix(mode, "kev_") {
 					config.Enabled = mode != "kev_disabled_fallback"
-					state = &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config}}, original: capabilityCatalog(registry, CapabilitySurfaceConversation), loaded: map[string]bool{}, version: 1}
+					state = &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: capabilityCatalog(registry, CapabilitySurfaceConversation), loaded: map[string]bool{}, version: 1}
 					if mode == "kev_version_fallback" {
 						state.version = 2
 					} else if mode == "kev_settings_fallback" {

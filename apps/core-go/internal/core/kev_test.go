@@ -19,10 +19,13 @@ import (
 	capabilitycontract "github.com/fluctlight/local-ai-companion/apps/core-go/internal/capability"
 )
 
-type kevFixedSettings struct{ config decision.Config }
+type kevFixedSettings struct {
+	config decision.Config
+	secret string
+}
 
 func (s *kevFixedSettings) Read(context.Context) (decision.Config, int64, string, error) {
-	return s.config, 1, "", nil
+	return s.config, 1, s.secret, nil
 }
 
 type kevMemoryStore struct{ records []decision.Record }
@@ -47,7 +50,7 @@ func TestKevContextFiltersOnlyOptionalAndRetainsSource(t *testing.T) {
 	config.Enabled = true
 	config.Endpoint = server.URL
 	store := &kevMemoryStore{}
-	settings := &kevFixedSettings{config}
+	settings := &kevFixedSettings{config: config}
 	ids := 0
 	app := &App{Kev: &decision.Service{Settings: settings, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 	input := WorkingMemoryInput{RuntimeFacts: []PromptFragment{{Kind: PromptFragmentRuntimeFact, Required: true, Content: "current facts", SourceRefs: []string{"facts"}}}, RetrievedMemories: []PromptFragment{{Kind: PromptFragmentRetrievedMemory, Content: "unrelated optional memory", SourceRefs: []string{"memory-1"}}}, RecentMessages: []PromptFragment{{Kind: PromptFragmentRecentMessage, Content: "native history"}}}
@@ -94,7 +97,7 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 	config.Endpoint = server.URL
 	store := &kevMemoryStore{}
 	ids := 0
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 
 	input := WorkingMemoryInput{}
 	for index := 0; index < 11; index++ {
@@ -189,7 +192,7 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 	config.Endpoint = server.URL
 	store := &kevMemoryStore{}
 	ids := 0
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 	definitions := []CapabilityDefinition{
 		{Name: conversationReplyCapabilityName, Description: "reply", OutputRole: "conversation_message"},
 		{Name: "moment.publish", Description: "moment", OutputRole: "moment"},
@@ -316,7 +319,7 @@ func TestKevPhysicalRequestFallbackKeepsRecoveryUtilities(t *testing.T) {
 		t.Run(cause, func(t *testing.T) {
 			config := decision.DefaultConfig()
 			config.Enabled = cause != "disabled"
-			service := &decision.Service{Settings: &kevFixedSettings{config}}
+			service := &decision.Service{Settings: &kevFixedSettings{config: config}}
 			version := int64(1)
 			if cause == "version_changed" {
 				version = 2
@@ -366,7 +369,7 @@ func TestKevDedicatedAgentCatalogsBypassSelection(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.Endpoint = server.URL
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: &kevMemoryStore{}, HTTP: server.Client()}}
+	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}, HTTP: server.Client()}}
 	definitions := []CapabilityDefinition{{Name: "dedicated.tool", Description: "dedicated"}}
 	for _, agentID := range []FormalAgentID{FormalAgentGoalPlanner, FormalAgentGoalEvaluation, FormalAgentVisualIdentity, FormalAgentVisualIdentityVision, FormalAgentVisualIdentityPatch} {
 		ctx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: agentID, Definitions: definitions})
@@ -508,7 +511,7 @@ func TestKevPersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 			config.Endpoint = server.URL
 			ids := 0
 			store := &kevMemoryStore{}
-			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 			persona := multiProfileTestPersona()
 			mapValue(persona["personality_system"])["switching"] = map[string]any{"rules": []any{map[string]any{"id": "test-rule", "condition": "The user explicitly asks for Spark", "source_profile_id": "twilight", "target_profile_id": "spark", "priority": 5}}}
 			domain := &kevControlledPersonaDomain{}
@@ -552,7 +555,7 @@ func TestKevPersonaRequiresInstalledToolAndRefresh(t *testing.T) {
 	}
 	c := decision.DefaultConfig()
 	c.Enabled = true
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{c}}}
+	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: c}}}
 	domain := &kevControlledPersonaDomain{}
 	gate := &kevPersonaAdmission{app: app, domain: domain}
 	message := schema.AssistantMessage("proposal", nil)
@@ -703,7 +706,7 @@ func TestKevNativePersonaLoopExecutesOnlyRegeneratedB(t *testing.T) {
 			config.Enabled = true
 			config.Endpoint = kevServer.URL
 			ids := 0
-			application := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: &kevMemoryStore{}, HTTP: kevServer.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+			application := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}, HTTP: kevServer.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 			persona := multiProfileTestPersona()
 			mapValue(persona["personality_system"])["switching"] = map[string]any{"rules": []any{map[string]any{"id": "test-rule", "condition": "The user requests Spark", "source_profile_id": "twilight", "target_profile_id": "spark"}}}
 			domain := &kevControlledPersonaDomain{}

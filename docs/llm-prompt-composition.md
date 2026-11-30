@@ -837,3 +837,12 @@ Goal 自动评估保留真实新活动后的 30 分钟静默；日程接受、�
   4. 都不可用：向量前 3 个；向量也不可用：不预选，只剩 capability_catalog。
 - 被选工具从首轮直接提供；模型通过 capability_catalog 点名的工具直接加载，Kev 不再事后否决。
 - 诊断事件 `chat.tools.preselected` 记录候选、Kev/LLM 的回答与耗时、最终带上的工具。
+
+## 聊天约定闭环（2026-11-30）
+
+- `promise.propose` 由角色在聊天里调用即视为答应：同一事务内记录约定（标题仍为对方原话）、挂到常驻目标「守住和对方的约定」（首次使用时创建，之后复用）、生成承诺与候选意图，约定状态为 accepted。不再排队后台 intention.decide 与目标规划。目标已满时返回 needs_input，不留半条记录。
+- 新增可选参数 `activity`（简短活动名，作为承诺的预期结果和日程条目名称）与 `place`（地点名）。地点名与世界地点完全相同或唯一包含匹配时记录 place_id；匹配不上只保留文字。
+- worker 的 EnsureAcceptedChatPromiseSchedules 把已接受的聊天约定排进对应日期；约定排程时条目带上记录的 place_id 与活动名，到点由 EnsureScheduledArrivals 让角色出现在该地点。同一天一次只处理一个排程请求，后来的约定在下一轮排；失败或冲突的请求 20 分钟后重试，同一时间窗口最多 3 次；改期后的新窗口重新计数。
+- 聊天时间视图「你这边」一行显示年份、星期与 UTC 偏移（如 2026年12月6日 周日 14:05（UTC+08:00）），便于模型写出带偏移的 RFC3339 约定时间。
+- 修正（2026-11-30）：聊天里副作用工具失败交还模型时，人格接管/切换（persona.takeover、persona.switch）仍按原规则失败即停；同一工具以相同参数在本轮已失败（retry_same_arguments=false）后再次调用，聊天与 WakeUp 一样以 tool_progress_stalled 结束，不再无限重试。
+- 测试说明：每轮聊天文本模型选工具在 newTestApp 中默认关闭（夹具按顺序脚本化模型请求），由 TestChatToolPreselectLLMAnswersThroughTheProvider 单独覆盖。

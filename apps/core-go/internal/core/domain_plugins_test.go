@@ -147,7 +147,7 @@ func TestDomainPluginDisabledToolsOnPhysicalRequests(t *testing.T) {
 		for _, streaming := range []bool{false, true} {
 			t.Run(fmt.Sprintf("image=%t/moment=%t/stream=%t", settings.Image, settings.Moment, streaming), func(t *testing.T) {
 				config := decision.DefaultConfig()
-				app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: &kevMemoryStore{}}}
+				app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}}}
 				ctx := pluginTestContext(settings.Image, settings.Moment)
 				definitions := app.capabilityRegistry().Catalog(CapabilitySurfaceConversation)
 				ctx, executors, err := app.prepareKevTools(ctx, ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Capability: &ADKCapabilityRequest{Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "self"}}})
