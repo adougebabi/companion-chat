@@ -74,8 +74,8 @@ export default function PeoplePage({
     ]);
     if (!Array.isArray(page.items) || page.next_cursor)
       throw Error("人物目录尚未完整返回。");
-    if (view.world && view.world.fluctlight_id !== fid)
-      throw Error("当前世界不属于此角色。");
+    // The scoped endpoint follows current membership. The world's original
+    // character association is not ownership of a shared world.
     if (
       page.items.some(
         (row) => !row.id || !row.actor_id || row.world_id !== view.world?.id,

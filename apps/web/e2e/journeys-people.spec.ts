@@ -1,5 +1,37 @@
 import {journey,test,expect,press,choose,fid,owner} from './support/journey';
 const base='/api/fluctlights/'+fid;
+
+for(const [label,originator] of [['another member','fluctlight-fixture-two'],['no original member',null]] as const){
+ test('current shared world accepts '+label,{tag:['@journeys']},async({page,app})=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  await page.route('**'+base+'/world',async route=>{
+   const response=await route.fetch(),value=await response.json();
+   value.world.fluctlight_id=originator;
+   await route.fulfill({response,json:value});
+  });
+  await app.open('/c/'+fid+'/world');
+  await expect(page.getByText('温和魔法世界',{exact:true}).first()).toBeVisible();
+  for(const path of ['people','people/list','people/npcs']){
+   await app.open('/c/'+fid+'/'+path);
+   await expect(page.getByRole('button',{name:'查看人物 苏禾',exact:true})).toBeVisible();
+   await expect(page.getByText('当前世界不属于此角色。',{exact:true})).toHaveCount(0);
+   await app.checkpoint('shared-world-'+path.replaceAll('/','-'));
+  }
+ });
+}
+
+test('people rejects records from a different current world',{tag:['@journeys']},async({page,app})=>{
+ await page.route('**'+base+'/npcs',async route=>{
+  const response=await route.fetch(),value=await response.json();
+  value.items[0].world_id='another-world';
+  await route.fulfill({response,json:value});
+ });
+ await app.open('/c/'+fid+'/people');
+ await expect(page.getByText('人物、地点与当前世界范围不匹配，请重新读取。',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'查看人物 苏禾',exact:true})).toHaveCount(0);
+ await app.checkpoint('people-world-scope-error');
+});
+
 test.describe('people definitions own the canonical runtime',()=>{
  test.use({journeyScenario:{STUDIO:null}});
  journey('people-definition',async({page,app})=>{

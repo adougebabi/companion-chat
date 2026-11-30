@@ -200,6 +200,7 @@
       "src/v3/proto/components/goal-ordering.js"
     ],
     "@journeys": [
+      "src/react-app/pages/PeoplePage.jsx",
       "e2e/journeys-*.spec.ts",
       "e2e/journeys/**"
     ],
