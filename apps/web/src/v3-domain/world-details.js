@@ -1,6 +1,5 @@
 import {errorMessage} from '../v3/domain-presentation.mjs';
 import {isInternalId} from '../v3/internal-id.mjs';
-import {SemanticValue} from '../v3/proto/components/semantic-fields.js';
 import {RawRecordDownload} from '../v3/proto/components/records.js';
 import {userInstant} from '../v3/presentation-time.mjs';
 import {sourceHref} from '../v3/proto/components/source-navigation.js';
@@ -19,6 +18,31 @@ import {belongsToWorld,mockWorld,mockClient} from '../v3/proto/services.js';
 const here=ctx=>store.get('characters',ctx.charId).locationId;
 const inWorld=(ctx,object)=>object.worldId?object.worldId===store.get('characters',ctx.charId)?.worldId:store.get('places',object.placeId)?.worldId===store.get('characters',ctx.charId)?.worldId;
 const readablePlaceText=value=>isInternalId(value)?'':typeof value==='string'?value.trim():value;
+function placeCollectionText(value){
+ if(typeof value!=='string')return '';
+ const text=readablePlaceText(value);
+ if(/^[\[{]/.test(text)){
+  try{const parsed=JSON.parse(text);if(parsed&&typeof parsed==='object')return '';}catch{/* Ordinary prose can contain brackets. */}
+ }
+ return text;
+}
+function readablePlaceCollection(value){
+ // These DTO fields permit arbitrary collection entries. Only established
+ // reading fields have narrative meaning; unknown extensions stay in the
+ // original download and must never be recursively promoted into prose.
+ if(typeof value==='string'){
+  const text=readablePlaceText(value);
+  if(!/^[\[{]/.test(text))return text;
+  try{value=JSON.parse(text);}catch{return text;}
+ }
+ if(!Array.isArray(value))return '';
+ return value.map(item=>{
+  if(typeof item==='string')return placeCollectionText(item);
+  if(!item||typeof item!=='object'||Array.isArray(item))return '';
+  const name=placeCollectionText(item.name)||placeCollectionText(item.label),description=placeCollectionText(item.description);
+  return name&&description&&name!==description?`${name}（${description}）`:name||description;
+ }).filter(Boolean).join('、');
+}
 function renderPlacePage(el, ctx, _alive, view) {
   const p = store.get('places', ctx.params.placeId), c=store.get('characters',ctx.charId);
   const worldId = p?.worldId || p?.world_id;
@@ -34,9 +58,10 @@ function renderPlacePage(el, ctx, _alive, view) {
     : currentPlaceName ? `角色最近确认的位置是${currentPlaceName}。`
       : `还不确定${readablePlaceText(c.name) || '角色'}现在在哪里。`;
   const record=view?.places?.find(place=>place.id===p.id)??p;
+  const collection=key=>record!==p?record[key]:Object.hasOwn(p._rawCollections||{},key)?p._rawCollections[key]:p[key];
   const placeHref = `#/c/${encodeURIComponent(ctx.charId)}/world/place/${encodeURIComponent(p.id)}`;
   const description=readablePlaceText(p.desc);
-  const facts=[['楼层',esc(readablePlaceText(p.floor))],['氛围',esc(readablePlaceText(p.atmosphere))],['陈设',SemanticValue(readablePlaceText(p.furniture))],['布局',esc(readablePlaceText(p.layout))],['连通说明',esc(readablePlaceText(p.connections))]].filter(([,content])=>content);
+  const facts=[['楼层',esc(readablePlaceText(p.floor))],['氛围',esc(readablePlaceText(p.atmosphere))],['陈设',esc(readablePlaceCollection(collection('furniture')))],['布局',esc(readablePlaceText(p.layout))],['连通说明',esc(readablePlaceCollection(collection('connections')))]].filter(([,content])=>content);
   el.innerHTML = `<div class="place-reading stack"><header><p class="small muted"><a href="#/c/${ctx.charId}/world">${esc(world?.name||'当前世界')}</a>${category?' / '+esc(category.name):''} / ${esc(name || title)}</p><div class="row"><h2 class="grow">${esc(title)}</h2><a data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" href="#/c/${ctx.charId}/worlds/${esc(worldId)}/place/${esc(p.id)}/edit">编辑地点</a></div>${alias&&name?`<p class="small muted">正式名称：${esc(name)}</p>`:''}<p class="small muted">${esc(location)} 浏览地点不会改变角色的位置。</p></header>
   ${p.scene?`<img class="place-scene" src="${esc(p.scene)}" alt="${esc(title)}的场景参考" data-place-image>`:''}
   ${description||facts.length?`<section class="reading-paper"><h3>这里的样子</h3>${description?`<p class="memory-content">${esc(description)}</p>`:''}${facts.length?KeyValueList(facts):''}</section>`:''}

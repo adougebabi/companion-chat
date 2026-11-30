@@ -4,6 +4,7 @@ import {approvedRoute} from '../src/approved-ui/routing.mjs';
 import {configureDomainService} from '../src/v3/proto/services.js';
 import {get, replaceSnapshot} from '../src/v3/proto/store.js';
 import {installDOM} from './helpers/react-dom.mjs';
+import {placeView} from '../src/v3/providers/world.ts';
 
 const fid = 'fluctlight_reader';
 const world = {id: 'world_reading', name: '雨巷'};
@@ -27,7 +28,7 @@ async function mount(t, {record = place, resource, includeRaw = true} = {}) {
   const env = installDOM();
   const previous = get();
   const host = document.body.appendChild(document.createElement('main'));
-  const projection = {...record, worldId: world.id, furniture: record.furniture?.join('\n')};
+  const projection = placeView(record);
   let dispose;
   t.after(() => { dispose?.(); replaceSnapshot(previous); env.restore(); });
   replaceSnapshot({
@@ -91,5 +92,42 @@ test('地点详情省略空摘要字段并在仅有现存地点记录时保留�
   const host = await mount(t, {record, includeRaw: false});
   assert.equal(host.querySelector('h2').textContent, place.name);
   assert.equal(host.querySelector('.reading-paper, details'), null);
-  assertDownload(host, {...record, worldId: world.id});
+  assertDownload(host, JSON.parse(JSON.stringify(placeView(record))));
+});
+
+test('地点详情从真实适配器投影回到原始集合，只阅读有明确语义的文本并保留所有扩展',async t=>{
+ const record={...place,
+  furniture:[{name:'木书桌 <靠窗>',description:'阅读灯旁',customKey:{rawValue:'不得提升的中文'}},'书架',{label:'软椅',description:'软椅'},null,3,[{name:'不得递归的嵌套条目'}],{material:{rawValue:'不得提升的木材'}}],
+  connections:[{label:'通往河畔的小路',description:'沿书店方向',unusualExtension:[1,2]},{description:'靠近楼梯 <转角>'}],
+ };
+ const before=structuredClone(record),host=await mount(t,{record});
+ const facts=Object.fromEntries([...host.querySelectorAll('.reading-paper dt')].map(label=>{assert.equal(label.nextElementSibling?.tagName,'DD');return [label.textContent,label.nextElementSibling.textContent];}));
+ assert.equal(facts['陈设'],'木书桌 <靠窗>（阅读灯旁）、书架、软椅');
+ assert.equal(facts['连通说明'],'通往河畔的小路（沿书店方向）、靠近楼梯 <转角>');
+ assert.equal(host.querySelector('script,img[onerror],details,pre,code'),null);
+ assert.doesNotMatch(host.textContent,/customKey|rawValue|unusualExtension|不得提升|不得递归|\[object Object\]/);
+ assertDownload(host,record);assert.deepEqual(record,before);
+});
+
+test('地点详情未知结构不冒充正文，投影降级也保留原集合供完整下载',async t=>{
+ const record={...place,desc:'',floor:'',furniture:[{customKey:'keep-camel',material:{rawValue:'木'}}],connections:[{unusualExtension:[1,2],value:'不应递归显示的中文'}]};
+ const before=structuredClone(record),host=await mount(t,{record,includeRaw:false});
+ assert.equal(host.querySelector('.reading-paper'),null);
+ assert.doesNotMatch(host.textContent,/customKey|rawValue|unusualExtension|不应递归|keep-camel|尚未记录|没有陈设/);
+ const original=JSON.parse(JSON.stringify(placeView(record)));assertDownload(host,original);assert.deepEqual(record,before);
+});
+
+test('地点详情保留普通原文，可读化已序列化集合且不展示结构对象或内部标识',async t=>{
+ const record={...place,furniture:JSON.stringify(['木书桌 <靠窗>',{name:'书架',customKey:'hidden'},{name:'res_hidden'}]),connections:'通往 [书房] 与 {窗边}，保持原文。'};
+ const host=await mount(t,{record});
+ const reading=host.querySelector('.reading-paper');
+ assert.match(reading.textContent,/木书桌 <靠窗>、书架/);assert.match(reading.textContent,/通往 \[书房\] 与 \{窗边\}，保持原文。/);
+ assert.doesNotMatch(reading.textContent,/customKey|res_hidden|hidden|\[\{/);assertDownload(host,record);
+});
+
+test('地点字段中的结构对象字符串不会作为正文输出，原字符串仍可完整下载',async t=>{
+ const record={...place,desc:'',floor:'',furniture:'{"customKey":{"rawValue":"不应成为正文"}}',connections:'[{"unusualExtension":[1,2]}]'};
+ const host=await mount(t,{record});
+ assert.equal(host.querySelector('.reading-paper'),null);assert.doesNotMatch(host.textContent,/customKey|rawValue|unusualExtension|不应成为正文/);
+ assertDownload(host,record);
 });

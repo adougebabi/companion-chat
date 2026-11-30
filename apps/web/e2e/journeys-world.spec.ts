@@ -28,6 +28,35 @@ for(const known of [false,true])test('empty place reading keeps '+(known?'known'
  await app.checkpoint('place-empty-'+(known?'known':'unknown'));
 });
 
+for(const readable of [false,true])test('place reading hides raw extension collections '+(readable?'with named items':'from the default fixture'),{tag:['@journeys']},async({page,app})=>{
+ if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+ let original:any;
+ await page.route('**'+base,async route=>{
+  const response=await route.fetch(),view=await response.json();
+  if(readable)view.places=view.places.map((place:any)=>place.id===fid+'-room'?{...place,
+    furniture:[{name:'旧长椅',description:'靠窗',customKey:{rawValue:'保留未知中文扩展'}},'阅读灯',[{name:'不应递归提升的物品'}]],
+    connections:[{label:'通往书店的小路',description:'沿河方向',unusualExtension:[1,2]}],
+  }:place);
+  original=structuredClone(view.places.find((place:any)=>place.id===fid+'-room'));
+  await route.fulfill({response,json:view});
+ });
+ await app.open('/c/'+fid+'/world/place/'+fid+'-room');
+ const reading=page.locator('.place-reading');await expect(reading).toBeVisible();
+ await expect(reading).not.toContainText(/customKey|rawValue|unusualExtension|keep-camel|保留未知中文扩展|不应递归提升|\[object Object\]/);
+ await expect(reading.locator('pre,code,details')).toHaveCount(0);
+ if(readable){
+  await expect(reading.locator('.reading-paper')).toContainText('旧长椅（靠窗）、阅读灯');
+  await expect(reading.locator('.reading-paper')).toContainText('通往书店的小路（沿河方向）');
+ }else{
+  const labels=await reading.locator('.reading-paper dt').allTextContents();expect(labels).not.toContain('陈设');expect(labels).not.toContain('连通说明');
+ }
+ const href=await reading.locator('a[download]').getAttribute('href');
+ expect(href).toMatch(/^data:application\/json;charset=utf-8,/);
+ expect(JSON.parse(decodeURIComponent(href!.slice('data:application/json;charset=utf-8,'.length)))).toEqual(original);
+ expect((await app.traffic()).filter(row=>row.path.startsWith(base)&&row.method!=='GET')).toEqual([]);
+ await app.checkpoint('place-values-'+(readable?'named':'opaque'));
+});
+
 journey('world-lifecycle',async({page,app})=>{
  await app.open('/c/'+fid+'/world');await press(page,page.getByRole('button',{name:'新建世界',exact:true}));
  const create=page.getByRole('dialog',{name:'创建一个新世界',exact:true});await app.checkpoint('world-create-form');await press(page,create.getByRole('button',{name:'取消',exact:true}));

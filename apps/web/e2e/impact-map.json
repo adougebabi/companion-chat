@@ -208,6 +208,7 @@
       "src/v3/proto/components/goal-ordering.js"
     ],
     "@journeys": [
+      "src/v3-domain/world-details.js",
       "src/react-app/pages/LifePage.jsx",
       "src/react-app/views/LifePage.jsx",
       "src/react-app/shared/SchedulePromises.jsx",
