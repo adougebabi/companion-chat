@@ -205,6 +205,7 @@ export default function FeedPost({
       </footer>
       {full ? (
         <Disclosure title="更多回应与实际来源">
+          <div className="ui-stack">
           <div className="lp-action-row">
             {[
               ["care", "关心"],
@@ -229,12 +230,12 @@ export default function FeedPost({
             ))}
           </div>
           {Number.isSafeInteger(post.reaction_count) && post.reaction_count >= 0 && (
-            <p>全部回应 {momentCount(post.reaction_count)}</p>
+            <p className="text-sm text-muted-foreground">全部回应 {momentCount(post.reaction_count)}</p>
           )}
-          {post.viewer_reaction === "care" && <p>你已关心</p>}
-          {post.viewer_reaction === "celebrate" && <p>你已庆祝</p>}
-          {post.viewer_reaction === "like" && <p>你已点赞</p>}
-          {post.viewer_reaction === null && <p>尚无你的回应</p>}
+          {post.viewer_reaction === "care" && <p className="text-sm text-muted-foreground">你已关心</p>}
+          {post.viewer_reaction === "celebrate" && <p className="text-sm text-muted-foreground">你已庆祝</p>}
+          {post.viewer_reaction === "like" && <p className="text-sm text-muted-foreground">你已点赞</p>}
+          {post.viewer_reaction === null && <p className="text-sm text-muted-foreground">尚无你的回应</p>}
           {post.request_id && (
             <a href={"#/diag/request/" + encodeURIComponent(post.request_id)}>
               原发布建议与处理结果
@@ -242,6 +243,7 @@ export default function FeedPost({
           )}
           {Object.hasOwn(visibilityLabels, post.visibility) && <p>可见范围：{visibilityLabels[post.visibility]}</p>}
           <JsonDetails value={momentRecord(post)} title="原始动态记录（诊断）" downloadOnly />
+          </div>
         </Disclosure>
       ) : (
         <CommentPreview post={post} model={m} />

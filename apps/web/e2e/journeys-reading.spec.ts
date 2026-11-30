@@ -1,4 +1,29 @@
-import {journey,expect,press,choose,fid} from './support/journey';
+import {journey,test,expect,press,choose,fid} from './support/journey';
+
+test('feed detail groups responses and leaves one gap before comments',{tag:['@journeys']},async({page,app})=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  await app.open('/diag');
+  const preference=page.getByRole('button',{name:/业务页面的开发者详情/});
+  if(await preference.getAttribute('aria-pressed')==='false')await press(page,preference);
+  await app.open('/feed');
+  await press(page,page.getByTestId('feed-post-post-two').getByRole('button',{name:'查看详情',exact:true}));
+  const detail=page.getByRole('dialog',{name:'一个生活片刻',exact:true});
+  await press(page,detail.getByRole('button',{name:'更多回应与实际来源',exact:true}));
+  const responses=detail.getByTestId('feed-post-post-two').locator('.lp-action-row'),total=detail.getByText(/^全部回应 \d/),empty=detail.getByText('尚无你的回应',{exact:true});
+  await expect(empty).toBeVisible();
+  const actions=(await responses.boundingBox())!,count=(await total.boundingBox())!,none=(await empty.boundingBox())!;
+  expect(count.y-actions.y-actions.height).toBeGreaterThanOrEqual(8);
+  expect(none.y-count.y-count.height).toBeGreaterThanOrEqual(8);
+  const raw=detail.getByRole('button',{name:'原始动态记录（诊断）',exact:true});
+  await expect(raw).toBeVisible();
+  for(const expanded of [false,true]){
+    if(expanded)await press(page,raw);
+    const post=(await detail.getByTestId('feed-post-post-two').boundingBox())!,comments=(await detail.locator('.companion-comments').boundingBox())!;
+    expect(comments.y-post.y-post.height).toBeGreaterThanOrEqual(12);
+    expect(comments.y-post.y-post.height).toBeLessThanOrEqual(24);
+    await app.checkpoint(expanded?'feed-response-source-open':'feed-response-source-closed');
+  }
+});
 
 journey('memory-commands',async({page,app})=>{
   await app.open('/c/'+fid+'/growth');
