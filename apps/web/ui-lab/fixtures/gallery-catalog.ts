@@ -11,6 +11,7 @@ export const GALLERY_CATALOG = {
   'edit-sheet': { title: '编辑抽屉', overlay: true, states: ['normal', 'long', 'disabled', 'busy', 'error'] },
   tabs: { title: '响应式标签导航', overlay: false, states: ['normal', 'long', 'disabled'] },
   form: { title: '表单分组与底部操作区', overlay: false, states: ['normal', 'long', 'disabled', 'error'] },
+  'inline-form': { title: '行内留言表单', overlay: false, states: ['normal', 'long', 'empty', 'loading', 'error', 'disabled'] },
   'task-status': { title: '异步任务状态', overlay: false, states: ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'long'] },
   feedback: { title: '信息 / 待处理 / 警告 / 错误反馈', overlay: false, states: ['information', 'action-required', 'warning', 'error', 'long'] },
   'record-list': { title: '列表与空数据', overlay: false, states: ['normal', 'long', 'empty', 'loading', 'error', 'stale'] },

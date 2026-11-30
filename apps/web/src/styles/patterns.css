@@ -45,6 +45,22 @@
 }
 
 /* ---------------------------------------------------------------- Form -- */
+.ui-inline-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+}
+.ui-inline-form__fields,
+.ui-inline-form__fields > .ui-form-field { display: contents; }
+.ui-inline-form__fields > .ui-form-field > .ui-form-field__label { grid-column: 1 / -1; grid-row: 1; }
+.ui-inline-form__fields > .ui-form-field > :not(label):not(p) { grid-column: 1; grid-row: 2; min-width: 0; }
+.ui-inline-form__fields > .ui-form-field > p { grid-column: 1 / -1; }
+.ui-inline-form__actions { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 8px; }
+.ui-inline-form__actions > button { min-height: var(--control-height); }
+.react-workspace .avatar[data-size="sm"] { width: 1.5rem; height: 1.5rem; }
+
 .ui-form-section {
   display: grid;
   gap: var(--form-gap);

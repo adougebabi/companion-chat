@@ -80,6 +80,7 @@ test('日记留言列表和跟进区显示中文处理结果，并分别下载�
   }
   try {
     const section = view.host.querySelector('[aria-label="留言与实际处理记录"]');
+    await view.click(button(section, '留言与处理记录 · 2'));
     const [full, empty] = section.querySelectorAll('.lp-source-card');
     assert.match(full.textContent, /处理状态：留言处理已结束/);
     assert.match(full.textContent, /处理结果：留言已经读完，之后会再想想。/);

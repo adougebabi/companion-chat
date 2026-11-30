@@ -48,6 +48,14 @@ export function diaryFixture({ owner, scenario, journeys=false }) {
         fid,
         scenario === "empty"
           ? []
+          : scenario === "long-directory"
+          ? Array.from({length:42}, (_, index) => {
+              const date = new Date(Date.UTC(2026, 9, 26 - index)).toISOString().slice(0,10);
+              const row = make(fid, `diary-directory-${index}`, date);
+              row.body = index === 41 ? '目录末尾那一天。\n\n仍然可以从原记录读到完整正文。'
+                : `第${index + 1}段日常。\n\n` + row.body.repeat(index === 0 ? 12 : 1);
+              return row;
+            })
           : [
               make(fid, "diary-fixture-one", "2026-10-26"),
               {

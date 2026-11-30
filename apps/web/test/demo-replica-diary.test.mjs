@@ -24,8 +24,9 @@ const button = (root, text) =>
       (n) => n.textContent.trim() === text,
     ),
   dialog = () =>
-    document.querySelector('[data-slot="workspace-command-inline"]') ||
-    [...document.querySelectorAll("[role=dialog]")].at(-1),
+    [...document.querySelectorAll("[role=dialog]")].at(-1) ||
+    document.querySelector('[data-slot="workspace-command-inline"]:not([data-layout="composer"])') ||
+    document.querySelector('[data-layout="composer"]'),
   clone = (v) => JSON.parse(JSON.stringify(v));
 const entry = (id, date = "2026-10-26") => ({
   id,
@@ -325,13 +326,13 @@ test("reply uses diary day revision and displays the real pending request withou
     v = await mount(w);
   try {
     assert.ok(v.host.querySelector('section[aria-label="留言与实际处理记录"]'));
-    await v.click(button(v.host, "读完后，想对林青说"));
+    assert.ok(v.host.querySelector('[data-layout="composer"] input[aria-label="日记留言"]'));
     assert.equal(document.querySelectorAll('[role=dialog]').length,0);
     await v.input(
       dialog().querySelector('[aria-label="日记留言"]'),
       "我也喜欢这段平常的日子。",
     );
-    await v.click(button(dialog(), "发送留言"));
+    await v.click(button(dialog(), "留言"));
     const sent = w.calls.find((c) => c[0] === "reply")[3];
     assert.equal(sent.expectedRevision, 3);
     assert.equal(sent.text, "我也喜欢这段平常的日子。");
@@ -395,6 +396,7 @@ test("generation rejects an unclosed date and observes actual ready/no_content v
       document.dispatchEvent(new window.Event("visibilitychange")),
     );
     await v.flush();
+    await v.click(button(v.host, "最近一次整理"));
     assert.match(v.host.textContent, /没有形成正文/);
     assert.equal(w.calls.filter((c) => c[0] === "generate").length, 1);
   } finally {

@@ -1,8 +1,8 @@
-import { DetailSheet, ResponsiveTabsList } from '@/components/patterns';
+import { DetailSheet, ResponsiveTabsList, PageContainer, FormField } from '@/components/patterns';
 import { useIsMobile } from '../hooks/use-mobile';
 import { ProfileNote } from "../shared/ProfileRecordSummary";
 import {ResultFeedback} from '../shared/Presentation';
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRightIcon,
   Edit3Icon,
@@ -24,7 +24,7 @@ import { diaryAttemptStatus, diaryStatuses as statuses, previousDiaryDate } from
 import { errorMessage } from "@/v3/domain-presentation.mjs";
 import { userInstant } from "@/v3/presentation-time.mjs";
 import { requestDecisionText } from "@/v3/proto/components/request-failure.js";
-import WorkspacePageHeader from "../shared/WorkspacePageHeader";
+import CharacterAvatar from "../shared/CharacterAvatar";
 import RecordPageHeader from "../shared/RecordPageHeader";
 import WorkspaceCommandDialog from "../shared/WorkspaceCommandDialog";
 import RequestStatus from "../shared/RequestStatus";
@@ -33,6 +33,10 @@ import LoadingState from "../shared/LoadingState";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import { EmptyState, InlineFeedback } from "../shared/Presentation";
 const empty = () => ({ items: [], cursor: "", ready: false });
+const directoryDate = date => {
+  const [year, month, day] = date.split('-');
+  return `${Number(month)}月${Number(day)}日 · ${year}`;
+};
 const field = (label, control) => (
   <label className="replica-field">
     <span>{label}</span>
@@ -150,6 +154,8 @@ export default function DiaryPage({route=null}={}) {
     [watchNote, setWatchNote] = useState(""),
     [watchRefresh, setWatchRefresh] = useState(0),
     [replyPointer, setReplyPointer] = useState(null),
+    [replyVersion, setReplyVersion] = useState(0),
+    [replyRecordsOpen, setReplyRecordsOpen] = useState(false),
     [notice, setNotice] = useState(null);
   const mounted = useRef(false),
     epochs = useRef({}),
@@ -160,6 +166,7 @@ export default function DiaryPage({route=null}={}) {
     retry = useRef({}),
     trigger = useRef(null),
     replyTrigger = useRef(null),
+    directoryRef = useRef(null),
     pinned = useRef(objectId),
     sequence = useRef(0),
     stamps = useRef(new Map());
@@ -308,6 +315,7 @@ export default function DiaryPage({route=null}={}) {
         token === replyEpoch.current
       ) {
         setReplyError(errorMessage(cause));
+        setReplyRecordsOpen(true);
         retry.current.replies = () => void readReplies(id, append, cursor);
       }
     } finally {
@@ -352,6 +360,7 @@ export default function DiaryPage({route=null}={}) {
     setDetailError("");
     setReplies(empty());
     setReplyError("");
+    setReplyRecordsOpen(false);
     replyEpoch.current++;
     if (selectedId) {
       void readEntry(selectedId).catch(() => {});
@@ -362,6 +371,25 @@ export default function DiaryPage({route=null}={}) {
     if (action?.presentation === "inline" && action.diaryId !== selectedId)
       setAction(null);
   }, [selectedId]);
+  useEffect(() => {
+    const directory = directoryRef.current, scroller = directory?.closest('.workspace-page');
+    if (mobile || tab !== 'diary' || !scroller) return;
+    // The directory starts below the heading and toolbar. Its initial visible
+    // space is shorter than its sticky space after the page has been scrolled.
+    const update = () => {
+      const frame = scroller.getBoundingClientRect(), box = directory.getBoundingClientRect();
+      const bottom = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+      directory.style.setProperty('--diary-directory-space', `${Math.max(120, Math.floor(frame.bottom - Math.max(frame.top, box.top) - bottom))}px`);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    const heading = scroller.querySelector('.replica-page-heading');
+    if (heading) observer.observe(heading);
+    scroller.addEventListener('scroll', update, {passive:true});
+    window.addEventListener('resize', update);
+    update();
+    return () => {observer.disconnect();scroller.removeEventListener('scroll', update);window.removeEventListener('resize', update);};
+  }, [mobile, tab, visible.length]);
   const observedId =
     generationId ||
     (["pending", "running"].includes(selected?.status) ? selected?.id : "");
@@ -502,21 +530,21 @@ export default function DiaryPage({route=null}={}) {
       ),
     });
   }
-  function replyEditor(event) {
-    if (!selected || readonly || !selected.active_attempt_id) return;
-    trigger.current = event.currentTarget;
-    const entry = jsonValueSnapshot(selected),
-      id = entry.id;
-    setAction({
-      identity: "diary-reply:" + id,
+  function replyCommand(entry) {
+    const id = entry.id;
+    return {
+      identity: "diary-reply:" + id + ":" + replyVersion,
       presentation: "inline",
+      layout: "composer",
       diaryId: id,
+      disabled: readonly || !entry.active_attempt_id,
       scope: ["diary-reply", fid, id],
       storageKey: "fluctlight-diary:" + owner + ":" + fid + ":reply:" + id,
       initial: { text: "", revision: entry.revision },
       title: "读完后，想对" + c.name + "说",
       description: "留言会进入真实处理流程，是否有回应以实际交流记录为准。",
-      submitLabel: "发送留言",
+      submitLabel: "留言",
+      canSubmit: draft => !!draft?.text?.trim(),
       preAdmissionConflicts: ["diary_revision_conflict"],
       validate: (d) => {
         if (!d.text.trim() || [...d.text.trim()].length > 2000)
@@ -539,17 +567,20 @@ export default function DiaryPage({route=null}={}) {
         if (!live()) return;
         setReplyPointer({ diaryId: id, request: result.request });
         await readReplies(id);
+        if (selectedRef.current === id) setReplyRecordsOpen(true);
       },
       fields: (d, edit) =>
-        field(
-          "留言内容",
-          <Textarea
+        <FormField label={"读完后，想对" + c.name + "说"}>
+          {props => <Input {...props}
+            ref={replyTrigger}
             aria-label="日记留言"
+            placeholder="留下你的回应…"
             value={d.text}
-            onChange={(e) => edit({ text: e.target.value })}
-          />,
-        ),
-    });
+            disabled={readonly || !entry.active_attempt_id}
+            onChange={event => edit({ text: event.target.value })}
+          />}
+        </FormField>,
+    };
   }
   async function findDay(date, zone) {
     let cursor = "",
@@ -685,6 +716,8 @@ export default function DiaryPage({route=null}={}) {
       ),
     });
   }
+  const replyAction = useMemo(() => selected ? replyCommand(jsonValueSnapshot(selected)) : null,
+    [scope, selected?.id, replyVersion, readonly, !!selected?.active_attempt_id]);
   const reader = selected ? (
               <article className="lp-paper" aria-label="日记正文">
                 {detailBusy && <LoadingState label="正在读取这篇日记…" />}
@@ -717,7 +750,11 @@ export default function DiaryPage({route=null}={}) {
                 )}
                 <div className="lp-paper-footer">
                   <div className="lp-row lp-between">
-                    <span className="lp-small">{c.name}的主观记录</span>
+                    <div className="lp-row replica-diary-author">
+                      <CharacterAvatar size="sm" name={c.name} initial={c.initial} color={c.color} src={c._directory?.avatar} />
+                      <span className="lp-small">{c.name}的日记</span>
+                      {selected.annotation.favorite && <span className="lp-muted replica-diary-saved"><StarIcon size={12} />已收藏</span>}
+                    </div>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -728,9 +765,6 @@ export default function DiaryPage({route=null}={}) {
                       {selected.annotation.note ? "修改批注" : "写一点批注"}
                     </Button>
                   </div>
-                  {selected.annotation.favorite && (
-                    <p className="lp-muted">已收藏</p>
-                  )}
                   {selected.annotation.note &&
                     action?.identity !== "diary-note:" + selected.id && (
                       <div className="lp-annotation">
@@ -747,7 +781,6 @@ export default function DiaryPage({route=null}={}) {
                         returnFocus={() => trigger.current}
                       />
                     )}
-                  <div className="lp-action-row">
                     {["failed", "inactive"].includes(selected.status) && (
                       <Button
                         variant="outline"
@@ -757,8 +790,13 @@ export default function DiaryPage({route=null}={}) {
                         核对版本后重新整理
                       </Button>
                     )}
-                  </div>
-                  {replyPointer?.diaryId === selected.id && (
+                  <section className="replica-diary-replies" aria-label="留言与实际处理记录">
+                    {replyAction && <WorkspaceCommandDialog key={replyAction.identity} action={replyAction}
+                      onClose={() => setReplyVersion(version => version + 1)} returnFocus={() => replyTrigger.current} />}
+                    {!selected.active_attempt_id && <p className="lp-muted">这篇日记尚无可留言的正文，形成正文后可以留下回应。</p>}
+                    <Disclosure title={"留言与处理记录" + (replies.items.length ? ` · ${replies.items.length}` : "")}
+                      open={replyRecordsOpen} onOpenChange={setReplyRecordsOpen}>
+                    {replyPointer?.diaryId === selected.id && (
                     <RequestStatus
                       key={replyPointer.request.id}
                       fid={fid}
@@ -768,8 +806,6 @@ export default function DiaryPage({route=null}={}) {
                       renderRecord={(row) => <DiaryReplySummary row={row} />}
                     />
                   )}
-                  <section className="replica-diary-replies" aria-label="留言与实际处理记录">
-                    <h3 className="lp-title">留言</h3>
                     <Button
                       variant="link"
                       disabled={replyBusy}
@@ -805,9 +841,6 @@ export default function DiaryPage({route=null}={}) {
                         </Button>
                       </div>
                     ))}
-                    {replies.ready && !replies.items.length && !replyError && (
-                      <p className="lp-muted">还没有读到这篇日记的留言请求。</p>
-                    )}
                     {replies.cursor && (
                       <Button
                         variant="outline"
@@ -817,9 +850,8 @@ export default function DiaryPage({route=null}={}) {
                         加载更多留言
                       </Button>
                     )}
-                    {action?.identity === "diary-reply:" + selected.id ? <WorkspaceCommandDialog key={action.identity} action={action} onClose={()=>setAction(null)} returnFocus={()=>replyTrigger.current}/> : <Button ref={replyTrigger} disabled={readonly || !selected.active_attempt_id} variant="outline" onClick={replyEditor}>读完后，想对{c.name}说</Button>}
-                    {!selected.active_attempt_id&&<p className="lp-muted">这篇日记尚无可留言的正文，形成正文后可以留下回应。</p>}
                     <p className="lp-muted">留言会进入处理流程，是否有回应以实际交流记录为准。</p>
+                    </Disclosure>
                   </section>
                   <DiaryProvenance entry={selected} fid={fid} />
                 </div>
@@ -841,8 +873,7 @@ export default function DiaryPage({route=null}={}) {
     </div>;
   }
   return (
-    <div className="replica-life replica-diary">
-      <WorkspacePageHeader
+      <PageContainer width="full" className="replica-life replica-diary"
         eyebrow="LIFE / LITTLE PAGES"
         title="日记"
         description="那些没有说出口的日常，被认真地写在这里。"
@@ -858,7 +889,7 @@ export default function DiaryPage({route=null}={}) {
             </Button>
           </>
         }
-      />
+      >
       <Tabs value={tab} onValueChange={setTab} className="lp-stack">
         <div className="lp-toolbar">
           <ResponsiveTabsList value={tab} variant="line">
@@ -932,7 +963,6 @@ export default function DiaryPage({route=null}={}) {
           )}
         </div>
         <ResultFeedback notice={notice} onDismiss={value=>setNotice(current=>current===value?null:current)}/>
-        {watchNote && <WorkspaceInfo>{watchNote}</WorkspaceInfo>}
         <TabsContent value="diary">
           {loading[kind] && <LoadingState label="正在读取日记…" />}
           {errors[kind] && (
@@ -944,7 +974,7 @@ export default function DiaryPage({route=null}={}) {
             </InlineFeedback>
           )}
           <div className="lp-diary-layout">
-            <aside className="lp-diary-index" aria-label="日记目录">
+            <aside ref={directoryRef} className="lp-diary-index" aria-label="日记目录">
               {visible.map((row) => (
                 <Button
                   variant="ghost"
@@ -952,6 +982,7 @@ export default function DiaryPage({route=null}={}) {
                   className={
                     "lp-diary-date" + (row.id === selectedId ? " active" : "")
                   }
+                  aria-current={row.id === selectedId ? "true" : undefined}
                   onClick={(event) => {
                     readingTrigger.current = event.currentTarget;
                     setReading(true);
@@ -960,14 +991,14 @@ export default function DiaryPage({route=null}={}) {
                   }}
                 >
                   {mobile ? <><span className="phone-diary-date"><strong>{Number(row.date.slice(-2))}</strong><small>{Number(row.date.slice(5,7))} 月</small></span><span className="phone-diary-copy"><small>{c.name}的日记 · {statuses[row.status]}</small><strong>{row.body?.trim().split('\n')[0]?.slice(0,32) || statuses[row.status]}</strong><span>{row.body?.trim()}</span></span><ChevronRightIcon/></> : <>
-                  <strong>{row.date}</strong>
+                  <strong>{directoryDate(row.date)}</strong>
                   <span>
                     {row.body?.trim().split("\n")[0] || statuses[row.status]}
                   </span></>}
 
                 </Button>
               ))}
-              {page.ready && !visible.length && !errors[kind] && selected && (
+              {!mobile && page.ready && !visible.length && !errors[kind] && selected && (
                 <p className="lp-empty-inline">没有找到这段回忆。</p>
               )}
               {page.cursor && (
@@ -984,8 +1015,14 @@ export default function DiaryPage({route=null}={}) {
             {mobile && <DetailSheet open={reading} onOpenChange={setReading} title={selected ? selected.date + '的日记' : '日记'}
               onCloseAutoFocus={event => {if(readingTrigger.current?.isConnected){event.preventDefault();readingTrigger.current.focus();}}}
               footer={<Button variant="outline" onClick={() => setReading(false)}>返回日记目录</Button>}>{reader}</DetailSheet>}
-            {mobile && page.ready && !visible.length && !errors[kind] && <EmptyState><h3>日记本还是空的</h3><p>真实经历会在一天结束后被回顾。</p></EmptyState>}
+            {mobile && page.ready && !visible.length && !errors[kind] && <EmptyState>
+              <h3>{query.trim() ? '没有找到这篇日记' : favorite ? '还没有收藏的日记' : '日记本还是空的'}</h3>
+              <p>{query.trim() ? '换一个关键词，再找找那个片刻。' : favorite ? '阅读日记时，可以在批注中收藏喜欢的篇章。' : '真实经历会在一天结束后被回顾。'}</p>
+              {query.trim() && <Button variant="outline" onClick={() => setQuery('')}>清除搜索</Button>}
+              {!query.trim() && favorite && <Button variant="outline" onClick={() => setFavorite(false)}>查看全部日记</Button>}
+            </EmptyState>}
           </div>
+          {watchNote && <Disclosure title={observedId ? "日记整理进度" : "最近一次整理"}><WorkspaceInfo>{watchNote}</WorkspaceInfo></Disclosure>}
         </TabsContent>
         <TabsContent value="shared">
           {loading.shared && <LoadingState label="正在读取共同经历…" />}
@@ -1048,6 +1085,6 @@ export default function DiaryPage({route=null}={}) {
         </TabsContent>
       </Tabs>
       {modal}
-    </div>
+    </PageContainer>
   );
 }

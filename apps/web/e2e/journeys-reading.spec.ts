@@ -42,7 +42,7 @@ journey('diary-annotation',async({page,app},info)=>{
   await press(page,page.locator('.lp-diary-index button').first());
   const article=page.getByRole('article',{name:'日记正文',exact:true}),body=article.locator('.lp-paper-body'),original=await body.innerText();
   await press(page,page.getByRole('button',{name:'写一点批注',exact:true}));
-  const form=page.locator('[data-slot="workspace-command-inline"]');
+  const form=page.locator('[data-slot="workspace-command-inline"]:not([data-layout="composer"])');
   await form.getByLabel('日记批注',{exact:true}).fill('取消的批注');await press(page,form.getByRole('button',{name:'取消',exact:true}));
   expect((await app.traffic()).filter(r=>r.path.endsWith('/annotation')&&r.method!=='GET')).toHaveLength(0);
   await press(page,page.getByRole('button',{name:'写一点批注',exact:true}));
