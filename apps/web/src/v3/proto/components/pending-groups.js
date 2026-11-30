@@ -25,7 +25,7 @@ function renderPendingItem(item,kind,returnTo) {
 
   return `<div data-domain-ui="item" class="lrow pending-item">
     <div class="grow">
-      ${title && href ? `<a href="${href}">${title}</a>` : title}
+      ${title && href ? `<a data-domain-ui="button" data-domain-variant="link" data-domain-size="sm" class="justify-start px-0" href="${href}">${title}</a>` : title}
       ${summary ? `<div class="small muted">${summary}</div>` : ''}
       ${item.status ? `<div class="pending-state">${badge(stateLabel(item.status),'plain')}</div>` : ''}
       ${kind === 'failed_task' ? serviceWarning : ''}

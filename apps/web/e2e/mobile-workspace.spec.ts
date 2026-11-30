@@ -143,6 +143,29 @@ test('pending page: separated sections and compact reachable filters', {tag:'@mo
   await page.locator('[data-pending-page]').getByRole('button',{name:'重新读取',exact:true}).click();
   await expect(page.locator('[data-pending] .pending-groups')).toBeVisible();
 });
+test('pending title actions: long review titles have shared hit areas and preserve their source',{tag:'@mobile'},async({page})=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  const label='审阅角色身份提议：一起核对最近形成的阅读习惯，以及需要保留的称呼与边界';
+  await page.route(/\/api\/pending(?:\?|$)/,async route=>{
+    const response=await route.fetch(),data=await response.json();
+    const proposal=data.groups.find((group:any)=>group.kind==='persona_proposal')?.items[0];
+    if(proposal)proposal.title=label;
+    await route.fulfill({response,json:data});
+  });
+  await page.goto(origin+'/#/diag/pending');
+  const pending=page.locator('[data-pending-page]'),title=pending.getByRole('link',{name:label,exact:true});
+  await expect(title).toBeVisible();await expect(title).toHaveAttribute('data-slot','button');
+  const row=pending.locator('.pending-item').filter({has:page.getByRole('link',{name:label,exact:true})}),source=row.getByRole('link',{name:'打开来源',exact:true});
+  await expect(source).toHaveAttribute('data-variant','outline');expect(await title.getAttribute('href')).toBe(await source.getAttribute('href'));
+  const target=new URL((await title.getAttribute('href'))!.slice(1),origin);expect(target.searchParams.get('returnTo')).toBe('#/diag/pending');
+  for(const action of [title,source]){
+    await action.scrollIntoViewIfNeeded();const box=(await action.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(page.viewportSize()!.width<640?40:32);expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+  await expectNoLayoutDefects(page,pending,{minTarget:page.viewportSize()!.width<640?40:0});
+  await page.screenshot({path:test.info().outputPath('pending-long-review-action.png')});
+  await title.click();await expect(page).toHaveURL(new RegExp(target.pathname.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+});
 test('media filters: desktop row and phone sheet keep their layout and values', {tag:'@mobile'}, async({page})=>{
   await page.goto(origin+'/#/c/'+fid+'/media');
   const toolbar=page.locator('form.media-toolbar');
