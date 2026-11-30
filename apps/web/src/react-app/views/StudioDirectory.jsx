@@ -1,3 +1,6 @@
+import {useEffect,useState} from 'react';
+import {ResponsiveSheet,FormField} from '@/components/patterns';
+import {useIsMobile} from '../hooks/use-mobile';
 import {
   Globe2,
   UserRound,
@@ -14,6 +17,7 @@ import {
   RefreshCw,
   Search,
   ChevronRight,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -55,13 +59,19 @@ const icons = {
   visual_style: Palette,
 };
 export default function StudioDirectoryView({ model: m }) {
+  const mobile=useIsMobile(),compact=mobile&&m.fixedKind!=='world',[filtersOpen,setFiltersOpen]=useState(false);
+  useEffect(()=>{if(!compact)setFiltersOpen(false);},[compact]);
+  const kindFilter=(props={})=><ChoiceSelect {...props} aria-label="资源类型" value={m.kind} onChange={event=>m.setKind(event.target.value)}>
+    <option value="">全部类型</option>{Object.entries(studioKindNames).map(([type,label])=><option key={type} value={type}>{label}</option>)}
+  </ChoiceSelect>;
+  const resetFilters=()=>{if(!m.fixedKind)m.setKind('');m.setArchived(false);};
   const available = m.list.items.filter(
     (r) => r.published_version && r.status !== "archived",
   ).length;
   const empty = m.list.ready && !m.list.items.length && !m.list.error;
   const filtered = !!(m.query?.trim() || m.archived || (!m.fixedKind && m.kind));
   return (
-    <div className="replica-studio resource-page">
+    <div className={'replica-studio resource-page'+(m.fixedKind!=='world'?' replica-studio-directory':'')}>
       <WorkspacePageHeader
         eyebrow={m.fixedKind==='world'?'YOUR WORLD / A PLACE TO BELONG':'STUDIO / ROOM FOR IMAGINATION'}
         title={m.fixedKind === "world" ? "世界" : "创作中心"}
@@ -91,7 +101,7 @@ export default function StudioDirectoryView({ model: m }) {
           </>
         }
       />
-      <div className="r-studio-intro">
+      {!compact&&<div className="r-studio-intro">
         <span className="r-soft-icon">
           <Wand2 size={24} />
         </span>
@@ -106,9 +116,9 @@ export default function StudioDirectoryView({ model: m }) {
           <div><span>{m.fixedKind==='world'?'已读底稿（含草稿）':'已读资源（含草稿）'}</span>
           {m.list.ready && <small>已发布 {available} · 草稿 {m.list.items.filter(r=>!r.published_version&&r.status!=='archived').length} · 已归档 {m.list.items.filter(r=>r.status==='archived').length}</small>}</div>
         </div>
-      </div>
+      </div>}
       <form
-        className="r-toolbar r-wrap"
+        className="r-toolbar r-wrap studio-directory-toolbar"
         onSubmit={(event) => {
           event.preventDefault();
           if (m.search.trim() === m.query) void m.list.load();
@@ -134,28 +144,24 @@ export default function StudioDirectoryView({ model: m }) {
             </Button>
           </div>
         </div>
-        {!m.fixedKind && (
-          <ChoiceSelect
-            aria-label="资源类型"
-            value={m.kind}
-            onChange={(event) => m.setKind(event.target.value)}
-          >
-            <option value="">全部类型</option>
-            {Object.entries(studioKindNames).map(([type, label]) => (
-              <option key={type} value={type}>
-                {label}
-              </option>
-            ))}
-          </ChoiceSelect>
-        )}
-        <label className="r-inline-check">
+        {!compact&&<>{!m.fixedKind&&kindFilter()}<label className="r-inline-check">
           <Checkbox
             aria-label="已归档资源"
             checked={m.archived}
             onCheckedChange={(checked) => m.setArchived(!!checked)}
           />
           已归档
-        </label>
+        </label></>}
+        <ResponsiveSheet mobileMode="sheet" open={compact&&filtersOpen} onOpenChange={setFiltersOpen}
+          title="筛选创作资源" description="资源类型与归档状态分别选择。"
+          trigger={compact?<Button type="button" variant="outline" aria-label="筛选创作资源"><SlidersHorizontal size={15}/>{!m.fixedKind&&m.kind?studioKindNames[m.kind]||'筛选':'筛选'}</Button>:undefined}
+          footer={<><Button type="button" variant="outline" onClick={resetFilters}>重置</Button><Button type="button" onClick={()=>setFiltersOpen(false)}>查看资源</Button></>}>
+          <div className="ui-stack">
+            {!m.fixedKind&&<FormField label="资源类型">{props=>kindFilter(props)}</FormField>}
+            <FormField inline label="查看已归档资源">{props=><Checkbox {...props} aria-label="已归档资源" checked={m.archived} onCheckedChange={value=>m.setArchived(!!value)}/>}</FormField>
+            <MediaReader source={m.list} label="资源"/>
+          </div>
+        </ResponsiveSheet>
       </form>
       {(m.legacy || m.legacyError) && (
         <WorkspaceInfo>
@@ -179,7 +185,7 @@ export default function StudioDirectoryView({ model: m }) {
           </Button>
         </WorkspaceInfo>
       ))}
-      <MediaReader source={m.list} label="资源" />
+      {(!compact||!filtersOpen)&&<MediaReader source={m.list} label="资源" />}
       <div className="r-resource-grid">
         {m.list.items.map((row) => {
           const Icon = icons[row.kind] || Package;
@@ -209,7 +215,9 @@ export default function StudioDirectoryView({ model: m }) {
                 )}
               </button>
               <div className="r-card-body">
+                <div className="r-resource-heading">
                 <div className="r-inline-between">
+                  <div className="r-resource-meta">
                   <span className="r-tiny-label">
                     {studioKindNames[row.kind] || "创作资源"}
                   </span>
@@ -226,6 +234,7 @@ export default function StudioDirectoryView({ model: m }) {
                         ? "已发布"
                         : "草稿"}
                   </Badge>
+                  </div>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
@@ -257,7 +266,8 @@ export default function StudioDirectoryView({ model: m }) {
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
-                <h3>{row.name}</h3>
+                <h3 title={row.name}>{row.name}</h3>
+                </div>
                 <p className="r-clamp-2">{studioSummary(row)}</p>
                 <div className="r-card-footer">
                   <small

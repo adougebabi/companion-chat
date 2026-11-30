@@ -4,6 +4,7 @@ import {useIsMobile} from '../hooks/use-mobile';
 import { Eye, Upload, Sparkles, Search, RefreshCw, ChevronDown } from "lucide-react";
 import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import { Button } from "@/components/ui/button";
+import { AspectRatio } from "@/components/ui/aspect-ratio";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Surface, ChoiceSelect, FieldInput, Disclosure } from "../controls";
@@ -78,6 +79,10 @@ export default function MediaWorkspaceView({ model: m }) {
       <PopoverContent aria-label="筛选媒体" align="end" className="replica-media w-[min(560px,85vw)]">{sourceControls}</PopoverContent>
     </Popover>}
   </>);
+  const thumbnail=asset=><>
+    <SavedMedia asset={asset} model={m} thumbnail className="media-card-art"/>
+    <span className="r-media-hover"><Eye size={20}/>查看画面</span>
+  </>;
   return (
     <div className="replica-media resource-page">
       <WorkspacePageHeader
@@ -186,16 +191,7 @@ export default function MediaWorkspaceView({ model: m }) {
                     m.openAsset(asset.id, event.currentTarget)
                   }
                 >
-                  <SavedMedia
-                    asset={asset}
-                    model={m}
-                    thumbnail
-                    className="media-card-art"
-                  />
-                  <span className="r-media-hover">
-                    <Eye size={20} />
-                    查看画面
-                  </span>
+                  {mobile?<AspectRatio ratio={1}>{thumbnail(asset)}</AspectRatio>:thumbnail(asset)}
                 </button>
                 <div className="r-card-body">
                   <span className="r-tiny-label">{mediaKind(asset.kind)}</span>
