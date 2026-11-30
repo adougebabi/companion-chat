@@ -1,5 +1,6 @@
-import {useState} from 'react';
-import {DetailSheet} from '@/components/patterns';
+import {useEffect,useState} from 'react';
+import {ResponsiveSheet,ResponsiveTabsList} from '@/components/patterns';
+import {Tabs,TabsTrigger,TabsContent} from '@/components/ui/tabs';
 import {useIsMobile} from '../hooks/use-mobile';
 import {
   Leaf,
@@ -8,10 +9,11 @@ import {
   Sparkles,
   RefreshCw,
   ChevronRight,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChoiceSelect, FieldInput, Surface, Disclosure } from "../controls";
-import {EmptyState} from "../shared/Presentation";
+import {EmptyState,InlineFeedback} from "../shared/Presentation";
 import WorkspacePageHeader from "../shared/WorkspacePageHeader";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import WorkspaceCommandDialog from "../shared/WorkspaceCommandDialog";
@@ -29,6 +31,10 @@ import { requestDecisionText } from "@/v3/proto/components/request-failure.js";
 import { userInstant } from "@/v3/presentation-time.mjs";
 export default function FeedPageView({ model: m }) {
   const mobile=useIsMobile(),[filtersOpen,setFiltersOpen]=useState(false);
+  useEffect(()=>{if(!mobile)setFiltersOpen(false);},[mobile]);
+  const currentId=m.current?.id||'',range=m.filters.author==='me'?'me':m.filters.fid||'all';
+  const otherRole=m.filters.fid&&m.filters.fid!==currentId;
+  const switchRange=value=>m.navigateFilters({fid:value==='all'||value==='me'?'':value,author:value==='me'?'me':''});
   const rows = m.feed.items.filter(
     (row) => m.filters.author !== "me" || row.author_type === "user",
   );
@@ -69,7 +75,7 @@ export default function FeedPageView({ model: m }) {
           <Button
             variant="ghost"
             type="submit"
-            size="icon"
+            size={mobile ? "icon-lg" : "icon"}
             aria-label="搜索动态"
           >
             <ChevronRight size={14} />
@@ -86,7 +92,7 @@ export default function FeedPageView({ model: m }) {
         </ChoiceSelect>
       </form>);
   return (
-    <div className="replica-feed companion-page">
+    <Tabs value={range} onValueChange={switchRange} className="replica-feed companion-page">
       <WorkspacePageHeader
         eyebrow="WORLD / SMALL MOMENTS"
         title="日子里的小小回响。"
@@ -125,9 +131,23 @@ export default function FeedPageView({ model: m }) {
       {m.pluginStatus === "checking" && <WorkspaceInfo>正在确认动态能力状态。</WorkspaceInfo>}
       {m.pluginStatus === "unknown" && <WorkspaceInfo>暂时无法确认动态能力状态。<Button variant="outline" onClick={() => void m.refreshPlugin()}>重新读取能力状态</Button></WorkspaceInfo>}
       {!mobile && filterForm}
-      {mobile && <div className="mobile-feed-toolbar"><span>{m.filters.author==='me'?'我发布的':m.filters.fid?'当前角色':'所有人的动态'}</span><Button variant="outline" onClick={() => setFiltersOpen(true)}>筛选动态</Button></div>}
-      <DetailSheet mobileMode="sheet" open={mobile && filtersOpen} onOpenChange={setFiltersOpen} title="筛选动态" footer={<Button onClick={() => setFiltersOpen(false)}>完成</Button>}>{filterForm}</DetailSheet>
-      {m.filterError && <p role="alert">{m.filterError}</p>}
+      <div className="mobile-feed-toolbar" hidden={!mobile}>
+        <ResponsiveTabsList value={range} variant="line" aria-label="动态范围" className="min-w-0 flex-1">
+          <TabsTrigger value="all">所有人</TabsTrigger>
+          <TabsTrigger value={currentId||'current'} disabled={!currentId}>{currentId?m.current?.name||'当前角色':'当前角色'}</TabsTrigger>
+          <TabsTrigger value="me">我的</TabsTrigger>
+          {otherRole&&<TabsTrigger value={m.filters.fid}>{m.w.state.characters.find(c=>c.id===m.filters.fid)?.name||'指定角色'}</TabsTrigger>}
+        </ResponsiveTabsList>
+        <ResponsiveSheet mobileMode="sheet" open={mobile && filtersOpen} onOpenChange={setFiltersOpen} title="筛选动态"
+          description="按关键词、角色范围与展示状态寻找片刻。"
+          trigger={mobile?<Button type="button" variant="outline" size="icon" aria-label="筛选动态"><SlidersHorizontal size={17}/></Button>:undefined}
+          footer={<Button type="button" onClick={() => setFiltersOpen(false)}>完成</Button>}>
+          {filterForm}
+          {m.filterError&&<InlineFeedback role="alert">{m.filterError}</InlineFeedback>}
+          <FeedReader source={m.feed} label="动态"/>
+        </ResponsiveSheet>
+      </div>
+      {m.filterError && (!mobile||!filtersOpen) && <InlineFeedback role="alert">{m.filterError}</InlineFeedback>}
       {!m.action &&
         m.composerRecovery.map((mode) => (
           <WorkspaceInfo key={mode}>
@@ -152,9 +172,10 @@ export default function FeedPageView({ model: m }) {
           当前为这位角色的动态范围，包含其中不同作者的分享。
         </p>
       )}
+      <TabsContent value={range}>
       <div className="companion-feed-layout">
         <div className="companion-feed-list">
-          <FeedReader source={m.feed} label="动态" />
+          {(!mobile||!filtersOpen)&&<FeedReader source={m.feed} label="动态" />}
           {rows.map((row) => (
             <FeedPost
               key={row.id}
@@ -264,6 +285,7 @@ export default function FeedPageView({ model: m }) {
           </Button>
         )}
       </Disclosure>
+      </TabsContent>
       {m.selected && (
         <FeedDetail
           key={m.selected}
@@ -295,7 +317,7 @@ export default function FeedPageView({ model: m }) {
           <Suggestion model={m} />
         </WorkspaceDialog>
       )}
-    </div>
+    </Tabs>
   );
 }
 function Suggestion({ model: m }) {

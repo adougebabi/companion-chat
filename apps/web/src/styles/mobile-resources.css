@@ -21,6 +21,7 @@
   .replica-world .r-place-grid {grid-template-columns:minmax(0,1fr);}
   .replica-world .r-world-card .r-card-footer {flex-wrap:wrap;gap:8px;}
   .replica-media .r-media-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+  .replica-media .r-media-image-button {height:auto;}
   .replica-media .r-media-card .r-card-body {padding:12px;}
   .replica-media .r-media-card h3 {font-size:14px;line-height:1.6;}
   .replica-media .r-media-card .r-card-footer {flex-wrap:wrap;gap:6px;}
@@ -37,6 +38,19 @@
   .replica-studio .r-studio-stat {width:100%;border-left:0;border-top:1px solid var(--border);padding:14px 0 0;margin-top:6px;}
   .replica-studio .r-resource-card .r-card-body {padding:18px;}
   .replica-studio .r-resource-card h3 {font-size:17px;}
+  .replica-studio-directory .studio-directory-toolbar {flex-wrap:nowrap;}
+  .replica-studio-directory .studio-directory-toolbar > .r-search {flex:1;flex-basis:0;min-width:0;}
+  .replica-studio-directory .panel.r-resource-card {display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:var(--form-gap);padding:var(--form-gap);border-radius:var(--mobile-card-radius);}
+  .replica-studio-directory .r-resource-thumb {width:76px;height:100px;border-radius:var(--mobile-control-radius);}
+  .replica-studio-directory .r-resource-watermark {display:none;}
+  .replica-studio-directory .r-resource-card .r-card-body {display:grid;gap:8px;padding:0;min-width:0;}
+  .replica-studio-directory .r-resource-heading {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:4px;min-width:0;}
+  .replica-studio-directory .r-resource-heading > .r-inline-between {display:contents;}
+  .replica-studio-directory .r-resource-meta {display:flex;align-items:center;gap:8px;min-width:0;grid-column:1;grid-row:1;}
+  .replica-studio-directory .r-resource-heading > .r-inline-between > button {grid-column:2;grid-row:1 / span 2;align-self:start;}
+  .replica-studio-directory .panel.r-resource-card .r-resource-heading > h3 {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.6;margin:0;grid-column:1;grid-row:2;}
+  .replica-studio-directory .panel.r-resource-card .r-card-body > p {margin:0;min-height:0;font-size:13px;line-height:1.7;-webkit-line-clamp:1;}
+  .replica-studio-directory .r-card-footer {margin-top:0;padding-top:0;border-top:0;gap:8px;}
   .replica-studio .studio-mobile-tabs [data-slot="tabs-list"] {width:100%;height:auto;display:flex;}
   .replica-studio .studio-mobile-tabs [data-slot="tabs-trigger"] {flex:1;min-width:0;white-space:normal;font-size:13px;}
   .replica-studio .r-studio-editor[data-mobile-section="edit"] > .r-form-stack:nth-child(2),

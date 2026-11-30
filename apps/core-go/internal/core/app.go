@@ -33,7 +33,7 @@ type App struct {
 	// skipChatToolPreselectLLM turns off the per-turn text-model tool choice
 	// (used by fixtures whose fake providers script every model request).
 	skipChatToolPreselectLLM bool
-	Kev *decision.Service
+	Kev                      *decision.Service
 	// logicalAgentLeases is an optional test seam for the same durable logical
 	// run policy used by production entries. Production uses PostgreSQL.
 	logicalAgentLeases logicalAgentLeaseStore

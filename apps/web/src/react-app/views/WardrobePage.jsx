@@ -1,4 +1,5 @@
-import { ResponsiveTabsList } from '@/components/patterns';
+import { ResponsiveTabsList, ResponsiveSheet, FormField } from '@/components/patterns';
+import { useIsMobile } from '../hooks/use-mobile';
 import { useEffect, useId, useRef, useState } from "react";
 import {
   CameraIcon,
@@ -286,6 +287,8 @@ function RecordHistory({ fid, id, kind }) {
   );
 }
 export function WardrobePageView({ view, route, preparation = null }) {
+  const mobile = useIsMobile(), [filtersOpen, setFiltersOpen] = useState(false);
+  useEffect(() => {if (!mobile) setFiltersOpen(false);}, [mobile]);
   const w = useWorkspace(),
     c = readValue(view.character),
     fid = c.id,
@@ -427,6 +430,20 @@ export function WardrobePageView({ view, route, preparation = null }) {
     view.season.value = "";
     setArchived(false);
   };
+  const resetFilters = () => {
+    view.type.value = "";
+    view.season.value = "";
+    setArchived(false);
+  };
+  const typeFilter = (props = {}) => <ChoiceSelect {...props} aria-label="按类型筛选" value={view.type.value} onChange={event => view.type.value = event.target.value}>
+    <option value="">所有类型</option>{slots.map(slot => <option key={slot}>{slot}</option>)}
+  </ChoiceSelect>;
+  const seasonFilter = (props = {}) => <ChoiceSelect {...props} aria-label="按季节筛选" value={view.season.value} onChange={event => view.season.value = event.target.value}>
+    <option value="">所有季节</option>{["春", "夏", "秋", "冬"].map(season => <option key={season} value={season}>{season}季</option>)}
+  </ChoiceSelect>;
+  const filterCount = [view.type.value, view.season.value, archived].filter(Boolean).length;
+  const resultLabel = !ready || (archived && !archivedPage.ready) ? '查看衣物'
+    : archived && archivedPage.cursor ? `查看已读 ${filtered.length} 件衣物` : `查看 ${filtered.length} 件衣物`;
   const requestWear = (o) => {
     view.confirm(
       "请" + c.name + "换上「" + o.name + "」？",
@@ -443,6 +460,10 @@ export function WardrobePageView({ view, route, preparation = null }) {
       ready={ready}
     />
   ) : null;
+  const archiveFeedback = <>
+    {archiveBusy && <LoadingState label="正在读取已归档衣服…"/>}
+    {archiveError && <Feedback kind="error" actions={<Button type="button" variant="outline" size={mobile?'lg':'default'} onClick={()=>archiveRetry.current?.()}>重新读取归档衣服</Button>}>{archiveError}</Feedback>}
+  </>;
   return (
     <div className="replica-resource replica-wardrobe replica-life">
       <WorkspacePageHeader
@@ -515,49 +536,27 @@ export function WardrobePageView({ view, route, preparation = null }) {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <ChoiceSelect
-              aria-label="按类型筛选"
-              value={view.type.value}
-              onChange={(e) => (view.type.value = e.target.value)}
-            >
-              <option value="">所有类型</option>
-              {slots.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </ChoiceSelect>
-            <ChoiceSelect
-              aria-label="按季节筛选"
-              value={view.season.value}
-              onChange={(e) => (view.season.value = e.target.value)}
-            >
-              <option value="">所有季节</option>
-              {["春", "夏", "秋", "冬"].map((s) => (
-                <option key={s} value={s}>
-                  {s}季
-                </option>
-              ))}
-            </ChoiceSelect>
-            <label className="r-inline-check">
+            {!mobile && <>{typeFilter()}{seasonFilter()}<label className="r-inline-check">
               <Checkbox
                 checked={archived}
                 onCheckedChange={(value) => setArchived(!!value)}
               />
               已归档
-            </label>
+            </label></>}
+            <ResponsiveSheet mobileMode="sheet" open={mobile && filtersOpen} onOpenChange={setFiltersOpen}
+              title="筛选衣柜" description="按类型、季节与归档状态找到衣物。"
+              trigger={mobile ? <Button type="button" variant="outline" aria-label="筛选衣柜"><SlidersHorizontalIcon size={15}/>筛选{filterCount > 0 && <Badge variant="secondary">{filterCount}</Badge>}</Button> : undefined}
+              footer={<><Button type="button" variant="outline" onClick={resetFilters}>重置</Button><Button type="button" onClick={() => setFiltersOpen(false)}>{resultLabel}</Button></>}>
+              <div className="ui-stack">
+                <FormField label="服装类型">{props => typeFilter(props)}</FormField>
+                <FormField label="适合季节">{props => seasonFilter(props)}</FormField>
+                <FormField inline label="查看已归档衣物">{props => <Checkbox {...props} checked={archived} onCheckedChange={value => setArchived(!!value)}/>}</FormField>
+                {archived && archivedPage.cursor && <p className="text-sm text-muted-foreground">筛选当前已读入的归档衣物；回到列表后可继续加载更早记录。</p>}
+                {readNotice}{archiveFeedback}
+              </div>
+            </ResponsiveSheet>
           </div>
-          {readNotice}
-          {archiveBusy && <LoadingState label="正在读取已归档衣服…" />}
-          {archiveError && (
-            <InlineFeedback role="alert">
-              {archiveError}
-              <Button
-                variant="outline"
-                onClick={() => archiveRetry.current?.()}
-              >
-                重新读取归档衣服
-              </Button>
-            </InlineFeedback>
-          )}
+          {(!mobile||!filtersOpen)&&<>{readNotice}{archiveFeedback}</>}
           {ready && <div className="r-garment-grid garment-grid">
             {filtered.map((g) => (
               <Surface key={g.id} className="r-garment-card">

@@ -824,9 +824,6 @@
   .replica-media .r-media-grid {
     gap: 12px;
   }
-  .replica-media .r-media-image-button {
-    height: 155px;
-  }
   .replica-media [data-slot="card"].r-media-card .r-card-body {
     padding: 12px;
   }

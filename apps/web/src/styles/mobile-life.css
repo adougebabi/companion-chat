@@ -46,7 +46,7 @@
   .replica-memory .replica-memory-search {flex:1;min-width:0;max-width:none;}
   .replica-memory .lp-memory-card {padding:18px;white-space:normal;}
   .replica-memory .lp-memory-card p {font-size:15px;line-height:1.8;}
-  .mobile-feed-toolbar {display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;}
+  .mobile-feed-toolbar:not([hidden]) {display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;font-size:14px;}
   .replica-feed .companion-feed-layout {display:block;}
   .replica-feed .companion-feed-layout > aside {display:none;}
   .feed-toolbar {display:grid;gap:14px;}

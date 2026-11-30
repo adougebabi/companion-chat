@@ -6,6 +6,27 @@ import {proxy,snapshot,subscribe} from 'valtio/vanilla';
 import {installDOM,mountReact} from './helpers/react-dom.mjs';
 const env=installDOM(),vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),appType:'custom',logLevel:'silent',server:{middlewareMode:true}});
 const {default:Inbox}=await vite.ssrLoadModule('/src/react-app/pages/InboxPage.jsx');
+test('pending tab promotes one source panel and counts human decisions independently from service failures',async()=>{
+ sessionStorage.clear();const {w,calls,api}=fixture();
+ const counts={capability:1,persona_proposal:1,studio_apply:0,owner_request:1,failed_task:17};
+ api.pending=async(fid,kind,cursor)=>{calls.push(['pending',fid,kind,cursor]);return {groups:Object.entries(counts).filter(([key])=>!kind||key===kind).map(([key,count])=>({kind:key,status:'ok',count,items:count?[{id:key,title:'实际来源事项',href:'/diag/request/'+key,status:'pending',fluctlight_id:'A'}]:[],next_cursor:key==='failed_task'?'service-next':''}))};};
+ const ui=await mountReact(vite,Inbox,{workspace:w});
+ const selectMode=async label=>{const tab=[...ui.host.querySelectorAll('[role=tab]')].find(node=>node.textContent.startsWith(label));await (await import('react')).act(async()=>tab.dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await ui.flush();return tab;};
+ try{
+  const pendingTab=[...ui.host.querySelectorAll('[role=tab]')].find(node=>node.textContent.startsWith('待处理'));
+  assert.equal(pendingTab.querySelector('[data-slot=badge]').textContent,'2');
+  const reads=calls.filter(row=>row[0]==='pending').length;
+  await selectMode('待处理');assert.equal(pendingTab.getAttribute('aria-selected'),'true');
+  assert.equal(ui.host.querySelector('.replica-notice-panel'),null);
+  assert.equal(ui.host.querySelectorAll('.replica-inbox-aside').length,1);
+  assert.equal(calls.filter(row=>row[0]==='pending').length,reads,'切换标签不重建来源 reader');
+  await ui.click(button(ui.host,'全部标为已读'));
+  assert.equal(pendingTab.querySelector('[data-slot=badge]').textContent,'2');
+  assert.deepEqual(calls.find(row=>row[0]==='all'),['all','server-as-of']);
+  await selectMode('全部通知');assert.ok(ui.host.querySelector('.replica-notice-panel'));
+  assert.equal(calls.filter(row=>row[0]==='pending').length,reads);
+ }finally{await ui.dispose();sessionStorage.clear();}
+});
 test('r34c reply titles name the exact source character in list and detail, including old generic notices',async()=>{
  const {w,api}=fixture();w.state.characters.push({id:'B',name:'小桂'});
  api.notifications=async()=>({items:[{id:'named',title:'新回复',body:'今天晴朗。',source_kind:'conversation.reply.published',fluctlight_id:'B',created_at:'2026-11-02T12:00:00Z'},{id:'business',title:'schedule.current_day',body:'原业务通知',source_kind:'owner.request.settled',fluctlight_id:'A',created_at:'2026-11-02T12:00:00Z'}],as_of:'now',next_cursor:''});

@@ -17,10 +17,12 @@ import {day} from '@/state/workspace.mjs';
 import {nearbyScheduleItems,nextScheduleItem} from '@/approved-ui/presentation.mjs';
 import useMinuteClock from '../shared/useMinuteClock';
 import {useEffect,useRef} from 'react';
+import {useIsMobile} from '../hooks/use-mobile';
 const innerStateNarrative = readingFields("label description reason summary");
 const innerStateShape = { momentum: innerStateNarrative, regulation: innerStateNarrative, drives: innerStateNarrative, conflicts: innerStateNarrative };
 
 export default function NowPage({view}){
+ const mobile=useIsMobile();
  const w=useWorkspace(),c=view.character.value,now=useMinuteClock(),zone=view.schedule.value.find(item=>item._schedule?.timezone)?._schedule.timezone||c.timezone||'Asia/Shanghai',today=day(new Date(now),zone);
  const previousDay=useRef(today);
  useEffect(()=>{if(previousDay.current!==today){previousDay.current=today;void w.loadLife({currentOnly:true}).catch(()=>{});}},[today,w]);
@@ -54,7 +56,7 @@ export default function NowPage({view}){
       {mood&&<span className="lp-chip"><LeafIcon size={12}/>{mood}</span>}
      </div>}
     </div>
-    <div className="mobile-only lp-hero-next"><small>接下来</small><strong>{(nextDisplay?.showTime ? next.time : nextDisplay?.timeNote)||'待安排'}</strong><p>{nowStateText(next?.text,'活动')||'接下来的安排尚未确认。'}</p></div>
+    {mobile&&<section className="lp-hero-next" aria-label="接下来安排"><small>接下来</small><strong>{(nextDisplay?.showTime ? next.time : nextDisplay?.timeNote)||'待安排'}</strong><p>{nowStateText(next?.text,'活动')||'接下来的安排尚未确认。'}</p></section>}
     <div className="lp-hero-art" aria-hidden="true"><BookOpenIcon/></div>
    </section>
    <nav className="mobile-only lp-phone-entries" aria-label="生活快捷入口">{['日程','目标','衣柜','日记','记忆','角色详情'].map(label => <Button key={label} variant="ghost" onClick={() => go(label)}><LeafIcon/><span>{label === '角色详情' ? '档案' : label}</span></Button>)}</nav>
@@ -70,7 +72,7 @@ export default function NowPage({view}){
    <ProfileFieldsSummary value={c.detail?.current_state?.appearance} shape={currentStateShape.appearance} title="此刻的外貌" identity={c.detail?.identity}/>
    <ProfileFieldsSummary value={c.detail?.inner_state ?? c.detail?.current_state?.inner_state} shape={innerStateShape} title="内在状态"/>
    <NowStateDownload detail={c.detail} world={world} schedule={view.schedule.value.length?view.schedule.value.map(item=>item._source):undefined}/>
-  </Surface><Surface className="lp-pad desktop-only"><div className="lp-row lp-between"><span className="lp-label">NEXT LITTLE THING</span><Clock3Icon size={15}/></div><strong className="replica-next-time">{(nextDisplay?.showTime ? next.time : nextDisplay?.timeNote)||'待安排'}</strong><p className="lp-title">{nowStateText(next?.text,'活动')||'接下来的安排尚未确认。'}</p><p className="lp-muted replica-next-note">未来的安排仍会变化，生活留一点余地。</p></Surface>
+  </Surface>{!mobile&&<Surface as="section" aria-label="接下来安排" className="lp-pad"><div className="lp-row lp-between"><span className="lp-label">NEXT LITTLE THING</span><Clock3Icon size={15}/></div><strong className="replica-next-time">{(nextDisplay?.showTime ? next.time : nextDisplay?.timeNote)||'待安排'}</strong><p className="lp-title">{nowStateText(next?.text,'活动')||'接下来的安排尚未确认。'}</p><p className="lp-muted replica-next-note">未来的安排仍会变化，生活留一点余地。</p></Surface>}
   <Button variant="ghost" className="lp-memory-card" onClick={()=>go('日记')}><div className="lp-row"><BookOpenIcon size={16}/><span className="lp-title">{c.name}写下的日常</span><ArrowUpRightIcon size={14}/></div><p className="lp-small">翻开日记，看看没有说出口的日常。</p></Button>
  </div></div></div>;
 }

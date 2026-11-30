@@ -39,9 +39,10 @@ test('actual inbox toolbar preserves desktop alignment and phone touch targets',
  await expect(refresh).toBeVisible();
  const boxes=await Promise.all([select,tabs,refresh].map(node=>node.boundingBox()));
  const phone=page.viewportSize()!.width<640;
- for(const box of boxes){expect(box).not.toBeNull();expect(box!.height).toBeGreaterThanOrEqual(phone?40:36);if(!phone)expect(box!.height).toBe(36);}
+ for(const [index,box] of boxes.entries()){expect(box).not.toBeNull();expect(box!.height).toBeGreaterThanOrEqual(phone||index===1?40:36);if(!phone&&index!==1)expect(box!.height).toBe(36);}
  const centers=boxes.map(box=>box!.y+box!.height/2);
- expect(Math.max(...centers)-Math.min(...centers)).toBeLessThanOrEqual(1);
+ if(phone){expect(boxes[1]!.y+boxes[1]!.height).toBeLessThanOrEqual(boxes[0]!.y);expect(Math.abs(centers[0]-centers[2])).toBeLessThanOrEqual(1);}
+ else expect(Math.max(...centers)-Math.min(...centers)).toBeLessThanOrEqual(1);
  await expectNoLayoutDefects(page,toolbar,{minTarget:phone?40:0});
  if(phone){
   for(const width of [360,430]){

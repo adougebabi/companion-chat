@@ -167,6 +167,23 @@ test("feed filters preserve scope and query rather than treating a role scope as
     await f.dispose();
   }
 });
+test('mobile quick scopes disable the missing current role and preserve committed query and status',async()=>{
+ const width=Object.getOwnPropertyDescriptor(window,'innerWidth');
+ Object.defineProperty(window,'innerWidth',{configurable:true,value:390});
+ let f;
+ try{
+  f=await fixture({noCharacter:true,query:'status=all&q=窗边'});
+  const list=f.v.host.querySelector('[aria-label="动态范围"]');
+  const tabs=[...list.querySelectorAll('[role=tab]')];
+  assert.equal(tabs.find(node=>node.textContent==='当前角色').disabled,true);
+  let destination;f.w.navigatePath=path=>destination=path;
+  await (await import('react')).act(async()=>tabs.find(node=>node.textContent==='我的').dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));
+  await f.v.flush();const query=new URLSearchParams(destination.split('?')[1]);
+  assert.equal(query.get('author'),'me');assert.equal(query.get('fid'),null);
+  assert.equal(query.get('q'),'窗边');assert.equal(query.get('status'),'all');
+  assert.equal(f.writes().length,0);
+ }finally{if(f)await f.dispose();if(width)Object.defineProperty(window,'innerWidth',width);}
+});
 test("publishing uses my real identity and only a read-back record opens the created detail", async () => {
   const f = await fixture();
   try {

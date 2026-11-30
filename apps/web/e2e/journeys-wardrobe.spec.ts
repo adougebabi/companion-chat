@@ -18,7 +18,10 @@ journey('wardrobe-garments',async({page,app})=>{
  await press(page,page.getByRole('button',{name:'查看旅程中的亚麻外套',exact:true}));await edit.getByLabel('衣服名称',{exact:true}).fill('旅程外套的修正版');await press(page,edit.getByRole('button',{name:'保存衣服',exact:true}));await expect(edit).toHaveCount(0);expect((await read(page,app,'/items/'+id)).description).toBe('旅程外套的修正版');
  await press(page,page.getByRole('button',{name:'旅程外套的修正版的衣服操作',exact:true}));await press(page,page.getByRole('menuitem',{name:'归档',exact:true}));const archive=page.getByRole('alertdialog',{name:'归档衣服',exact:true});await press(page,archive.getByRole('button',{name:'取消',exact:true}));expect((await read(page,app,'/items/'+id)).archived_at).toBeNull();
  await press(page,page.getByRole('button',{name:'旅程外套的修正版的衣服操作',exact:true}));await press(page,page.getByRole('menuitem',{name:'归档',exact:true}));await press(page,archive.getByRole('button',{name:'确认归档',exact:true}));await expect(archive).toHaveCount(0);await expect(page.getByRole('button',{name:'查看旅程外套的修正版',exact:true})).toHaveCount(0);
- await press(page,page.getByRole('checkbox',{name:'已归档',exact:true}));await press(page,page.getByRole('button',{name:'查看旅程外套的修正版',exact:true}));await expect(edit.getByLabel('衣服名称',{exact:true})).toBeDisabled();await expect(edit).toContainText('这件衣服已归档');expect((await read(page,app,'/items/'+id)).archived_at).toBeTruthy();
+ const mobile=page.viewportSize()!.width<640;if(mobile)await press(page,page.getByRole('button',{name:'筛选衣柜',exact:true}));
+ await press(page,page.getByRole('checkbox',{name:mobile?'查看已归档衣物':'已归档',exact:true}));
+ if(mobile)await press(page,page.getByRole('dialog',{name:'筛选衣柜',exact:true}).getByRole('button',{name:/^查看.*衣物$/}));
+ await press(page,page.getByRole('button',{name:'查看旅程外套的修正版',exact:true}));await expect(edit.getByLabel('衣服名称',{exact:true})).toBeDisabled();await expect(edit).toContainText('这件衣服已归档');expect((await read(page,app,'/items/'+id)).archived_at).toBeTruthy();
 });
 
 journey('wardrobe-outfits',async({page,app})=>{
