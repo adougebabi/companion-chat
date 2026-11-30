@@ -49,6 +49,25 @@ test('侧栏展开及收起时，用户区独立于导航滚动区，页头和�
   } finally {await view.dispose();}
 });
 
+test('归档角色的侧栏说明使用与聊天主区相同的真实状态，切回活跃角色后更新',async()=>{
+  const Component=({character})=>React.createElement(SidebarProvider,{mobileBreakpoint:640},
+    React.createElement(Sidebar,{collapsible:'icon',variant:'inset'},
+      React.createElement(WorkspaceNavigation,{page:'聊天',character,characters:[{id:'other',name:'另一位角色'}],onNavigate(){}})));
+  const active={id:'selected',name:'林青',status:'正常',detail:{status:'active'}};
+  const view=await mountReact(vite,Component,{props:{character:active}});
+  const caption=()=>view.host.querySelector('.replica-character-copy small');
+  try{
+    assert.equal(caption().textContent,'正在相处');
+    for(const value of [{status:'archived'},{status:'retired'},{status:'已归档'},{status:'已退休'},{status:'正常',detail:{status:'archived'}},{status:'正常',detail:{status:'retired'}}]){
+      await view.update({character:{id:'archived',name:'已归档的林青',...value}});
+      assert.equal(caption().textContent,'已归档 · 仅供查看');
+      assert.match(view.host.querySelector('.replica-character-copy').textContent,/已归档的林青/);
+      assert.doesNotMatch(caption().textContent,/正在相处/);
+    }
+    await view.update({character:active});assert.equal(caption().textContent,'正在相处');
+  }finally{await view.dispose();}
+});
+
 test('底部使用与桌面侧栏一致的不透明底色和实线顶部分隔', async () => {
   const style = document.createElement('style');
   style.textContent = await readFile(new URL('../src/styles/workspace-replica.css', import.meta.url), 'utf8');
