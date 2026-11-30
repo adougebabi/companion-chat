@@ -20,6 +20,22 @@ test('history browsing discards late session reads and closing never selects a c
   await act(async()=>document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));assert.equal(closed,1);assert.equal(selected,0);
  }finally{await v.dispose();}
 });
+test('the shared session list retains complete long titles, paginates the directory and marks only the chosen reading session',async()=>{
+ const w=workspace(),reads=[],title='过去在书店聊过的那些日常与想慢慢继续的话题'.repeat(5)+'unbroken-title-0123456789abcdef';
+ const second={...session('B'),conversation:{...session('B').conversation,title}};
+ w.client.conversationDirectory=async(fid,options)=>{reads.push({fid,...options});return {items:options.cursor?[session('A'),second]:[session('A')],currentConversationId:'A',nextCursor:options.cursor?'':'next-directory'};};
+ w.client.selectDirectConversation=async()=>assert.fail('browsing the list must not select the active chat');
+ const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
+ try{
+  const dialog=document.querySelector('[role=dialog]'),list=dialog.querySelector('[data-ui-record-list][aria-label="会话列表"]');
+  assert.equal(list.tagName,'UL');assert.equal(list.children.length,1);assert.equal(list.querySelector('button').getAttribute('aria-pressed'),'true');
+  await v.click(button(dialog,'加载更多会话'));
+  assert.deepEqual(reads.map(value=>value.cursor||''),['','next-directory']);assert.equal(list.children.length,2);
+  const choices=[...list.querySelectorAll('button')];assert.equal(choices[1].querySelector('strong').textContent,title);
+  await v.click(choices[1]);assert.equal(choices[0].getAttribute('aria-pressed'),'false');assert.equal(choices[1].getAttribute('aria-pressed'),'true');
+  assert.match(dialog.querySelector('.companion-history-reading').textContent,/正文 B/);assert.equal(button(dialog,'加载更多会话'),undefined);
+ }finally{await v.dispose();}
+});
 test('history retries the exact failed search cursor while retaining previous rows and newer unsubmitted query',async()=>{
  const w=workspace(),calls=[];let failed=false;
  w.client.searchConversationMessages=async(id,q,options)=>{calls.push({id,q,...options});if(options.cursor&&!failed){failed=true;throw Error('历史读取失败');}return {items:[row(options.cursor?'older':'newer',options.cursor?'更早的匹配':'原来的匹配')],nextCursor:options.cursor?'':'cursor-original'};};

@@ -1,4 +1,23 @@
 import {journey,test,expect,press,choose,fid} from './support/journey';
+import type {Page,Locator} from '@playwright/test';
+
+async function visibleHistorySessions(page:Page,history:Locator){
+  const list=history.getByRole('list',{name:'会话列表',exact:true}),choices=list.getByRole('button');
+  await expect(choices).toHaveCount(2);
+  for(const choice of await choices.all()){
+    await expect(choice).toBeInViewport({ratio:1});
+    expect(await choice.evaluate(el=>{const box=el.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);return !!hit&&el.contains(hit);})).toBe(true);
+  }
+  const first=(await choices.nth(0).boundingBox())!,second=(await choices.nth(1).boundingBox())!;
+  expect(second.y).toBeGreaterThanOrEqual(first.y+first.height);
+  expect(Math.abs(first.x-second.x)).toBeLessThanOrEqual(1);
+  expect(await list.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await list.evaluate(el=>el.scrollLeft)).toBe(0);
+  if(page.viewportSize()!.width>=768){
+    const reading=(await history.locator('.companion-history-reading').boundingBox())!,directory=(await list.boundingBox())!;
+    expect(reading.x).toBeGreaterThanOrEqual(directory.x+directory.width);
+  }
+}
 
 test.describe('chat streaming and queued followup',()=>{
  test.use({journeyScenario:{CHAT:'journey-slow'}});
@@ -64,6 +83,7 @@ test.describe('history range failure isolation',()=>{
   });
   await app.open('/c/'+fid+'/chat');await press(page,page.getByRole('button',{name:'会话历史',exact:true}));
   const history=page.getByRole('dialog',{name:'那些聊过的日常',exact:true});
+  await visibleHistorySessions(page,history);
   await expect(history).toContainText('分批读取的日常 63');
   await press(page,history.getByRole('button',{name:'加载更多消息',exact:true}));
   const failure=history.locator('[data-history-read-error]'),retry=history.getByRole('button',{name:'重新读取历史',exact:true}),body=history.locator('[data-responsive-sheet-part=body]'),footer=history.locator('[data-responsive-sheet-part=footer]');
@@ -95,6 +115,22 @@ test.describe('history range failure isolation',()=>{
   const search=history.getByLabel('搜索全部会话',{exact:true});await search.fill('河岸书店');await press(page,history.getByRole('button',{name:'搜索',exact:true}));await expect(history).toContainText('历史检索：河岸书店');
   await search.fill('新搜索');await press(page,history.getByRole('button',{name:'搜索',exact:true}));await expect(history.getByRole('alert')).toBeVisible();await expect(history).not.toContainText('历史检索：河岸书店');
   await press(page,history.getByRole('button',{name:'重新读取历史',exact:true}));await expect(history).toContainText('当前范围没有匹配消息。');
+ });
+});
+test.describe('history directory long titles stay discoverable',()=>{
+ test.use({journeyScenario:{CHAT:'journey-paging'}});
+ journey('chat-history-media',async({page,app})=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  await page.route(/\/api\/fluctlights\/[^/]+\/conversations(?:\?|$)/,async route=>{
+    const response=await route.fetch(),data=await response.json();
+    for(const [index,row] of data.items.entries())row.conversation.title=(index?'过去的阅读时光':'今天的日常')+' · 书店河畔散步时想慢慢继续的话题'.repeat(3)+'unbroken0123456789abcdef';
+    await route.fulfill({response,json:data});
+  });
+  await app.open('/c/'+fid+'/chat');await press(page,page.getByRole('button',{name:'会话历史',exact:true}));
+  const history=page.getByRole('dialog',{name:'那些聊过的日常',exact:true});await visibleHistorySessions(page,history);
+  const past=history.getByRole('list',{name:'会话列表',exact:true}).getByRole('button',{name:/过去的阅读时光/});
+  await press(page,past);await expect(past).toHaveAttribute('aria-pressed','true');await expect(history).toContainText('那段阅读时光值得记住。');
+  expect((await app.traffic()).filter(row=>row.method==='POST'&&row.path.endsWith('/select'))).toHaveLength(0);
  });
 });
 test.describe('history paging selection media and role drafts',()=>{
