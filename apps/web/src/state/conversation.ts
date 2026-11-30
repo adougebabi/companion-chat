@@ -10,6 +10,7 @@ import {
 } from "@fluctlight/browser-client";
 import { apiOrigin } from "../runtime-config";
 import { randomId } from "../random-id";
+import { olderHistoryReadMessage } from "../v3/domain-presentation.mjs";
 
 const client = new BrowserClient(apiOrigin);
 
@@ -1780,7 +1781,7 @@ export const conversationDefinition = defineDomain({
         this.nextBeforeSequence = page.nextBeforeSequence ?? null;
       } catch {
         if (current())
-          this.historyError = "更早的对话记录暂时无法读取，请重试。";
+          this.historyError = olderHistoryReadMessage;
       } finally {
         if (current()) this.historyLoading = false;
       }

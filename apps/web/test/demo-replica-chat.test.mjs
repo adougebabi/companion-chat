@@ -44,7 +44,7 @@ test('a failed session change discards the previous session rows and cursor befo
 });
 test('a failed older page retains history and focuses feedback inside the shared body, separate from resume',async()=>{
  const w=workspace(),calls=[];let fail=true;
- w.client.messages=async(id,before)=>{calls.push([id,before]);if(before&&fail){fail=false;throw Error('原历史页读取失败');}return {messages:[row(before?'older':'retained',before?'恢复后的更早记录':'已经读到的原记录')],nextBeforeSequence:before?null:51};};
+ w.client.messages=async(id,before)=>{calls.push([id,before]);if(before&&fail){fail=false;throw Object.assign(Error('更早消息暂时无法读取'),{code:'history_temporarily_unavailable',status:503});}return {messages:[row(before?'older':'retained',before?'恢复后的更早记录':'已经读到的原记录')],nextBeforeSequence:before?null:51};};
  const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
  try{
   const dialog=document.querySelector('[role=dialog]'),body=dialog.querySelector('[data-responsive-sheet-part=body]'),footer=dialog.querySelector('[data-responsive-sheet-part=footer]');
@@ -52,7 +52,7 @@ test('a failed older page retains history and focuses feedback inside the shared
   await v.click(button(dialog,'加载更多消息'));
   const feedback=dialog.querySelector('[data-history-read-error]');
   assert.equal(document.activeElement,feedback);assert.ok(body.contains(feedback));assert.ok(!footer.contains(feedback));
-  assert.match(body.textContent,/已经读到的原记录/);assert.match(feedback.textContent,/原历史页读取失败/);
+  assert.match(body.textContent,/已经读到的原记录/);assert.match(feedback.textContent,/更早的对话记录暂时无法读取，请重试。/);assert.doesNotMatch(feedback.textContent,/服务暂时无法连接|history_temporarily_unavailable/);
   await v.input(dialog.querySelector('input'),'保留的新搜索草稿');await v.click(button(feedback,'重新读取历史'));
   assert.deepEqual(calls,[['A',undefined],['A',51],['A',51]]);assert.equal(dialog.querySelector('[data-history-read-error]'),null);
   assert.equal(dialog.querySelector('input').value,'保留的新搜索草稿');assert.match(body.textContent,/已经读到的原记录/);assert.match(body.textContent,/恢复后的更早记录/);

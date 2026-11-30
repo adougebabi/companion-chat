@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {reflectionReading} from '../src/approved-ui/memory-record-summary.mjs';
 import {timezoneLabel,timezoneOptions} from '../src/v3/presentation-time.mjs';
 import {catalogLabel} from '../src/v3/runtime-catalog.mjs';
+import {errorMessage,readErrorMessage,errorRecord,olderHistoryReadMessage} from '../src/v3/domain-presentation.mjs';
 
 test('foreign reflection uses recorded outcomes without treating processing as an applied change',()=>{
  const original='A single event log was received indicating a quiet conversation.';
@@ -46,4 +47,15 @@ test('timezone choices preserve non-enumerated legal aliases and original values
  assert.ok(choices.every(option=>!option.label.includes(option.value)));
  assert.equal(timezoneOptions('not/a-zone')[0].value,'not/a-zone');
  assert.equal(timezoneOptions('not/a-zone')[0].label,'时区未确认','invalid drafts stay correctable without changing their stored value');
+});
+
+test('the exact history read error has the shared chat explanation while other failures retain their own meaning',()=>{
+ const cause=Object.assign(Error('更早消息暂时无法读取'),{code:'history_temporarily_unavailable',status:503});
+ const original=errorRecord(cause);
+ assert.equal(errorMessage(cause),'更早的对话记录暂时无法读取，请重试。');
+ assert.equal(readErrorMessage(cause),olderHistoryReadMessage);assert.deepEqual(errorRecord(cause),original);
+ assert.match(readErrorMessage({...cause,status:401}),/登录状态已失效/);
+ assert.match(readErrorMessage({...cause,status:403}),/没有读取此内容的权限/);
+ assert.equal(errorMessage({...cause,code:'directory_unavailable'}),'服务暂时无法连接，请稍后重新读取。');
+ assert.equal(errorMessage({message:'history_temporarily_unavailable'}),'服务暂时无法连接，请稍后重新读取。','do not infer this domain error from an arbitrary message substring');
 });

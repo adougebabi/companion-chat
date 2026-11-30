@@ -67,6 +67,8 @@ test.describe('history range failure isolation',()=>{
   await expect(history).toContainText('分批读取的日常 63');
   await press(page,history.getByRole('button',{name:'加载更多消息',exact:true}));
   const failure=history.locator('[data-history-read-error]'),retry=history.getByRole('button',{name:'重新读取历史',exact:true}),body=history.locator('[data-responsive-sheet-part=body]'),footer=history.locator('[data-responsive-sheet-part=footer]');
+  await expect(failure.getByRole('alert')).toContainText('更早的对话记录暂时无法读取，请重试。');
+  await expect(failure).not.toContainText(/服务暂时无法连接|history_temporarily_unavailable/);
   await expect(history.getByText('分批读取的日常 63',{exact:true})).toHaveCount(1);
   await expect(failure).toBeFocused();
   const assertFailureVisible=async()=>{

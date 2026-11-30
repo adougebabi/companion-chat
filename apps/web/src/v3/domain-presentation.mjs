@@ -25,6 +25,7 @@ const visualStages={session_created:'生成任务已登记',seed_requested:'正�
 export function visualStageLabel(value,fallback='生成阶段记录'){return visualStages[value]||fallback;}
 
 export const errorRecordTitle='原始错误记录（诊断）';
+export const olderHistoryReadMessage='更早的对话记录暂时无法读取，请重试。';
 
 // Error.message and Error.stack are own properties but are not enumerable.
 export function errorRecord(error){
@@ -93,6 +94,7 @@ function presentError(error,fallback,reading) {
  if(/adk_final_(?:output|repair)|structured_response_invalid/.test(source))return '模型返回的内容格式不完整，请检查模型服务后重试。';
  if(/context canceled|context_cancelled|request_cancelled/.test(source))return '本次处理已中断，请刷新进度确认结果。';
  if(/request_timeout|context deadline exceeded|timed? ?out|TimeoutError/.test(source))return '模型服务响应超时。原消息和提交记录已保留，请刷新进度或检查模型服务。';
+ if(code==='history_temporarily_unavailable')return olderHistoryReadMessage;
  if(/request_failed|Failed to fetch|NetworkError|fetch failed|unavailable/.test(source))return '服务暂时无法连接，请稍后重新读取。';
  if(/[\u3400-\u9fff]/u.test(text)){
   const hasErrorTrace=/\b[\w.]*(?:Error|Exception)\b|(?:^|\n)\s*at\s/i.test(text);
