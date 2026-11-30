@@ -28,9 +28,11 @@ function renderPlacePage(el, ctx, _alive, view) {
   const alias = readablePlaceText(p.alias);
   const placeLabel = alias || name;
   const title = placeLabel || '地点详情';
+  const currentPlaceName = here(ctx) ? readablePlaceText(nameOf(here(ctx))) : '';
   const location = here(ctx) === p.id
     ? `最近确认角色在${placeLabel || '这里'}。`
-    : `角色最近确认的位置是${readablePlaceText(nameOf(here(ctx))) || '未知'}。`;
+    : currentPlaceName ? `角色最近确认的位置是${currentPlaceName}。`
+      : `还不确定${readablePlaceText(c.name) || '角色'}现在在哪里。`;
   const record=view?.places?.find(place=>place.id===p.id)??p;
   const placeHref = `#/c/${encodeURIComponent(ctx.charId)}/world/place/${encodeURIComponent(p.id)}`;
   const description=readablePlaceText(p.desc);

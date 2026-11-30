@@ -4,6 +4,30 @@ const base='/api/fluctlights/'+fid+'/world';
 async function world(page:Page,app:JourneyApp){await app.open('/c/'+fid+'/world');const back=page.getByRole('button',{name:'全部世界',exact:true});if(await back.isVisible())await press(page,back);await press(page,page.getByRole('button',{name:'进入世界 温和魔法世界',exact:true}));}
 const read=async(page:Page,app:JourneyApp,path:string)=>(await(await page.request.get(app.origin+base+path)).json());
 
+for(const known of [false,true])test('empty place reading keeps '+(known?'known':'unknown')+' location honest',{tag:['@journeys']},async({page,app})=>{
+ if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+ await page.route('**'+base,async route=>{
+  const response=await route.fetch(),view=await response.json();
+  view.places=view.places.map((place:any)=>place.id===fid+'-room'?{...place,alias:'',desc:'',floor:'',atmosphere:'',furniture:[],layout:'',connections:[]}:place);
+  if(known)view.current_context={...view.current_context,authority_status:'confirmed'};
+  await route.fulfill({response,json:view});
+ });
+ await page.route('**/api/fluctlights/'+fid+'/nearby',async route=>{
+  const response=await route.fetch(),nearby=await response.json();
+  await route.fulfill({response,json:{...nearby,location_known:known,place_id:known?fid+'-shop':null}});
+ });
+ await app.open('/c/'+fid+'/world/place/'+fid+'-room');
+ const reading=page.locator('.place-reading');
+ await expect(reading.getByRole('heading',{name:'卧室',exact:true})).toBeVisible();
+ await expect(reading.locator('.reading-paper')).toHaveCount(0);
+ await expect(reading).not.toContainText(/位置是未知|尚未补充/);
+ if(known)await expect(reading.locator('header')).toContainText('角色最近确认的位置是迟山书店。');
+ else await expect(reading.locator('header')).toContainText(/还不确定.+现在在哪里。/);
+ await expect(reading).toContainText('浏览地点不会改变角色的位置。');
+ expect((await app.traffic()).filter(row=>row.path.startsWith(base)&&row.method!=='GET')).toEqual([]);
+ await app.checkpoint('place-empty-'+(known?'known':'unknown'));
+});
+
 journey('world-lifecycle',async({page,app})=>{
  await app.open('/c/'+fid+'/world');await press(page,page.getByRole('button',{name:'新建世界',exact:true}));
  const create=page.getByRole('dialog',{name:'创建一个新世界',exact:true});await app.checkpoint('world-create-form');await press(page,create.getByRole('button',{name:'取消',exact:true}));

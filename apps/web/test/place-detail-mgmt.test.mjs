@@ -67,6 +67,8 @@ test('地点详情省略空管理折叠并下载含原始 ID 的完整地点记�
   assert.equal(host.querySelector('h2').textContent, '窗边书房');
   assert.match(host.textContent, /正式名称：雨巷书屋/);
   assert.match(host.textContent, /窗边摆着阅读灯 & 花瓶。/);
+  assert.match(host.textContent, /还不确定角色现在在哪里。/);
+  assert.doesNotMatch(host.textContent, /位置是未知/);
   assert.deepEqual([...host.querySelectorAll('.reading-paper dt')].map(node => node.textContent), ['楼层', '陈设']);
   assert.deepEqual([...host.querySelectorAll('.reading-paper dd')].map(node => node.textContent), ['二楼', '木书桌 <靠窗>']);
   assert.equal(host.querySelector('details, pre, code'), null);
