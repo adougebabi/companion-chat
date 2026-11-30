@@ -10,6 +10,10 @@ async function source(page:Page,app:JourneyApp,mode:string){
   if(mode==='description')await page.getByLabel('角色描述',{exact:true}).fill('喜欢阅读与水彩的书店编辑，愿意把普通日子认真记下来。');
   if(mode==='json')await page.getByLabel('创建 JSON',{exact:true}).fill(JSON.stringify({core_persona:{identity:{name}}}));
   if(mode==='template')await press(page,page.getByRole('button',{name:/安静的记录者/}));
+  const timezone=page.getByRole('combobox',{name:'生活时区',exact:true});
+  await press(page,timezone);await page.getByRole('combobox',{name:'搜索生活时区',exact:true}).fill('Asia/Shanghai');
+  await press(page,page.getByRole('option',{name:'北京时间',exact:true}));
+  await expect(timezone).toHaveText('北京时间');
   return name;
 }
 async function prepared(page:Page){
@@ -35,6 +39,8 @@ for(const mode of ['blank','description','json','template'])journey('creation-'+
   await expect(page.getByTestId('wizard-activate')).toBeEnabled();
   if(mode==='blank'){
     await expect(page.locator('.creation-blank-preview')).toContainText('相识旅程 blank');
+    await expect(page.locator('.creation-blank-preview')).toContainText('北京时间');
+    await expect(page.locator('.creation-blank-preview')).not.toContainText('Asia/Shanghai');
     await press(page,page.getByRole('button',{name:'上一步',exact:true}));await expect(page.getByLabel('角色名字',{exact:true})).toHaveValue('相识旅程 blank');await press(page,page.getByTestId('wizard-analyze'));
   }else{
     await press(page,page.getByRole('button',{name:'上一步',exact:true}));
@@ -56,7 +62,7 @@ for(const mode of ['blank','description','json','template'])journey('creation-'+
   }
   await press(page,page.getByTestId('wizard-activate'));await prepared(page);await resumeAndMeet(page,app);
   const activation=(await app.traffic()).find(r=>r.path==='/api/fluctlight-creations/activate')!;
-  if(mode==='blank'){expect(activation.body.initializationMode).toBe('blank_slate');expect((await app.traffic()).filter(r=>r.path.endsWith('/analysis'))).toHaveLength(0);}
+  if(mode==='blank'){expect(activation.body.initializationMode).toBe('blank_slate');expect(activation.body.initializationTimezone).toBe('Asia/Shanghai');expect((await app.traffic()).filter(r=>r.path.endsWith('/analysis'))).toHaveLength(0);}
   else expect(activation.body.corePersona.identity.nickname).toBe('相识旅程');
 });
 

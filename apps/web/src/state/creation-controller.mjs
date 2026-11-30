@@ -374,7 +374,7 @@ export function createCreationController({
         new Intl.DateTimeFormat("zh-CN", { timeZone: draft.timezone });
       } catch {
         fieldErrors.value.timezone =
-          "请填写有效的 IANA 时区，例如 Asia/Shanghai。";
+          "请选择有效的生活时区，也可以输入自定义时区后重新核对。";
         throw Error(fieldErrors.value.timezone);
       }
       if (draft.mode === "blank") {
@@ -637,7 +637,7 @@ export function createCreationController({
           try {
             new Intl.DateTimeFormat("zh-CN", { timeZone: draft.timezone });
           } catch {
-            throw Error("请填写有效的 IANA 生活时区，例如 Asia/Shanghai。");
+            throw Error("请选择有效的生活时区，也可以输入自定义时区后重新核对。");
           }
           const analysis =
             draft.includeGoals === false

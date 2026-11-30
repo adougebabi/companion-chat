@@ -485,7 +485,7 @@ export default function ChatPage({
             }}
           />
           <div className="companion-composer-bottom">
-            <span>{archived?"角色已归档，不能发送新消息":conversationUnavailable?"对话恢复后才可发送，草稿已保留":<>Enter 发送 <i/> Shift + Enter 换行</>}</span>
+            <span>{archived?"角色已归档，不能发送新消息":conversationUnavailable?"对话恢复后才可发送，草稿已保留":mobile?"回车键换行，点按按钮发送":<>回车键发送 <i/> 换行：同时按住上档键和回车键</>}</span>
             {!archived&&store.canCancel&&<Button variant="ghost" onClick={()=>void store.cancel()}>停止本次生成</Button>}
             <Button
               className="touch-target"

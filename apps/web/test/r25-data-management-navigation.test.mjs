@@ -31,6 +31,7 @@ const navItems=host=>[...host.querySelector('[aria-label="管理中心设置目�
 test('数据管理目录完整包含能力插件，原生链接点击进入对应设置分区',async()=>{
   const data=await mountData();
   try{
+    assert.equal(data.host.querySelector('.replica-eyebrow').textContent,'偏好与设置');
     const links=navItems(data.host);
     assert.equal(links.length,9);
     assert.ok(links.every(link=>link.tagName==='A'));

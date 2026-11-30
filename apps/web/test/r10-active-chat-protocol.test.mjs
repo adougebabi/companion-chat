@@ -4,6 +4,8 @@ import {activeChatFixture as fixture} from './support/active-chat.mjs';
 import {act} from './helpers/react-dom.mjs';
 test('React chat opens the selected conversation and retains drafts while rendering original attachments',async()=>{
  const f=await fixture();try{
+  assert.match(f.view.host.querySelector('.companion-composer-bottom > span').textContent,/回车键发送/);
+  assert.doesNotMatch(f.view.host.querySelector('.companion-composer-bottom > span').textContent,/Enter|Shift/);
   assert.deepEqual(f.calls[0],['open','role',true]);const field=f.view.host.querySelector('textarea');await f.view.input(field,'未提交的草稿');
   await f.update(()=>{f.store.messages=[{id:'answer',kind:'assistant',text:'原始正文 <tag>',createdAt:'2026-10-26T04:00:00Z',attachmentRefs:['real-asset']}];});
   assert.equal(field.value,'未提交的草稿');assert.match(f.view.host.innerHTML,/原始正文 &lt;tag&gt;/);assert.match(f.view.host.innerHTML,/\/api\/media\/real-asset/);

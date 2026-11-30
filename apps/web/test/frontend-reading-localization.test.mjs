@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reflectionReading} from '../src/approved-ui/memory-record-summary.mjs';
-import {timezoneLabel} from '../src/v3/presentation-time.mjs';
+import {timezoneLabel,timezoneOptions} from '../src/v3/presentation-time.mjs';
 import {catalogLabel} from '../src/v3/runtime-catalog.mjs';
 
 test('foreign reflection uses recorded outcomes without treating processing as an applied change',()=>{
@@ -34,4 +34,16 @@ test('reading timezone labels and registered agent labels hide technical identif
  assert.doesNotMatch(timezoneLabel('America/New_York'),/America\/New_York/);
  assert.equal(catalogLabel('agent','fluctlight-expression-learning'),'表达学习');
  assert.equal(catalogLabel('agent','world-event-generation'),'世界随机事件生成');
+});
+
+test('timezone choices preserve non-enumerated legal aliases and original values while their reading labels are Chinese',()=>{
+ const choices=timezoneOptions('US/Eastern');
+ assert.equal(choices.find(option=>option.value==='Asia/Shanghai').label,'北京时间');
+ assert.equal(choices.find(option=>option.value==='UTC').label,'协调世界时');
+ const alias=choices.find(option=>option.value==='US/Eastern');
+ assert.ok(alias);assert.match(alias.label,/\p{Script=Han}/u);assert.doesNotMatch(alias.label,/US\/Eastern/);
+ assert.equal(new Set(choices.map(option=>option.value)).size,choices.length);
+ assert.ok(choices.every(option=>!option.label.includes(option.value)));
+ assert.equal(timezoneOptions('not/a-zone')[0].value,'not/a-zone');
+ assert.equal(timezoneOptions('not/a-zone')[0].label,'时区未确认','invalid drafts stay correctable without changing their stored value');
 });

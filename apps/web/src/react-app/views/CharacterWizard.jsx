@@ -1,5 +1,6 @@
 import {useIsMobile} from '../hooks/use-mobile';
 import {DetailSheet} from '@/components/patterns';
+import {timezoneLabel,timezoneOptions} from '@/v3/presentation-time.mjs';
 import { useEffect,useId,useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -779,7 +780,7 @@ export default function CharacterWizardView({ model: m }) {
             <KeyValue label="认识方式">
               {sources.find((s) => s[0] === d.mode)?.[1]}
             </KeyValue>
-            {index >= 1 && <KeyValue label="生活时区">{d.timezone}</KeyValue>}
+            {index >= 1 && <KeyValue label="生活时区">{timezoneLabel(d.timezone)}</KeyValue>}
             {index >= 2 && <KeyValue label="角色分组">{groupName}</KeyValue>}
             <div className="creation-aside-note">
               <Sprout size={23} />
@@ -1179,16 +1180,7 @@ export default function CharacterWizardView({ model: m }) {
                         value={d.timezone}
                         disabled={busy || locked}
                         allowCustom
-                        options={[
-                          "Asia/Shanghai",
-                          "Asia/Hong_Kong",
-                          "Asia/Tokyo",
-                          "Asia/Singapore",
-                          "Europe/London",
-                          "America/New_York",
-                          "UTC",
-                          ...(Intl.supportedValuesOf?.("timeZone") || []),
-                        ]}
+                        options={timezoneOptions(d.timezone)}
                         onChange={(value) => edit("timezone", value)}
                       />
                       {m.fieldErrors.timezone&&<span id="create-timezone-error" className="creation-field-error" role="alert">{m.fieldErrors.timezone}</span>}
@@ -1472,7 +1464,7 @@ export default function CharacterWizardView({ model: m }) {
                 <h2>{d.name}</h2>
                 <p>一位等待慢慢认识的新朋友</p>
                 <div>
-                  <KeyValue label="生活时区">{d.timezone}</KeyValue>
+                  <KeyValue label="生活时区">{timezoneLabel(d.timezone)}</KeyValue>
                   <KeyValue label="生活世界">{worldName}</KeyValue>
                   <KeyValue label="角色分组">{groupName}</KeyValue>
                 </div>

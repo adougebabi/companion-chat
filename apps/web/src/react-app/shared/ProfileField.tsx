@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import Combobox from "./Combobox";
+import {timezoneOptions} from '@/v3/presentation-time.mjs';
 import { Slider } from "@/components/ui/slider";
 import { FieldInput, ChoiceSelect, Textarea, Label } from "../controls";
 
@@ -65,7 +66,7 @@ export default function ProfileField({ field, disabled = false, creation = false
       {key === "gender" ? <CustomChoice id={id} label={field.label} value={field.value}
         options={genderOptions} disabled={disabled} creation={creation} onChange={(value) => set({ target: { value } })}/>
       : key === "timezone" ? <Combobox id={id} label={field.label} value={field.value} disabled={disabled} allowCustom
-        options={["Asia/Shanghai", "Asia/Hong_Kong", "Asia/Tokyo", "Asia/Singapore", "Europe/London", "Europe/Paris", "America/New_York", "America/Los_Angeles", "Australia/Sydney", "UTC", ...(Intl.supportedValuesOf?.("timeZone") || [])]}
+        options={timezoneOptions(field.value)}
         onChange={(value: string) => set({ target: { value } })}/>
       : styleOptions[key] ? <CustomChoice id={id} label={field.label} value={field.value}
         options={styleOptions[key].map((value) => ({ value, label: value }))} disabled={disabled} creation={creation}

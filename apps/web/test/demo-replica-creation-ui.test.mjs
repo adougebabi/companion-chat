@@ -76,6 +76,23 @@ async function selectTab(f, name) {
   );
   await f.v.flush();
 }
+test('creation timezone fields show a Chinese alias label and emit the original IANA choice',async()=>{
+  const {default:ProfileField}=await vite.ssrLoadModule('/src/react-app/shared/ProfileField.tsx');
+  const field={path:['identity','timezone'],label:'生活时区',kind:'text',value:'US/Eastern'},changes=[];
+  const onValueChange=value=>{changes.push(value);field.value=value;};
+  const v=await mountReact(vite,ProfileField,{props:{field,onValueChange,creation:true}});
+  try{
+    const trigger=v.host.querySelector('[role=combobox]');
+    assert.match(trigger.textContent,/\p{Script=Han}/u);assert.doesNotMatch(trigger.textContent,/US\/Eastern/);
+    assert.equal(field.value,'US/Eastern');assert.deepEqual(changes,[]);
+    await v.click(trigger);
+    const option=[...document.querySelectorAll('[role=option]')].find(node=>node.textContent==='北京时间');
+    assert.ok(option);await v.click(option);
+    assert.deepEqual(changes,['Asia/Shanghai']);
+    await v.update({field,onValueChange,creation:true});
+    assert.equal(v.host.querySelector('[role=combobox]').textContent,'北京时间');
+  }finally{await v.dispose();}
+});
 test("model array recovery is visible and preserved original values can be reviewed", async () => {
   const f = await preview();
   try {

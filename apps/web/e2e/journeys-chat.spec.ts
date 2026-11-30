@@ -4,6 +4,8 @@ test.describe('chat streaming and queued followup',()=>{
  test.use({journeyScenario:{CHAT:'journey-slow'}});
  journey('chat-send-queue',async({page,app})=>{
   await app.open('/c/'+fid+'/chat');const input=page.getByRole('textbox',{name:'聊天消息',exact:true});
+  await expect(page.locator('.companion-composer-bottom > span')).toHaveText(page.viewportSize()!.width<640?'回车键换行，点按按钮发送':'回车键发送 换行：同时按住上档键和回车键');
+  await expect(page.locator('.companion-composer-bottom > span')).not.toContainText(/Enter|Shift/);
   const first='第一回合：窗边的日常',second='第二回合：再聊聊书店',draft='暂时不发送的第三条草稿';
   await input.fill(first);await press(page,page.getByRole('button',{name:'发送消息',exact:true}));
   await expect(page.locator('.companion-typing')).toHaveCount(1);

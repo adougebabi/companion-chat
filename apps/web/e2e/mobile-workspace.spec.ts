@@ -63,6 +63,8 @@ test('workspace navigation: overflow is discoverable and every destination remai
     await page.screenshot({path:test.info().outputPath('navigation-phone.png')});return;
   }
   await expect(nav).toBeVisible();await expect(nav.getByRole('button')).toHaveCount(16);
+  await expect(page.getByText('我的空间',{exact:true})).toBeVisible();
+  await expect(page.getByText('MY WORKSPACE',{exact:true})).toHaveCount(0);
   expect(await nav.evaluate(el=>el.classList.contains('no-scrollbar'))).toBe(false);
   expect(await nav.evaluate(el=>getComputedStyle(el).scrollbarWidth)).toBe('thin');
   const footer=page.locator('.replica-nav-footer');
