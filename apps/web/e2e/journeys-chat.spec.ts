@@ -84,6 +84,9 @@ test.describe('history range failure isolation',()=>{
   await page.keyboard.press('Tab');await expect(retry).toBeFocused();await press(page,retry);
   await expect(failure).toHaveCount(0);
   await expect(history.getByText('分批读取的日常 3',{exact:true})).toBeVisible();await expect(history.getByRole('button',{name:'加载更多消息',exact:true})).toHaveCount(0);
+  const ordered=await history.locator('.companion-history-reading > div > p').allTextContents();
+  expect(ordered.filter(text=>text.startsWith('分批读取的日常 '))).toEqual(Array.from({length:61},(_,i)=>'分批读取的日常 '+(i+3)));
+  expect(ordered).toHaveLength(63);expect(new Set(ordered).size).toBe(63);
   await press(page,history.getByRole('button',{name:/过去的阅读时光/}));await expect(history.getByRole('alert')).toBeVisible();
   await expect(history).not.toContainText('分批读取的日常');await expect(history.getByRole('button',{name:'加载更多消息',exact:true})).toHaveCount(0);
   await press(page,history.getByRole('button',{name:'重新读取历史',exact:true}));await expect(history).toContainText('那段阅读时光值得记住。');expect(sessionReads).toEqual([null,null]);

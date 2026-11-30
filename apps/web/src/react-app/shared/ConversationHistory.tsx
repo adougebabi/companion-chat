@@ -30,7 +30,13 @@ export default function ConversationHistory({onClose,busy=false,returnFocus,init
    if(!live()||token!==epoch.current)return;
    const items:BrowserConversationMessage[]=search?page.items:page.messages;
    if(anchor&&!items.some(row=>row.id===anchor.id))items.push(anchor);
-   setRows(old=>append?[...old,...items.filter(row=>!old.some(value=>value.id===row.id))]:items);
+   setRows(old=>{
+    if(!append)return items;
+    const added=items.filter(row=>!old.some(value=>value.id===row.id));
+    // Ordinary pages are older chronological slices. Search pages retain
+    // the server's own cursor ordering instead of being treated as history.
+    return search?[...old,...added]:[...added,...old];
+   });
    setCursor(String(search?page.nextCursor||'':page.nextBeforeSequence||''));
   }catch(cause){if(live()&&token===epoch.current){retryRead.current=()=>void readMessages(id,search,append,readCursor,messageId);setFailure(errorMessage(cause,'历史暂时无法读取，请重试。'));}}
   finally{if(live()&&token===epoch.current)setLoading(false);}
