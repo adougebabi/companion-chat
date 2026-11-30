@@ -138,6 +138,50 @@ test.describe('history directory long titles stay discoverable',()=>{
   expect((await app.traffic()).filter(row=>row.method==='POST'&&row.path.endsWith('/select'))).toHaveLength(0);
  });
 });
+test.describe('long history reading navigation',()=>{
+ test.use({journeyScenario:{CHAT:'normal'}});
+ journey('chat-history-media',async({page,app})=>{
+  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  let reads=0;
+  await page.route(/\/api\/conversations\/conversation-fixture\/messages(?:\?|$)/,async route=>{
+   const response=await route.fetch(),data=await response.json(),url=new URL(route.request().url()),before=Number(url.searchParams.get('beforeSequence')||Infinity),limit=Number(url.searchParams.get('limit')||50);
+   reads++;
+   const sample=data.messages[0]||{},all=Array.from({length:120},(_,index)=>{
+    const sequence=index+1,time=new Date(Date.UTC(2026,10,26,0,sequence)).toISOString();
+    return {...sample,id:'long-history-'+sequence,conversationId:data.conversation.id,sequence,kind:'assistant',authorActorId:fid,attachmentRefs:[],createdAt:time,senderSentAt:time,text:'长会话记录 '+sequence+'：'+'我们沿着河边散步，聊起书店里那些还想慢慢读完的故事，也记下今天值得回看的片刻。'.repeat(4)};
+   }),slice=all.filter(row=>row.sequence<before),messages=slice.slice(-limit);
+   await route.fulfill({response,json:{...data,messages,nextBeforeSequence:slice.length>messages.length?messages[0].sequence:null}});
+  });
+  await app.open('/c/'+fid+'/chat');await press(page,page.getByRole('button',{name:'会话历史',exact:true}));
+  const history=page.getByRole('dialog',{name:'那些聊过的日常',exact:true}),body=history.locator('[data-responsive-sheet-part="body"]'),footer=history.locator('[data-responsive-sheet-part="footer"]');
+  await press(page,history.getByRole('button',{name:'加载更多消息',exact:true}));await expect(history.locator('[data-history-record]')).toHaveCount(100);
+  await expect.poll(()=>body.evaluate(el=>el.scrollHeight)).toBeGreaterThan(6000);
+  const search=history.getByRole('textbox',{name:'搜索全部会话',exact:true});await search.fill('保留未提交的长历史搜索');
+  const navigation=history.getByRole('navigation',{name:'会话历史阅读导航',exact:true}),top=navigation.getByRole('button',{name:'回到顶部',exact:true}),bottom=navigation.getByRole('button',{name:'前往底部',exact:true});
+  for(const button of [top,bottom,history.getByRole('button',{name:'继续这段对话',exact:true})])await expect(button).toBeInViewport({ratio:1});
+  const frame=(await body.boundingBox())!,pageScroll=await page.locator('.workspace-page').evaluate(el=>el.scrollTop),loadedReads=reads;
+  if(page.viewportSize()!.width<640){
+   const session=await page.context().newCDPSession(page);
+   try{await session.send('Input.synthesizeScrollGesture',{x:frame.x+frame.width*.7,y:frame.y+frame.height*.65,yDistance:-240,gestureSourceType:'touch',speed:900});}finally{await session.detach();}
+  }else{await page.mouse.move(frame.x+frame.width*.7,frame.y+frame.height*.65);await page.mouse.wheel(0,240);}
+  await expect.poll(()=>body.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  await expect(top).toBeEnabled();await expect(bottom).toBeEnabled();await press(page,bottom);
+  await expect.poll(()=>body.evaluate(el=>Math.abs(el.scrollHeight-el.clientHeight-el.scrollTop))).toBeLessThanOrEqual(2);
+  await expect(history.locator('[data-history-end]')).toBeFocused();await expect(bottom).toBeDisabled();
+  const last=history.locator('[data-history-record]').last();await expect(last).toContainText('长会话记录 120：');await expect(last).toBeInViewport({ratio:1});
+  const lastBox=(await last.boundingBox())!,footerBox=(await footer.boundingBox())!;expect(lastBox.y+lastBox.height).toBeLessThanOrEqual(footerBox.y);
+  await press(page,top);await expect.poll(()=>body.evaluate(el=>el.scrollTop)).toBeLessThanOrEqual(1);
+  await expect(history.getByRole('region',{name:'会话历史内容',exact:true})).toBeFocused();await expect(search).toBeInViewport({ratio:1});await expect(history.getByRole('list',{name:'会话列表',exact:true})).toBeInViewport({ratio:1});
+  await expect(search).toHaveValue('保留未提交的长历史搜索');expect(reads).toBe(loadedReads);
+  expect(await history.locator('.companion-history-reading').evaluate(el=>getComputedStyle(el).overflowY)).toBe('visible');
+  expect(await page.locator('.workspace-page').evaluate(el=>el.scrollTop)).toBe(pageScroll);expect(await history.evaluate(el=>el.scrollTop)).toBe(0);
+  expect((await app.traffic()).filter(row=>row.method==='POST'&&row.path.endsWith('/select'))).toHaveLength(0);
+  const sceneViewport=page.viewportSize()!;
+  if(sceneViewport.width<640){for(const width of [360,430]){await page.setViewportSize({width,height:844});for(const button of [top,bottom])await expect(button).toBeInViewport({ratio:1});}await page.setViewportSize(sceneViewport);}
+  await app.checkpoint('history-long-navigation');
+ });
+});
+
 test.describe('history paging selection media and role drafts',()=>{
  test.use({journeyScenario:{CHAT:'journey-paging'}});
  journey('chat-history-media',async({page,app})=>{
