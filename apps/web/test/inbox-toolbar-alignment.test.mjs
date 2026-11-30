@@ -23,31 +23,32 @@ function withRules(check){
   }finally{dom.window.close();}
 }
 
-test('inbox toolbar centers desktop controls without wrapping and uses a centered three-column grid on narrow screens',()=>withRules(rules=>{
+test('inbox toolbar centers desktop controls and gives phone tabs their own row above the filters',()=>withRules(rules=>{
   const base=rules.find(rule=>rule.selectorText==='.replica-inbox-toolbar').style;
   assert.equal(base.getPropertyValue('display'),'flex');
   assert.equal(base.getPropertyValue('align-items'),'center');
   assert.equal(base.getPropertyValue('flex-wrap'),'nowrap');
-  const mobile=rules.find(rule=>rule.conditionText==='(max-width:700px)').cssRules;
+  const mobile=rules.find(rule=>rule.conditionText==='(width < 640px)').cssRules;
   const mobileToolbar=[...mobile].find(rule=>rule.selectorText==='.replica-inbox-toolbar').style;
   assert.equal(mobileToolbar.getPropertyValue('display'),'grid');
-  assert.equal(mobileToolbar.getPropertyValue('grid-template-columns'),'auto minmax(0,1fr) auto');
+  assert.equal(mobileToolbar.getPropertyValue('grid-template-columns'),'minmax(0,1fr) auto');
   assert.equal(mobileToolbar.getPropertyValue('align-items'),'center');
-  assert.equal(mobileToolbar.getPropertyValue('gap'),'8px');
+  assert.equal(mobileToolbar.getPropertyValue('gap'),'var(--form-gap)');
   for(const media of rules.filter(rule=>rule.cssRules)){
     for(const rule of media.cssRules){
       if(rule.selectorText!=='.replica-inbox-toolbar')continue;
       for(const property of ['display','grid-template-columns','align-items','flex-wrap','gap']){
-        const mobileValues={display:'grid','grid-template-columns':'auto minmax(0,1fr) auto','align-items':'center','flex-wrap':'nowrap',gap:'8px'};
-        const expected=media.conditionText==='(max-width:700px)'?mobileValues[property]:base.getPropertyValue(property);
+        const mobileValues={display:'grid','grid-template-columns':'minmax(0,1fr) auto','align-items':'center','flex-wrap':'nowrap',gap:'var(--form-gap)'};
+        const expected=media.conditionText==='(width < 640px)'?mobileValues[property]:base.getPropertyValue(property);
         assert.ok(!rule.style.getPropertyValue(property)||rule.style.getPropertyValue(property)===expected,`${media.conditionText} preserves ${property}`);
       }
     }
   }
 }));
 
-test('inbox tabs, role select and refresh reuse shadcn sizes with matching h-9 height',()=>{
-  assert.match(toolbar,/<TabsList variant="line" className="group-data-horizontal\/tabs:h-9">/);
+test('inbox uses responsive tabs above the phone filters and keeps existing shadcn size contracts',()=>{
+  assert.match(toolbar,/<ResponsiveTabsList value=\{mode\} variant="line" aria-label="通知分类"/);
+  assert.match(toolbar,/className=\{mobile\?"col-span-2 w-full min-w-0":"min-w-0"\}/);
   assert.match(toolbar,/<ChoiceSelect size="default" className="data-\[size=default\]:h-9" aria-label="通知角色范围"/);
   assert.match(toolbar,/<Button variant="ghost" size="icon" aria-label="重新读取通知"/);
   assert.match(tabs,/group-data-horizontal\/tabs:h-8/,'local override uses the existing horizontal height variant');

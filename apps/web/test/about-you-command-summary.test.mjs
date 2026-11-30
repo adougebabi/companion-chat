@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { InlineForm } from '../src/components/patterns/form.tsx';
 
 const require = createRequire(import.meta.url);
 const h = React.createElement;
@@ -38,6 +39,7 @@ function harness(state = {}) {
     react: React,
     'lucide-react': Object.fromEntries(['ArrowRightIcon', 'ChevronRightIcon', 'FileClockIcon', 'HeartIcon', 'RefreshCwIcon', 'PencilIcon'].map((key) => [key, () => null])),
     '@/components/ui/button': { Button },
+    '@/components/patterns': { InlineForm },
     '@/components/ui/progress': { Progress: Box },
     '@/components/ui/alert-dialog': { AlertDialogAction: Button, AlertDialogCancel: Button },
     sonner: { toast: { error() {} } },
