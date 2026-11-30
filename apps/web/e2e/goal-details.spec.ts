@@ -50,15 +50,19 @@ test('goal list still opens the same definition, records and command form',{tag:
 test('unread goal failure stays readonly, retry keeps its ID and long content remains readable',{tag:'@goals'},async({page})=>{
  await page.route(/\/api\/fluctlights\/[^/]+\/goals\?/,route=>route.fulfill({json:{items:[],next_cursor:''}}));
  let reads=0;
+ let releaseInitialRead!:()=>void;
+ const initialRead=new Promise<void>(resolve=>releaseInitialRead=resolve);
  const longTitle='整理这周的街景画册 '+('long-source-without-spaces-'.repeat(8));
  await page.route(/\/api\/fluctlights\/[^/]+\/goals\/goal-fixture-one$/,async route=>{
-  if(reads++===0){await new Promise(resolve=>setTimeout(resolve,350));await route.fulfill({status:503,json:{code:'service_unavailable',message:'目标资料暂时无法读取。'}});return;}
+  if(reads++===0){await initialRead;await route.fulfill({status:503,json:{code:'service_unavailable',message:'目标资料暂时无法读取。'}});return;}
   const response=await route.fetch(),goal=await response.json();
   await route.fulfill({json:{...goal,desired_outcome:longTitle,motivation:'把这周观察到的街景与对话整理成图册，保留实际完成依据。'.repeat(8),success_criteria:['完成并保存三张画作','核对实际使用的素材来源','保留修订和评估记录'],criterion_ids:['criterion-long-1','criterion-long-2','criterion-long-3']}});
  });
- await page.goto(origin+'/#/c/'+fid+'/life/goal/goal-fixture-one');
  const detail=page.getByRole('dialog');
- await expect(detail.getByText('正在读取目标详情…',{exact:true})).toBeVisible();
+ try{
+  await page.goto(origin+'/#/c/'+fid+'/life/goal/goal-fixture-one');
+  await expect(detail.getByText('正在读取目标详情…',{exact:true})).toBeVisible();
+ }finally{releaseInitialRead();}
  await expect(detail.getByRole('button',{name:'重新读取目标详情'})).toBeVisible();
  await expect(detail.getByRole('button',{name:'编辑',exact:true})).toHaveCount(0);
  await expect(detail.getByRole('button',{name:'原始目标读取错误记录（诊断）',exact:true})).toBeVisible();
