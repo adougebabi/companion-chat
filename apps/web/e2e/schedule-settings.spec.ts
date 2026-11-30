@@ -1,4 +1,4 @@
-import {test,expect,press,fid,type JourneyApp} from './support/journey';
+import {test,expect,press,selectDate,fid,type JourneyApp} from './support/journey';
 import {expectNoLayoutDefects,expectTabsReachable} from './support/layout';
 import type {Page} from '@playwright/test';
 const base='/api/fluctlights/'+fid,minTarget=(page:Page)=>page.viewportSize()!.width<640?40:0;
@@ -21,7 +21,7 @@ test.describe('native schedule promises',{tag:'@schedule'},()=>{
  test('old planning and notification links redirect with date and source, then native date controls still work',async({page,app})=>{
   const calendar=await clock(page,app),next=new Date(Date.parse(calendar.today+'T12:00:00Z')+86400000).toISOString().slice(0,10);
   for(const suffix of ['/planning?section=promises','?section=promises']){await app.open('/c/'+fid+'/life/schedule'+suffix+'&date='+next+'&returnTo=%23%2Finbox');await expect(page).toHaveURL(/tab=promises/);await expect(page).not.toHaveURL(/\/planning|section=/);await expect(page).toHaveURL(new RegExp('date='+next));await expect(page.getByRole('link',{name:'返回来源页',exact:true})).toHaveAttribute('href','#/inbox');}
-  await press(page,page.getByRole('tab',{name:'日程时间线',exact:true}));await page.getByLabel('查看日程日期',{exact:true}).fill(calendar.today);await expect(page).toHaveURL(new RegExp('date='+calendar.today));await expect(page.getByRole('tab',{name:'日程时间线',exact:true})).toHaveAttribute('aria-selected','true');
+  await press(page,page.getByRole('tab',{name:'日程时间线',exact:true}));const [year,month,day]=calendar.today.split('-').map(Number);await selectDate(page,page.getByRole('combobox',{name:'查看日程日期',exact:true}),calendar.today,`${year}年${month}月${day}日`);await expect(page).toHaveURL(new RegExp('date='+calendar.today));await expect(page.getByRole('tab',{name:'日程时间线',exact:true})).toHaveAttribute('aria-selected','true');
  });
  test('real promise metadata and shared sheets keep source navigation, focus and cancellation without a write',async({page,app})=>{
   const p=await seed(page,app);

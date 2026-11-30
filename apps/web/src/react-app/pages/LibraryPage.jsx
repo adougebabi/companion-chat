@@ -162,7 +162,7 @@ function createLibraryPageController(__props, context, lifecycle) {
         <div className="hero-orbit" aria-hidden="true"/>
         <div className="contents" aria-hidden="true"><StoryMark className="hero-plant"/></div>
         {current.id && <div className="library-resume">
-          <small>CONTINUE YOUR STORY</small>
+          <small>继续你们的故事</small>
           <div className="resume-character"><CharacterAvatar name={current.name} initial={current.initial} color={current.color} src={current._directory?.avatar}/><div><h3>{current.name}</h3><p>你的上一次相遇，还在这里。</p></div></div>
           <Button variant="outline" onClick={()=>choose(current.id)}>继续相处<ArrowRightIcon/></Button>
         </div>}

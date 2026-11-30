@@ -150,7 +150,7 @@ function FieldControl({
   }
   if (type === "datetime-local")return <DateTimeField value={value} onChange={onChange} onInput={onInput} {...props}/>;
   if (type === "date") return <DateField value={value} onChange={onChange} onInput={onInput} {...props}/>;
-  if (type === "time") return <InputGroup className="h-auto min-h-11"><InputGroupAddon><ClockIcon/></InputGroupAddon><DraftTextControl {...props} type="text" inputMode="numeric" placeholder={props.placeholder||'HH:mm'} pattern={props.pattern||'(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?'} value={value} onChange={onChange} onInput={onInput} className={cn('border-0 shadow-none focus-visible:ring-0',className)} data-slot="input-group-control"/></InputGroup>;
+  if (type === "time") return <InputGroup className="h-auto min-h-11"><InputGroupAddon><ClockIcon/></InputGroupAddon><DraftTextControl {...props} type="text" inputMode="numeric" placeholder={props.placeholder||'例如 09:30'} pattern={props.pattern||'(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?'} value={value} onChange={onChange} onInput={onInput} className={cn('border-0 shadow-none focus-visible:ring-0',className)} data-slot="input-group-control"/></InputGroup>;
   if (type === "file") return <FilePicker onChange={onChange} onInput={onInput} {...props}/>;
   if (type === "number") return <NumberControl className={className} value={value} onChange={onChange} onInput={onInput} {...props}/>;
   return <DraftTextControl type={type} className={className} value={value} onChange={onChange} onInput={onInput} {...props}/>;

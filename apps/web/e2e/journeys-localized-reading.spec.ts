@@ -1,8 +1,14 @@
 import {test,expect,press,fid} from './support/journey';
 
 test('system chrome and reading timezones use Chinese labels',{tag:['@journeys']},async({page,app})=>{
+ if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
  await app.open('/library');
- await expect(page.locator('.workspace-page')).not.toContainText(/YOUR LITTLE WORLD|A LITTLE WORLD, A MEANINGFUL CONNECTION/);
+ await expect(page.locator('.workspace-page')).not.toContainText(/YOUR LITTLE WORLD|A LITTLE WORLD, A MEANINGFUL CONNECTION|CONTINUE YOUR STORY/);
+ await expect(page.locator('.library-resume > small')).toHaveText('继续你们的故事');
+ await expect(page.locator('.mobile-library-resume small')).toHaveText('继续你们的故事');
+ if(page.viewportSize()!.width<640)await expect(page.locator('.mobile-library-resume small')).toBeVisible();
+ else if(page.viewportSize()!.width>=1024)await expect(page.locator('.library-resume > small')).toBeVisible();
+ await app.checkpoint('localized-library-reading');
  await app.open('/c/'+fid+'/profile');
  await expect(page.locator('.workspace-page')).toContainText('北京时间');
  await expect(page.locator('.workspace-page')).not.toContainText(/Asia\/Shanghai|A PERSON, NOT JUST A PROFILE/);

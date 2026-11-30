@@ -64,6 +64,6 @@ export const JOURNEYS=[
   row('data-business-backup','数据','/data',['创建备份/详情','排队取消/失败重试/完成','新隔离恢复任务/刷新跟进']),
   row('data-revisions','数据','/data/revisions',['查询/精确对象/分页','领域历史导航','回档说明/返回']),
   row('inbox','通知','/inbox',['全部未读/角色范围','详情标读/单条全部已读','任务来源/返回/计数刷新']),
-  row('pending','待处理','/diag/pending',['筛选/分页','进入提议或原任务处理','回到待处理核对状态']),
+  row('pending','待处理','/inbox?mode=pending&charId=',['筛选/分页','进入提议或原任务处理','回到待处理核对状态']),
   row('account','账户','/auth',['登录/初始化成功与校验','退出拒绝/重试','账户与工作区回读']),
 ];

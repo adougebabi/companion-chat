@@ -155,6 +155,14 @@ test('built archived chat: its name remains visible outside the active directory
   await page.goto(origin+'/#/c/'+fid+'/chat');
   const panel=page.locator('.companion-chat-panel'),notice=page.getByTestId('chat-archived');
   await expect(notice).toContainText('角色已归档');
+  if(page.viewportSize()!.width>=1024){
+    const summary=page.locator('.replica-character-copy');
+    if(!await summary.isVisible())await page.getByRole('button',{name:'打开导航',exact:true}).click();
+    await expect(summary).toContainText('归档的林岚');
+    await expect(summary.locator('small')).toHaveText('已归档 · 仅供查看');
+    await expect(summary).not.toContainText('正在相处');
+    await expect(summary).toBeInViewport({ratio:1});
+  }
   await expect(page.getByRole('textbox',{name:'聊天消息',exact:true})).toBeDisabled();
   await expect(panel.getByRole('button',{name:'发送消息',exact:true})).toBeDisabled();
   const card=(await panel.boundingBox())!,box=(await notice.boundingBox())!;

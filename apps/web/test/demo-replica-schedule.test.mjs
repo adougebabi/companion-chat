@@ -257,7 +257,8 @@ test("schedule failed refresh retains the correct date; an older date response c
       }),
     );
     await v.flush();
-    assert.equal(v.host.querySelector('[aria-label="查看日程日期"]').value, "2026-10-29");
+    assert.equal(v.host.querySelector('[aria-label="查看日程日期"]').textContent, "2026年10月29日");
+    assert.equal(v.host.querySelector('[aria-label="查看日程日期"]').getAttribute('role'),'combobox');
     assert.doesNotMatch(v.host.textContent, /过期日期的内容/);
     assert.match(v.host.textContent, /空白的一页/);
   } finally {

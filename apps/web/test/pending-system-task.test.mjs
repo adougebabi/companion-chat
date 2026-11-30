@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {approvedRoute} from '../src/approved-ui/routing.mjs';
 import {configureDomainService} from '../src/v3/proto/services.js';
 import {get,replaceSnapshot} from '../src/v3/proto/store.js';
 import {installDOM} from './helpers/react-dom.mjs';
+import {nativePending,assertNativePendingDownload} from './support/native-pending.mjs';
 
 const namedId = 'fluctlight_named_role';
 const missingId = 'fluctlight_missing_role';
@@ -21,6 +21,7 @@ const cases = [
   {item: {title: '请求确认', fluctlight_id: missingId}, summary: '来源：能力请求'},
   {item: {title: '设定确认', fluctlight_id: unnamedId}, summary: '来源：能力请求'},
 ];
+const pendingItems=()=>cases.map(({item},index)=>({...rawFields,id:rawFields.id+'-'+index,...item}));
 
 async function checkPendingItems(t, loadRender) {
   const env = installDOM();
@@ -36,7 +37,7 @@ async function checkPendingItems(t, loadRender) {
     [namedId]: {id: namedId, name: ' 小禾 '},
     [unnamedId]: {id: unnamedId, name: ' '},
   }});
-  const items = cases.map(({item}) => ({...rawFields, ...item}));
+  const items = pendingItems();
   configureDomainService('operations', {
     notifications: async () => ({items: []}),
     notificationCount: async () => ({count: 0}),
@@ -71,8 +72,20 @@ async function checkPendingItems(t, loadRender) {
   }
 }
 
-test('诊断待处理按角色关联显示系统任务、角色名或仅显示来源', async t => {
-  await checkPendingItems(t, () => approvedRoute('#/diag/pending').feature.load());
+test('旧诊断地址进入原生待处理后按角色关联显示系统任务、角色名或仅显示来源', async t => {
+  const items=pendingItems(),{host,view}=await nativePending(t,{characters:{[namedId]:{id:namedId,name:' 小禾 '},[unnamedId]:{id:unnamedId,name:' '}},groups:[
+    {kind:'capability',status:'ok',count:items.length,items},
+    ...['persona_proposal','studio_apply','failed_task','owner_request'].map(kind=>({kind,status:'ok',count:0,items:[]})),
+  ]});
+  assert.equal(host.querySelector('.replica-inbox-section-heading [data-slot=badge]').textContent,'4');
+  const rows=[...host.querySelectorAll('[data-ui-record-item]')];assert.equal(rows.length,items.length);
+  for(const [index,row] of rows.entries()){
+    assert.equal(row.querySelector('.ui-record-item__title').textContent,items[index].title);
+    assert.equal(row.querySelector('.ui-record-item__meta').textContent,cases[index].summary);
+    assert.equal(row.textContent.includes('系统任务'),index===0);
+    assert.doesNotMatch(row.textContent,/fluctlight_|private-|39277|87654|版本|尚未记录|\b(?:id|revision|source_ref|idempotency(?:_key)?|metrics)\b/i);
+    await assertNativePendingDownload(t,view,row,items[index]);
+  }
 });
 
 test('收件箱需要你决定按角色关联显示系统任务、角色名或仅显示来源', async t => {

@@ -4,6 +4,7 @@
     "src/styles/**",
     "src/components/**",
     "src/lib/utils.ts",
+    "src/approved-ui/inbox-location.mjs",
     "src/approved-ui/page-scroll.mjs",
     "src/react-app/controls.tsx",
     "src/react-app/components.tsx",
@@ -17,6 +18,7 @@
     "src/react-app/shared/WorkspaceCommandDialog.jsx",
     "src/react-app/shared/ControlHint.tsx",
     "src/react-app/shared/DateField.tsx",
+    "src/react-app/shared/DateTimeField.tsx",
     "src/react-app/shared/TaskRecordDialog.tsx",
     "src/react-app/shared/WorkspaceDialog.tsx",
     "src/v3/domain-presentation.mjs",
@@ -51,6 +53,8 @@
   ],
   "areas": {
     "@schedule": [
+      "e2e/timeline-date.spec.ts",
+      "e2e/time-input-localization.spec.ts",
       "src/react-app/pages/SchedulePage.jsx",
       "src/react-app/shared/SchedulePromises.jsx",
       "src/react-app/shared/PromiseRecords.jsx",

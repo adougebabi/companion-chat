@@ -17,6 +17,10 @@ test('pending tab promotes one source panel and counts human decisions independe
   assert.equal(pendingTab.querySelector('[data-slot=badge]').textContent,'2');
   const reads=calls.filter(row=>row[0]==='pending').length;
   await selectMode('待处理');assert.equal(pendingTab.getAttribute('aria-selected'),'true');
+  const proposal=ui.host.querySelector('[data-pending-kind="persona_proposal"]');
+  assert.match(proposal.querySelector('h3').textContent,/^人格与身份提议/);
+  assert.match(proposal.querySelector('.ui-record-item__meta').textContent,/来源：人格与身份提议/);
+  assert.doesNotMatch(proposal.textContent,/提案/);
   assert.equal(ui.host.querySelector('.replica-notice-panel'),null);
   assert.equal(ui.host.querySelectorAll('.replica-inbox-aside').length,1);
   assert.equal(calls.filter(row=>row[0]==='pending').length,reads,'切换标签不重建来源 reader');
@@ -71,6 +75,8 @@ test('each inbox reader retries its own failed source while preserving notificat
   const group=ui.host.querySelector('.replica-pending-group');
   assert.match(group.textContent,/来源读取失败/);
   await ui.click(button(group,'重新读取通知来源'));assert.match(group.textContent,/实际提议/);
+  assert.equal([...ui.host.querySelectorAll('[role=tab]')].find(node=>node.textContent.startsWith('待处理')).querySelector('[data-slot=badge]').textContent,'1','a recovered source updates its known decision count');
+  assert.equal([...ui.host.querySelectorAll('p')].some(node=>node.textContent==='需要你决定的事项暂未完整读到'),false);
   assert.deepEqual(calls.filter(c=>c[0]==='notices').map(c=>c[1]),['']);
   await ui.click(button(ui.host,'读取更多通知'));
   const panel=ui.host.querySelector('.replica-notice-panel');

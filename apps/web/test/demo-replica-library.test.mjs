@@ -28,6 +28,11 @@ test('library filters actual tags and text, switches views, navigates the chosen
  const w=workspace();let v=await mountReact(vite,Library,{workspace:w});
  try{
   assert.equal(v.host.querySelectorAll('[data-testid^="library-card-"]').length,2);
+  const resume=v.host.querySelector('.library-resume');
+  assert.equal(resume.querySelector('small').textContent,'继续你们的故事');
+  assert.equal(v.host.querySelector('.mobile-library-resume small').textContent,'继续你们的故事');
+  assert.doesNotMatch(v.host.textContent,/CONTINUE YOUR STORY/);
+  await v.click(resume.querySelector('button'));assert.deepEqual(w.moves,[['聊天','A']]);
   assert.equal(v.host.querySelector('.library-footer a').getAttribute('href'),'#/studio?kind=character_template');
   assert.match(v.host.querySelector('[data-testid="library-card-B"]').textContent,/已暂停/);
   await v.click(button(v,'好奇'));assert.equal(v.host.querySelectorAll('[data-testid^="library-card-"]').length,1);
@@ -35,7 +40,7 @@ test('library filters actual tags and text, switches views, navigates the chosen
   assert.match(v.host.querySelector('[data-testid="library-grid"]').textContent,/林青/);assert.doesNotMatch(v.host.querySelector('[data-testid="library-grid"]').textContent,/季川/);
   await v.click(v.host.querySelector('[aria-label="列表视图"]'));assert.ok(v.host.querySelector('.character-list'));
   assert.deepEqual(JSON.parse(sessionStorage.getItem('fluctlight:library-view:replica-owner')),{search:'编辑',tag:'',view:'list'});
-  await v.click(v.host.querySelector('[data-testid="library-card-A"] button:last-child'));assert.deepEqual(w.moves,[['聊天','A']]);
+  await v.click(v.host.querySelector('[data-testid="library-card-A"] button:last-child'));assert.deepEqual(w.moves,[['聊天','A'],['聊天','A']]);
   await v.dispose();v=await mountReact(vite,Library,{workspace:w});assert.equal(v.host.querySelector('input').value,'编辑');assert.ok(v.host.querySelector('.character-list'));
   await v.input(v.host.querySelector('input'),'没有这位角色');assert.match(v.host.textContent,/没有找到这位相识/);await v.click(button(v,'清除筛选'));assert.equal(v.host.querySelectorAll('[data-testid^="library-card-"]').length,2);
   await v.click([...v.host.querySelector('[data-testid="library-card-B"]').querySelectorAll('button')].find(node=>node.textContent==='角色档案'));assert.deepEqual(w.moves.at(-1),['角色详情','B']);

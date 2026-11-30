@@ -16,11 +16,12 @@ export const workspaceNavigationGroups:readonly {label:string;items:readonly (re
 export const workspacePageLabel=(page:string)=>page==='角色详情'?'角色档案':page==='初始化角色'?'新的相识':page;
 export const workspaceNavigationGroup=(page:string)=>workspaceNavigationGroups.find(group=>group.items.some(([value])=>value===page))?.label||'角色库';
 export const characterScopedPages=['聊天','此刻','日程','目标','衣柜','日记','记忆','角色详情','人物关系'];
-type Character={id?:string;name:string;initial?:string;color?:string;job?:string;_directory?:any};
+type Character={id?:string;name:string;initial?:string;color?:string;job?:string;status?:string;detail?:{status?:string}|null;_directory?:any};
 type Props={page:string;character:Character;characters?:Character[];onCharacterChange?:(id:string)=>void;onNavigate:(page:string)=>void;accountMenu?:ReactNode;unread?:number;lifeOpen?:boolean;onLifeOpenChange?:(open:boolean)=>void};
 
 export default function WorkspaceNavigation({page,character,characters=[],onCharacterChange,onNavigate,accountMenu,unread=0}:Props){
  const {setOpenMobile,state,isMobile}=useSidebar();
+ const archived=['retired','archived','已退休','已归档'].includes(character.status||'')||['retired','archived'].includes(character.detail?.status||'');
  const iconOnly=state==='collapsed'&&!isMobile;
  const content=useRef<HTMLDivElement>(null);
  const hintId=useId(),[overflow,setOverflow]=useState({above:false,below:false});
@@ -41,7 +42,7 @@ export default function WorkspaceNavigation({page,character,characters=[],onChar
    {!iconOnly&&<div className="replica-workspace-switch"><DropdownMenu>
     <DropdownMenuTrigger asChild><Button variant="ghost" className="replica-character-switch" aria-label="切换当前角色" disabled={!characters.length}>
      <CharacterAvatar name={character.name} initial={character.initial} color={character.color} src={character._directory?.avatar}/>
-     <span className="replica-character-copy"><small>正在相处</small><span title={character.name+(character.job?' · '+character.job:'')}>{character.name}{character.job&&' · '+character.job}</span></span><ChevronDownIcon size={13}/>
+     <span className="replica-character-copy"><small>{archived?'已归档 · 仅供查看':'正在相处'}</small><span title={character.name+(character.job?' · '+character.job:'')}>{character.name}{character.job&&' · '+character.job}</span></span><ChevronDownIcon size={13}/>
     </Button></DropdownMenuTrigger>
     <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-0">{characters.map(c=><DropdownMenuItem key={c.id} onSelect={()=>c.id&&onCharacterChange?.(c.id)}><CharacterAvatar className="small" name={c.name} initial={c.initial} color={c.color} src={c._directory?.avatar}/><span className="min-w-0 whitespace-normal break-words">{c.name}{c.job&&' · '+c.job}</span>{c.id===character.id&&<span className="sr-only">当前角色</span>}</DropdownMenuItem>)}</DropdownMenuContent>
    </DropdownMenu>{isMobile&&<Button variant="ghost" size="icon" aria-label="关闭导航" onClick={()=>setOpenMobile(false)}><XIcon/></Button>}</div>}

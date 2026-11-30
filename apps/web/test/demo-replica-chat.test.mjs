@@ -36,12 +36,32 @@ test('the shared session list retains complete long titles, paginates the direct
   assert.match(dialog.querySelector('.companion-history-reading').textContent,/正文 B/);assert.equal(button(dialog,'加载更多会话'),undefined);
  }finally{await v.dispose();}
 });
+test('history navigation moves only the shared reading body, restores keyboard targets and never selects or rereads a session',async()=>{
+ const w=workspace();let reads=0,switches=0;w.client.messages=async()=>{reads++;return {messages:[row('kept','保留原消息')],nextBeforeSequence:null};};w.client.selectDirectConversation=async()=>switches++;
+ const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
+ try{
+  const d=document.querySelector('[role=dialog]'),body=d.querySelector('[data-responsive-sheet-part=body]'),before=d.querySelector('[data-history-record]').textContent,scrolls=[];
+  Object.defineProperties(body,{scrollHeight:{configurable:true,value:6700},clientHeight:{configurable:true,value:500}});
+  body.scrollTo=options=>{scrolls.push(options);body.scrollTop=Math.max(0,Math.min(6200,options.top));};
+  await act(async()=>body.dispatchEvent(new window.Event('scroll')));await v.flush();
+  assert.equal(button(d,'回到顶部').disabled,true);assert.equal(button(d,'前往底部').disabled,false);
+  await v.input(d.querySelector('input'),'尚未提交的搜索');await v.click(button(d,'前往底部'));
+  assert.equal(body.scrollTop,6200);assert.equal(document.activeElement,d.querySelector('[data-history-end]'));assert.equal(button(d,'前往底部').disabled,true);
+  await v.click(button(d,'回到顶部'));assert.equal(body.scrollTop,0);assert.equal(document.activeElement,d.querySelector('[aria-label="会话历史内容"]'));
+  assert.equal(d.querySelector('input').value,'尚未提交的搜索');assert.equal(d.querySelector('[data-history-record]').textContent,before);
+  assert.deepEqual(scrolls,[{top:6700,behavior:'instant'},{top:0,behavior:'instant'}]);assert.equal(reads,1);assert.equal(switches,0);
+ }finally{await v.dispose();}
+});
 test('history retries the exact failed search cursor while retaining previous rows and newer unsubmitted query',async()=>{
  const w=workspace(),calls=[];let failed=false;
  w.client.searchConversationMessages=async(id,q,options)=>{calls.push({id,q,...options});if(options.cursor&&!failed){failed=true;throw Error('历史读取失败');}return {items:[row(options.cursor?'older':'newer',options.cursor?'更早的匹配':'原来的匹配')],nextCursor:options.cursor?'':'cursor-original'};};
  const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
  try{
-  const dialog=document.querySelector('[role=dialog]'),input=dialog.querySelector('input');await v.input(input,'原搜索');await v.click(button(dialog,'搜索'));await v.click(button(dialog,'加载更多消息'));assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/历史读取失败/);
+  const dialog=document.querySelector('[role=dialog]'),input=dialog.querySelector('input');await v.input(input,'原搜索');await v.click(button(dialog,'搜索'));
+  const reading=dialog.querySelector('.companion-history-reading'),more=button(dialog,'加载更多消息');
+  assert.equal(reading.lastElementChild,more,'search appends results, so its pagination follows the loaded records');
+  assert.ok(reading.querySelector('[data-history-record]').compareDocumentPosition(more)&window.Node.DOCUMENT_POSITION_FOLLOWING);
+  await v.click(more);assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/历史读取失败/);
   await v.input(input,'尚未提交的新搜索');await v.click(button(dialog,'重新读取历史'));assert.deepEqual(calls[2],calls[1]);assert.equal(calls[2].cursor,'cursor-original');assert.equal(calls[2].q,'原搜索');assert.equal(input.value,'尚未提交的新搜索');assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/更早的匹配/);
   assert.deepEqual([...dialog.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),['原来的匹配','更早的匹配'],'search pagination preserves the server result order');
  }finally{await v.dispose();}
@@ -87,7 +107,14 @@ test('a failed new search never presents an old search page or cursor as its res
 test('history reading prepends every older page in chronological order and deduplicates overlapping boundaries',async()=>{
  const w=workspace(),calls=[];w.client.messages=async(id,before)=>{calls.push(before);const last=before?before-1:120,first=Math.max(1,last-49),messages=Array.from({length:last-first+1},(_,i)=>row(String(first+i),'完整历史 '+(first+i)));if(before)messages.push(row(String(before),'完整历史 '+before));return {messages,nextBeforeSequence:first>1?first:null};};
  const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
- try{const d=document.querySelector('[role=dialog]');await v.click(button(d,'加载更多消息'));assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:100},(_,i)=>'完整历史 '+(i+21)));await v.click(button(d,'加载更多消息'));assert.deepEqual(calls,[undefined,71,21]);assert.equal(d.querySelectorAll('.companion-history-reading p').length,120);assert.equal(new Set([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent)).size,120);assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:120},(_,i)=>'完整历史 '+(i+1)));assert.match(d.textContent,/完整历史 1\b/);assert.equal(button(d,'加载更多消息'),undefined);}finally{await v.dispose();}
+ try{
+  const d=document.querySelector('[role=dialog]'),reading=d.querySelector('.companion-history-reading');
+  assert.equal(reading.firstElementChild,button(d,'加载更多消息'),'older history is requested before the loaded slice');
+  await v.click(button(d,'加载更多消息'));
+  assert.equal(reading.firstElementChild,button(d,'加载更多消息'),'the control stays above the newly prepended slice');
+  assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:100},(_,i)=>'完整历史 '+(i+21)));
+  await v.click(button(d,'加载更多消息'));assert.deepEqual(calls,[undefined,71,21]);assert.equal(d.querySelectorAll('.companion-history-reading p').length,120);assert.equal(new Set([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent)).size,120);assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:120},(_,i)=>'完整历史 '+(i+1)));assert.match(d.textContent,/完整历史 1\b/);assert.equal(button(d,'加载更多消息'),undefined);
+ }finally{await v.dispose();}
 });
 test('history directory failure recovers the directory and only explicit resume switches a real session',async()=>{
  const w=workspace();let reads=0,switches=[],closed=0;w.client.conversationDirectory=async()=>{if(++reads===1)throw Error('目录读取失败');return {items:[session('A')],currentConversationId:'A',nextCursor:''};};w.client.selectDirectConversation=async(fid,id)=>switches.push([fid,id]);
@@ -104,13 +131,20 @@ test('a confirmed selection still reconciles the active Owner and role after its
  const w=workspace();let finish,opened=0;w.client.selectDirectConversation=()=>new Promise(resolve=>finish=resolve);w.openConversation=async()=>opened++;const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});await v.click(button(document.querySelector('[role=dialog]'),'继续这段对话'));await v.dispose();await act(async()=>finish({}));assert.equal(opened,1);
 });
 
-test('source messages read the exact original anchor, retry the same read and never resume another conversation',async()=>{
+test('source messages read the exact original anchor, retry the same read and never resume another conversation',async t=>{
  const w=workspace(),calls=[];let fail=true;
  w.client.conversationMessage=async(id,message)=>{calls.push(['anchor',id,message]);if(fail){fail=false;throw Error('source unavailable');}return {...row(message,'原交流正文'),conversationId:id,sequence:41};};
  w.client.messages=async(id,before)=>{calls.push(['messages',id,before]);return {messages:[{...row('previous','此前的原交流'),conversationId:id,sequence:40}],nextBeforeSequence:40};};
  w.client.selectDirectConversation=async()=>assert.fail('source reading must not resume');
  const v=await mountReact(vite,History,{workspace:w,props:{onClose(){},initialConversationId:'B',initialMessageId:'anchor'}});
- try{const d=document.querySelector('[role=dialog]');assert.match(d.textContent,/暂时/);await v.input(d.querySelector('input'),'尚未提交的搜索');await v.click(button(d,'重新读取历史'));assert.deepEqual(calls,[['anchor','B','anchor'],['anchor','B','anchor'],['messages','B',42]]);assert.equal(d.querySelector('input').value,'尚未提交的搜索');assert.match(d.querySelector('[aria-label="来源消息"]').textContent,/原交流正文/);assert.match(d.textContent,/此前的原交流/);}finally{await v.dispose();}
+ try{
+  const d=document.querySelector('[role=dialog]'),anchors=[];
+  t.mock.method(window.HTMLElement.prototype,'scrollIntoView',function(){if(this.getAttribute('aria-label')==='来源消息')anchors.push(this);});
+  assert.match(d.textContent,/暂时/);await v.input(d.querySelector('input'),'尚未提交的搜索');await v.click(button(d,'重新读取历史'));assert.deepEqual(calls,[['anchor','B','anchor'],['anchor','B','anchor'],['messages','B',42]]);assert.equal(d.querySelector('input').value,'尚未提交的搜索');assert.match(d.querySelector('[aria-label="来源消息"]').textContent,/原交流正文/);assert.match(d.textContent,/此前的原交流/);assert.equal(anchors.length,1);
+  const body=d.querySelector('[data-responsive-sheet-part=body]');Object.defineProperties(body,{scrollHeight:{configurable:true,value:1000},clientHeight:{configurable:true,value:300}});body.scrollTop=100;body.scrollTo=({top})=>{body.scrollTop=Math.min(700,top);};
+  await act(async()=>body.dispatchEvent(new window.Event('scroll')));await v.flush();await v.click(button(d,'回到顶部'));await v.click(button(d,'加载更多消息'));
+  assert.deepEqual(calls.at(-1),['messages','B',40]);assert.equal(anchors.length,1,'a user navigation command is not undone by another page read');
+ }finally{await v.dispose();}
 });
 
 test('a source outside the first directory page waits for its own role membership and rejects a foreign anchor',async()=>{

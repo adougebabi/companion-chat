@@ -8,6 +8,7 @@ import {JsonDetails,RawRecordDownload} from '../src/v3/proto/components/records.
 import {isInternalId} from '../src/v3/internal-id.mjs';
 import {ReadingFields} from '../src/v3/proto/components/reading-fields.js';
 import {readingFields} from '../src/approved-ui/reading-fields.mjs';
+import {pendingInboxPath} from '../src/approved-ui/inbox-location.mjs';
 import {userInstant} from '../src/v3/presentation-time.mjs';
 import {stateLabel,domainName} from '../src/v3/domain-presentation.mjs';
 import {createServer} from './support/module-server.mjs';
@@ -82,7 +83,7 @@ test('terminal request receipt keeps original identity and exposes raw diagnosti
 
 test('request detail keeps its complete original record after shared localization',async()=>{
  const el=element();
- const {renderRealRequest}=load('../../v3-domain/operations.js',['renderRealRequest'],{stateLabel,domainName,RawRecordDownload,isInternalId,ReadingFields,readingFields,operationsClient:{request:async()=>failed},asyncPage:async(_el,read,paint)=>paint(await read(),()=>{})});
+ const {renderRealRequest}=load('../../v3-domain/operations.js',['renderRealRequest'],{stateLabel,domainName,RawRecordDownload,isInternalId,ReadingFields,readingFields,pendingInboxPath,operationsClient:{request:async()=>failed},asyncPage:async(_el,read,paint)=>paint(await read(),()=>{})});
  await renderRealRequest(el,{params:{requestId:failed.id}});
  assert.match(el.innerHTML,/没有可确认的已提交结果/);
  assert.doesNotMatch(el.innerHTML.replace(/<a [^>]*download=[^>]*>/g,''),/failed|The request|2026-10-20T15:01:58/);
@@ -91,6 +92,8 @@ test('request detail keeps its complete original record after shared localizatio
  assert.ok(raw);
  assert.deepEqual(JSON.parse(decodeURIComponent(raw[1].replaceAll('&#39;',"'"))),failed);
  assert.match(ordinary(el.innerHTML),/2026-10-20 23:01 \(北京时间\)/);
+ const pending=el.innerHTML.match(/href="([^"]+)">全部待处理<\/a>/);assert.ok(pending);
+ const target=new URL(pending[1].replaceAll('&amp;','&').slice(1),'http://fixture.test');assert.equal(target.pathname,'/inbox');assert.equal(target.searchParams.get('mode'),'pending');assert.equal(target.searchParams.get('charId'),'');
 });
 
 test('diary renders only all/favorite filters while generation and independent shared route/sidebar remain',()=>{

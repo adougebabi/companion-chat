@@ -140,7 +140,7 @@ export function journey(id:string,run:(args:{page:Page;app:JourneyApp},info:Test
 export {expect};
 
 /** Choose a civil date through the same calendar that a person sees. */
-export async function selectDate(page:Page,control:Locator,date:string){
+export async function selectDate(page:Page,control:Locator,date:string,expectedLabel=date){
   await press(page,control);
   const calendar=page.locator('[data-slot="popover-content"]').filter({has:page.locator('[data-slot="calendar"]')});
   await expect(calendar).toBeVisible();
@@ -153,5 +153,5 @@ export async function selectDate(page:Page,control:Locator,date:string){
   }
   await press(page,calendar.locator('[data-day="'+year+'/'+month+'/'+day+'"]'));
   await expect(calendar).toHaveCount(0);
-  await expect(control).toHaveText(date);
+  await expect(control).toHaveText(expectedLabel);
 }
