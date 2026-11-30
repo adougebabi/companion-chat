@@ -27,6 +27,7 @@ type chatPromiseService struct {
 // chatPromiseGoalOutcome is the standing relationship goal every chat promise
 // hangs under; calling promise.propose is the character's own acceptance.
 const chatPromiseGoalOutcome = "守住和对方的约定"
+
 type chatPromiseCapability struct{ service *chatPromiseService }
 
 func newChatPromiseService(app *App) *chatPromiseService {
