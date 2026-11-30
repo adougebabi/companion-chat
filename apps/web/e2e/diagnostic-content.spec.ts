@@ -11,7 +11,7 @@ function approved(name:string){
  const store=verifyBaselines(),file=test.info().project.name+'/'+name;
  if(store.status!=='ok'||!readManifest()?.files?.[file])throw Error('UI_BASELINE_UNVERIFIED: '+file);
 }
-test('diagnostic tabs and system events share text baselines and keep separate roles',{tag:'@task-diagnostics'},async({page})=>{
+test('diagnostic tabs stay visible and system events keeps its independent action role',{tag:'@task-diagnostics'},async({page})=>{
  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
  await page.goto(origin+'/?scenario=calls-loop');await settle(page);
  const list=page.getByRole('tablist',{name:'诊断分区',exact:true}),event=page.getByRole('link',{name:'系统事件',exact:true});
@@ -25,9 +25,21 @@ test('diagnostic tabs and system events share text baselines and keep separate r
   return {textBottom:range.getBoundingClientRect().bottom,font:style.fontSize,line:style.lineHeight,box:el.getBoundingClientRect().toJSON()};
  })));
  expect(metrics[0].font).toBe(metrics[1].font);expect(metrics[0].line).toBe(metrics[1].line);
- expect(Math.abs(metrics[0].textBottom-metrics[1].textBottom)).toBeLessThanOrEqual(1);
  for(const row of metrics)expect(row.box.height).toBeGreaterThanOrEqual(40);
- expect(metrics[0].box.right).toBeLessThanOrEqual(metrics[1].box.left);
+ const strip=(await list.boundingBox())!;
+ for(const tab of await list.getByRole('tab').all()){
+  await expect(tab).toBeInViewport({ratio:1});const box=(await tab.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(strip.x-1);expect(box.x+box.width).toBeLessThanOrEqual(strip.x+strip.width+1);
+ }
+ expect(await list.evaluate(el=>el.scrollLeft)).toBe(0);
+ await expect(list).toHaveAttribute('data-overflow-end','false');
+ if(page.viewportSize()!.width<640){
+  expect(metrics[1].box.top).toBeGreaterThanOrEqual(strip.y+strip.height);
+  expect(metrics[1].box.right).toBeLessThanOrEqual(strip.x+strip.width+1);
+ }else{
+  expect(Math.abs(metrics[0].textBottom-metrics[1].textBottom)).toBeLessThanOrEqual(1);
+  expect(metrics[0].box.right).toBeLessThanOrEqual(metrics[1].box.left);
+ }
  await page.screenshot({path:test.info().outputPath('diagnostic-tabs-system-events.png')});
  await event.click();await expect(page).toHaveURL(/#\/diag\/events/);
 });
@@ -131,6 +143,15 @@ test.describe('diagnostic business content',{tag:['@task-diagnostics','@visual']
    await page.setViewportSize(viewport);
    await page.goto(origin+'/?scenario=calls-loop');
    await expect(page.locator('[data-model-call-group]').first()).toBeVisible();
+   const strip=page.getByRole('tablist',{name:'诊断分区',exact:true}),stripBox=(await strip.boundingBox())!;
+   expect(await strip.evaluate(el=>el.scrollLeft)).toBe(0);
+   await expect(strip).toHaveAttribute('data-overflow-end','false');
+   for(const tab of await strip.getByRole('tab').all()){
+    await expect(tab).toBeInViewport({ratio:1});const box=(await tab.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(stripBox.x-1);expect(box.x+box.width).toBeLessThanOrEqual(stripBox.x+stripBox.width+1);
+   }
+   const independent=(await page.getByRole('link',{name:'系统事件',exact:true}).boundingBox())!;
+   expect(independent.y).toBeGreaterThanOrEqual(stripBox.y+stripBox.height);
    const root=page.locator('.workspace-page'),pane=page.locator('.replica-management-main');
    await root.evaluate(el=>el.scrollTop=el.scrollHeight);
    await expect(page.locator('.replica-management > .replica-page-heading')).not.toHaveClass(/is-scrolled/);

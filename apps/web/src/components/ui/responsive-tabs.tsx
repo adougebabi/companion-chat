@@ -7,6 +7,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
  * of reach. When the tabs exceed the container it scrolls horizontally, fades
  * the edge that hides more tabs and keeps the active tab fully visible.
  * Styles: `[data-responsive-tabs]` in styles/overlay.css.
+ * Independent actions stay beside the strip on wide screens and below it on
+ * phones; actions never consume the phone strip's horizontal reading space.
  */
 export function ResponsiveTabsList({
   className,

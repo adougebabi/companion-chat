@@ -104,9 +104,9 @@ function SheetDemo({ kind, state, mobileMode = "page" }: { kind: 'detail' | 'edi
 
 const TAB_LABELS = ['当天安排', '接下来几天', '意向', '约定', '生活倾向'];
 function TabsDemo({ state, withActions = false }: { state: string; withActions?: boolean }) {
-  const labels = state === 'long' ? [...TAB_LABELS, '需要提前确认的重要约定', '历史记录与原始请求'] : TAB_LABELS;
+  const labels = state === 'diagnostic' ? ['任务中心','模型调用记录','服务诊断'] : state === 'long' ? [...TAB_LABELS, '需要提前确认的重要约定', '历史记录与原始请求'] : TAB_LABELS;
   return (
-    <ResponsiveTabs label="日程分区" defaultValue={state === 'long' ? 'tab-6' : 'tab-0'} onValueChange={v => record('tab', v)}
+    <ResponsiveTabs label={state === 'diagnostic' ? '诊断分区' : '日程分区'} defaultValue={state === 'long' ? 'tab-6' : 'tab-0'} onValueChange={v => record('tab', v)}
       variant={withActions ? 'line' : undefined}
       actions={withActions ? <Button variant="outline" disabled={state === 'disabled'} onClick={()=>record('tabs-action')}><InfoIcon aria-hidden="true"/>系统事件</Button> : undefined}
       items={labels.map((label, index) => ({ value: `tab-${index}`, label, disabled: state === 'disabled' && index === 2, content: <p className="py-3 text-sm">{label}：{state === 'long' ? LONG : '这里是该分区的内容。'}</p> }))} />

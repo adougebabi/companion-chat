@@ -10,7 +10,7 @@ export const GALLERY_CATALOG = {
   'detail-sheet': { title: '详情抽屉', overlay: true, states: ['normal', 'long', 'empty', 'loading', 'error'] },
   'edit-sheet': { title: '编辑抽屉', overlay: true, states: ['normal', 'long', 'disabled', 'busy', 'error'] },
   tabs: { title: '响应式标签导航', overlay: false, states: ['normal', 'long', 'disabled'] },
-  'tabs-actions': { title: '标签导航与独立操作', overlay: false, states: ['normal', 'long', 'disabled'] },
+  'tabs-actions': { title: '标签导航与独立操作', overlay: false, states: ['normal', 'diagnostic', 'long', 'disabled'] },
   promises: { title: '约定与意向', overlay: false, states: ['normal','long','empty','loading','error','disabled'] },
   'promise-detail': { title: '约定详情', overlay: true, states: ['normal','long','loading','error','history-error'] },
   'promise-form': { title: '提出约定', overlay: true, states: ['normal','long','disabled','error','busy'] },

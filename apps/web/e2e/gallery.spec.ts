@@ -95,6 +95,22 @@ test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
     await expect(active).toBeInViewport({ ratio: 1 });
   });
 
+  test('tabs with actions: diagnostic labels use the full phone row before any scroll',async({page})=>{
+    await open(page,'tabs-actions','diagnostic');
+    const list=page.getByRole('tablist',{name:'诊断分区',exact:true}),action=page.getByRole('button',{name:'系统事件',exact:true});
+    const strip=(await list.boundingBox())!,button=(await action.boundingBox())!;
+    await expect(list.getByRole('tab')).toHaveCount(3);
+    for(const tab of await list.getByRole('tab').all()){
+      await expect(tab).toBeInViewport({ratio:1});const box=(await tab.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(strip.x-1);expect(box.x+box.width).toBeLessThanOrEqual(strip.x+strip.width+1);
+    }
+    expect(await list.evaluate(el=>el.scrollLeft)).toBe(0);
+    await expect(list).toHaveAttribute('data-overflow-end','false');
+    if(page.viewportSize()!.width<640)expect(button.y).toBeGreaterThanOrEqual(strip.y+strip.height);
+    else expect(button.x).toBeGreaterThanOrEqual(strip.x+strip.width);
+    await action.click();expect((await events(page)).some(event=>event.action==='tabs-action')).toBe(true);
+  });
+
   test('tabs with actions: long labels scroll while the independent action stays reachable',async({page})=>{
     await open(page,'tabs-actions','long');
     const list=page.getByRole('tablist',{name:'日程分区',exact:true}),action=page.getByRole('button',{name:'系统事件',exact:true});
