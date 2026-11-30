@@ -73,18 +73,9 @@ func TestToolAvailabilityKevRecommendationCannotDenyInstalledTool(t *testing.T) 
 	if state.permits(ctx, "optional") {
 		t.Fatal("cancel ignored")
 	}
-	records := service.Store.(*kevMemoryStore).records
-	if len(records) == 0 {
-		t.Fatal("raw audit missing")
-	}
-	foundNo := false
-	for _, record := range records {
-		if string(record.Outcome) == "no" {
-			foundNo = true
-		}
-	}
-	if !foundNo {
-		t.Fatalf("No rewritten: %#v", records)
+	// An explicit request is not put to Kev at all any more.
+	if records := service.Store.(*kevMemoryStore).records; len(records) != 0 {
+		t.Fatalf("explicit load consulted Kev: %#v", records)
 	}
 }
 

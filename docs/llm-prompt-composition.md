@@ -826,3 +826,14 @@ Goal 自动评估保留真实新活动后的 30 分钟静默；日程接受、�
 - 严格 wire schema 的开放对象包装 {"json": "..."} 在服务端拆包；无工具的嵌套结构化任务（如日程规划器）不继承聊天回合的强制工具策略。
 - 现在出发：start_now 的日程项在同一事务里绑定意图（5 分钟窗口），活动使用意图的人格档案启动，完成时间以日程项结束为界，工具回执的权威版本推进到启动之后，回复不会因此过期。
 - 私聊回复缺少 decision 时补默认 {response_intent:"reply"}，字符串 decision 视为 response_intent。
+
+## 聊天工具每轮预选（2026-11-29）
+
+- 首轮核心工具固定（formal_agents.go 中 conversation_cognition 的 MandatoryTools），体积上限由 TestChatToolTiersStayWithinTheFirstRoundBudget 约束；新功能进入二层，并在 tool_preselect.go 的 chatToolPurposesZH 写一行中文用途。
+- 每轮开始（prepareKevTools，仅 conversation_cognition）：
+  1. 向量匹配：最近几条消息 + 当前输入 与二层工具中文用途比相似度，取前 8 个作候选（工具用途向量进程内缓存）。
+  2. Kev 开启 `tools.select` 时：一道选择题（候选工具 + none），一次请求；最高选项未过置信门槛时读取概率分布，保留 ≥0.25 的工具（至多 3 个），none 最可能则不带工具。实测远端 Kev 约 7–10 秒，预算 20 秒。
+  3. Kev 关闭、超时或无可用回答：聊天文本模型回答同一道题（reply_action_check / chat_tool_preselect_v1，预算 15 秒）。
+  4. 都不可用：向量前 3 个；向量也不可用：不预选，只剩 capability_catalog。
+- 被选工具从首轮直接提供；模型通过 capability_catalog 点名的工具直接加载，Kev 不再事后否决。
+- 诊断事件 `chat.tools.preselected` 记录候选、Kev/LLM 的回答与耗时、最终带上的工具。

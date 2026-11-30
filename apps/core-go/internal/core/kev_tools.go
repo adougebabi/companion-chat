@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/cloudwego/eino/components/model"
 	aiagent "github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/agent"
@@ -32,6 +31,10 @@ type kevRunSelection struct {
 	// mandatory lists the Agent's MandatoryTools: shown from the first round
 	// without a directory call, like the public baseline.
 	mandatory map[string]bool
+	// preselected are second-tier tools chosen for this turn's content
+	// (tool_preselect.go); they are offered from the first round too.
+	preselected    map[string]bool
+	preselectTrace map[string]any
 }
 
 // baselineTool reports a tool visible without catalog discovery for this run.
@@ -39,7 +42,7 @@ func (s *kevRunSelection) baselineTool(name string) bool {
 	if publicBaselineTool(name) {
 		return true
 	}
-	return s != nil && s.mandatory[name]
+	return s != nil && (s.mandatory[name] || s.preselected[name])
 }
 
 func kevSelection(ctx context.Context) *kevRunSelection {
@@ -285,6 +288,24 @@ func (a *App) prepareKevTools(ctx context.Context, input ADKStructuredTaskInput)
 	if input.Capability != nil {
 		state.scope = a.kevScope(ctx, input.Capability.Projection, string(input.AgentID))
 	}
+	if input.AgentID == FormalAgentConversationCognition && input.Capability != nil {
+		candidates := []CapabilityDefinition{}
+		for _, definition := range full {
+			if state.baselineTool(definition.Name) || definition.Name == capabilityCatalogName || strings.HasPrefix(definition.Name, "reply.") || !domainCapabilityEnabled(ctx, definition.Name) {
+				continue
+			}
+			candidates = append(candidates, definition)
+		}
+		selected, trace := a.preselectChatTools(ctx, input.Capability.Projection, candidates, state.scope)
+		state.preselected = map[string]bool{}
+		state.preselectTrace = trace
+		for _, name := range selected {
+			state.preselected[name] = true
+		}
+		if a.DB != nil {
+			a.recordDiagnosticEvent(ctx, "chat.tools.preselected", "info", input.Capability.FluctlightID, input.Capability.SourceFactID, providerCorrelation(ctx), trace)
+		}
+	}
 	// The executor remains complete. Disclosure is projected separately into
 	// prompt assembly, budgets, diagnostics and each actual model request.
 	return context.WithValue(ctx, kevRunSelectionKey{}, state), full, nil
@@ -355,60 +376,11 @@ func (s *kevRunSelection) load(ctx context.Context, names []string) ([]string, [
 			loaded = append(loaded, name)
 			continue
 		}
-		reason := "disabled"
-		if readErr != nil {
-			reason = "settings_unavailable"
-		}
-		status[name] = toolDisclosureAvailability{Name: name, Status: "available", Admission: "catalog_fallback", FallbackReason: reason}
+		// The model named this tool itself; Kev chooses tools up front
+		// (preselection), it does not veto an explicit request afterwards.
+		status[name] = toolDisclosureAvailability{Name: name, Status: "available", Admission: "catalog_fallback", FallbackReason: "explicit_request"}
 		candidates = append(candidates, decision.Candidate{ID: name, Question: decision.Choice("Should capability " + name + " be disclosed for this explicit catalog request?")})
 		descriptions[name] = allowed[name].Description
-	}
-	if readErr == nil && config.Allows("tools.select") && len(candidates) > 0 {
-		selectionCtx := decision.WithFreshStageBudget(ctx, time.Duration(config.BudgetMS)*time.Millisecond)
-		results, err := s.service.DecideWithBatchState(selectionCtx, "tools.select", s.scope, candidates, func(batch []decision.Candidate) string {
-			selected := map[string]string{}
-			for _, candidate := range batch {
-				selected[candidate.ID] = descriptions[candidate.ID]
-			}
-			return jsonString(map[string]any{"input": s.input, "capabilities": selected})
-		})
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, nil, ctx.Err()
-			}
-			results = nil // Keep the bounded explicit request as the original route.
-		}
-		for index := range results {
-			result := &results[index]
-			out, err := result.Admit(ctx)
-			if err != nil && ctx.Err() != nil {
-				return nil, nil, ctx.Err()
-			}
-			if err != nil {
-				out = decision.Original
-			}
-			item := status[result.Record.CandidateID]
-			item.FallbackReason = firstString(result.Record.Reason, "selector_unavailable")
-			applied := "original_used"
-			if out == decision.Yes {
-				item.Admission = "kev"
-				item.FallbackReason = ""
-				applied = "applied"
-			} else if out == decision.No {
-				item.WarningCode = "tool_not_selected"
-				item.Admission = "kev"
-				item.FallbackReason = ""
-				applied = "applied"
-			} else if result.Record.Reason == "config_changed" || result.Record.Reason == "discarded_after_disable" {
-				item.WarningCode = "tool_selection_changed"
-			}
-			// Preserve the actual Kev timeout/disabled/guarded/revocation cause.
-			if err := result.Finish(ctx, applied, "", ""); err != nil && item.Status == "available" {
-				item.Admission = "catalog_fallback"
-				item.FallbackReason = "audit_unavailable"
-			}
-			status[item.Name] = item
-		}
 	}
 	latest, latestVersion, _, latestErr := s.service.Settings.Read(ctx)
 	if ctx.Err() != nil {

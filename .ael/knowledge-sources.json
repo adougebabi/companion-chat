@@ -256,7 +256,7 @@
     },
     {
       "path": "docs/llm-prompt-composition.md",
-      "hash": "d9e06aeea1a24aae2eb53fc626736bfe990fa55f9ef4068ee3d73c41e80194f1",
+      "hash": "7b8620c8f4aef34206bf04b5e56d1315e087cb1c030304c2456d07b8bed0d2e8",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -270,14 +270,14 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-prompt-composition.md",
-        "hash": "d9e06aeea1a24aae2eb53fc626736bfe990fa55f9ef4068ee3d73c41e80194f1",
+        "hash": "7b8620c8f4aef34206bf04b5e56d1315e087cb1c030304c2456d07b8bed0d2e8",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
     },
     {
       "path": "docs/llm-task-input-contracts.md",
-      "hash": "7c1c2a1833be6bb3eb178d18857214d4f603e7dc7c5aee38f102392866a1df58",
+      "hash": "18608b6b0aebe562595d0052d0b029bf1ac5c258d15f81f869bc3313f2d0b278",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -291,7 +291,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-task-input-contracts.md",
-        "hash": "7c1c2a1833be6bb3eb178d18857214d4f603e7dc7c5aee38f102392866a1df58",
+        "hash": "18608b6b0aebe562595d0052d0b029bf1ac5c258d15f81f869bc3313f2d0b278",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
