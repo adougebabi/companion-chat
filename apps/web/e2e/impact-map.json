@@ -12,6 +12,8 @@
     "src/react-app/shared/Presentation.tsx",
     "src/react-app/shared/LoadingState.tsx",
     "src/react-app/shared/WorkspacePageHeader.tsx",
+    "src/react-app/shared/CharacterAvatar.tsx",
+    "src/react-app/shared/WorkspaceCommandDialog.jsx",
     "src/react-app/shared/ControlHint.tsx",
     "src/react-app/shared/DateField.tsx",
     "src/react-app/shared/TaskRecordDialog.tsx",
