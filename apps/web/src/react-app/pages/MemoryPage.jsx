@@ -28,7 +28,7 @@ import { useWorkspace } from "../page";
 import { jsonValueSnapshot } from "@/state/view-model";
 import {
   labelFor, memoryFacts, memoryRevisionFacts, memorySourceFacts, memoryStatuses,
-  memoryTypes, recordText, recordTime, scoreText, unitScore as number,
+  memoryTypes, recordText, recordTime, scoreText, unitScore as number, reflectionReading,
 } from "@/approved-ui/memory-record-summary.mjs";
 import {
   ClaimSummary, claimDownload, claimStatuses, memoryDownload, RecordDownload,
@@ -669,7 +669,7 @@ export default function MemoryPage({ route }) {
   return (
     <div className="replica-life replica-memory">
       <WorkspacePageHeader
-        eyebrow="GROWTH / WHAT STAYS WITH US"
+        eyebrow="记忆与成长"
         title="记忆与成长"
         description="相处留下的细节，逐渐成为她理解世界的方式。"
         actions={
@@ -873,7 +873,7 @@ export default function MemoryPage({ route }) {
                   </Badge>}
                 </div>
                 {reflectionTitle(row.title) && <h3>{reflectionTitle(row.title)}</h3>}
-                {recordText(row.summary) && <p>{recordText(row.summary)}</p>}
+                <p>{reflectionReading(row).text}</p>
                 <div className="lp-action-row">
                   <Button
                     variant="outline"

@@ -65,7 +65,7 @@ export default function PeoplePageView({ model: m }) {
   return (
     <div className="replica-profile replica-people companion-page">
       <WorkspacePageHeader
-        eyebrow="WORLD / PEOPLE & CONNECTIONS"
+        eyebrow="世界中的相遇"
         title="每一次相遇，都留下联系。"
         description={
           (world?.name ? world.name + "里的" : "世界中的") +

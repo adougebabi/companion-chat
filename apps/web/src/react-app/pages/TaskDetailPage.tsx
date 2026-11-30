@@ -56,7 +56,7 @@ export default function TaskDetailPage({route,embedded=false,onTaskLoaded,onTask
  const refreshButton=<Button type="button" variant="link" size="sm" className="replica-task-refresh" disabled={loading} onClick={()=>void refresh()}>{loading?<Loader2 size={13} className="animate-spin"/>:<RefreshCw size={13}/>}{loading?'正在刷新…':'刷新任务状态'}</Button>;
  const readStamp=<span className="replica-task-read-at">{readAt&&<>状态读取于 <time dateTime={readAt}>{new Date(readAt).toLocaleTimeString('zh-CN',{hour12:false})}</time></>}{refreshButton}</span>;
  return <section className="replica-task-detail" data-testid="task-detail">
- {!embedded&&<WorkspacePageHeader eyebrow="WORKSPACE / FOLLOW THE PROGRESS" title={title} description={task?[character,taskTypeLabel(task)].filter(Boolean).join(' · '):'正在读取任务…'} actions={<Button type="button" variant="outline" onClick={()=>w.navigatePath(back)}><ArrowLeft size={14}/>{initialization?'返回初始化流程':'返回来源页'}</Button>}/>}
+ {!embedded&&<WorkspacePageHeader eyebrow="任务进展" title={title} description={task?[character,taskTypeLabel(task)].filter(Boolean).join(' · '):'正在读取任务…'} actions={<Button type="button" variant="outline" onClick={()=>w.navigatePath(back)}><ArrowLeft size={14}/>{initialization?'返回初始化流程':'返回来源页'}</Button>}/>}
  {error&&<Feedback kind={task?'warning':'error'} title={task?'任务状态刷新失败':'任务暂时无法读取'} actions={<Button variant="outline" disabled={loading} onClick={()=>void read()}>重新读取任务</Button>}>{error}{task&&<span className="block">下方仍是上次读到的状态。</span>}</Feedback>}{loading&&!task&&<ReadState>正在读取任务…</ReadState>}
  {task&&<><div className={"replica-task-summary"+(embedded?" replica-task-summary-embedded":"")}>
  <div className="replica-task-overview" data-task-group={statusView.group}>

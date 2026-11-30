@@ -44,7 +44,7 @@ export default function NowPage({view}){
  const dateParts=Object.fromEntries(new Intl.DateTimeFormat('zh-CN',{timeZone:zone,month:'numeric',day:'numeric',weekday:'long'}).formatToParts(new Date(now)).map(part=>[part.type,part.value]));
  const date=`${dateParts.month} 月 ${dateParts.day} 日　${dateParts.weekday}`;
  const go=page=>view.emit('go',page);
- return <div className="replica-life replica-now"><WorkspacePageHeader eyebrow="LIFE / RIGHT NOW" title={c.name+'的此刻'} description="生活正在发生。这里收着今天的状态和接下来的小事。" actions={<Button variant="outline" onClick={()=>go('聊天')}><MessageSquareIcon size={15}/>和{c.name}聊聊</Button>}/>
+ return <div className="replica-life replica-now"><WorkspacePageHeader eyebrow="生活的此刻" title={c.name+'的此刻'} description="生活正在发生。这里收着今天的状态和接下来的小事。" actions={<Button variant="outline" onClick={()=>go('聊天')}><MessageSquareIcon size={15}/>和{c.name}聊聊</Button>}/>
   <div className="lp-grid"><div className="lp-stack">
    <section className="lp-hero">
     <div>
@@ -72,7 +72,7 @@ export default function NowPage({view}){
    <ProfileFieldsSummary value={c.detail?.current_state?.appearance} shape={currentStateShape.appearance} title="此刻的外貌" identity={c.detail?.identity}/>
    <ProfileFieldsSummary value={c.detail?.inner_state ?? c.detail?.current_state?.inner_state} shape={innerStateShape} title="内在状态"/>
    <NowStateDownload detail={c.detail} world={world} schedule={view.schedule.value.length?view.schedule.value.map(item=>item._source):undefined}/>
-  </Surface>{!mobile&&<Surface as="section" aria-label="接下来安排" className="lp-pad"><div className="lp-row lp-between"><span className="lp-label">NEXT LITTLE THING</span><Clock3Icon size={15}/></div><strong className="replica-next-time">{(nextDisplay?.showTime ? next.time : nextDisplay?.timeNote)||'待安排'}</strong><p className="lp-title">{nowStateText(next?.text,'活动')||'接下来的安排尚未确认。'}</p><p className="lp-muted replica-next-note">未来的安排仍会变化，生活留一点余地。</p></Surface>}
+  </Surface>{!mobile&&<Surface as="section" aria-label="接下来安排" className="lp-pad"><div className="lp-row lp-between"><span className="lp-label">接下来的一点小事</span><Clock3Icon size={15}/></div><strong className="replica-next-time">{(nextDisplay?.showTime ? next.time : nextDisplay?.timeNote)||'待安排'}</strong><p className="lp-title">{nowStateText(next?.text,'活动')||'接下来的安排尚未确认。'}</p><p className="lp-muted replica-next-note">未来的安排仍会变化，生活留一点余地。</p></Surface>}
   <Button variant="ghost" className="lp-memory-card" onClick={()=>go('日记')}><div className="lp-row"><BookOpenIcon size={16}/><span className="lp-title">{c.name}写下的日常</span><ArrowUpRightIcon size={14}/></div><p className="lp-small">翻开日记，看看没有说出口的日常。</p></Button>
  </div></div></div>;
 }

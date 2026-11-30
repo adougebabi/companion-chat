@@ -467,7 +467,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
   return (
     <div className="replica-resource replica-wardrobe replica-life">
       <WorkspacePageHeader
-        eyebrow="WARDROBE / WORN WITH A STORY"
+        eyebrow="衣物与日常"
         title={c.name + "的衣柜"}
         description="喜欢的衣服，合适的搭配，还有今天的自己。"
         actions={
@@ -499,7 +499,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
           <ShirtIcon size={25} strokeWidth={1.3} />
         </div>
         <div>
-          <span className="r-tiny-label">TODAY'S OUTFIT</span>
+          <span className="r-tiny-label">今天的穿着</span>
           <h3>今天穿着</h3>
           <WearingSummary character={c} error={readError} loading={w.state.loading.wardrobe} />
           {(!readError || ready) && preparation}

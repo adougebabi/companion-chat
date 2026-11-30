@@ -19,6 +19,7 @@ import {GovernanceNavigation} from './GovernancePage';
 import {canRestoreSelfRevision,selfCategoryLabels} from '@/v3/proto/components/self-claims.js';
 import {stateLabel} from '@/v3/domain-presentation.mjs';
 import ExpressionLearningPanel from './ExpressionLearningPanel';
+import {reflectionReading} from '@/approved-ui/memory-record-summary.mjs';
 export default function SelfPage({route,mode}:any){return mode==='catalogue'?<SelfCatalogue route={route}/>:route.feature.params.claimId?<SelfClaim route={route}/>:<SelfSummary route={route}/>;}
 function useSelfAction(fid:string,reload:()=>unknown){const w=useWorkspace(),owner=w.state.session.actorId,service=w.services.selfClient,[action,setAction]=useState<any>(null),retired=['已退休','已归档','retired','archived'].includes(w.state.characters.find((row:any)=>row.id===fid)?.status);return {action,setAction,retired,operate(claim:any,operation:string,targetRevision?:number){if(retired)return;setAction({identity:JSON.stringify([owner,fid,claim.id,operation,targetRevision]),scope:[fid,claim.id,operation,targetRevision],storageKey:'fluctlight-studio:'+owner+':self-command:'+JSON.stringify([owner,fid,claim.id,operation,targetRevision]),title:operation==='review'?'复核这条认识':operation==='forget'?'遗忘这条认识':'恢复此版认识内容',description:operation==='review'?'记录你已阅读并认可这个版本，原始证据、置信度与人格各自保持。':operation==='forget'?'从当前消费中移除，证据与修订历史保留。':'追加新的认识修订，历史来源仍需有效。',initial:{base:claim.revision,reason:''},validate:()=>requireWritableCharacter(w,fid),build:(draft:any)=>{if(!draft.reason.trim())throw Error('请填写操作理由');return {expectedRevision:draft.base,reason:draft.reason,...(operation==='restore'?{targetRevision}:{})};},execute:(body:any,key:string)=>service.command(fid,claim.id,operation,body,key),readLatest:()=>service.read(fid,claim.id),adoptLatest:(draft:any,fresh:any)=>({...draft,base:fresh.revision}),onSaved:reload,snapshot:claim});}};}
 const categoryLabel = (value: keyof typeof selfCategoryLabels) => selfCategoryLabels[value];
@@ -131,7 +132,7 @@ function SelfSummary({route}:any){const w=useWorkspace(),fid=route.fid,owner=w.s
     <ProfileDiagnostic value={personality != null || compilation != null ? {personality, persona_compilation:compilation} : null} title="原始人格快照（诊断）" />
     <h3 className="font-medium">最近的反思</h3>
     {reflections.items.map((entry:any)=><Button key={entry.id} type="button" variant="ghost" className="h-auto justify-start whitespace-normal text-left" onClick={()=>w.navigatePath('/c/'+encodeURIComponent(fid)+'/growth/reflection/'+encodeURIComponent(entry.id))}>
-     {profileText(entry.summary) || profileText(entry.title) || '反思记录'}{entry.status && ' · '+stateLabel(entry.status)}
+     {profileText(reflectionReading(entry).text)}{entry.status && ' · '+stateLabel(entry.status)}
     </Button>)}
     <CursorControls page={reflections} label="最近反思" />
    </CardContent>

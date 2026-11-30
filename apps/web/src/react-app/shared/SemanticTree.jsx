@@ -21,6 +21,7 @@ import {
 } from "@/approved-ui/profile-presentation.mjs";
 import { bodyFieldVisible } from "@/lib/body-field-presentation.mjs";
 import {relationMetrics, relationshipRoleLabel} from '@/approved-ui/people-presentation.mjs';
+import {timezoneLabel} from '@/v3/presentation-time.mjs';
 const technicalSemanticKey = k => /^(?:id|schema_version|provenance|extensions|evidence_refs|source|source_kind|source_ref|source_verified|revision|instant|update_policy|owner_switch_targets|owner_switch_status|hash|source_hash)$/.test(k) || /_(?:id|ids|revision|version|at)$/.test(k);
 const personaModes = Object.fromEntries(profileEnumOptions("personality_system.mode"));
 export function hasVisibleSemanticValue(value,field='',identity={}) {
@@ -78,6 +79,7 @@ export default function SemanticTree(input = {}) {
     risk_tolerance: ["偏谨慎", "冒险倾向适中", "比较愿意尝试"],
   };
   const scalar = selector(() => {
+    if(props.field==='timezone'&&typeof props.value==='string')return timezoneLabel(props.value);
     const value =
       dimensions[props.field] &&
       typeof props.value === "string" &&

@@ -27,7 +27,7 @@ export default function WorkspaceNavigation({page,character,characters=[],onChar
  const navigate=(target:string)=>{onNavigate(target);setOpenMobile(false);};
  return <TooltipProvider delayDuration={200}>
   <SidebarHeader className="replica-nav-header shrink-0">
-   <Button type="button" variant="ghost" className="replica-logo" onClick={()=>navigate('角色库')} aria-label="Fluctlight 角色库"><span className="replica-logo-symbol"><StoryMark/></span>{!iconOnly&&<span className="replica-logo-copy"><strong>Fluctlight</strong><small>A LIFE OF THEIR OWN</small></span>}</Button>
+   <Button type="button" variant="ghost" className="replica-logo" onClick={()=>navigate('角色库')} aria-label="Fluctlight 角色库"><span className="replica-logo-symbol"><StoryMark/></span>{!iconOnly&&<span className="replica-logo-copy"><strong>Fluctlight</strong><small>各自生活，慢慢相识</small></span>}</Button>
    {!iconOnly&&<div className="replica-workspace-switch"><DropdownMenu>
     <DropdownMenuTrigger asChild><Button variant="ghost" className="replica-character-switch" aria-label="切换当前角色" disabled={!characters.length}>
      <CharacterAvatar name={character.name} initial={character.initial} color={character.color} src={character._directory?.avatar}/>

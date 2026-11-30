@@ -290,7 +290,7 @@ export default function CharacterDetailPageView({ model: m }) {
   return (
     <div className="replica-profile companion-page">
       <WorkspacePageHeader
-        eyebrow="LIFE / A PERSON WITH A STORY"
+        eyebrow="性格与故事"
         title={"认识更完整的" + m.title.value + "。"}
         description="来处、性格、习惯，以及相处中慢慢长出的自己。"
         actions={
@@ -331,7 +331,7 @@ export default function CharacterDetailPageView({ model: m }) {
         />
         <div className="companion-profile-intro">
           <span className="companion-eyebrow">
-            A PERSON, NOT JUST A PROFILE
+            慢慢了解一个人
           </span>
           <h2>
             {m.title.value}

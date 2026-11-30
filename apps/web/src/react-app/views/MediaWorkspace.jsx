@@ -86,7 +86,7 @@ export default function MediaWorkspaceView({ model: m }) {
   return (
     <div className="replica-media resource-page">
       <WorkspacePageHeader
-        eyebrow="MEDIA / MOMENTS IN PICTURES"
+        eyebrow="图像里的片刻"
         title="把生活，留在画面里"
         description={
           m.route.fid || m.route.query?.get("fid")

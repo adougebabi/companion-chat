@@ -94,7 +94,7 @@ export default function FeedPageView({ model: m }) {
   return (
     <Tabs value={range} onValueChange={switchRange} className="replica-feed companion-page">
       <WorkspacePageHeader
-        eyebrow="WORLD / SMALL MOMENTS"
+        eyebrow="生活片刻"
         title="日子里的小小回响。"
         description="一些想分享的事，和那些愿意回应的人。"
         actions={

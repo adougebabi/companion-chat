@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { Button } from "@/components/ui/button";
-import { labelFor, recordText, recordTime, scoreText } from "@/approved-ui/memory-record-summary.mjs";
+import { labelFor, recordText, recordTime, scoreText, reflectionReading } from "@/approved-ui/memory-record-summary.mjs";
+import { Disclosure } from '../controls';
 import { profileEnumLabel, reflectionSubject } from "@/approved-ui/behavior-enum-labels.mjs";
 import { selfCategoryLabels } from "@/v3/proto/components/self-claims.js";
 import { stateLabel } from "@/v3/domain-presentation.mjs";
@@ -68,8 +69,7 @@ const textList = value => items(value).map(recordText).filter(Boolean).join("、
 const countText = value => Number.isSafeInteger(value) && value > 0 ? value + " 项" : "";
 
 export function ReflectionObservations({ record }) {
-  const summary = recordText(record.summary) || recordText(record.proposal?.summary);
-  const body = recordText(record.body);
+  const reading = reflectionReading(record);
   const evidence = items(record.source_window?.evidence);
   const times = evidence.map(item => item.occurred_at).filter(recordTime).sort((a, b) => Date.parse(a) - Date.parse(b));
   const counts = new Map();
@@ -78,8 +78,9 @@ export function ReflectionObservations({ record }) {
     counts.set(label, (counts.get(label) || 0) + 1);
   }
   return <>
-    {summary && <p className="lp-copy">{summary}</p>}
-    {body && body !== summary && <p className="lp-copy">{body}</p>}
+    {reading.text && <p className="lp-copy">{reading.text}</p>}
+    {reading.extra.map((text,index)=><p className="lp-copy" key={index}>{text}</p>)}
+    {reading.originals.length>0&&<Disclosure title="查看反思原文（非中文）">{reading.originals.map((text,index)=><p className="lp-copy whitespace-pre-wrap" key={index}>{text}</p>)}</Disclosure>}
     <SummaryFacts facts={[
       ["反思时间", recordTime(record.at) || recordTime(record.created_at)],
       ["反思来源", [...counts].map(([label, count]) => label + " " + count + " 条").join("、")],

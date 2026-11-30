@@ -43,6 +43,7 @@
     "src/react-app/shared/ProfileRecordSummary.jsx",
     "src/approved-ui/reading-fields.mjs",
     "src/v3/proto/components/reading-fields.js",
+    "src/approved-ui/memory-record-summary.mjs",
     "src/react-app/shared/WorkspaceMomentArt.tsx",
     "src/v3/proto/components/records.js",
     "src/lib/reply-body.mjs"
@@ -206,6 +207,14 @@
     "@journeys": [
       "src/react-app/pages/PeoplePage.jsx",
       "src/react-app/shared/FeedPost.jsx",
+      "src/react-app/pages/AuthPage.tsx",
+      "src/react-app/pages/CharacterWizardPage.jsx",
+      "src/react-app/pages/SelfPage.tsx",
+      "src/react-app/shared/WorldRecord.jsx",
+      "src/react-app/shared/StudioFields.jsx",
+      "src/react-app/shared/SettingsSections.jsx",
+      "src/v3/runtime-catalog.mjs",
+      "src/v3/proto/components/configuration-fields.js",
       "e2e/journeys-*.spec.ts",
       "e2e/journeys/**"
     ],

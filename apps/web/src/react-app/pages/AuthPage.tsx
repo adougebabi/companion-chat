@@ -79,9 +79,9 @@ export default function AuthPage({
   }
   return (
     <main className="replica-auth-page">
-      <div className="replica-auth-brand"><StoryMark/><div><b>Fluctlight</b><span>A LIFE OF THEIR OWN</span></div></div>
+      <div className="replica-auth-brand"><StoryMark/><div><b>Fluctlight</b><span>各自生活，慢慢相识</span></div></div>
       <Card className="replica-auth-frame">
-        <section className="replica-auth-story" aria-label="日常的故事"><div className="replica-eyebrow">WELCOME TO FLUCTLIGHT</div><h1>日常很长，<br/>有你就很好。</h1><p>一个独立生活的世界，<br/>和一些值得慢慢认识的人。</p><WorldArt kind="city"/></section>
+        <section className="replica-auth-story" aria-label="日常的故事"><div className="replica-eyebrow">欢迎来到 Fluctlight</div><h1>日常很长，<br/>有你就很好。</h1><p>一个独立生活的世界，<br/>和一些值得慢慢认识的人。</p><WorldArt kind="city"/></section>
         <div className="replica-auth-form">
         <CardHeader>
           <CardTitle><h2>{setup ? "开始你的故事" : "欢迎回来"}</h2></CardTitle><p>{checking?'正在读取账户初始化状态…':setup?'使用部署初始化令牌，设置你的所有者密码。':'使用当前部署的所有者密码，回到你的工作区。'}</p>

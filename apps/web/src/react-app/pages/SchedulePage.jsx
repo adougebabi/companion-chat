@@ -37,7 +37,7 @@ import { scheduleProjection } from "@/approved-ui/presentation.mjs";
 import { zonedInput, zonedInputInstant } from "@/v3/zoned-input.mjs";
 import { errorMessage, stateLabel } from "@/v3/domain-presentation.mjs";
 import { requestDecisionText } from "@/v3/proto/components/request-failure.js";
-import { planWindow, planWindowLabel, userInstant } from "@/v3/presentation-time.mjs";
+import { planWindow, planWindowLabel, userInstant, timezoneLabel } from "@/v3/presentation-time.mjs";
 const tabs = ["timeline", "suggestions", "habits"];
 const shiftDate = (date, step) => {
   const value = new Date(date + "T12:00:00Z");
@@ -715,7 +715,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
   return (
     <div className="replica-life replica-schedule">
       <WorkspacePageHeader
-        eyebrow="LIFE / A DAY AT A TIME"
+        eyebrow="一天的安排"
         title="日程"
         description="看看今天如何展开，也为接下来的生活留一点期待。"
         actions={
@@ -865,7 +865,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                         : loading
                           ? "正在读取安排"
                           : "安排尚未读到"}{" "}
-                      · {calendar?.timezone || c.timezone || "时区待读取"}
+                      · {timezoneLabel(calendar?.timezone || c.timezone)}
                     </p>
                   </div>
                   <Button
@@ -1483,7 +1483,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
       >
         <div className="lp-stack">
           <p>规划日期：{planReview?.date}</p>
-          <p>归档时区：{planReview?.calendar.timezone}</p>
+          <p>归档时区：{timezoneLabel(planReview?.calendar.timezone)}</p>
           <p>原说明：{planReview?.original.reason}</p>
           <p>
             日期和说明保持原样，采用刚刚核对的生活版本。已有日程记录仍受到保护。

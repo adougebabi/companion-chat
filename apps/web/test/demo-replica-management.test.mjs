@@ -169,8 +169,8 @@ test('r21 clean settings disable writes and preserve actual KEV fields across ed
  const ui=await mountReact(vite,Management,{workspace:w});
  try{
   const main=ui.host.querySelector('#config-高级 .settings-kev-card'),save=ui.host.querySelector('[data-testid=config-save]');
-  assert.equal(main.querySelector('h2').textContent,'KEV 决策评分');assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(main.querySelector('[aria-label="最低置信概率精确值"]').value,'0');assert.equal(main.querySelector('[aria-label="领先候选最小差值精确值"]').value,'0');
-  assert.ok(!main.querySelector('[data-slot=collapsible]'));assert.equal(main.querySelector('[aria-label="启用 KEV"]').getAttribute('aria-checked'),'false');assert.equal(main.querySelector('[aria-label="用于媒体决策"]').getAttribute('aria-checked'),'true');
+  assert.equal(main.querySelector('h2').textContent,'行动评分（KEV）');assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(main.querySelector('[aria-label="最低置信概率精确值"]').value,'0');assert.equal(main.querySelector('[aria-label="领先候选最小差值精确值"]').value,'0');
+  assert.ok(!main.querySelector('[data-slot=collapsible]'));assert.equal(main.querySelector('[aria-label="启用行动评分"]').getAttribute('aria-checked'),'false');assert.equal(main.querySelector('[aria-label="用于媒体决策"]').getAttribute('aria-checked'),'true');
   assert.equal(save.disabled,true);assert.equal(button(ui.host,'放弃修改').disabled,true);assert.match(ui.host.querySelector('[data-testid=config-save-bar]').textContent,/系统默认/);
   await ui.click(save);await act(async()=>ui.host.querySelector('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true})));assert.equal(writes,0);assert.deepEqual(catalog.effective_values.kev,initial);
   await ui.input(main.querySelector('[aria-label="服务地址"]'),'https://edited.invalid/v1');assert.equal(save.disabled,false);assert.equal(button(ui.host,'放弃修改').disabled,false);await ui.click(button(ui.host,'放弃修改'));assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(save.disabled,true);assert.equal(writes,0);

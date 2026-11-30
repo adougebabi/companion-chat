@@ -521,7 +521,7 @@ class CreationEntryBoundary extends Component {
     let recovery=this.state.error.recoveryState;
     if(!recovery){try{recovery=inspectCreationRecovery({owner:this.props.owner,storage:localStorage,resume:new URLSearchParams(location.hash.split('?')[1]||'').get('resume')||''});}catch{}}
     if(!recovery?.blocked)recovery=creationRecoveryProblem(this.state.error,[...(recovery?.records||[]),...(this.state.error.records||[])]);
-    return <section className="companion-page"><header className="replica-page-heading"><div><div className="replica-eyebrow">CREATE / CONTINUE YOUR STORY</div><h1>创建记录暂时无法继续</h1><p>原输入和原请求会保留。当前没有发起新的创建。</p></div></header><CreationRecoveryFeedback state={recovery} onReload={()=>this.setState({error:null,attempt:this.state.attempt+1})}/><Button asChild variant="outline"><a href="#/library">返回角色库</a></Button></section>;
+    return <section className="companion-page"><header className="replica-page-heading"><div><div className="replica-eyebrow">继续新的相识</div><h1>创建记录暂时无法继续</h1><p>原输入和原请求会保留。当前没有发起新的创建。</p></div></header><CreationRecoveryFeedback state={recovery} onReload={()=>this.setState({error:null,attempt:this.state.attempt+1})}/><Button asChild variant="outline"><a href="#/library">返回角色库</a></Button></section>;
   }
 }
 export default function CharacterWizardPage(input={}){

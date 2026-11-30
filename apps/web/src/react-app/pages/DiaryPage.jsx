@@ -874,7 +874,7 @@ export default function DiaryPage({route=null}={}) {
   }
   return (
       <PageContainer width="full" className="replica-life replica-diary"
-        eyebrow="LIFE / LITTLE PAGES"
+        eyebrow="日常的小记"
         title="日记"
         description="那些没有说出口的日常，被认真地写在这里。"
         actions={

@@ -17,6 +17,7 @@ import { MediaReader, MediaMore } from "./MediaParts";
 import {
   wardrobeCategoryOptions,
   wardrobeSlotOptions,
+  wardrobeCategoryLabel,
 } from "@/lib/wardrobe-form";
 import { randomId } from "@/random-id.mjs";
 import { eventEffectLabels } from "@/v3/proto/components/event-definition.js";
@@ -184,7 +185,7 @@ export default function StudioFields({
                     (item) => item.value === body.category,
                   ) && (
                     <option value={body.category}>
-                      {body.category}（现有自定义值）
+                      {wardrobeCategoryLabel(body.category)}（现有分类）
                     </option>
                   )}
               </ChoiceSelect>

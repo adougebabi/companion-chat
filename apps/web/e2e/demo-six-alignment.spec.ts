@@ -6,16 +6,16 @@ test.describe('six Demo layout and interaction fixes', {tag:'@demo-alignment'}, 
     const upcoming=page.getByRole('region',{name:'接下来安排',exact:true});
     await expect(upcoming).toHaveCount(1);
     if(page.viewportSize()!.width<640){
-      await expect(page.getByText('NEXT LITTLE THING',{exact:true})).toHaveCount(0);
+      await expect(page.getByText('接下来的一点小事',{exact:true})).toHaveCount(0);
       const original=page.viewportSize()!;
       for(const width of [639,640,1023,1024]){
         await page.setViewportSize({width,height:900});
         await expect(upcoming).toHaveCount(1);
-        if(width<640)await expect(page.getByText('NEXT LITTLE THING',{exact:true})).toHaveCount(0);
-        else await expect(page.getByText('NEXT LITTLE THING',{exact:true})).toBeVisible();
+        if(width<640)await expect(page.getByText('接下来的一点小事',{exact:true})).toHaveCount(0);
+        else await expect(page.getByText('接下来的一点小事',{exact:true})).toBeVisible();
       }
       await page.setViewportSize(original);
-    }else await expect(page.getByText('NEXT LITTLE THING',{exact:true})).toBeVisible();
+    }else await expect(page.getByText('接下来的一点小事',{exact:true})).toBeVisible();
     await app.checkpoint('now-single-upcoming');
   });
 

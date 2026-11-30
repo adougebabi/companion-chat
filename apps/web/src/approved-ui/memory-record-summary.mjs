@@ -23,6 +23,28 @@ export function recordText(value) {
   return /^\d{4}-\d{2}-\d{2}T\d/i.test(text) ? recordTime(text) : text;
 }
 
+// Summarize recorded outcomes; foreign model prose remains available verbatim.
+// Processing status is not evidence that a proposed change was applied.
+export function reflectionReading(record={}) {
+ const summary=[record.summary,record.proposal?.summary].find(value=>typeof value==='string'&&recordText(value)&&value.trim()!=='no_change');
+ const raw=[summary,record.body].filter(value=>typeof value==='string'&&recordText(value)&&value.trim()!=='no_change');
+ const prose=[...new Set(raw)],foreign=value=>! /\p{Script=Han}/u.test(value)&&/\p{Letter}/u.test(value);
+ const originals=prose.filter(foreign),readable=prose.filter(value=>!foreign(value));
+ if(readable.length)return {text:readable[0],extra:readable.slice(1),originals};
+ const result=record.result&&typeof record.result==='object'?record.result:{};
+ const phrases=[result.status==='no_change'?'这次反思未产生新的调整':'已记录这次反思'];
+ const refs=Array.isArray(record.evidence_refs)?record.evidence_refs:Array.isArray(record.source_refs)?record.source_refs:[];
+ const count=new Set(refs.filter(value=>typeof value==='string'&&value.trim())).size;
+ if(count)phrases.push(`关联 ${count} 条来源记录`);
+ const domains=result.counts&&typeof result.counts==='object'?Object.values(result.counts):[];
+ for(const [key,label] of [['applied','项调整已应用'],['rejected','项未采纳'],['deferred','项暂缓'],['no_change','项维持原状']]){
+  const values=domains.map(domain=>domain?.[key]).filter(value=>Number.isSafeInteger(value)&&value>=0);
+  const total=values.reduce((sum,value)=>sum+value,0);
+  if(Number.isSafeInteger(total)&&total>0)phrases.push(`${total} ${label}`);
+ }
+ return {text:phrases.join('，')+'。',extra:[],originals};
+}
+
 export function memoryFacts(row) {
   return [
     ['状态', labelFor(memoryStatuses, row.status)],

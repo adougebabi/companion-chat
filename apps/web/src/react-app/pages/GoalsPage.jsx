@@ -869,7 +869,7 @@ export default function GoalsPage({ route, onGo }) {
   return (
     <div className="replica-life replica-goals">
       <WorkspacePageHeader
-        eyebrow="LIFE / THINGS THAT MATTER"
+        eyebrow="在意的事"
         title={c.name + "想做的事"}
         description="一些长远的期待，一些今天就想迈出的小步。"
         actions={

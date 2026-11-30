@@ -73,7 +73,7 @@ export default function StudioDirectoryView({ model: m }) {
   return (
     <div className={'replica-studio resource-page'+(m.fixedKind!=='world'?' replica-studio-directory':'')}>
       <WorkspacePageHeader
-        eyebrow={m.fixedKind==='world'?'YOUR WORLD / A PLACE TO BELONG':'STUDIO / ROOM FOR IMAGINATION'}
+        eyebrow={m.fixedKind==='world'?'生活中的世界':'创作空间'}
         title={m.fixedKind === "world" ? "世界" : "创作中心"}
         description={m.fixedKind==='world'?'保存背景、规则和地点设定，之后可在创建角色时使用。':'给想象一个落点，再让它进入生活。'}
         actions={!empty &&

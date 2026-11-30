@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Disclosure } from '../controls';
 import { creationPreviewLabel } from './CreationPreviewValue';
 import { enumLabel } from '@/lib/fluctlight-display.ts';
+import {timezoneLabel} from '@/v3/presentation-time.mjs';
 
 const labels = {
   name: '世界名称', background: '世界背景', description: '世界说明',
@@ -27,7 +28,7 @@ function WorldValue({ value, field = '' }) {
       <dd className="m-0 min-w-0 whitespace-pre-wrap break-words text-sm leading-7"><WorldValue value={item} field={key}/></dd>
     </div>)}</dl>;
   if (typeof value === 'boolean') return <span>{value ? '是' : '否'}</span>;
-  if (field === 'timezone' && value === 'Asia/Shanghai') return <span>北京时间</span>;
+  if (field === 'timezone') return <span>{timezoneLabel(value)}</span>;
   const label = field === 'status' ? enumLabel(value) : value;
   return <span>{label === '未分类' ? String(value) : String(label)}</span>;
 }

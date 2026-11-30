@@ -108,7 +108,7 @@ export function WorldPageView({ view: m }) {
   return (
     <div className="replica-world resource-page">
       <WorkspacePageHeader
-        eyebrow="YOUR WORLD / A PLACE TO BELONG"
+        eyebrow="生活中的世界"
         title={m.world?.name || "世界"}
         description={
           m.world

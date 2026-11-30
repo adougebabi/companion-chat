@@ -57,8 +57,8 @@ export default function StudioEditorView({ model: m }) {
       <WorkspacePageHeader
         eyebrow={
           m.sandbox
-            ? "STUDIO / A SMALL EXPERIMENT"
-            : "STUDIO / MAKE IT YOUR OWN"
+            ? "创作的小实验"
+            : "慢慢补全想法"
         }
         title={
           m.sandbox

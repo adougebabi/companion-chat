@@ -62,11 +62,18 @@ function timelineEventReading(row) {
   const summary = typeof row.summary === "string" ? row.summary.trim() : "";
   const codeInSummary = snakeCaseCode.test(summary);
   const eventCode = row.event_type || row.kind || (codeInSummary ? summary : "");
-  const reading = codeInSummary ? "" : timelineText(summary);
-  if (!eventCode) return { title: reading || visualStageLabel(row.stage, "视觉记录") };
+  const systemPhrases=[
+    [/^canonical\s*已确认[，,]\s*等待\s*character\s+sheet[。.]?$/i,'规范参考图已确认，等待角色设定图。'],
+    [/^Owner\s*已提交人工评审[。.]?$/i,'已提交人工评审。'],
+    [/^形象准备\s*Agent\s*正在生成(?:…|\.{3})?$/i,'形象准备正在生成…'],
+  ];
+  const reading = codeInSummary ? "" : systemPhrases.find(([pattern])=>pattern.test(summary))?.[1] || timelineText(summary);
+  const foreign=!!reading&&!/\p{Script=Han}/u.test(reading)&&/\p{Letter}/u.test(reading);
+  if (!eventCode) return { title: foreign ? visualStageLabel(row.stage,"视觉记录") : reading || visualStageLabel(row.stage, "视觉记录"), original:foreign?reading:'' };
   return {
     title: timelineEventTitles.get(String(eventCode).replace(/^visual_identity_/, "")) ?? "视觉身份有新的变化",
-    summary: reading,
+    summary: foreign?'':reading,
+    original:foreign?reading:'',
   };
 }
 
@@ -1059,13 +1066,16 @@ export default function VisualWorkspace({ model: m }) {
           <h2 className="r-inline-title">候选与评审记录</h2>
           <MediaReader source={timeline} label="视觉记录" />
           {timeline.items.map((row, index) => {
-            const { title, summary } = timelineEventReading(row);
+            const { title, summary, original } = timelineEventReading(row);
             return (
               <div className="r-timeline-entry" key={row.id || index}>
                 <b>{title}</b>
                 {row.occurred_at && <small>{userInstant(row.occurred_at)}</small>}
                 {summary && <p>{summary}</p>}
-                {row.review?.summary && <p>{timelineText(row.review.summary)}</p>}
+                {original && <Disclosure title="记录原文（非中文）"><p className="whitespace-pre-wrap">{original}</p></Disclosure>}
+                {row.review?.summary && (/\p{Script=Han}/u.test(row.review.summary)
+                  ? <p>{timelineText(row.review.summary)}</p>
+                  : <Disclosure title="评审原文"><p className="whitespace-pre-wrap">{timelineText(row.review.summary)}</p></Disclosure>)}
                 <VisualReviewReading value={row.review} title="评审意见" />
                 {row.review?.source && <p>{Object.hasOwn(reviewSources, row.review.source) ? reviewSources[row.review.source] : "评审来源待确认"}</p>}
                 {(row.asset_ids || []).map((id) => (

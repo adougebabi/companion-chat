@@ -5,6 +5,13 @@ export function displayTimezone(...zones){
  const device=Intl.DateTimeFormat().resolvedOptions().timeZone;
  return resolveTimezone(...zones.filter(z=>typeof z==='string'&&z.trim()),device);
 }
+export function timezoneLabel(zone){
+ if(typeof zone!=='string'||!zone.trim())return '时区未确认';
+ if(zone==='Asia/Shanghai')return '北京时间';
+ if(['UTC','Etc/UTC','GMT','Etc/GMT'].includes(zone))return '协调世界时';
+ try{return new Intl.DateTimeFormat('zh-CN',{timeZone:zone,timeZoneName:'longGeneric'}).formatToParts(new Date()).find(part=>part.type==='timeZoneName')?.value||'时区未确认';}
+ catch{return '时区未确认';}
+}
 // Zone arguments remain accepted for existing callers; reading uses Beijing time.
 export function userInstant(value,_zone){return formatBeijingInstant(value);}
 export function readingInstant(value,_zone){return formatBeijingInstant(value);}
