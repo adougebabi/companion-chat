@@ -10,3 +10,16 @@ export const diagnosticReaderFiles=[
  'src/react-app/shared/TaskExecutionResults.tsx','src/react-app/shared/WorkflowRecovery.tsx','src/react-app/shared/ServiceDiagnostics.tsx',
  'src/react-app/shared/DiagnosticRecordView.tsx',
 ];
+
+// A task reader is a diagnostic reader only at an explicitly diagnostic
+// consumer. An embedded task in Inbox remains a business surface.
+export const taskViewConsumers=[
+ {component:'TaskDetailPage',file:'src/react-app/pages/InboxPage.jsx',attribute:'surface',value:'business'},
+ {component:'TaskDetailPage',file:'src/react-app/pages/DomainPage.tsx',attribute:'surface',value:'diagnostic'},
+ {component:'TaskDetailPage',file:'src/react-app/shared/TaskRecordDialog.tsx',attribute:'surface',binding:'surface'},
+ {component:'TaskRecordDialog',file:'src/react-app/shared/DiagnosticsWorkspace.jsx',attribute:'surface',value:'diagnostic'},
+ {component:'WorkflowRecovery',file:'src/react-app/pages/DomainPage.tsx',attribute:'surface',value:'diagnostic'},
+ {component:'WorkflowRecovery',file:'src/react-app/pages/TaskDetailPage.tsx',attribute:'surface',binding:'surface'},
+ {component:'TaskLifecycle',file:'src/react-app/pages/TaskDetailPage.tsx',attribute:'diagnostic',binding:'diagnostic'},
+ {component:'TaskExecutionResults',file:'src/react-app/pages/TaskDetailPage.tsx',gatedBy:'diagnostic'},
+];

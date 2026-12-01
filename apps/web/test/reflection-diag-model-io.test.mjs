@@ -44,7 +44,7 @@ test('反思诊断每轮展示可读模型输入输出并分别下载三个原�
       return {items:rounds,next_cursor:''};
     }},
   }};
-  const view=await mountReact(vite,await route.load(),{workspace,props:{route:{feature:route,query:new URLSearchParams()}}});
+  const view=await mountReact(vite,await route.load(),{workspace,props:{surface:'diagnostic',route:{feature:route,query:new URLSearchParams()}}});
   const {host}=view;
   const downloads=[],blobs=new Map();
   const create=URL.createObjectURL,revoke=URL.revokeObjectURL;

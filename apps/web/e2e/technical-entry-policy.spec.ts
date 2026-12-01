@@ -30,7 +30,7 @@ test('business lookup reads the explicit role and returns to its central lookup 
  await expect(page).toHaveURL(/#\/diag\/record\/business-character\/current/);
  await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(1);
  await expect(page.getByRole('link',{name:'返回来源页面',exact:true})).toHaveAttribute('href','#/diag/lookup');
- expect((await app.traffic()).some(row=>row.method==='GET'&&row.path==='/api/fluctlights/'+fid)).toBe(true);
+ expect((await app.traffic()).some(row=>row.method==='GET'&&row.path==='/api/fluctlights/'+fid+'/detail')).toBe(true);
 });
 
 test('request diagnostic keeps the full original response envelope and safe reading summary',{tag:'@technical-entry-policy'},async({page,app})=>{

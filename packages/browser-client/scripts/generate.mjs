@@ -109,19 +109,36 @@ const lifecycleDiagnosticsQuery = (options: BrowserLifecycleDiagnosticsFilter, d
   return query.toString();
 };
 
+export type BrowserErrorTransport = { method: string; path: string; identifiers: Record<string,string>; headers: Record<string,string> };
+const errorIdentifierKeys = ["request_id","requestId","correlation_id","correlationId","trace_id","traceId"];
+function errorTransport(response: Response, payload: unknown, method: string, path: string): BrowserErrorTransport {
+  const identifiers: Record<string,string> = {}, headers: Record<string,string> = {};
+  if (payload && typeof payload === "object") for (const key of errorIdentifierKeys) {
+    const value = (payload as Record<string,unknown>)[key];
+    if (typeof value === "string" && value.trim()) identifiers[key] = value;
+  }
+  for (const key of ["x-request-id","x-correlation-id","x-trace-id","traceparent","x-amzn-trace-id"]) {
+    const value = response.headers?.get?.(key);
+    if (value) headers[key] = value;
+  }
+  return { method, path, identifiers, headers };
+}
+
 export class BrowserApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly userMessage: string;
   readonly details: Record<string, unknown>;
+  declare readonly transport?: BrowserErrorTransport;
 
-  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}) {
+  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}, transport?: BrowserErrorTransport) {
     super(userMessage);
     this.name = "BrowserApiError";
     this.status = status;
     this.code = code;
     this.userMessage = userMessage;
     this.details = details;
+    if (transport) this.transport = transport;
   }
 }
 
@@ -456,7 +473,7 @@ export class BrowserClient {
         const code = typeof payload?.code === "string" ? payload.code : "browser_request_failed";
         const message = typeof payload?.message === "string" ? payload.message : \`Browser request failed: \${response.status}\`;
         const details = payload?.details && typeof payload.details === "object" && !Array.isArray(payload.details) ? payload.details as Record<string, unknown> : {};
-        throw new BrowserApiError(response.status, code, message, details);
+        throw new BrowserApiError(response.status, code, message, details, errorTransport(response, payload, method, path));
       }
       if (response.status === 204) return undefined;
       return response.json();

@@ -108,7 +108,7 @@ export function ActionFeedback({
     if(seen.has(key))return;seen.add(key);announcedOperations.set(w,seen);
     toast(latest.response,latest.requestStatus==='accepted'?'info':'success');
   },[w,showStatus,latest?.id,latest?.status,latest?.response,latest?.readbackError,latest?.requestUnresolved]);
-  useOperationIssue({needed:!!latest&&(latest.status==='error'||!!latest.readbackError||!!latest.review||!!latest.outcomeUnknown||!!latest.requestUnresolved),title:(latest?.label||'操作')+'：待核对',identity:latest?'operation:'+latest.id:undefined,persist:true,data:latest&&{id:latest.id,request_id:latest.requestId,original_input:latest.originalInput,review:latest.review,status:latest.status,reason:latest.reason,readback_error:latest.readbackError}});
+  useOperationIssue({needed:!!latest&&(latest.status==='error'||!!latest.readbackError||!!latest.review||!!latest.outcomeUnknown||!!latest.requestUnresolved),title:(latest?.label||'操作')+'：待核对',identity:latest?'operation:'+latest.id:undefined,persist:true,data:latest&&{id:latest.id,request_id:latest.requestId,original_input:latest.originalInput||latest.input,failure:latest.failure,review:latest.review,status:latest.status,reason:latest.reason,readback_error:latest.readbackError}});
   if (!latest) return null;
   return (
     <>

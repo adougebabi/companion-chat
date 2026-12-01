@@ -47,7 +47,7 @@ test('actual task detail shows failed chat despite a completed execution',async(
  const {default:Dialog}=await vite.ssrLoadModule('/src/react-app/shared/TaskRecordDialog.tsx');
  const state=proxy({session:{actorId:'fixture'},characters:[]});
  const w={state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state),navigatePath(){},services:{operationsClient:{task:async()=>failedTask},diagnosticsClient:{records:async()=>({items:[],next_cursor:''})}}};
- const v=await mountReact(vite,Dialog,{workspace:w,props:{taskId:'fixture-task',onClose(){}}});
+ const v=await mountReact(vite,Dialog,{workspace:w,props:{surface:'diagnostic',taskId:'fixture-task',onClose(){}}});
  try{
   const dialog=document.querySelector('[role=dialog]');
   assert.match(dialog.textContent,/回复未发送/);

@@ -35,7 +35,7 @@ for(const presentation of ['sheet','dialog'])test(`${presentation}: every task d
  const {default:Dialog}=await vite.ssrLoadModule('/src/react-app/shared/TaskRecordDialog.tsx');
  const state=proxy({session:{actorId:'fixture'},characters:[{id:task.fluctlight_id,name:'FT-白板'}]});
  const w={state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state),navigatePath(){},services:{operationsClient:{task:async()=>task},diagnosticsClient:{workflow:async()=>workflow,history:async()=>({items:[event]})}}};
- const v=await mountReact(vite,Dialog,{workspace:w,props:{taskId:task.task_id,presentation,onClose(){}}});
+ const v=await mountReact(vite,Dialog,{workspace:w,props:{surface:'diagnostic',taskId:task.task_id,presentation,onClose(){}}});
  const host=document.querySelector('[role=dialog]');
  const blobs=[],downloads=[],originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL,anchor=window.HTMLAnchorElement.prototype,originalClick=anchor.click;
  URL.createObjectURL=blob=>{blobs.push(blob);return 'blob:fixture';};URL.revokeObjectURL=()=>{};anchor.click=function(){downloads.push(this.download);};
@@ -71,7 +71,7 @@ test('default developer details still show complete fields; empty download-only 
 test('workflow developer card keeps original event and recovery JSON',async()=>{
  const {default:Recovery}=await vite.ssrLoadModule('/src/react-app/shared/WorkflowRecovery.tsx');
  const w={state:{session:{actorId:'fixture'}},services:{diagnosticsClient:{workflow:async()=>workflow,history:async()=>({items:[event]})}}};
- const v=await mountReact(vite,Recovery,{workspace:w,props:{workflowId:task.workflow_id}});
+ const v=await mountReact(vite,Recovery,{workspace:w,props:{surface:'diagnostic',workflowId:task.workflow_id}});
  try{
   await v.click(button(v.host,'执行历史与检查点'));await v.click(button(v.host,'读取执行历史'));await v.click(button(v.host,'事件详情'));
   assert.deepEqual(JSON.parse(v.host.querySelector('pre').textContent),event.details);
@@ -85,7 +85,7 @@ test('task model errors and raw model records stay readable and download-only',a
  const record={ref:'private-model-record',data:{id:'private-model-id',sequence:1,status:'failed',prompt:0,response:false,error:{message:'sql: no rows in result set'},error_code:'internal_database_error'}};
  const state=proxy({session:{actorId:'fixture'},characters:[]});
  const w={state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state),navigatePath(){},services:{operationsClient:{task:async()=>({task_id:'model-error-task',status:'failed',correlation_id:'model-error-correlation',steps:[]})},diagnosticsClient:{page:async()=>({items:[record],next_cursor:''})}}};
- const v=await mountReact(vite,Dialog,{workspace:w,props:{taskId:'model-error-task',onClose(){}}});
+ const v=await mountReact(vite,Dialog,{workspace:w,props:{surface:'diagnostic',taskId:'model-error-task',onClose(){}}});
  const host=document.querySelector('[role=dialog]'),blobs=[],create=URL.createObjectURL,revoke=URL.revokeObjectURL,anchor=window.HTMLAnchorElement.prototype,click=anchor.click;
  URL.createObjectURL=blob=>{blobs.push(blob);return 'blob:model-record';};URL.revokeObjectURL=()=>{};anchor.click=function(){};
  const noRaw=()=>{assert.doesNotMatch(host.textContent,/sql: no rows|private-model-record|private-model-id|internal_database_error/);assert.equal(host.querySelector('pre,code'),null);};

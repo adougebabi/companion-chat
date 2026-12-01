@@ -73,7 +73,7 @@ export default function DomainPage({route}:{route:any}) {
  if(['memory','reflection'].includes(route.feature.native))return <MemoryPage key={route.fid+':'+(route.feature.params.memId||route.feature.params.refId)} route={route}/>;
  if(route.feature.native==='diary')return <DiaryPage key={route.fid+':'+route.feature.params.entryId} route={route}/>;
  if(route.feature.native==='goal')return <GoalsPage key={route.fid+':'+route.feature.params.goalId} route={route}/>;
- if(route.feature.native==='task')return <TaskDetailPage route={route}/>;
- if(route.feature.native==='workflow')return <WorkflowRecovery workflowId={route.feature.params.workflowId}/>;
+ if(route.feature.native==='task')return <TaskDetailPage surface="diagnostic" route={route}/>;
+ if(route.feature.native==='workflow')return <WorkflowRecovery surface="diagnostic" workflowId={route.feature.params.workflowId}/>;
  return <DomainToolHost route={route}/>;
 }

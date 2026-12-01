@@ -110,7 +110,7 @@ test('原反思运行记录展开后保留执行摘要和完整诊断下载',asy
       diagnosticsClient:{workflow:async()=>snapshot,page:async()=>({items:[record],next_cursor:''})},
     },
   };
-  const view=await mountReact(vite,await route.load(),{workspace,props:{route:{feature:route,query:new URLSearchParams()}}});
+  const view=await mountReact(vite,await route.load(),{workspace,props:{surface:'diagnostic',route:{feature:route,query:new URLSearchParams()}}});
   const {host}=view;
   const button=title=>[...host.querySelectorAll('button')].find(node=>node.textContent.trim()===title);
   const tab=async title=>{

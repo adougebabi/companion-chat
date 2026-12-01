@@ -127,7 +127,7 @@ export default function InboxPage(){
    ? <Button onClick={()=>goSource(sourcePath)}>查看原始来源 <ArrowRight size={14}/></Button>
    : <Button asChild><a href={'#'+sourceReturnPath(sourcePath,returnTo)}>查看原始来源 <ArrowRight size={14}/></a></Button>
   )}</>}>
-  {taskId?<TaskDetailPage key={taskId} embedded controlTarget={taskControlTarget} route={{feature:{params:{taskId}},query:taskQuery||new URLSearchParams({returnTo})}}/>:selected&&<NoticeDetail row={selected} previews={previews} read={isRead(selected)}/>}
+  {taskId?<TaskDetailPage key={taskId} surface="business" onTaskRecovered={setTaskId} embedded controlTarget={taskControlTarget} route={{feature:{params:{taskId}},query:taskQuery||new URLSearchParams({returnTo})}}/>:selected&&<NoticeDetail row={selected} previews={previews} read={isRead(selected)}/>}
  </WorkspaceDialog>
  </Tabs>;
 }

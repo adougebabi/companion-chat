@@ -52,7 +52,6 @@ import { InlineFeedback } from "../shared/Presentation";
 import LoadingState from "../shared/LoadingState";
 import ProfileField from "../shared/ProfileField";
 import PreparationSteps from "../shared/PreparationSteps";
-import TaskRecordDialog from "../shared/TaskRecordDialog";
 import SemanticTree from "../shared/SemanticTree";
 
 import CreationPreviewValue, {creationPreviewLabel, hasCreationPreviewValue} from "../shared/CreationPreviewValue";

@@ -28,18 +28,17 @@ export const errorRecordTitle='原始错误记录（诊断）';
 export const olderHistoryReadMessage='更早的对话记录暂时无法读取，请重试。';
 
 // Error.message and Error.stack are own properties but are not enumerable.
-export function errorRecord(error){
+export function errorRecord(error){return captureError(error,new WeakSet());}
+function captureError(error,seen){
  if(error==null||error==='')return null;
  if(typeof error!=='object')return {message:String(error)};
+ if(seen.has(error))return {name:error.name,message:error.message,circular_cause:true};
+ seen.add(error);
  const keys=Object.getOwnPropertyNames(error);
  if(!keys.length&&!error.name)return null;
- return {
-  ...Object.fromEntries(keys.map(key=>[key,error[key]])),
-  name:error.name,
-  message:error.message,
-  stack:error.stack,
-  code:error.code,
- };
+ const value={...Object.fromEntries(keys.map(key=>[key,error[key]])),name:error.name,message:error.message,stack:error.stack,code:error.code};
+ if(error.cause!=null)value.cause=captureError(error.cause,seen);
+ return value;
 }
 export function feedbackDiagnostic(cause){
  return {name:cause?.name,code:cause?.code,status:cause?.status,message:String(cause?.message??cause??''),requestId:cause?.requestId??cause?.details?.request_id,correlationId:cause?.correlationId??cause?.details?.correlation_id,stack:cause?.stack};

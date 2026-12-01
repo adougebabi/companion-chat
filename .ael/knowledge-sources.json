@@ -214,7 +214,7 @@
     },
     {
       "path": "docs/frontend-ui-quality.md",
-      "hash": "a278f95e96ddb1ba31de9785445de15dd061be3fc834bf8340fc51714785d739",
+      "hash": "c384cec6b14eb08b3dcff4504ac09bf44adaea9d69f53c48c749d3acff8ff7d4",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -228,7 +228,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/frontend-ui-quality.md",
-        "hash": "a278f95e96ddb1ba31de9785445de15dd061be3fc834bf8340fc51714785d739",
+        "hash": "c384cec6b14eb08b3dcff4504ac09bf44adaea9d69f53c48c749d3acff8ff7d4",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -361,7 +361,7 @@
     },
     {
       "path": "docs/technical-entry-cleanup.md",
-      "hash": "36fc565e389e7d68eff6a7c307cb78ba9f26786cde35e302e72c8f0473df42ae",
+      "hash": "837126babf4ef5e8b528a99c1ea521c48819aa16435fed66d23ab9d4bb182779",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -375,7 +375,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/technical-entry-cleanup.md",
-        "hash": "36fc565e389e7d68eff6a7c307cb78ba9f26786cde35e302e72c8f0473df42ae",
+        "hash": "837126babf4ef5e8b528a99c1ea521c48819aa16435fed66d23ab9d4bb182779",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
