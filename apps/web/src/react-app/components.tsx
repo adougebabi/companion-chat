@@ -1,3 +1,4 @@
+import useOperationIssue from './shared/useOperationIssue';
 import {InlineFeedback as OperationStatus} from "@/react-app/shared/Presentation";
 import {InlineFeedback,Feedback} from "@/react-app/shared/Presentation";
 import {ArrowUpRightIcon as ExternalLinkIcon,MoreHorizontalIcon as MoreActionsIcon} from "lucide-react";
@@ -107,6 +108,7 @@ export function ActionFeedback({
     if(seen.has(key))return;seen.add(key);announcedOperations.set(w,seen);
     toast(latest.response,latest.requestStatus==='accepted'?'info':'success');
   },[w,showStatus,latest?.id,latest?.status,latest?.response,latest?.readbackError,latest?.requestUnresolved]);
+  useOperationIssue({needed:!!latest&&(latest.status==='error'||!!latest.readbackError||!!latest.review||!!latest.outcomeUnknown||!!latest.requestUnresolved),title:(latest?.label||'操作')+'：待核对',identity:latest?'operation:'+latest.id:undefined,persist:true,data:latest&&{id:latest.id,request_id:latest.requestId,original_input:latest.originalInput,review:latest.review,status:latest.status,reason:latest.reason,readback_error:latest.readbackError}});
   if (!latest) return null;
   return (
     <>
@@ -122,7 +124,7 @@ export function ActionFeedback({
         </OperationStatus>
       )}
       {latest.status === "error" && !latest.readbackError && !latest.review && (
-        <Feedback kind={latest.outcomeUnknown||latest.requestUnresolved||latest.readbackPending?'action-required':latest.rejected?'warning':'error'} details={latest.originalInput&&<pre className="whitespace-pre-wrap break-words">{latest.originalInput}</pre>} detailsLabel="查看等待核对的原提交">
+        <Feedback kind={latest.outcomeUnknown||latest.requestUnresolved||latest.readbackPending?'action-required':latest.rejected?'warning':'error'}>
           {latest.reason}{" "}
           {typeof latest.run==='function'&&<ActionButton variant="ghost"  onClick={() => latest.run()}>
             {latest.actionText || "重试"}
@@ -130,7 +132,7 @@ export function ActionFeedback({
         </Feedback>
       )}
       {latest.readbackError && (
-        <Feedback kind={latest.status==='error'&&!latest.outcomeUnknown&&!latest.requestUnresolved&&!latest.readbackPending?'error':'action-required'} details={latest.originalInput&&<pre className="whitespace-pre-wrap break-words">{latest.originalInput}</pre>} detailsLabel="查看等待核对的原提交">
+        <Feedback kind={latest.status==='error'&&!latest.outcomeUnknown&&!latest.requestUnresolved&&!latest.readbackPending?'error':'action-required'}>
           {latest.status==='error'&&latest.reason&&<p>{latest.reason}{typeof latest.run==='function'&&<ActionButton variant="ghost" onClick={()=>latest.run()}>{latest.actionText||'查看原请求'}</ActionButton>}</p>}
           <p>{latest.readbackError}</p>
           <ActionButton variant="ghost"
@@ -143,11 +145,11 @@ export function ActionFeedback({
       )}
       {latest.originalInput && latest.status!=="error" && !latest.readbackError && !latest.review && (
         <InlineFeedback kind="action-required">
-          <Disclosure title="查看等待核对的原提交"><ScrollArea className="h-64"><pre className="whitespace-pre-wrap break-words">{latest.originalInput}</pre></ScrollArea></Disclosure>
+          原提交仍保留，可从页面顶部的操作排查记录核对。
         </InlineFeedback>
       )}
       {latest.review && (
-        <Feedback kind="warning" details={latest.originalInput&&<pre className="whitespace-pre-wrap break-words">{latest.originalInput}</pre>} detailsLabel="查看等待核对的原提交">
+        <Feedback kind="warning">
           <p>
             原提交已明确因版本冲突被拒绝，草稿仍保留。读取最新对象后，请重新核对变更。
           </p>

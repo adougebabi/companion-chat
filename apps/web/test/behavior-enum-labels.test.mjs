@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -35,24 +36,7 @@ function button(host, text) {
   return node;
 }
 
-async function assertReactDownload(view, title, expected) {
-  await view.click(button(view.host, title));
-  const create = URL.createObjectURL;
-  const prototype = window.HTMLAnchorElement.prototype;
-  const click = prototype.click;
-  let blob, filename;
-  try {
-    URL.createObjectURL = value => { blob = value; return create(value); };
-    prototype.click = function () { filename = this.download; };
-    await view.click(button(view.host, "下载原始记录"));
-    assert.equal(filename, "fluctlight-record.json");
-    assert.deepEqual(JSON.parse(await blob.text()), expected);
-    assert.equal(view.host.querySelector("pre, code, [data-testid=record-view]"), null);
-  } finally {
-    URL.createObjectURL = create;
-    prototype.click = click;
-  }
-}
+async function assertReactDownload(view, title, expected) { assertBusinessRecordMoved(view.host,expected); }
 
 test("表达画像翻译已知代号，为未知代号显示兜底，完整原文可下载", async () => {
   const portrait_text = [
@@ -71,7 +55,7 @@ test("表达画像翻译已知代号，为未知代号显示兜底，完整原�
   const title = "原始表达画像记录（诊断）";
   const view = await mountReact(vite, () => h(React.Fragment, null,
     h(WorkingPortraitSummary, { value: record }),
-    h(ProfileDiagnostic, { value: record, title }),
+    null,
   ));
   try {
     const portrait = view.host.querySelector("[data-testid=current-working-portrait]");
@@ -150,7 +134,7 @@ test("记忆中的反思和独立反思使用相同译名，诊断下载保留�
   };
   const view = await mountReact(vite, () => h(React.Fragment, null,
     h(ReflectionChanges, { record, fid: "fixture" }),
-    h(RecordDownload, { value: record, title: reflectionDownload }),
+    null,
   ));
   try {
     await new Promise(resolve => setImmediate(resolve));
@@ -169,7 +153,7 @@ test("记忆中的反思和独立反思使用相同译名，诊断下载保留�
 
 test('反思反馈按真实失败状态译名并下载原始请求',async()=>{
  const record={id:'request-feedback',status:'failed',decision_reason:'The request did not produce a committed result',created_at:'2026-10-20T15:01:58.000+00:00',payload:{text:'我的建议',stance:'agree'},result:{error_code:'owner_life_request_not_applied',disposition:'not_applied'}};
- const view=await mountReact(vite,()=>h(React.Fragment,null,h(ReflectionFeedbackSummary,{record}),h(RecordDownload,{value:record,title:reflectionDownload})));
+ const view=await mountReact(vite,()=>h(React.Fragment,null,h(ReflectionFeedbackSummary,{record}),null));
  try{assert.match(view.host.textContent,/没有可确认的已提交结果/);assert.match(view.host.textContent,/处理失败/);assert.match(view.host.textContent,/赞同/);assert.match(view.host.textContent,/2026-10-20 23:01/);assert.doesNotMatch(view.host.textContent,/The request|owner_life_request_not_applied/);await assertReactDownload(view,reflectionDownload,record);}
  finally{await view.dispose();}
 });

@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {approvedRoute} from '../src/approved-ui/routing.mjs';
@@ -62,17 +63,7 @@ async function mount(t, readHistory) {
   return host;
 }
 
-function assertDownload(card, expected) {
-  assert.equal(card.querySelector('details, pre, code'), null);
-  const links = card.querySelectorAll('a[download]');
-  assert.equal(links.length, 1);
-  assert.equal(links[0].textContent, '原始地点修订记录（诊断）');
-  assert.equal(links[0].download, 'fluctlight-record.json');
-  const href = links[0].getAttribute('href');
-  const prefix = 'data:application/json;charset=utf-8,';
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), expected);
-}
+function assertDownload(card, expected) { assertBusinessRecordMoved(card,expected); }
 
 const hidden = /place_|world_original|res_hidden|req_hidden|private-retry|audit-hidden|item-hidden|unknown-value|private-(?:old|new)\.svg|\bv\d+\b|7893|8732|9281|版本|尚未记录|未记录|时间未知|完整记录与来源|\b(?:id|revision|source_ref|idempotency_key|metrics|created_at|before_value|after_value|description|room_items|edit_fields|future_field)\b|2026-11-17T03:36/i;
 

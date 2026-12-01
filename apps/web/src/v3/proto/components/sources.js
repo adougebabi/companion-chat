@@ -31,5 +31,3 @@ export function sourceDrawer(objId) {
     <h3>最近审计</h3>${audits.length ? audits.map(a => `<div data-domain-ui="item" class="lrow small">${badge(a.identity)} ${esc(a.summary)} <span class="muted">${a.at}</span></div>`).join('') : '<p class="small muted">无</p>'}</div>` });
 }
 export function avatarOf(id) { const f = store.find(id); return f?.obj.avatar || '/v3/assets/avatars/user.svg'; }
-/** 管理信息折叠区：ID、page key、来源等放这里，日常视图不直接露出 */
-export const mgmt = (html, label = '管理信息') => `<details data-domain-ui="disclosure" class="mgmt small muted" data-test="mgmt"><summary>${label}</summary><div class="[margin-top:4px]">${html}</div></details>`;

@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -67,23 +68,7 @@ async function setup(t, activity, schedule = []) {
 const button = (root, title) => [...root.querySelectorAll('button')]
   .find(node => node.textContent.trim() === title);
 
-async function assertDownload(t, view, root, title, expected) {
-  const trigger = button(root, title);
-  assert.ok(trigger);
-  await view.click(trigger);
-  assert.doesNotMatch(root.textContent, hiddenText);
-  assert.equal(root.querySelector('pre, code'), null);
-  let blob;
-  t.mock.method(URL, 'createObjectURL', value => { blob = value; return 'blob:now-unplanned'; });
-  t.mock.method(URL, 'revokeObjectURL', () => {});
-  t.mock.method(window.HTMLAnchorElement.prototype, 'click', function () {
-    assert.equal(this.download, 'fluctlight-record.json');
-  });
-  const download = button(trigger.closest('[data-slot="collapsible"]'), '下载原始记录');
-  assert.ok(download);
-  await view.click(download);
-  assert.deepEqual(JSON.parse(await blob.text()), expected);
-}
+async function assertDownload(t, view, root, title, expected) { assertBusinessRecordMoved(root,expected); }
 
 test('此刻页主卡把默认活动换成中性标题，保留状态和原始诊断', async t => {
   const {workspace, detail} = await setup(t, ' 默认未安排 ');

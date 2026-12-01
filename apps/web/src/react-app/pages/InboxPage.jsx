@@ -13,7 +13,7 @@ import WorkspacePageHeader from '../shared/WorkspacePageHeader';
 import WorkspaceDialog from '../shared/WorkspaceDialog';
 import {EmptyState,InlineFeedback,Feedback,ReaderFeedback} from '../shared/Presentation';
 import LoadingState from '../shared/LoadingState';
-import JsonDetails from '../shared/JsonDetails';
+
 import {notificationPath} from '@/approved-ui/presentation.mjs';
 import {pendingCategory,pendingSummary,pendingRecordPresentation} from '@/v3/pending-presentation.mjs';
 import {inboxViewFromHash,inboxViewPath,pendingInboxPath,inboxSourcePath} from '@/approved-ui/inbox-location.mjs';
@@ -44,7 +44,7 @@ function NoticeDetail({row,previews,read}){
    {read?'已读':'未读'}
    {row.quiet === true && ' · 静默通知'}
   </p>
-  <JsonDetails value={row} title="原始通知记录（诊断）" downloadOnly/>
+
  </>;
 }
 function PendingGroup({group,fid,onOpen,returnTo,onReadGroup}){
@@ -69,7 +69,7 @@ function PendingGroup({group,fid,onOpen,returnTo,onReadGroup}){
     status={item.status||undefined}
     actions={item.href&&<Button asChild variant="outline"><a href={item.href} onClick={event=>visit(event,item.href)}>打开来源</a></Button>}>
     {item.service&&<p className="replica-inbox-caption">后台服务未完成这项工作，可在服务状态中查看恢复方式。</p>}
-    <JsonDetails value={row} title="原始事项记录（诊断）" downloadOnly/>
+
   </RecordListItem>;
  })}</RecordList><ReadFeedback source={rows}/>{rows.ready&&!rows.items.length&&<p className="replica-inbox-caption">当前没有这类事项。</p>}{rows.cursor&&<Button variant="ghost" disabled={rows.busy} onClick={rows.more}>读取更多{label}</Button>}</section>;
 }
@@ -116,8 +116,8 @@ export default function InboxPage(){
  const sourcePath=notificationPath(selected?.link);
  return <Tabs value={mode} onValueChange={setMode} className="replica-inbox"><WorkspacePageHeader eyebrow="通知与待处理" title="有些事，想让你知道。" description="新的近况、需要决定的事，以及可以继续的准备。" actions={<Button variant="outline" disabled={busy||!canMarkAll||!notices.extra.as_of} onClick={markAll}><CheckCheck size={15}/>{busy?'正在确认已读…':'全部标为已读'}</Button>}/>
  <div className="replica-inbox-toolbar"><ResponsiveTabsList value={mode} variant="line" aria-label="通知分类" className={mobile?"col-span-2 w-full min-w-0":"min-w-0"}><TabsTrigger value="all">全部通知 <Badge variant="secondary">{scopedNotices.length}{notices.cursor?"+":""}</Badge></TabsTrigger><TabsTrigger value="unread">未读 <Badge variant="secondary">{unreadTotal}</Badge></TabsTrigger><TabsTrigger value="pending">待处理 <Badge variant="secondary" aria-label={summary.attentionKnown?`${summary.attention}项需要你决定`:"待处理来源尚未读全"}>{summary.attentionKnown?summary.attention:"…"}</Badge></TabsTrigger></ResponsiveTabsList><ChoiceSelect size="default" className="data-[size=default]:h-9" aria-label="通知角色范围" value={fid} onChange={e=>setFid(e.target.value)}><option value="">所有角色</option>{w.state.characters.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</ChoiceSelect><Button variant="ghost" size="icon" aria-label="重新读取通知" onClick={()=>{void notices.load();void w.refreshNotificationCount();}} disabled={notices.busy}><RefreshCw size={15}/></Button></div>
- {w.state.notificationCountError&&<Feedback kind="warning" actions={<Button variant="outline" disabled={w.state.notificationCountLoading} onClick={()=>void w.refreshNotificationCount()}>重新读取未读计数</Button>} details={<pre>{w.state.notificationCountError}</pre>}>未读计数暂未更新，保留上次已确认的数量。</Feedback>}
- {message&&<Feedback kind={message.kind} actions={message.action&&<Button variant="outline" onClick={message.action}>{message.actionLabel}</Button>} details={message.detail&&<pre>{message.detail}</pre>}>{message.text}</Feedback>}
+ {w.state.notificationCountError&&<Feedback kind="warning" actions={<Button variant="outline" disabled={w.state.notificationCountLoading} onClick={()=>void w.refreshNotificationCount()}>重新读取未读计数</Button>} failure={w.state.notificationCountError}>未读计数暂未更新，保留上次已确认的数量。</Feedback>}
+ {message&&<Feedback kind={message.kind} actions={message.action&&<Button variant="outline" onClick={message.action}>{message.actionLabel}</Button>} failure={message.detail}>{message.text}</Feedback>}
  <TabsContent value={mode}><div className="replica-inbox-layout" data-mode={mode}>{mode!=="pending"&&<Surface className="replica-notice-panel"><ReadFeedback source={notices}/>{rows.map(row=>{
   const occurredAt=noticeTime(row);
   return <article className={'replica-notice'+(!isRead(row)?' unread':'')} key={row.id}><button className="replica-notice-main" onClick={event=>open(row,event)}><span className="replica-notice-icon" data-source-kind={row.source_kind}><NoticeIcon kind={row.source_kind}/></span><div><div className="replica-notice-title"><h3>{notificationTitle(row,w.state.characters)}</h3>{!isRead(row)&&<span className="replica-unread-dot"/>}</div><p className="replica-notice-summary">{noticeSummary(row,previews)}</p><small>{w.state.characters.find(c=>c.id===row.fluctlight_id)?.name||'工作区'}{occurredAt&&<> · <time dateTime={occurredAt}>{userInstant(occurredAt)}</time></>}</small></div><ChevronRight size={15}/></button><div className="replica-notice-actions">{isRead(row)?<span>已读</span>:<Button variant="ghost" size="sm" onClick={()=>void mark(row)}>标为已读</Button>}</div></article>;

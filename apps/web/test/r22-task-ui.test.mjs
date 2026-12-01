@@ -53,7 +53,7 @@ test('r22 task round pagination retries original correlation and discards respon
 
 test('r22 wizard opens task as a right Sheet and restores its original trigger and hash',async()=>{
  const f=creationFixture();f.c.draft.activatedId='created';const stages=[{key:'world',title:'世界',state:'ready'},{key:'wardrobe',title:'初始衣柜',state:'failed',href:'#/diag/task/exact%2Ftask'}],w=workspace({task_id:'exact/task',status:'failed',steps:[]}),v=await mountReact(vite,Wizard,{workspace:w,props:{model:wizardModel(f,stages,w)}});
- try{location.hash='#/library/create?resume=created';const hash=location.hash,trigger=button(v.host,'查看任务记录');await v.click(trigger);const sheet=document.querySelector('[data-slot=sheet-content]');assert.equal(sheet.dataset.side,'right');assert.equal(document.querySelector('[data-slot=dialog-content]'),null);assert.equal(location.hash,hash);await act(async()=>sheet.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));await v.flush();assert.equal(document.querySelector('[role=dialog]'),null);assert.equal(document.activeElement,trigger);assert.equal(location.hash,hash);}finally{await v.dispose();f.c.dispose();}
+ try{location.hash='#/library/create?resume=created';const hash=location.hash;assert.equal(button(v.host,'查看任务记录'),undefined);assert.equal(document.querySelector('[role=dialog]'),null);assert.equal(location.hash,hash);}finally{await v.dispose();f.c.dispose();}
 });
 
 test('management task detail uses the approved centered Dialog and returns to its task row',async()=>{

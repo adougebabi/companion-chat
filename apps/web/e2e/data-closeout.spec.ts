@@ -11,7 +11,9 @@ test('imported pack names lead to the real editors while the complete mapping st
  await expect(workspace.getByRole('link',{name:/青岚小城的设定/})).toHaveAttribute('href','#/studio/edit/resource-private');
  const visible=await workspace.innerText();for(const id of [pack.id,pack.digest,'entry-private','resource-private'])expect(visible).not.toContain(id);
  await expectNoLayoutDefects(page,workspace,{minTarget:page.viewportSize()!.width<640?40:0});
- const received=page.waitForEvent('download');await workspace.getByRole('link',{name:'原始导入包与资源映射（诊断）',exact:true}).click();
+ await expect(workspace.locator('a[download]')).toHaveCount(0);
+ await page.goto(origin+'/#/diag/record/business-resource-pack/pack-closeout?returnTo='+encodeURIComponent('#/data/pack/pack-closeout'));
+ const received=page.waitForEvent('download');await page.getByRole('link',{name:'下载当前记录',exact:true}).click();
  const download=await received;expect(JSON.parse(await readFile((await download.path())!,'utf8'))).toEqual(pack);
 });
 test('advanced revision condition preserves applied query and cursor until explicit search',{tag:'@data-closeout'},async({page})=>{

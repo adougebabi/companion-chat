@@ -24,7 +24,7 @@ const defaultTitles: Record<AsyncTaskState, string> = {
  * AsyncTaskStatus — one presentation for long-running work (generation,
  * planning, imports). Accepted ≠ completed: `queued` and `running` never read
  * as success. `failed` offers retry when `onRetry` is given; technical detail
- * stays behind a disclosure.
+ * is available through the centralized operation problem records.
  */
 export function AsyncTaskStatus({
   state,
@@ -36,7 +36,7 @@ export function AsyncTaskStatus({
   retryLabel = "重试",
   onCancel,
   cancelLabel = "取消任务",
-  details,
+  failure,
 }: {
   state: AsyncTaskState;
   title?: ReactNode;
@@ -48,7 +48,7 @@ export function AsyncTaskStatus({
   retryLabel?: string;
   onCancel?: () => void;
   cancelLabel?: string;
-  details?: ReactNode;
+  failure?: unknown;
 }) {
   const active = state === "queued" || state === "running";
   const actions = (state === "failed" && onRetry) || (active && onCancel) ? (
@@ -63,7 +63,7 @@ export function AsyncTaskStatus({
       data-task-state={state}
       title={title ?? defaultTitles[state]}
       actions={actions}
-      details={details}
+      failure={failure}
     >
       {message && <span className="block">{message}</span>}
       {state === "running" && typeof progress === "number" && (

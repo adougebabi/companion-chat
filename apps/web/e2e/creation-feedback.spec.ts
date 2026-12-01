@@ -33,18 +33,17 @@ for(const mode of ['description','json'] as const)test(`readable initialization 
   await expect(input).toHaveValue(original);
   await app.checkpoint('readable-failure');
 
-  await press(page,page.getByRole('button',{name:'查看问题排查信息',exact:true}));
-  const diagnostic=page.getByRole('textbox',{name:'本次整理的排查信息',exact:true});
-  await expect(diagnostic).toBeVisible();
-  expect(JSON.parse(await diagnostic.inputValue())).toEqual({code:failure.code,correlation_id:failure.details.correlation_id,validation_error:failure.details.validation_error,retryable:false});
-  await expect(diagnostic).not.toHaveValue(/PRIVATE_PROVIDER_CONTENT/);
-  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('clipboard denied');}}}));
-  await press(page,page.getByRole('button',{name:'复制排查信息',exact:true}));
-  await expect(alert.getByRole('status')).toContainText('手动复制');
-  await app.checkpoint('copy-diagnostic-fallback');
-  await press(page,page.getByTestId('creation-analysis-edit'));
-  await expect(input).toBeFocused();await expect(input).toHaveValue(original);
-  expect(requests).toBe(1);
+  await expect(page.getByRole('button',{name:'查看问题排查信息',exact:true})).toHaveCount(0);
+  const entry=page.locator('[data-technical-entry="global-workspace"]');await expect(entry).toHaveCount(1);
+  await press(page,entry);await expect(page).toHaveURL(/#\/diag\/recovery/);
+  await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(1);
+  await press(page,page.getByRole('tab',{name:'原始 JSON',exact:true}));
+  const raw=page.getByLabel('当前记录原始 JSON',{exact:true});
+  expect(JSON.parse(await raw.innerText())).toEqual({code:failure.code,correlation_id:failure.details.correlation_id,validation_error:failure.details.validation_error,retryable:false});
+  await expect(raw).not.toContainText('PRIVATE_PROVIDER_CONTENT');
+  await app.checkpoint('central-diagnostic-record');
+  await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));
+  await expect(input).toHaveValue(original);expect(requests).toBe(1);
   await press(page,page.getByTestId('wizard-analyze'));
   await expect(page.getByTestId('wizard-activate')).toBeEnabled();
   expect(requests).toBe(2);
@@ -65,12 +64,12 @@ test('failed fresh analysis restores the last edited preview across reload @crea
   await expect(page.getByRole('alert').first()).toContainText('上次可用的预览与修改仍保留');
   await press(page,page.getByTestId('creation-analysis-review'));
   await expect(page.getByTestId('wizard-activate')).toBeEnabled();
-  expect(requests).toBe(2);
+  expect(requests).toBe(3);
   await page.reload();await expect(page.getByTestId('wizard-activate')).toBeEnabled();
   if(mobile)await press(page,page.getByRole('button',{name:'身份与背景',exact:true}));
   await expect(page.getByLabel('昵称',{exact:true})).toHaveValue('审阅后保留的昵称');
   await app.checkpoint('restored-previous-review');
-  expect(requests).toBe(2);
+  expect(requests).toBe(3);
   expect((await app.traffic()).filter(row=>row.path.endsWith('/activate'))).toHaveLength(0);
 });
 

@@ -1,3 +1,4 @@
+import useOperationIssue from '../shared/useOperationIssue';
 import { ResponsiveTabsList } from '@/components/patterns';
 import {useIsMobile} from '../hooks/use-mobile';
 import { ProfileFieldsSummary } from "../shared/ProfileRecordSummary";
@@ -26,7 +27,7 @@ import WorkspaceDialog from "../shared/WorkspaceDialog";
 import ScheduleTimeline from "../shared/ScheduleTimeline";
 import SchedulePromises from "../shared/SchedulePromises";
 import { scheduleItemDisplay } from "../shared/schedule-presentation.mjs";
-import JsonDetails,{DeveloperDetails} from "../shared/JsonDetails";
+import { DeveloperDetails } from "../shared/JsonDetails";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import RequestStatus from "../shared/RequestStatus";
 import DateField, { civilDate } from "../shared/DateField";
@@ -144,6 +145,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
     [planError, setPlanError] = useState("");
   const [receipt, setReceipt] = useState(null),
     [receiptOpen, setReceiptOpen] = useState(false);
+  useOperationIssue({needed:!!itemPending||!!planPending||!!review||!!planReview||!!formError||!!pendingError||!!planError,title:'日程调整：待核对',identity:'schedule:'+scope,persist:true,data:{pending:itemPending,plan_pending:planPending,review,plan_review:planReview,error:formError||pendingError||planError,draft}});
   const mounted = useRef(false),
     readEpoch = useRef(0),
     requestEpoch = useRef(0),
@@ -1345,7 +1347,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                 </div>
               )}
               <ProfileFieldsSummary value={selected.item._source.action_plan} shape={scheduleActionShape} title="行动安排" />
-              <JsonDetails title="原始日程记录（诊断）" value={selected.item._source} downloadOnly />
+
                 <Button
                   variant="outline"
                   disabled={
@@ -1561,10 +1563,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
               <dt>原因</dt>
               <dd>{review.original.request.reason || "原建议未提供原因"}</dd>
             </dl>
-            <JsonDetails title="原始日程调整请求（诊断）" value={{
-              original: review.original,
-              latest_schedule_revision: review.detail.schedule?.revision,
-            }} downloadOnly />
+
           </div>
         )}
         {formError && <InlineFeedback role="alert">{formError}</InlineFeedback>}

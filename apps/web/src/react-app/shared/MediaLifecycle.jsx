@@ -259,9 +259,7 @@ export default function MediaLifecycle({ model: m, asset, onAsset }) {
               {current.error_code || "实际任务按原记录继续"}
             </p>
             {current.task_id && (
-              <a href={"#/diag/task/" + encodeURIComponent(current.task_id)}>
-                查看原删除任务
-              </a>
+              null
             )}
             <Button
               variant="outline"

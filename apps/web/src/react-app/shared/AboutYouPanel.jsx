@@ -18,7 +18,7 @@ import {
   ChoiceSelect,
 } from "../controls";
 import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
-import PeopleSourceSheet, { SourceValue, SourceFact, SourceDownload } from "./PeopleSourceSheet";
+import PeopleSourceSheet, { SourceValue, SourceFact } from "./PeopleSourceSheet";
 import WorkspaceInfo from "./WorkspaceInfo";
 import CharacterAvatar from "./CharacterAvatar";
 import { EmptyState } from "./Presentation";
@@ -225,7 +225,7 @@ export default function AboutYouPanel({ model: m, section = "you" }) {
         <PeopleFact label="关系称呼">
           {relationshipRoleLabel(relation.role)}
         </PeopleFact>
-        <SourceDownload value={relation} label="下载完整关系与来源" />
+
       </>
     ) : (
       <EmptyState variant="page">
@@ -480,7 +480,7 @@ export default function AboutYouPanel({ model: m, section = "you" }) {
                   >
                     查看记忆与来源
                   </Button>
-                  <SourceDownload value={row} label="下载这条记忆的原记录" />
+
                 </div>
               ))}
               {data &&
@@ -528,7 +528,7 @@ export default function AboutYouPanel({ model: m, section = "you" }) {
           <PeopleFact label="修订时间">{row.created_at ? userInstant(row.created_at) : "尚未记录时间"}</PeopleFact>
           <PeopleFact label="关系说明"><SourceValue value={row.summary} /></PeopleFact>
           <PeopleFact label="关系称呼">{relationshipRoleLabel(row.role)}</PeopleFact>
-          <SourceDownload value={row} />
+
         </article>)}</PeopleSection>}
         {data && !authoredHistory.length && (
           <EmptyState variant="page">

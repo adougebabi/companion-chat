@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -93,27 +94,8 @@ test('通知摘要显示正文、发生时间和已读状态，并仅下载完�
     assert.match(dialog.textContent, /发生时间：2026-11-23 10:25 \(北京时间\) · 已读/);
     assert.equal(card.querySelector('.replica-notice-actions').textContent, '已读');
 
-    const diagnostic = button(dialog, '原始通知记录（诊断）');
-    assert.ok(diagnostic);
-    await view.click(diagnostic);
+    assertBusinessRecordMoved(dialog,notice);
     assertBusinessView(dialog);
-    assert.doesNotMatch(dialog.textContent, /通知保存的原始正文/);
-
-    const blobs = [], downloads = [];
-    t.mock.method(URL, 'createObjectURL', (blob) => {
-      blobs.push(blob);
-      return 'blob:inbox-record';
-    });
-    t.mock.method(URL, 'revokeObjectURL', () => {});
-    const clickAnchor = window.HTMLAnchorElement.prototype.click;
-    t.mock.method(window.HTMLAnchorElement.prototype, 'click', function () {
-      if (this.download) downloads.push({filename: this.download, href: this.href});
-      else clickAnchor.call(this);
-    });
-    await view.click(button(dialog, '下载原始记录'));
-    assert.deepEqual(downloads, [{filename: 'fluctlight-record.json', href: 'blob:inbox-record'}]);
-    assert.equal(blobs[0].type, 'application/json');
-    assert.deepEqual(JSON.parse(await blobs[0].text()), notice);
 
     const source = [...dialog.querySelectorAll('a')].find(node => node.textContent.trim() === '查看原始来源');
     const href = notice.link + '&returnTo=%23%2Finbox';
@@ -140,7 +122,7 @@ test('通知缺少正文、发生时间或可访问来源时省略相应区域',
     assert.equal(dialog.querySelector('.replica-inbox-body, time, a'), null);
     assert.equal(button(dialog, '查看原始来源'), undefined);
     assert.equal(dialog.querySelector('.replica-inbox-caption').textContent.trim(), '已读');
-    assert.ok(button(dialog, '原始通知记录（诊断）'));
+    assert.equal(button(dialog, '原始通知记录（诊断）'),undefined);
     assertBusinessView(dialog);
   } finally {
     await view.dispose();

@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,26 +32,7 @@ function assertFacts(root, ...facts) {
   for (const fact of facts) assert.match(root.textContent, fact);
 }
 
-async function assertRecord(view, title, expected) {
-  const button = text => [...view.host.querySelectorAll("button")].find(node => node.textContent.trim() === text);
-  assert.ok(button(title), title);
-  await view.click(button(title));
-  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
-  const click = window.HTMLAnchorElement.prototype.click;
-  let blob;
-  URL.createObjectURL = data => { blob = data; return "blob:profile-fields-fixture"; };
-  URL.revokeObjectURL = () => {};
-  window.HTMLAnchorElement.prototype.click = function () { assert.equal(this.download, "fluctlight-record.json"); };
-  try {
-    assertFacts(view.host);
-    await view.click(button("下载原始记录"));
-    assert.deepEqual(JSON.parse(await blob.text()), expected);
-  } finally {
-    URL.createObjectURL = create;
-    URL.revokeObjectURL = revoke;
-    window.HTMLAnchorElement.prototype.click = click;
-  }
-}
+async function assertRecord(view, title, expected) { assertBusinessRecordMoved(view.host,expected); }
 
 test("生活设定恢复媒体偏好、关系起点及社交背景，完整原对象仍可下载", async () => {
   const { ProfileFieldsSummary, lifeShape, ProfileDiagnostic } = await load("react-app/shared/ProfileRecordSummary.jsx");
@@ -77,7 +59,7 @@ test("生活设定恢复媒体偏好、关系起点及社交背景，完整原�
   };
   const Page = () => React.createElement(React.Fragment, null,
     React.createElement(ProfileFieldsSummary, { value: life, shape: lifeShape }),
-    React.createElement(ProfileDiagnostic, { value: life, title: "原始生活设定记录（诊断）" }),
+    null,
   );
   const view = await mountReact(vite, Page);
   try {
@@ -101,7 +83,7 @@ test("档案转换编号只在原始记录中保留，未知结构合并阅读�
   } } };
   const Page = () => React.createElement(React.Fragment, null,
     React.createElement(ProfileFieldsSummary, { value: record }),
-    React.createElement(ProfileDiagnostic, { value: record, title: '原始转换记录（诊断）' }),
+    null,
   );
   const view = await mountReact(vite, Page);
   try {
@@ -140,7 +122,7 @@ test("独立治理与档案治理共用能力契约摘要和完整诊断下载",
     await assertRecord(view, "原始治理记录（诊断）", record);
     const profileGovernance = source("react-app/shared/ProfileGovernance.jsx");
     assert.match(profileGovernance, /<CapabilitySummary record=\{/);
-    assert.match(profileGovernance, /原始能力申请记录（诊断）/);
+    assert.doesNotMatch(profileGovernance, /ProfileDiagnostic/);
   } finally { await view.dispose(); }
 });
 
@@ -204,9 +186,7 @@ test("世界物品分类、世界事件身体影响以中文显示", async () =>
   host.innerHTML = WorldItemCard(item, "test-character") + EventDefinitionSummary(event);
   assertFacts(host, /物品分类：户外服装/, /短暂擦伤/, /身体部位手部/, /严重程度轻微/, /影响疼痛/);
   assert.doesNotMatch(host.textContent, /outdoor_clothing|body_part|minor|7629/);
-  const link = host.querySelector("a[download]");
-  assert.equal(link.textContent, "原始世界物品记录（诊断）");
-  assert.deepEqual(JSON.parse(decodeURIComponent(link.getAttribute("href").split(",")[1])), item);
+  assertBusinessRecordMoved(host,item);
 });
 
 test("此刻、日程和视觉身份使用限定的设定摘要字段", async () => {
@@ -219,10 +199,10 @@ test("此刻、日程和视觉身份使用限定的设定摘要字段", async ()
   const view = await mountReact(vite, VisualIdentityRecord, { props: { value } });
   try {
     assertFacts(view.host, /视觉身份外貌外貌说明栗色卷发/, /候选评审意见反馈保留自然肤色评审观察衣服颜色偏深/, /头像评审意见反馈头像需要更柔和/,
-      /角色设定图评审意见反馈保留工装短裤/, /原始媒体记录（诊断）/);
+      /角色设定图评审意见反馈保留工装短裤/);
     const visual = source("react-app/shared/VisualWorkspace.jsx");
     assert.match(visual, /briefFields\.flatMap\(\(\[key, label\]\) => \{[\s\S]*?row\.before_value\?\.\[key\][\s\S]*?row\.after_value\?\.\[key\]/);
-    assert.match(visual, /<VisualBriefRevision row=\{row\} \/>[\s\S]*?value=\{row\} downloadOnly/);
+    assert.match(visual, /<VisualBriefRevision row=\{row\} \/>/);
     assert.match(visual, /<VisualReviewReading value=\{row\.review\} title="评审意见" \/>/);
     const now = source("react-app/views/NowPage.jsx");
     assert.match(now, /value=\{c\.detail\?\.current_state\?\.appearance\} shape=\{currentStateShape\.appearance\} title="此刻的外貌"/);
@@ -240,13 +220,13 @@ test("页面正文使用补回的业务字段，诊断入口继续使用原对�
   assert.match(person, /label="已读在场时段"[\s\S]*?userInstant\(npc\.current_presence\.start_at\)[\s\S]*?userInstant\(npc\.current_presence\.end_at\)/);
   const notice = source("react-app/pages/InboxPage.jsx");
   assert.match(notice, /row\.quiet === true && ' · 静默通知'/);
-  assert.match(notice, /value=\{row\} title="原始通知记录（诊断）" downloadOnly/);
+  assert.doesNotMatch(notice, /JsonDetails/);
   const feed = source("react-app/shared/FeedPost.jsx");
   assert.match(feed, /owner: "仅所有者可见", participants: "参与者可见"/);
-  assert.match(feed, /可见范围：\{visibilityLabels\[post\.visibility\]\}[\s\S]*?value=\{momentRecord\(post\)\}/);
+  assert.match(feed, /可见范围：\{visibilityLabels\[post\.visibility\]\}/);
   const diary = source("react-app/pages/DiaryPage.jsx");
   assert.match(diary, /const summary = row\.result\?\.summary;/);
-  assert.match(diary, /<ProfileNote value=\{summary\} label="结果说明" \/>[\s\S]*?value=\{row\} title="原始留言处理记录（诊断）"/);
+  assert.match(diary, /<ProfileNote value=\{summary\} label="结果说明" \/>/);
   const story = source("v3-domain/diary.js");
   assert.match(story, /const relationshipRole=storyText\(typeof relationship\?\.role === "string" \? relationship\.role : relationship\?\.role\?\.label\)/);
   assert.match(story, /关系称谓：\$\{esc\(relationshipRole\)\}/);
@@ -257,11 +237,10 @@ test("页面正文使用补回的业务字段，诊断入口继续使用原对�
   const place = source("v3/proto/components/place-defaults.js");
   assert.match(place, /readingFields\('quantity position placement material color condition notes details'\)/);
   assert.match(place, /historyCollectionDetails\(previous\)[\s\S]*?historyCollectionDetails\(next\)[\s\S]*?变更后补充/);
-  assert.match(place, /RawRecordDownload\(row,'原始地点修订记录（诊断）'\)/);
-  const request = source("v3-domain/operations.js");
-  assert.match(request, /readingFields\("description notes expected_outcome location scene desired_hair_color desired_hair_length"\)/);
-  assert.match(request, /ReadingFields\(payload,requestContentShape\)/);
-  assert.match(request, /'期望时间',\[requestDetailTime\(payload\?\.start_at\),requestDetailTime\(payload\?\.end_at\)\]/);
+  assert.doesNotMatch(place, /RawRecordDownload/);
+  const request=source("approved-ui/request-record-presentation.mjs");
+  assert.match(request,/expected_outcome:'预期结果'/);
+  assert.match(request,/payload.start_at/);
   const memoryReflection = source("react-app/pages/MemoryRecordSummary.jsx");
   assert.match(memoryReflection, /"能力约束", textList\(candidate\.capability_constraints\)/);
   assert.match(memoryReflection, /"重要程度", scoreText\(candidate\.importance\)/);

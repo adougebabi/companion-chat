@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {configureDomainService} from '../src/v3/proto/services.js';
@@ -63,12 +64,7 @@ async function checkPendingItems(t, loadRender) {
     assert.equal(row.querySelector('.small.muted')?.textContent, cases[index].summary);
     assert.equal(row.textContent.includes('系统任务'), index === 0, item.title);
     assert.doesNotMatch(row.textContent, /fluctlight_|private-|39277|87654|版本|尚未记录|\b(?:id|revision|source_ref|idempotency(?:_key)?|metrics)\b/i);
-    const download = row.querySelector('a[download="fluctlight-record.json"]');
-    assert.equal(download?.textContent, '原始事项记录（诊断）');
-    const href = download.getAttribute('href');
-    const prefix = 'data:application/json;charset=utf-8,';
-    assert.ok(href.startsWith(prefix));
-    assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), item);
+    assertBusinessRecordMoved(row,items[index]);
   }
 }
 

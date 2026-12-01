@@ -23,7 +23,7 @@ import {InlineFeedback as OperationStatus} from "@/react-app/shared/Presentation
 import {Feedback,InlineFeedback} from "@/react-app/shared/Presentation";
 import ModelCallDetails from '@/react-app/shared/ModelCallDetails';
 import {Collapsible,CollapsibleContent,CollapsibleTrigger} from '@/components/ui/collapsible';
-import JsonDetails,{DeveloperDetailsContext} from '@/react-app/shared/JsonDetails';
+import { DeveloperDetailsContext } from '@/react-app/shared/JsonDetails';
 import {ScrollArea} from '@/components/ui/scroll-area';
 import {ToggleGroup,ToggleGroupItem} from '@/components/ui/toggle-group';
 import DiagnosticRecords from '@/react-app/shared/DiagnosticRecords';
@@ -413,9 +413,9 @@ export function ManagementPageView({ view: view }) {
                   {displayText(view.testResult.value)}
                 </OperationStatus>
               ) : null}
-              {view.testRaw.value&&<JsonDetails value={view.testRaw.value} title="测试回执与实际状态"/>}
+              {view.testRaw.value&&null}
               {view.catalogReady.value&&<div className="settings-save-bar" data-testid="config-save-bar">
-                {view.hasRecovery.value ? <Feedback kind={view.recoveringConfiguration.value?'progress':view.configurationStorageProblem.value?'error':view.recovery.value?.status===409?'warning':[400,403,422].includes(view.recovery.value?.status)?'error':'action-required'} title={view.recoveringConfiguration.value?'正在核对设置':view.configurationStorageProblem.value?'本机提交记录暂时无法读取':view.needsBaselineReview.value&&!view.recovery.value?'请核对最新配置':view.recovery.value?.status===409?'设置版本已变化':[400,403,422].includes(view.recovery.value?.status)?'设置未能保存':'原设置提交结果待核对'} details={(view.configurationStorageProblem.value||view.recovery.value?.failure)&&<pre>{JSON.stringify(view.configurationStorageProblem.value||view.recovery.value.failure,null,2)}</pre>}>
+                {view.hasRecovery.value ? <Feedback kind={view.recoveringConfiguration.value?'progress':view.configurationStorageProblem.value?'error':view.recovery.value?.status===409?'warning':[400,403,422].includes(view.recovery.value?.status)?'error':'action-required'} title={view.recoveringConfiguration.value?'正在核对设置':view.configurationStorageProblem.value?'本机提交记录暂时无法读取':view.needsBaselineReview.value&&!view.recovery.value?'请核对最新配置':view.recovery.value?.status===409?'设置版本已变化':[400,403,422].includes(view.recovery.value?.status)?'设置未能保存':'原设置提交结果待核对'} failure={view.configurationStorageProblem.value || view.recovery.value?.failure}>
                   <p>{view.error.value||view.saveStatus.value||'原设置提交仍需核对，当前输入会保留。'}</p><view.RecoveryActions/>
                 </Feedback> : view.error.value ? (
                   <InlineFeedback key={0} role="alert" >

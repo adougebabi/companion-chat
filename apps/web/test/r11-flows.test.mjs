@@ -52,17 +52,13 @@ test('wizard rereads worlds when the role directory arrives and a later successf
  }finally{await v.dispose();}
 });
 
-test('native avatar recovers the original selection, preserves a newer draft, and rebases only after explicit review',async()=>{
- const {default:Avatar}=await load('react-app/pages/AvatarPage.tsx'),workspace=w();workspace.state.characters=[{id:'A',name:'角色甲',status:'active'}];const owner=workspace.state.session.actorId,slot=`fluctlight-media:${owner}:A:avatar`,writes=[],queries=[];let finish;
+test('current avatar command recovers the frozen selection and rebases a later draft only after review',async()=>{
+ const {createDomainCommand}=await load('state/domain-command.mjs'),owner='avatar-domain-owner',slot='avatar-current-fixture',writes=[];
  const original={mode:'asset',assetId:'original-image',expectedAssetRevision:2,expectedRevision:3,reason:'原选择理由'};
- sessionStorage.setItem(slot+':command',JSON.stringify({version:1,idempotencyKey:'original-avatar-key',value:original,attempts:1}));
- sessionStorage.setItem(slot+':draft',JSON.stringify({mode:'asset',selected:{id:'newer-image',asset_revision:5,title:'后来选择的图'},expectedRevision:3,reason:'后来编辑的理由'}));
- let server={fluctlight_id:'A',revision:3,mode:'canonical',selection:{},avatar:null,read_state:'missing'};
- workspace.services.mediaClient={avatar:async()=>structuredClone(server),avatarHistory:async()=>({items:[],next_cursor:''}),list:async options=>{queries.push(options);return {items:[{id:'newer-image',asset_revision:5,title:'跨角色来源图',readable:true}],next_cursor:''};},url:id=>'/api/media/'+id,selectAvatar:async(fid,body)=>{writes.push({fid,body});return new Promise(resolve=>finish=()=>{server={...server,revision:4,mode:'asset',selection:{asset_id:body.assetId},avatar:{asset_id:body.assetId,url:'authorized'}};resolve(structuredClone(server));});},refresh:async()=>{}};
- const v=await mountReact(vite,Avatar,{workspace,props:{fid:'A'}});
- try{assert.equal(queries[0].kind,'image');assert.equal(queries[0].fluctlightId,undefined);await v.click(button(v.host,'重试原提交'));assert.equal(writes.length,1);assert.deepEqual(writes[0],{fid:'A',body:{...original,idempotencyKey:'original-avatar-key'}});await v.input(v.host.querySelector('#avatar-reason'),'回复期间的新理由');await act(async()=>finish());await v.flush();assert.match(v.host.textContent,/后来编辑的选择和原因仍保留/);let saved=JSON.parse(sessionStorage.getItem(slot+':draft'));assert.equal(saved.selected.id,'newer-image');assert.equal(saved.reason,'回复期间的新理由');assert.equal(saved.expectedRevision,3);
-  await v.click(button(v.host,'读取最新版本并保留选择'));assert.equal(JSON.parse(sessionStorage.getItem(slot+':draft')).expectedRevision,3);const dialog=document.querySelector('[role=alertdialog]');assert.ok(dialog);await v.click(button(dialog,'已核对，采用最新基线'));saved=JSON.parse(sessionStorage.getItem(slot+':draft'));assert.equal(saved.expectedRevision,4);assert.equal(saved.selected.id,'newer-image');assert.equal(saved.reason,'回复期间的新理由');assert.equal(writes.length,1);
- }finally{await v.dispose();sessionStorage.removeItem(slot+':draft');sessionStorage.removeItem(slot+':command');}
+ const records=new Map([[slot+':command',JSON.stringify({version:1,idempotencyKey:'original-avatar-key',value:original,attempts:1})],[slot+':draft',JSON.stringify({mode:'asset',selected:{id:'newer-image',asset_revision:5},revision:3,reason:'后来编辑的理由'})]]);
+ const storage=()=>({getItem:key=>records.get(key)??null,setItem:(key,value)=>records.set(key,value),removeItem:key=>records.delete(key)});
+ const model=createDomainCommand({owner,scope:['media-avatar','A'],storageKey:slot,storage,ownerCurrent:()=>true,initial:{},build:d=>({mode:d.mode,assetId:d.selected.id,expectedAssetRevision:d.selected.asset_revision,expectedRevision:d.revision,reason:d.reason}),execute:async(body,key)=>{writes.push({body,key});return {revision:4};},readLatest:async()=>({revision:4}),adoptLatest:(draft,latest)=>({...draft,revision:latest.revision})});
+ model.start();try{await model.submit(true);assert.deepEqual(writes,[{body:original,key:'original-avatar-key'}]);assert.equal(model.state.draft.selected.id,'newer-image');assert.equal(model.state.draft.revision,3);assert.equal(model.state.needsRebase,true);await model.reviewLatest();assert.equal(model.state.draft.revision,3);model.confirmLatest();assert.equal(model.state.draft.revision,4);assert.equal(model.state.draft.reason,'后来编辑的理由');assert.equal(writes.length,1);}finally{model.dispose();}
 });
 
 test('native governance uses current Foundation revision, preserves stale rejection, and never accepts a stale proposal',async()=>{

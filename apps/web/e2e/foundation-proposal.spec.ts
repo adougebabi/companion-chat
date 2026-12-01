@@ -17,7 +17,7 @@ test('foundation proposal uses shared profile fields and retains advanced data w
  await page.getByRole('button',{name:'创建修订提议',exact:true}).click();
  const form=page.getByRole('dialog',{name:'创建身份核心修订提议',exact:true});
  await expect(form.getByRole('textbox',{name:'名字',exact:true})).toBeVisible();
- await expect(form.getByRole('button',{name:'操作打开时的原始记录（诊断）',exact:true})).toBeVisible();
+ await expect(form.getByRole('button',{name:'操作打开时的原始记录（诊断）',exact:true})).toHaveCount(0);
  await expectTabsReachable(form.getByRole('tablist'));
  await expectNoLayoutDefects(page,form,{minTarget:page.viewportSize()!.width<640?40:0});
  const name='foundation-proposal-form.png',file=test.info().project.name+'/'+name;

@@ -216,6 +216,8 @@ Core 采用官方 CloudWeGo Eino 生态统一模型契约：
 - **人格演进与接管治理**：
   - [`docs/persona-takeover-architecture.md`](docs/persona-takeover-architecture.md)：Persona 接管架构设计。
   - [`docs/persona-takeover-delivery-report.md`](docs/persona-takeover-delivery-report.md)：Persona 接管落地交付报告。
+- **Web 技术详情与诊断入口**：
+  - [`docs/technical-entry-cleanup.md`](docs/technical-entry-cleanup.md)：UI18/UI19 的删除范围、三个必要条件入口、集中诊断与独立验收边界。
 - **架构治理与阶段审计**：
   - [`docs/architecture-responsibility-audit.md`](docs/architecture-responsibility-audit.md)：第七阶段模块职责、依赖方向与架构治理审计报告。
   - [`docs/verification/`](docs/verification/)：各阶段端到端测试与质量验证证据归档。

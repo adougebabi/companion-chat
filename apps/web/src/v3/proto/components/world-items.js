@@ -1,5 +1,5 @@
 import {esc,badge} from '../ui.js';
-import {RawRecordDownload} from './records.js';
+
 import {isInternalId} from '../../internal-id.mjs';
 import {userInstant} from '../../presentation-time.mjs';
 import {wardrobeCategoryLabel,wardrobeSlotLabel} from '../../../lib/wardrobe-form.ts';
@@ -32,16 +32,14 @@ export function WorldItemSummary(item, {world, place, heading = 'h2'} = {}) {
     ${updated ? `<p class="small muted">更新时间：<time datetime="${esc(item.updated_at)}">${esc(userInstant(item.updated_at))}</time></p>` : ''}`;
 }
 
-export function WorldItemDownload(item) {
-  return RawRecordDownload(item, '原始世界物品记录（诊断）');
-}
+
 
 export function WorldItemCard(item, fid, {world, place} = {}) {
   return `<div data-domain-ui="card" class="card">
     ${WorldItemSummary(item, {world, place, heading: 'h3'})}
     <p class="small muted">目录记录不证明角色已经持有</p>
     <a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/world/items/${encodeURIComponent(item.id)}">详情与取得范围</a>
-    ${WorldItemDownload(item)}
+
   </div>`;
 }
 

@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {approvedRoute} from '../src/approved-ui/routing.mjs';
@@ -58,12 +59,7 @@ test('已归属世界的地点用地点名称链接到世界地点详情并可�
   assert.equal(host.querySelector('.reading-paper .memory-content')?.textContent, place.desc);
   assertNoInternalText(host);
 
-  const download = host.querySelector('a[download="fluctlight-record.json"]');
-  assert.equal(download?.textContent, '原始地点记录（诊断）');
-  const prefix = 'data:application/json;charset=utf-8,';
-  const href = download.getAttribute('href');
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), place);
+  assertBusinessRecordMoved(host,place);
 });
 
 test('已归属世界但没有可读名称的地点使用「查看这个地点」', async t => {

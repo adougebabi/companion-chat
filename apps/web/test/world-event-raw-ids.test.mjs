@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {approvedRoute} from '../src/approved-ui/routing.mjs';
@@ -93,18 +94,7 @@ function assertCleanBody(host) {
   assert.equal(host.querySelector('details, pre, .record-facts'), null);
 }
 
-function assertDownloads(host, records) {
-  const downloads = [...host.querySelectorAll('a[download]')];
-  const prefix = 'data:application/json;charset=utf-8,';
-  assert.equal(downloads.length, records.length);
-  for (const [index, link] of downloads.entries()) {
-    assert.equal(link.textContent, '原始世界事件记录（诊断）');
-    assert.equal(link.download, 'fluctlight-record.json');
-    const href = link.getAttribute('href');
-    assert.ok(href.startsWith(prefix));
-    assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), records[index]);
-  }
-}
+function assertDownloads(host, records) { for(const record of records)assertBusinessRecordMoved(host,record); }
 
 test('世界事件设置首屏仅显示中文状态，打开模板可阅读中文摘要并下载完整记录', async t => {
   const host = await mount(t);

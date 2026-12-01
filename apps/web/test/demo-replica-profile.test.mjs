@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "./support/module-server.mjs";
@@ -487,11 +488,11 @@ test('current expression emphasizes the actual portrait text and never promotes 
  try{
   let note=f.v.host.querySelector('.companion-portrait-note');
   assert.match(note.querySelector('[data-testid="current-working-portrait"]').textContent,/愿意听完日常里的细节/);
-  assert.ok(button(note,'原始表达画像记录（诊断）'));
+  assert.equal(button(note,'原始表达画像记录（诊断）'),undefined);
   await act(async()=>{f.api.state('A').detail.persona_compilation.profile_id='focused';await f.c.read();});await f.v.flush();note=f.v.host.querySelector('.companion-portrait-note');
   assert.equal(note.querySelector('[data-testid="current-working-portrait"]'),null);
   assert.match(note.textContent,/当前人格的表达画像尚未读回/);
-  assert.ok(button(note,'原始表达画像记录（诊断）'));
+  assert.equal(button(note,'原始表达画像记录（诊断）'),undefined);
  }finally{await f.dispose();}
 });
 
@@ -509,21 +510,7 @@ test('r20 current portrait translates declared scalar rows and shows same-value 
     assert.equal(portrait.querySelectorAll('p').length,8);
     assert.equal(f.api.state('A').detail.persona_compilation.working_persona.portrait_text,original);
     const note = f.v.host.querySelector('.companion-portrait-note');
-    const create = URL.createObjectURL;
-    const anchor = window.HTMLAnchorElement.prototype;
-    const click = anchor.click;
-    let blob;
-    try {
-      URL.createObjectURL = value => { blob = value; return create(value); };
-      anchor.click = function () { assert.equal(this.download, 'fluctlight-record.json'); };
-      await f.v.click(button(note, '原始表达画像记录（诊断）'));
-      assert.doesNotMatch(note.textContent, /unknown_portrait: custom|owner switch targets/);
-      await f.v.click(button(note, '下载原始记录'));
-      assert.deepEqual(JSON.parse(await blob.text()), f.api.state('A').detail.persona_compilation);
-    } finally {
-      URL.createObjectURL = create;
-      anchor.click = click;
-    }
+    assertBusinessRecordMoved(note,f.api.state('A').detail.persona_compilation);
   }finally{await f.dispose();}
 });
 
@@ -562,7 +549,7 @@ test("current portrait localizes user-sourced policy rows and preserves free tex
       "用户原文说，别替我做决定。",
     ]);
     assert.doesNotMatch(note.textContent, /\b(?:active|id|revision|source_ref|idempotency_key|metrics)\b|portrait-record|42|origin-key|retry-key|metric-value|尚未记录/);
-    assert.ok(button(note, "原始表达画像记录（诊断）"));
+    assert.equal(button(note, "原始表达画像记录（诊断）"),undefined);
   } finally {
     await f.dispose();
   }

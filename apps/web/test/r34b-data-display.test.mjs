@@ -28,23 +28,7 @@ test('chat turn details open a right Sheet; ids and raw JSON stay collapsed; ins
  const workspace={state:{session:{actorId:'r34'}},subscribe:()=>()=>{},getSnapshot:()=>workspace.state,services:{diagnosticsClient:{page:async(kind,options)=>{queries.push([kind,options.correlationId]);return {items:[],next_cursor:''};}}}};
  const view=await mountReact(vite,TurnFeedback,{workspace,props:{message,messages:[],store:{sending:false,retrying:false,error:'',retryMessage(){retries++;},refreshActiveTurn(){reads++;}}}});
  try{
-  const trigger=button(view.host,'本轮详情');trigger.focus();
-  assert.equal(view.host.querySelector('pre'),null);
-  await view.click(trigger);await view.flush();
-  const sheet=document.querySelector('[data-testid="turn-details"]');
-  assert.equal(sheet.dataset.side,'right');assert.equal(sheet.getAttribute('role'),'dialog');
-  assert.match(sheet.textContent,/本轮详情.*执行失败/s);
-  assert.deepEqual(queries.sort(),[['agent-runs','turn:r34-turn'],['model-runs','turn:r34-turn']]);
-  assert.match(sheet.textContent,/这一轮没有记录到模型调用/);
-  assert.doesNotMatch(sheet.textContent,/r34-turn/,'internal ids stay behind 技术信息');
-  assert.equal(sheet.querySelector('pre'),null,'raw JSON is absent until explicit disclosure');
-  await view.click(button(sheet,'技术信息'));
-  assert.match(sheet.querySelector('pre').textContent,/request_timeout/);
-  assert.match(sheet.textContent,/turn:r34-turn/);
-  assert.equal(retries,0);assert.equal(reads,0);
-  await act(async()=>sheet.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
-  await view.flush();assert.equal(document.querySelector('[data-testid="turn-details"]'),null);
-  assert.equal(document.activeElement,trigger,'closing restores the original message action');
+  assert.equal(button(view.host,'本轮详情'),undefined);assert.equal(view.host.querySelector('pre'),null);assert.deepEqual(queries,[]);assert.equal(retries,0);assert.equal(reads,0);
  }finally{await view.dispose();}
 });
 

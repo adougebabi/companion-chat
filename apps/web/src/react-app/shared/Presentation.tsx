@@ -3,37 +3,30 @@ import {useEffect,useRef} from 'react';
 import {Alert,AlertDescription} from '@/components/ui/alert';
 import {Empty,EmptyMedia} from '@/components/ui/empty';
 import {Button} from '@/components/ui/button';
-import {Collapsible,CollapsibleContent,CollapsibleTrigger} from '@/components/ui/collapsible';
-import {CircleAlert,Info,CheckCircle2,Clock3,ListTodo,TriangleAlert,ChevronDown,X,Leaf} from 'lucide-react';
+import {CircleAlert,Info,CheckCircle2,Clock3,ListTodo,TriangleAlert,X,Leaf} from 'lucide-react';
 import LoadingState from './LoadingState';
-import JsonDetails,{DeveloperDetails} from './JsonDetails';
-import {errorRecord,errorRecordTitle,readErrorMessage} from '@/v3/domain-presentation.mjs';
+import useOperationIssue from './useOperationIssue';
+import {errorRecord,readErrorMessage} from '@/v3/domain-presentation.mjs';
 import {cn} from '@/lib/utils';
 
 export type FeedbackKind='information'|'action-required'|'warning'|'error'|'success'|'progress';
 export type ResultNotice=null|{kind:FeedbackKind;text:string;actions?:ReactNode;failure?:unknown};
 const icons={information:Info,'action-required':ListTodo,warning:TriangleAlert,error:CircleAlert,success:CheckCircle2,progress:Clock3};
 export type FeedbackProps=Omit<HTMLAttributes<HTMLDivElement>,'title'> & {
- kind:FeedbackKind;title?:ReactNode;actions?:ReactNode;details?:ReactNode;detailsLabel?:string;failure?:unknown;onDismiss?:()=>void;
+ kind:FeedbackKind;title?:ReactNode;actions?:ReactNode;failure?:unknown;onDismiss?:()=>void;
 };
-export function Feedback({kind,title,children,actions,details,detailsLabel='查看技术详情',failure,onDismiss,className,role,...props}:FeedbackProps){
+export function Feedback({kind,title,children,actions,failure,onDismiss,className,role,...props}:FeedbackProps){
  const Icon=icons[kind],liveRole=role||(kind==='error'?'alert':['progress','success','warning'].includes(kind)?'status':'note');
+ useOperationIssue({needed:!['success','progress','information'].includes(kind)&&(failure!=null&&failure!==false),title:typeof title==='string'?title:'操作暂未完成',data:errorRecord(failure)||failure});
  return <Alert {...props} variant={kind==='error'?'destructive':'default'} role={liveRole} aria-live={liveRole==='alert'?'assertive':liveRole==='status'?'polite':undefined} data-feedback-kind={kind} className={cn('replica-feedback min-w-0',onDismiss&&'replica-feedback-dismissible',className)}>
   <Icon aria-hidden="true"/>
   <div className="replica-feedback-content">
    {title&&<div className="replica-feedback-title">{title}</div>}
    {children&&<AlertDescription>{children}</AlertDescription>}
    {actions&&<div className="replica-feedback-actions">{actions}</div>}
-   <ErrorRecordDownload error={failure}/>
-   {details&&<DeveloperDetails><Collapsible className="replica-feedback-details" aria-live="off"><CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm">{detailsLabel}<ChevronDown size={13}/></Button></CollapsibleTrigger><CollapsibleContent>{details}</CollapsibleContent></Collapsible></DeveloperDetails>}
   </div>
   {onDismiss&&<Button type="button" variant="ghost" size="icon" className="replica-feedback-dismiss" aria-label="关闭本次提示" onClick={onDismiss}><X size={13}/></Button>}
  </Alert>;
-}
-function ErrorRecordDownload({error}:{error:unknown}){
- const value=Array.isArray(error)?error:errorRecord(error);
- if(!value||Array.isArray(value)&&!value.length)return null;
- return <JsonDetails value={value} title={errorRecordTitle} downloadOnly/>;
 }
 export function ResultFeedback({notice,onDismiss}:{notice:ResultNotice;onDismiss:(notice:NonNullable<ResultNotice>)=>void}){
  const dismiss=useRef(onDismiss);dismiss.current=onDismiss;

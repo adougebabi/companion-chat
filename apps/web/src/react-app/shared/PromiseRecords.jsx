@@ -1,13 +1,14 @@
+import useOperationIssue from './useOperationIssue';
 import {PageSection,DataState,RecordList,RecordListItem,DetailFields,FormSection,FormField} from '@/components/patterns';
 import {Button} from '@/components/ui/button';
 import {Textarea} from '../controls';
 import DateTimeField from './DateTimeField';
-import JsonDetails from './JsonDetails';
+
 import {userInstant} from '@/v3/presentation-time.mjs';
 import {promiseLabel,promiseWindow,promisePlace,promiseActivity,promiseHistoryLabel,intentionText,intentionLabel,promiseSourceHref,promisePlaceMatched,readableReason} from '@/approved-ui/promise-presentation.mjs';
 import {requestDecisionText} from '@/v3/proto/components/request-failure.js';
 
-const failure=source=><>{source.error}{source.failure&&<JsonDetails value={source.failure} title="读取失败记录（诊断）" downloadOnly/>}</>;
+const failure=source=><>{source.error}{source.failure&&null}</>;
 function State({source,label,children,emptyTitle,emptyDescription,emptyAction}){
  return <DataState label={label} loading={source.busy||(!source.ready&&!source.error)} error={source.error?failure(source):undefined} hasData={source.items.length>0} empty={source.ready&&!source.items.length} emptyTitle={emptyTitle} emptyDescription={emptyDescription} emptyAction={emptyAction} onRetry={source.retry}>{children}</DataState>;
 }
@@ -30,6 +31,7 @@ export function PromiseRecords({promises,intentions,fid,readonly=false,writeDisa
 }
 
 export function PromiseRecordContent({promise:p,history,fid,returnTo}){
+ useOperationIssue({needed:p.lifecycle==='failed',title:'约定处理未完成',identity:'promise:'+p.request_id,persist:true,data:{request_id:p.request_id,record:p}});
  const fields=[{label:'约定内容',value:p.title},{label:'状态',value:promiseLabel(p.lifecycle)},...(promiseWindow(p)?[{label:'时间窗',value:promiseWindow(p)}]:[]),...(promiseActivity(p)?[{label:'活动',value:promiseActivity(p)}]:[]),...(promisePlace(p)?[{label:'地点',value:promisePlace(p)+(promisePlaceMatched(p)?'（世界里的地点）':'（没有对应到世界里的地点）')}]:[])];
  const decision=requestDecisionText(p.request||{});
  return <div className="ui-stack">
@@ -38,16 +40,16 @@ export function PromiseRecordContent({promise:p,history,fid,returnTo}){
   {decision&&<p>{decision}</p>}
   <div className="ui-actions">
    {p.goal_id&&<Button asChild variant="outline"><a href={promiseSourceHref('/c/'+encodeURIComponent(fid)+'/life/goal/'+encodeURIComponent(p.goal_id),returnTo)}>查看目标与证据</a></Button>}
-   <Button asChild variant="outline"><a href={promiseSourceHref('/diag/request/'+encodeURIComponent(p.request_id),returnTo)}>原请求与任务</a></Button>
+
   </div>
   {p.intention&&<PageSection title="关联意向"><p>{intentionText(p.intention)}</p><p className="text-sm text-muted-foreground">{intentionLabel(p.intention.status)}</p></PageSection>}
   {!!p.scheduled_items?.length&&<PageSection title="关联日程"><RecordList label="约定的关联日程">{p.scheduled_items.map((item,index)=><RecordListItem key={item.schedule_item_id||index} title={item.local_date||'日期尚未读到'} meta={[item.start_at&&userInstant(item.start_at),item.end_at&&userInstant(item.end_at)].filter(Boolean).join(' — ')} status={item.valid?'当前关联有效':'保留的历史安排'} actions={item.local_date?<Button asChild variant="link"><a href={promiseSourceHref('/c/'+encodeURIComponent(fid)+'/life/schedule?tab=timeline&date='+encodeURIComponent(item.local_date),returnTo)}>查看已关联日程</a></Button>:undefined}><p className="text-sm text-muted-foreground">{item.valid?'排入日程不代表执行或履约。':'这项约定已结束或改变时段，此处保留原安排记录。'}</p></RecordListItem>)}</RecordList></PageSection>}
   <PageSection title="修订历史">
    <State source={history} label="约定历史" emptyTitle="尚无可读取的修订历史" emptyDescription={p.legacy_unlinked?'历史提议保留原请求结果，没有补造修订历史。':undefined}>
-    <RecordList label="约定修订历史">{history.items.map((row,index)=><RecordListItem key={row.id||index} title={promiseHistoryLabel(row.operation)} meta={row.occurred_at?userInstant(row.occurred_at):undefined}>{readableReason(row.reason)&&<p>{readableReason(row.reason)}</p>}<JsonDetails value={{source_ref:row.source_ref,before:row.before_value,after:row.after_value}} title="修订来源与版本（诊断）" downloadOnly/></RecordListItem>)}</RecordList><More source={history} label="约定历史"/>
+    <RecordList label="约定修订历史">{history.items.map((row,index)=><RecordListItem key={row.id||index} title={promiseHistoryLabel(row.operation)} meta={row.occurred_at?userInstant(row.occurred_at):undefined}>{readableReason(row.reason)&&<p>{readableReason(row.reason)}</p>}</RecordListItem>)}</RecordList><More source={history} label="约定历史"/>
    </State>
   </PageSection>
-  <JsonDetails value={p} title="原始约定记录（诊断）" downloadOnly/>
+
  </div>;
 }
 

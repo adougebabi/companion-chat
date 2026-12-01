@@ -151,16 +151,7 @@ test('analysis failures offer real recovery and copyable diagnostics without dev
     assert.ok(button(alert,'重新整理'));assert.ok(button(alert,'返回编辑描述'));
     assert.ok(button(alert,'继续审阅上次预览'));
     assert.equal(f.v.host.querySelector('[aria-label="本次整理的排查信息"]'),null);
-    await f.v.click(button(alert,'查看问题排查信息'));
-    const diagnostic=f.v.host.querySelector('[aria-label="本次整理的排查信息"]');
-    assert.ok(diagnostic.readOnly);assert.match(diagnostic.value,/relationship_seeds\[0\]/);
-    assert.doesNotMatch(diagnostic.value,/PRIVATE_PROVIDER_BODY|一段描述|core_persona.*identity/);
-    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text;}}});
-    await f.v.click(button(alert,'复制排查信息'));
-    assert.equal(copied,diagnostic.value);assert.match(alert.textContent,/排查信息已复制/);
-    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied');}}});
-    await f.v.click(button(alert,'复制排查信息'));
-    assert.match(alert.textContent,/手动复制/);assert.equal(document.activeElement,diagnostic);
+    assert.equal(button(alert,'查看问题排查信息'),undefined);
     await f.v.click(button(alert,'返回编辑描述'));assert.equal(f.c.error.value,'');assert.equal(f.c.step.value,'person');
     await f.c.analyze();await update();
     await f.v.click(button(f.v.host,'继续审阅上次预览'));assert.equal(f.c.step.value,'preview');assert.equal(attempts,2);

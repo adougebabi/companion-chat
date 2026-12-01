@@ -7,7 +7,7 @@ import * as store from '../v3/proto/store.js';
 import {asyncPage,instant} from '../v3/proto/components/async-page.js';
 import {CursorPager,bindCursorPager} from '../v3/proto/components/cursor-pager.js';
 import {Field,Tabs,Toggle} from '../v3/proto/components/forms.js';
-import {RawRecordDownload} from '../v3/proto/components/records.js';
+
 import {beginDraftSubmission,settleDraftSubmission} from '../v3/proto/components/draft-submission.js';
 import {esc,badge,confirm,drawer,toast} from '../v3/proto/ui.js';
 import {isInternalId} from '../v3/internal-id.mjs';
@@ -75,7 +75,7 @@ function diarySources(fid,entry){
  return `${sources.length?`<p class="small muted">可用素材 ${sources.length} 条${communication?`（远程交流 ${communication} 条）`:''}</p>`:''}
   ${refs.size?`<p class="small muted">正文引用来源 ${refs.size} 条</p>`:''}
   ${rows}
-  ${RawRecordDownload(entry,'原始日记记录（诊断）')}`;
+  `;
 }
 
 function diaryAttemptRow(attempt,index){
@@ -87,7 +87,7 @@ function diaryAttemptRow(attempt,index){
  return `<div data-domain-ui="item" class="lrow"><div class="grow">
   <p>第 ${esc(attempt.attempt??index+1)} 次整理 · ${diaryAttemptStatus(attempt.status)}${time?` · <time datetime="${esc(time)}">${esc(instant(time))}</time>`:''}</p>
   ${explanation?`<p class="small muted">${esc(explanation)}</p>`:''}
- </div>${attempt.task_id?`<a data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" href="#/diag/task/${encodeURIComponent(attempt.task_id)}">查看原任务</a>`:''}</div>`;
+ </div>${attempt.task_id?``:''}</div>`;
 }
 
 function diaryAnnotationConflict(annotation){
@@ -96,7 +96,7 @@ function diaryAnnotationConflict(annotation){
    <b>最新已保存注记</b>
    <p>${annotation.favorite?'已收藏':'未收藏'}</p>
    ${annotation.note?`<p class="memory-content">${esc(annotation.note)}</p>`:''}
-   ${RawRecordDownload(annotation,'原始注记记录（诊断）')}
+
   </div>
   <div class="row [margin:8px_0]">
    <button data-domain-ui="button" type="button" data-domain-variant="outline" data-domain-size="default" data-keep>保留草稿</button>
@@ -184,7 +184,7 @@ function storyBasis(snapshot,rows,recordsHref,characterName){
   ${semantics?.diaries==='ready_day_with_nonempty_active_attempt_body'?'<p>日记只统计已生成有效正文的日期。</p>':''}
   ${semantics?.copresent===false?'<p>远程交流不表示双方曾在同一地点。</p>':''}
   <p><a href="${esc(recordsHref)}">查看全部交流</a></p>
-  ${RawRecordDownload(snapshot,'原始共同经历记录（诊断）')}`;
+  `;
 }
 
 export function renderRealShared(el,ctx){

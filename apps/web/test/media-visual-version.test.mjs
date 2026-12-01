@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -32,31 +33,7 @@ function assertBusinessView(root) {
   assert.equal(root.querySelector('pre'), null);
 }
 
-async function assertDownload(view, root, expected, title = diagnosticTitle) {
-  const trigger = button(root, title);
-  assert.ok(trigger, '显示诊断下载入口');
-  await view.click(trigger);
-  const download = button(trigger.closest('.product-disclosure'), '下载原始记录');
-  assert.ok(download);
-  const create = URL.createObjectURL;
-  const revoke = URL.revokeObjectURL;
-  const anchor = window.HTMLAnchorElement.prototype;
-  const click = anchor.click;
-  let blob, filename;
-  URL.createObjectURL = value => { blob = value; return 'blob:media-test'; };
-  URL.revokeObjectURL = () => {};
-  anchor.click = function () { filename = this.download; };
-  try {
-    await view.click(download);
-    assert.equal(filename, 'fluctlight-record.json');
-    assert.deepEqual(JSON.parse(await blob.text()), expected);
-    assertBusinessView(root);
-  } finally {
-    URL.createObjectURL = create;
-    URL.revokeObjectURL = revoke;
-    anchor.click = click;
-  }
-}
+async function assertDownload(view, root, expected, title = diagnosticTitle) { assertBusinessRecordMoved(root,expected); }
 
 async function mountMedia(t, tab, api, {query = {}, responses = {}} = {}) {
   const {createWorkspace} = await vite.ssrLoadModule('/src/state/workspace.mjs');

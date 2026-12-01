@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -62,30 +63,7 @@ function fixture() {
   return {workspace, moves, onGo: page => moves.push(page)};
 }
 
-async function assertDownload(view, host, expected) {
-  const trigger = button(host, detailsTitle);
-  assert.ok(trigger);
-  if (trigger.getAttribute('aria-expanded') !== 'true') await view.click(trigger);
-  assert.doesNotMatch(host.textContent, internalText);
-  assert.equal(host.querySelector('pre, code'), null);
-
-  let blob;
-  const originalCreate = URL.createObjectURL;
-  const originalRevoke = URL.revokeObjectURL;
-  const anchor = window.HTMLAnchorElement.prototype;
-  const originalClick = anchor.click;
-  URL.createObjectURL = value => { blob = value; return 'blob:now-test'; };
-  URL.revokeObjectURL = () => {};
-  anchor.click = function () { assert.equal(this.download, 'fluctlight-record.json'); };
-  try {
-    await view.click(button(trigger.closest('.product-disclosure'), '下载原始记录'));
-    assert.deepEqual(JSON.parse(await blob.text()), expected);
-  } finally {
-    URL.createObjectURL = originalCreate;
-    URL.revokeObjectURL = originalRevoke;
-    anchor.click = originalClick;
-  }
-}
+async function assertDownload(view, host, expected) { assertBusinessRecordMoved(host,expected); }
 
 test('此刻页按有值字段显示、全空仅一条状态提示、确认绑定后才显示世界入口，并保留原始下载', async () => {
   const {workspace, moves, onGo} = fixture();

@@ -1,3 +1,4 @@
+import useOperationIssue from '../shared/useOperationIssue';
 import { Wand2, BookOpen, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {Checkbox} from '@/components/ui/checkbox';
@@ -15,7 +16,7 @@ import WorkspaceInfo from "../shared/WorkspaceInfo";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import LoadingState from "../shared/LoadingState";
 import { InlineFeedback } from "../shared/Presentation";
-import JsonDetails from "../shared/JsonDetails";
+
 import MediaPreview from "../shared/MediaPreview";
 import CursorControls from "../shared/CursorControls";
 import MaterialRetention from "../shared/MaterialRetention";
@@ -52,6 +53,7 @@ export default function StudioJobsView({ model: m }) {
   const complete = job?.status === "completed",
     uncertain = job?.status !== "discarded" && (job?.error_code === "media_submission_ambiguous" || job?.submission_uncertain === true),
     running = !uncertain && ["queued", "running"].includes(job?.status);
+  useOperationIssue({needed:!!pending||!!error||!!detailError||uncertain||job?.status==='failed',title:'创作任务：待核对',persist:true,data:{pending,job,error,detail_error:detailError,draft:m.readDraft()}});
   return (
     <div className="r-sandbox-layout">
       <div className="r-form-stack">
@@ -194,7 +196,7 @@ export default function StudioJobsView({ model: m }) {
           {pending && (
             <WorkspaceInfo>
               原任务提交尚未确认，当前新输入单独保留。
-              <JsonDetails value={pending.value} title="原任务提交" />
+
               {pending.rejection ? (
                 <Button
                   variant="outline"
@@ -222,7 +224,7 @@ export default function StudioJobsView({ model: m }) {
               </Button>
             </WorkspaceInfo>
           )}
-          <JsonDetails value={m.readDraft()} title="当前工作草稿完整输入" />
+
         </Surface>
         <Surface className="panel r-padded">
           <h2 className="r-inline-title">创作记录</h2>
@@ -405,16 +407,13 @@ export default function StudioJobsView({ model: m }) {
                   丢弃结果
                 </Button>
               </div>
-              <JsonDetails value={job.snapshot} title="这次创作的冻结输入" />
+
             </div>
           )}
           {job && (
             <>
-              <JsonDetails
-                value={job.attempts || []}
-                title="实际执行尝试与工作流状态"
-              />
-              <JsonDetails value={job} title="任务永久标识与完整记录" />
+
+
             </>
           )}
         </Surface>

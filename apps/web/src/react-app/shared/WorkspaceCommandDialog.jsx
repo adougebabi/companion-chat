@@ -1,3 +1,4 @@
+import useOperationIssue from './useOperationIssue';
 import {
   useEffect,
   useMemo,
@@ -13,7 +14,7 @@ import { createDomainCommand } from "@/state/domain-command.mjs";
 import { useWorkspace, afterPaint } from "../page";
 import WorkspaceDialog from "./WorkspaceDialog";
 import { InlineFeedback } from "./Presentation";
-import JsonDetails from "./JsonDetails";
+
 import ConfirmationFrame from "./ConfirmationFrame";
 import CommandSyncAction from './CommandSyncAction';
 import {
@@ -71,8 +72,8 @@ export default function WorkspaceCommandDialog({
         ? "请先同步并核对最新资料，当前输入仍会保留。"
         : "";
   const visibleError = state.error && state.error !== editedError ? state.error : "";
-  const pendingFallback = !action.pendingSummary && state.pending?.value != null;
-  const reviewFallback = !action.reviewSummary && state.review?.object != null;
+  const recovering=!!(state.pending||state.review||state.readbackPending||state.needsRebase);
+  useOperationIssue({needed:recovering||!!state.error,title:action.title+'：待核对',identity:'command:'+owner+':'+action.identity,persist:true,data:{pending:state.pending,latest:state.review?.object,draft:state.draft,accepted:state.accepted,error:state.error}});
   const editDraft = (values) => {
     if (!state.pending && !state.readbackPending && !state.needsRebase)
       setEditedError(state.error);
@@ -111,6 +112,7 @@ export default function WorkspaceCommandDialog({
       });
   };
   const dismiss = () => {
+    if(recovering&&!inline&&!action.resetDraft){if(state.draft&&!model.persist())return;onClose();return;}
     let dirty = false;
     if (action.confirmDiscard) {
       try {
@@ -209,22 +211,15 @@ export default function WorkspaceCommandDialog({
               {action.fields(state.draft, editDraft)}
             </form>
           )}
-          {(pendingFallback || reviewFallback) && (
-            <p className="text-sm text-muted-foreground">这项操作的完整内容可在诊断记录中下载。</p>
-          )}
-          {state.pending && (
-            action.pendingSummary ? <>
-              {action.pendingSummary(state.pending.value)}
-              <JsonDetails value={state.pending.value} title="原始提交内容（诊断）" downloadOnly />
-            </> : pendingFallback && <JsonDetails value={state.pending.value} title="原始提交记录（诊断）" requiredForReview downloadOnly downloadEmpty />
-          )}
+          {recovering&&<p className="text-sm text-muted-foreground">原提交、草稿与最新资料已保留。需要完整核对时，可先返回页面，再打开顶部的操作排查记录；返回后仍可继续原操作。</p>}
+          {state.pending&&action.pendingSummary?.(state.pending.value)}
           {state.review && (
             <section className="lp-stack">
               <h3 ref={reviewHeading} tabIndex={-1}>核对最新资料</h3>
               {action.reviewSummary ? <>
                 {action.reviewSummary(state.review.object)}
-                <JsonDetails value={state.review.object} title="最新记录与来源（诊断）" downloadOnly />
-              </> : reviewFallback && <JsonDetails value={state.review.object} title="原始核对记录（诊断）" requiredForReview downloadOnly downloadEmpty />}
+
+              </> : null}
               <Button
                 disabled={state.busy}
                 onClick={() => model.confirmLatest()}

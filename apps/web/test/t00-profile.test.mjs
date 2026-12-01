@@ -64,7 +64,7 @@ test('profile adapter preserves cleared effective appearance and runtime authori
   }).activeProfileId, null);
   const html = ProfileGroups(value);
   assert.match(html, /未记录 \/ 已清除/);
-  assert.match(html, /工作人格/);
+  assert.doesNotMatch(html, /人格定义与工作人格原始快照/);
   assert.match(ProfileHeader(value, true), /&lt;角色&gt;/);
   assert.doesNotMatch(html, /<角色>/);
 });

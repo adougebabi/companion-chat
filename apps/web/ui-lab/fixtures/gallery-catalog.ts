@@ -9,6 +9,8 @@ export const GALLERY_CATALOG = {
   page: { title: '页面容器与内容区', overlay: false, states: ['normal', 'long', 'empty', 'loading', 'error'] },
   'date-field': { title: '中文日期阅读与日历选择', overlay: false, states: ['normal','empty','disabled'] },
   'time-field': { title: '中文时间输入提示', overlay: false, states: ['normal','empty','disabled'] },
+  'operation-issue-entry': {title:'条件操作排查入口',overlay:false,states:['normal','long','empty']},
+  'diagnostic-record': { title: '集中诊断记录阅读与导出', overlay: false, states: ['normal','long','empty','loading','error'] },
   'detail-sheet': { title: '详情抽屉', overlay: true, states: ['normal', 'long', 'empty', 'loading', 'error'] },
   'edit-sheet': { title: '编辑抽屉', overlay: true, states: ['normal', 'long', 'disabled', 'busy', 'error'] },
   tabs: { title: '响应式标签导航', overlay: false, states: ['normal', 'long', 'disabled'] },

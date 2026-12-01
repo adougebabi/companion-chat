@@ -49,6 +49,7 @@ function harness(state = {}) {
     '@/state/domain-command.mjs': { createDomainCommand: () => ({
       subscribe: () => () => {}, getSnapshot: () => state,
     }) },
+    './useOperationIssue': { default:()=>{} },
     './WorkspaceDialog': { default: Frame },
     './Presentation': { InlineFeedback: Box, ReaderFeedback: () => null, EmptyState: Box },
     './ConfirmationFrame': { default: Frame },
@@ -110,12 +111,9 @@ test('关于你恢复与冲突弹窗：中文摘要、仅下载诊断和完整�
   const fixture = harness({ pending: { value: pending }, review: { object: latest } });
   const html = render(fixture.load('./WorkspaceCommandDialog').default, { action: { ...fixture.action, fields: () => null } });
   assert.doesNotMatch(html, forbidden);
-  for (const text of ['姓名', '林小满', '称呼', '小满', '最新称呼', '年龄', '28', '性别', '女', '职业 / 身份', '插画师', '你填写的关系', '老朋友', '你想让她知道的事', '周末画画', '喜好', '散步', '交流偏好', '慢慢聊', '习惯', '早睡', '边界', '不打扰工作', '之前写错了', '更新职业', '核对最新资料', '原始提交内容（诊断）', '最新记录与来源（诊断）']) assert.ok(html.includes(text), text);
-  assert.equal((html.match(/下载原始记录/g) || []).length, 2);
-  assert.deepEqual(fixture.downloads.map(({ value, downloadOnly, title }) => ({ value, downloadOnly, title })), [
-    { value: pending, downloadOnly: true, title: '原始提交内容（诊断）' },
-    { value: latest, downloadOnly: true, title: '最新记录与来源（诊断）' },
-  ]);
+  for (const text of ['姓名', '林小满', '称呼', '小满', '最新称呼', '年龄', '28', '性别', '女', '职业 / 身份', '插画师', '你填写的关系', '老朋友', '你想让她知道的事', '周末画画', '喜好', '散步', '交流偏好', '慢慢聊', '习惯', '早睡', '边界', '不打扰工作', '之前写错了', '更新职业', '核对最新资料']) assert.ok(html.includes(text), text);
+  assert.equal((html.match(/下载原始记录/g) || []).length, 0);
+  assert.deepEqual(fixture.downloads, []);
 });
 
 test('关于你摘要：空值无占位，保留 false、0 和用户正文，不遍历嵌套内部对象', () => {
@@ -134,13 +132,10 @@ test('未提供页面摘要的命令仅下载原提交和最新对象，并保�
   const html = render(fixture.load('./WorkspaceCommandDialog').default, {
     action: { identity: 'other', title: '更新操作资料', fields: () => null },
   });
-  for (const text of ['更新操作资料', '这项操作的完整内容可在诊断记录中下载。', '核对最新资料', '已核对，采用最新基线']) assert.ok(html.includes(text), text);
+  for (const text of ['更新操作资料', '原提交、草稿与最新资料已保留。', '核对最新资料', '已核对，采用最新基线']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, forbidden);
-  assert.equal((html.match(/下载原始记录/g) || []).length, 2);
-  assert.deepEqual(fixture.downloads.map(({ value, title, downloadOnly }) => ({ value, title, downloadOnly })), [
-    { value: pending, title: '原始提交记录（诊断）', downloadOnly: true },
-    { value: latest, title: '原始核对记录（诊断）', downloadOnly: true },
-  ]);
+  assert.equal((html.match(/下载原始记录/g) || []).length, 0);
+  assert.deepEqual(fixture.downloads, []);
 });
 
 test('关于你主视图与 PeopleSourceSheet 保持业务字段阅读和完整来源仅下载', () => {
@@ -154,11 +149,8 @@ test('关于你主视图与 PeopleSourceSheet 保持业务字段阅读和完整�
   assert.match(html, /最新称呼/);
   assert.doesNotMatch(html, forbidden);
   const sheet = render(fixture.load('./PeopleSourceSheet').default, { open: true, source: latest, title: '资料来源', children: '中文业务摘要' });
-  const download = /href="data:application\/json;charset=utf-8,([^"]+)"/.exec(sheet);
-  assert.ok(download);
-  assert.deepEqual(JSON.parse(decodeURIComponent(download[1])), latest);
-  assert.doesNotMatch(sheet.replace(/href="[^"]+"/g, ''), forbidden);
-  assert.match(sheet, /download="people-source.json"/);
+  assert.doesNotMatch(sheet, /data:application|download=/);
+  assert.doesNotMatch(sheet, forbidden);
   assert.match(sheet, /中文业务摘要/);
   assert.doesNotMatch(sheet, /<pre|<dl/);
 });

@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {approvedRoute} from '../src/approved-ui/routing.mjs';
@@ -50,18 +51,7 @@ async function mount(t, {record = place, resource, includeRaw = true} = {}) {
   return host;
 }
 
-function assertDownload(host, expected) {
-  assert.doesNotMatch(host.textContent, /place_|res_reading_room|req_place_source|retry-reading-room|7893|9281|\b(?:id|revision|source_ref|idempotency_key|metrics)\b|版本|尚未记录|尚未补充|无真实 ID/i);
-  const links = host.querySelectorAll('a[download]');
-  assert.equal(links.length, 1);
-  const [download] = links;
-  assert.equal(download.textContent, '原始地点记录（诊断）');
-  assert.equal(download.download, 'fluctlight-record.json');
-  const prefix = 'data:application/json;charset=utf-8,';
-  const href = download.getAttribute('href');
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), expected);
-}
+function assertDownload(host, expected) { assertBusinessRecordMoved(host,expected); }
 
 test('地点详情省略空管理折叠并下载含原始 ID 的完整地点记录', async t => {
   const host = await mount(t);

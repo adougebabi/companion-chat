@@ -1,3 +1,4 @@
+import {OperationIssueNotice} from '@/react-app/shared/OperationIssueEntry';
 // UI Lab gallery: every shared pattern in each applicable state, with fixed
 // fixture data. Dev/test only. Playwright iterates GALLERY × states × viewports.
 import { useState, type ReactNode } from 'react';
@@ -20,6 +21,7 @@ import {
 } from '@/components/patterns';
 import TurnDetailsDrawer, { type TurnRecord, type TurnRecordReader } from '@/react-app/shared/TurnTimeline';
 import DiagnosticRecords from '@/react-app/shared/DiagnosticRecords';
+import DiagnosticRecordView from '@/react-app/shared/DiagnosticRecordView';
 import {userInstant} from '@/v3/presentation-time.mjs';
 import {diagnosticProjection} from '@/approved-ui/presentation.mjs';
 import WorkspaceDialog from '@/react-app/shared/WorkspaceDialog';
@@ -162,7 +164,7 @@ function TaskDemo({ state }: { state: string }) {
   return <AsyncTaskStatus state={s} message={state === 'long' ? LONG : s === 'failed' ? '图片服务没有在 120 秒内返回结果。' : '为 2026-11-17 规划日程。'}
     progress={s === 'running' ? 60 : undefined} updatedAt="更新于 2026-11-16 10:30（北京时间）"
     onRetry={() => record('retry', 'task')} onCancel={() => record('cancel', 'task')}
-    details={s === 'failed' ? <pre className="whitespace-pre-wrap break-all text-xs">{state === 'long' ? LONG_WORD.repeat(3) : 'provider_timeout after 120s'}</pre> : undefined} />;
+    failure={s === 'failed' ? state === 'long' ? LONG_WORD.repeat(3) : 'provider_timeout after 120s' : undefined} />;
 }
 
 const FEEDBACK_TITLES: Record<string, string> = { information: '日程按北京时间显示', 'action-required': '有 2 项建议等待你确认', warning: '部分记录暂未读全', error: '保存失败' };
@@ -170,7 +172,7 @@ function FeedbackDemo({ state }: { state: string }) {
   const kind = (state === 'long' ? 'warning' : state) as FeedbackKind;
   return <Feedback kind={kind} title={state === 'long' ? LONG : FEEDBACK_TITLES[kind]}
     actions={kind === 'action-required' || kind === 'error' || state === 'long' ? <Button type="button" variant="outline" onClick={() => record('feedback-action', kind)}>{kind === 'error' ? '重新保存' : '去处理'}</Button> : undefined}
-    details={state === 'long' ? LONG_WORD : undefined}>{state === 'long' ? LONG : '这是一条固定的示例反馈文本。'}</Feedback>;
+    failure={state === 'long' ? LONG_WORD : undefined}>{state === 'long' ? LONG : '这是一条固定的示例反馈文本。'}</Feedback>;
 }
 
 function PageDemo({ state }: { state: string }) {
@@ -347,6 +349,8 @@ const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
   page: s => <PageDemo state={s} />,
   'date-field': s => <DateFieldDemo state={s}/>,
   'time-field': s => <TimeFieldDemo state={s}/>,
+  'operation-issue-entry': s => <OperationIssueNotice count={s==='empty'?0:s==='long'?1234:1} onOpen={()=>record('operation-inspect')}/>,
+  'diagnostic-record': s => <DiagnosticRecordView record={['normal','long'].includes(s)?{kind:'model-runs',ref:'fixture-record',data:{status:'completed',prompt:[{role:'user',content:s==='long'?LONG.repeat(30):'保留真实记录的输入。'}],response:{content:'已记录的输出',tool_calls:[{name:'record_note',arguments:{text:'原始工具参数保留'}}]},metrics:{elapsed_ms:1200},unknown_field:{empty:null,enabled:false,count:0}}}:undefined} loading={s==='loading'} error={s==='error'?'该记录暂未读到，原查询保持。':''} onRetry={()=>record('diagnostic-retry')}/>,
   'detail-sheet': s => <SheetDemo kind="detail" state={s} />,
   'edit-sheet': s => <SheetDemo kind="edit" state={s} />,
   tabs: s => <TabsDemo state={s} />,

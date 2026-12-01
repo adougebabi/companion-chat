@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -38,32 +39,7 @@ async function openTab(view, label) {
   return document.getElementById(tab.getAttribute("aria-controls"));
 }
 
-async function assertDownload(view, root, title, expected) {
-  const trigger = button(root, title);
-  await view.click(trigger);
-  const disclosure = trigger.closest('[data-slot="collapsible"]');
-  assert.doesNotMatch(disclosure.textContent, hidden);
-  assert.equal(disclosure.querySelector("pre, code"), null);
-
-  const create = URL.createObjectURL;
-  const revoke = URL.revokeObjectURL;
-  const anchor = window.HTMLAnchorElement.prototype;
-  const click = anchor.click;
-  let blob, filename;
-  URL.createObjectURL = value => { blob = value; return "blob:portrait-degree"; };
-  URL.revokeObjectURL = () => {};
-  anchor.click = function () { filename = this.download; };
-  try {
-    await view.click(button(disclosure, "下载原始记录"));
-    assert.equal(filename, "fluctlight-record.json");
-    assert.equal(blob.type, "application/json");
-    assert.deepEqual(JSON.parse(await blob.text()), expected);
-  } finally {
-    URL.createObjectURL = create;
-    URL.revokeObjectURL = revoke;
-    anchor.click = click;
-  }
-}
+async function assertDownload(view, root, title, expected) { assertBusinessRecordMoved(root,expected); }
 
 async function mountProfile(overrides) {
   const fid = "fixture-role";

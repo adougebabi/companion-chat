@@ -45,7 +45,7 @@
     },
     {
       "path": "README.md",
-      "hash": "39f717cc90790c377a224ee8c030dcc0c892c4c4cfbdf71180f3b0e9317a2d97",
+      "hash": "a560f47377d44b6647b48c7ad2daccb6d05afbe97fcfea7c2bf3ff11ff4b90b0",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -59,7 +59,7 @@
         "tasks": null,
         "critical": false,
         "path": "README.md",
-        "hash": "39f717cc90790c377a224ee8c030dcc0c892c4c4cfbdf71180f3b0e9317a2d97",
+        "hash": "a560f47377d44b6647b48c7ad2daccb6d05afbe97fcfea7c2bf3ff11ff4b90b0",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -214,7 +214,7 @@
     },
     {
       "path": "docs/frontend-ui-quality.md",
-      "hash": "01b6ff4927d0558cd30e3dc9d6e5b5d2ee49e2e01459addea2e27401aa8c0014",
+      "hash": "a278f95e96ddb1ba31de9785445de15dd061be3fc834bf8340fc51714785d739",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -228,7 +228,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/frontend-ui-quality.md",
-        "hash": "01b6ff4927d0558cd30e3dc9d6e5b5d2ee49e2e01459addea2e27401aa8c0014",
+        "hash": "a278f95e96ddb1ba31de9785445de15dd061be3fc834bf8340fc51714785d739",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -355,6 +355,27 @@
         "critical": false,
         "path": "docs/reports/frontend-mock-journeys-1128.md",
         "hash": "650508531a7c970d97b1922690afb90955c0ec7395424e4432415efb3cd6f4fb",
+        "body": "",
+        "reason": "inherited baseline; implementation compliance has not been verified"
+      }
+    },
+    {
+      "path": "docs/technical-entry-cleanup.md",
+      "hash": "a4b2803aee96aeab50d7b22a7399fdee843badef89a765d7b8de444cc654ba93",
+      "action": "historical",
+      "reason": "original file remains the sole authoritative source",
+      "record": {
+        "id": "source:docs/technical-entry-cleanup.md",
+        "title": "technical-entry-cleanup.md",
+        "kind": "reference",
+        "status": "historical",
+        "paths": null,
+        "source": "docs/technical-entry-cleanup.md",
+        "superseded_by": "",
+        "tasks": null,
+        "critical": false,
+        "path": "docs/technical-entry-cleanup.md",
+        "hash": "a4b2803aee96aeab50d7b22a7399fdee843badef89a765d7b8de444cc654ba93",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -1034,7 +1055,7 @@
   ],
   "counts": {
     "connected": 1,
-    "historical": 47,
+    "historical": 48,
     "retired": 1
   }
 }

@@ -12,7 +12,7 @@ import {
 } from "../controls";
 import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
-import JsonDetails from "./JsonDetails";
+
 import useWorkspaceRead from "./useWorkspaceRead";
 import useMediaFollow from "./useMediaFollow";
 import { MediaReader, MediaMore, SavedMedia } from "./MediaParts";
@@ -554,20 +554,8 @@ export default function MediaGeneration({ model: m }) {
                 </Button>
               </>
             )}
-            <a href={"#/diag/request/" + encodeURIComponent(ownerRequest.id)}>
-              查看原请求与判断
-            </a>
-            {(ownerRequest.tasks || []).map((t) => (
-              <a
-                key={t.task_id}
-                href={"#/diag/task/" + encodeURIComponent(t.task_id)}
-              >
-                查看后台任务 ·{" "}
-                {t.status === "completed"
-                  ? "执行已结束，图片另行核对"
-                  : stateLabel(t.status)}
-              </a>
-            ))}
+
+            {(ownerRequest.tasks || []).map((t) => <p key={t.task_id}>后台处理：{stateLabel(t.status)}</p>)}
             <Button
               variant="outline"
               disabled={result.busy}
@@ -588,7 +576,7 @@ export default function MediaGeneration({ model: m }) {
                 ))}
               </dl>
             )}
-            <JsonDetails title="原始媒体记录（诊断）" value={record} downloadOnly />
+
           </div>
         )}
       </Surface>

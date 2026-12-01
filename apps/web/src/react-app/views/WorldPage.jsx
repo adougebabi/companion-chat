@@ -29,7 +29,7 @@ import LoadingState from "../shared/LoadingState";
 import PageSkeleton from "../shared/PageSkeleton";
 import { EmptyState, InlineFeedback } from "../shared/Presentation";
 import SemanticTree from "../shared/SemanticTree";
-import JsonDetails from "../shared/JsonDetails";
+
 import WorldRecord from "../shared/WorldRecord";
 import CharacterAvatar from "../shared/CharacterAvatar";
 import WorldPlaceHistory from "../shared/WorldPlaceHistory";

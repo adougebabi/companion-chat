@@ -6,7 +6,7 @@ import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
 import useWorkspaceRead from "./useWorkspaceRead";
 import FeedPost from "./FeedPost";
-import JsonDetails from "./JsonDetails";
+
 import { FeedReader, FeedMore, FeedTime, feedAuthorName, feedDisplayText } from "./FeedParts";
 import {
   checkMoment,
@@ -173,19 +173,14 @@ function NPCInteractions({ model: m, post }) {
           <div className="feed-npc-row" key={row.id}>
             <NPCInteractionSummary row={row} />
             {(row.tasks || []).map((t) => (
-              <a
-                key={t.task_id}
-                href={"#/diag/task/" + encodeURIComponent(t.task_id)}
-              >
-                查看原任务
-              </a>
+              null
             ))}
             {["failed", "suppressed"].includes(row.status) && (
               <Button variant="outline" disabled={!m.momentEnabled} onClick={(e) => retry(row, e)}>
                 重试本次互动
               </Button>
             )}
-            <JsonDetails value={row} title="原始动态互动记录（诊断）" downloadOnly />
+
           </div>
         ))}
         <FeedMore source={interactions} label="人物互动" />

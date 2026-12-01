@@ -1,3 +1,4 @@
+import useOperationIssue from './useOperationIssue';
 import { useEffect } from "react";
 import { ArrowUpRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -5,7 +6,7 @@ import { ChoiceSelect, Label, FieldInput, Disclosure } from "../controls";
 import WorkspaceDialog from "./WorkspaceDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
 import SemanticTree from "./SemanticTree";
-import JsonDetails from "./JsonDetails";
+
 import {
   studioVersion,
   studioFieldLabel,
@@ -15,6 +16,7 @@ export default function StudioApply({ model: m }) {
   const { controller: c, state: s, w, d, r, readOnly } = m,
     p = s.preview,
     result = s.lastApplication;
+  useOperationIssue({needed:!!s.pending||!!s.error||!!p?.conflicts?.length,title:'资源应用：待核对',persist:true,data:{pending:s.pending,preview:p,error:s.error}});
   const publication = p?.publication,
     kind = publication?.kind || r?.kind;
   const freshCreate =
@@ -94,7 +96,7 @@ export default function StudioApply({ model: m }) {
             查看角色中的结果
             <ArrowUpRight size={14} />
           </Button>
-          <JsonDetails value={result.result} title="原应用回执与结果" />
+
         </div>
       ) : (
         <div className="r-form-stack">
@@ -309,16 +311,8 @@ export default function StudioApply({ model: m }) {
                     </WorkspaceInfo>
                   )}
                   {p.semantics && <p className="r-muted">{p.semantics}</p>}
-                  <JsonDetails value={p.conflicts} title="冲突与来源" />
-                  <JsonDetails
-                    value={{
-                      publication: p.publication,
-                      instance_revision: p.instance_revision,
-                      runtime_revision: p.runtime_revision,
-                      target_world: p.targetWorld?.world?.id,
-                    }}
-                    title="精确发布版与目标基线"
-                  />
+
+
                 </>
               )}
             </>

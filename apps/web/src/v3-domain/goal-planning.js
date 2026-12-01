@@ -8,7 +8,7 @@ import { lifeClient } from '../v3/proto/services.js';
 import { asyncPage } from '../v3/proto/components/async-page.js';
 import { Field } from '../v3/proto/components/forms.js';
 import {GoalRecords} from '../v3/proto/components/goal-records.js';
-import {RawRecordDownload} from '../v3/proto/components/records.js';
+
 import {stateLabel} from '../v3/domain-presentation.mjs';
 import { esc,badge,requireOwner,toast,confirm,drawer } from '../v3/proto/ui.js';
 
@@ -55,7 +55,7 @@ export function renderRealGoalPlanning(el,ctx) {
     }
   },({state,history,failure,message},reload,alive)=>{
     if(message){
-      el.innerHTML=`<div data-domain-ui="alert" data-feedback-kind="error" class="statebox"><h2>目标规划暂时无法读取</h2><p>${esc(message)}</p>${RawRecordDownload(failure,planningDownloadTitle)}<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" type="button" data-read-retry>重新读取</button></div>`;
+      el.innerHTML=`<div data-domain-ui="alert" data-feedback-kind="error" class="statebox"><h2>目标规划暂时无法读取</h2><p>${esc(message)}</p><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" type="button" data-read-retry>重新读取</button></div>`;
       el.querySelector('[data-read-retry]').onclick=reload;
       return;
     }
@@ -110,7 +110,7 @@ export function renderRealGoalPlanning(el,ctx) {
     const error=(message,cause)=>{
       if(!scopedAlive())return;
       el.querySelector('[data-error]').textContent=message;
-      el.querySelector('[data-planning-diagnostic]').innerHTML=RawRecordDownload(errorRecord(cause),planningDownloadTitle);
+      el.querySelector('[data-planning-diagnostic]').innerHTML='';
     };
     el.querySelector('[data-reload]').onclick=reload;
     let commandBusy=false;

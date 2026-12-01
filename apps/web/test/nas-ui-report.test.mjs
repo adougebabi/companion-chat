@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -22,7 +23,7 @@ test('NAS instant reads use Beijing time including cross-day and midnight',()=>{
 });
 test('diagnostic primary content explains real lifecycle and failure without raw codes or UTC',()=>{
  const html=DiagnosticCard({kind:'lifecycle',id:'original-id',ref:'ref',occurred_at:'2026-10-20T14:28:40.520+00:00',data:{event_type:'lifecycle.wake_up.completed_noop',status:'no_op'}});
- const primary=html.split('<details')[0];assert.match(primary,/日常唤醒/);assert.match(primary,/无新增操作/);assert.doesNotMatch(primary,/lifecycle\.|original-id|T14:28/);assert.match(html,/T14:28/);
+ const primary=html.split('<details')[0];assert.match(primary,/日常唤醒/);assert.match(primary,/无新增操作/);assert.doesNotMatch(primary,/lifecycle\.|original-id|T14:28/);assert.match(html,/#\/diag\/record\/lifecycle\/ref/);
  assert.equal(domainName('schedule.current_day'),'今日日程准备');assert.equal(stateLabel('awaiting_trigger'),'等待触发条件');assert.equal(stateLabel('failed'),'执行失败');assert.equal(stateLabel('future_state'),'状态待确认');
 });
 test('autonomy groups keep existing form names and action attributes while separating controls',()=>{
@@ -61,6 +62,5 @@ test('goal history translates actual creation and planner states while preservin
  assert.match(doc.textContent,/运行中/);
  assert.match(doc.textContent,/等待触发条件/);
  assert.doesNotMatch(doc.textContent,/goal created|awaiting_trigger/);
- assert.deepEqual([...doc.querySelectorAll('a[download]')].map(link=>
-  JSON.parse(decodeURIComponent(link.getAttribute('href').split(',')[1]))),rows);
+ assertBusinessRecordMoved(doc,rows);
 });

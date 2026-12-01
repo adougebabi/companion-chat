@@ -9,7 +9,7 @@ import * as store from '../store.js';
 import {mockWorld} from '../services.js';
 import {esc,requireOwner,confirm,toast} from '../ui.js';
 import {Field} from './forms.js';
-import {RawRecordDownload} from './records.js';
+
 import {mountCursorRecords} from './cursor-records.js';
 import {studioDraftStorage} from './studio-draft-storage.js';
 import {persistentCommand} from '../../providers/persistent-command.mjs';
@@ -31,7 +31,6 @@ const filterReasons={
 };
 const templateStatus=enabled=>enabled===true?'启用':enabled===false?'停用':'';
 const runStatus=status=>Object.hasOwn(statusLabels,status)?statusLabels[status]:'执行状态待确认';
-const download=record=>RawRecordDownload(record,'原始世界事件记录（诊断）');
 const displayTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?userInstant(value):'';
 const fact=(label,value)=>value?`${label} ${value}`:'';
 const timeFact=(label,value)=>fact(label,displayTime(value));
@@ -126,7 +125,6 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    ${EventDefinitionSummary(t.definition)}
    ${line(timeFact('下次检查',t.next_check_at),timeFact('最近检查',t.last_checked_at),timeFact('最近触发',t.last_triggered_at))}
    ${t.error_code?`<p data-domain-ui="alert" class="banner err">${esc(errorMessage({message:t.error_code},'模板检查未完成，可下载原始记录核对原因。'))}</p>`:''}
-   ${download(t)}
    <label class="toggle"><input data-domain-ui="field" type="checkbox" data-enabled ${t.enabled?'checked':''} ${busy||!writable()?'disabled':''}> 启用运行模板</label>
    <p class="small muted">开关只修改运行设置。关闭页面不会取消已受理执行；排队收据不能代表效果已应用。</p>
    <form data-trigger class="stack">
@@ -138,7 +136,6 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    ${pending?`<div data-domain-ui="alert" class="banner warn">
     <p>${conflict?'原提交已被拒绝，请按最新设置重试。':'原提交结果未知，请重试同一笔提交。'}</p>
     ${pendingSummary(pending)}
-    ${download(pending)}
     <button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-original ${busy||!writable()?'disabled':''}>重试原提交</button>
    </div>`:''}
    <p data-domain-ui="alert" data-command-error class="banner err" role="alert" ${errorText?'':'hidden'}>${esc(errorText)}</p>
@@ -192,7 +189,6 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
      timeFact('恢复时间',recovery?.start_at),timeFact('最近恢复尝试',recovery?.last_attempt_at))}
     ${recovery?.error_code?'<p data-domain-ui="alert" class="banner err">上次恢复尝试失败，可下载原始记录核对原因。</p>':''}
     ${r.life_event_id?`<a href="#/c/${encodeURIComponent(fid)}/world/event/${encodeURIComponent(r.life_event_id)}">查看实际生活事件</a>`:''}
-    ${download(r)}
     <div class="row">
      <button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-query>重新查询原执行</button>
      ${r.status==='failed'?`<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-retry-execution ${!writable()||busy||!template.enabled||r.template_revision!==template.revision||Date.parse(r.expires_at)<=Date.now()?'disabled':''}>重试原窗口失败执行</button>`:''}

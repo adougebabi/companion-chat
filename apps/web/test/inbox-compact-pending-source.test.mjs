@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {configureDomainService} from '../src/v3/proto/services.js';
@@ -35,18 +36,7 @@ async function mountInbox(t, items, characters = {}) {
   return pending;
 }
 
-function assertDownload(row, item) {
-  assert.equal(row.querySelector('details, dl, pre, code'), null);
-  const downloads = row.querySelectorAll('a[download]');
-  assert.equal(downloads.length, 1);
-  const [link] = downloads;
-  assert.equal(link.textContent, '原始事项记录（诊断）');
-  assert.equal(link.download, 'fluctlight-record.json');
-  const prefix = 'data:application/json;charset=utf-8,';
-  const href = link.getAttribute('href');
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), item);
-}
+function assertDownload(row, item) { assertBusinessRecordMoved(row,item); }
 
 test('收件箱紧凑列表显示中文来源、角色和北京时间，诊断下载保留原对象', async t => {
   const roleId = 'fluctlight_inbox_role';

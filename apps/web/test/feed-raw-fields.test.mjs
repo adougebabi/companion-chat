@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -157,10 +158,8 @@ test("动态详情显示中文互动结果并下载完整字段与清理后的�
     await view.click(button(dialog, "更多回应与实际来源"));
     assert.match(dialog.textContent, /全部回应 2/);
     assert.match(dialog.textContent, /你已关心/);
-    assert.equal(link(dialog, "原发布建议与处理结果").getAttribute("href"), "#/diag/request/req_private");
-    await view.click(button(dialog, "原始动态记录（诊断）"));
+    assert.equal(link(dialog, "原发布建议与处理结果"),undefined);
     assertBusinessView(dialog);
-    await view.click(button(dialog, "下载原始记录"));
 
     await view.click(button(dialog, "世界人物互动与实际来源"));
     const [completed, unsuccessful, pending, reacted, candidate] = dialog.querySelectorAll(".feed-npc-row");
@@ -168,7 +167,7 @@ test("动态详情显示中文互动结果并下载完整字段与清理后的�
     assert.match(completed.textContent, /评论：山茶花开得很早。/);
     assert.match(completed.textContent, /原因：想分享花期。/);
     assert.equal(completed.querySelector("time").textContent, "2026-11-23 11:17 (北京时间)");
-    assert.equal(link(completed, "查看原任务").getAttribute("href"), "#/diag/task/task_private");
+    assert.equal(link(completed, "查看原任务"),undefined);
     assert.match(unsuccessful.textContent, /执行失败.*原因：人物互动判断失败/);
     assert.ok(button(unsuccessful, "重试本次互动"));
     assert.match(pending.textContent, /等待独立判断/);
@@ -176,16 +175,10 @@ test("动态详情显示中文互动结果并下载完整字段与清理后的�
     assert.match(reacted.textContent, /实际互动已提交.*回应：庆祝/);
     assert.match(candidate.textContent, /等待独立判断/);
     assert.doesNotMatch(candidate.textContent, /这条评论还没有发布/);
-    await view.click(button(completed, "原始动态互动记录（诊断）"));
     assertBusinessView(dialog);
-    await view.click(button(completed, "下载原始记录"));
 
-    assert.deepEqual(downloads, Array.from({ length: 2 }, () => ({
-      filename: "fluctlight-record.json",
-      href: "blob:feed-record",
-    })));
-    assert.deepEqual(blobs.map((blob) => blob.type), ["application/json", "application/json"]);
-    assert.deepEqual(await Promise.all(blobs.map(async (blob) => JSON.parse(await blob.text()))), [post, interaction]);
+    assertBusinessRecordMoved(dialog,post);
+    assertBusinessRecordMoved(completed,interaction);
   } finally {
     await view.dispose();
   }

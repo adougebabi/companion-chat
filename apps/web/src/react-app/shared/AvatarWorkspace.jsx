@@ -5,7 +5,7 @@ import {RadioGroup,RadioGroupItem} from "@/components/ui/radio-group";
 import { Surface, Disclosure, FieldInput, Textarea, Badge } from "../controls";
 import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
-import JsonDetails from "./JsonDetails";
+
 import useWorkspaceRead from "./useWorkspaceRead";
 import useMediaFollow from "./useMediaFollow";
 import { MediaReader, MediaMore, SavedMedia, MediaById } from "./MediaParts";
@@ -441,7 +441,7 @@ export default function AvatarWorkspace({ model: m }) {
             {row.created_at && <small>{userInstant(row.created_at)}</small>}
             <AvatarHistoryState label="保存前" value={row.before_value} model={m} />
             <AvatarHistoryState label="保存后" value={row.after_value} model={m} />
-            <JsonDetails title="原始媒体记录（诊断）" value={row} downloadOnly />
+
           </div>
         ))}
         {history.ready && !history.items.length && <p>尚未保存头像选择。</p>}

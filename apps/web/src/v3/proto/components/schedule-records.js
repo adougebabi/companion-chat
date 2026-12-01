@@ -1,5 +1,5 @@
 import {esc,badge} from './controls.js';
-import {JsonDetails,RawRecordDownload} from './records.js';
+
 import {scheduleItemDisplay} from '../../../react-app/shared/schedule-presentation.mjs';
 import {stateLabel} from '../../domain-presentation.mjs';
 import {planWindow} from '../../presentation-time.mjs';
@@ -20,7 +20,7 @@ function ScheduleSummaryRange(start,end,zone){
 export const planWindowLabel=window=>({current:'当前计划时段',past:'历史计划时段',future:'尚未到时段',unknown:'时间待核对'})[window];
 export function SchedulePlanItem(item,zone,now=Date.now()){
  const window=planWindow(item.start_at,item.end_at,now);
- return `<div data-domain-ui="item" class="lrow planfact schedule-slot ${window==='current'?'is-current':window==='past'?'is-past':''}" data-schedule-slot="${esc(item.id)}"><div class="small"><b>${ScheduleTimeRange(item.start_at,item.end_at,zone)}</b><div data-window-label>${esc(planWindowLabel(window))}</div></div><div><span class="schedule-cell-label">计划</span><b>${esc(item.activity)}</b> ${item.status?badge(stateLabel(item.status)):''}<div class="small muted">${esc(item.location || '地点未记录')}</div><details data-domain-ui="disclosure" class="schedule-item-options"><summary>计划操作与来源</summary><div class="row"><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" data-edit="${esc(item.id)}">建议调整</button><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" data-cancel="${esc(item.id)}">建议取消</button></div>${JsonDetails(item,'原始时间与来源')}</details></div><div><span class="schedule-cell-label">实际</span>${item.action_status?badge(stateLabel(item.action_status)):'<span class="small muted" aria-label="尚无执行结果" title="尚无执行结果">—</span>'}${item.intention_id?`<details data-domain-ui="disclosure"><summary class="small muted">关联意向</summary><p class="small">${esc(item.intention_id)}</p></details>`:''}</div></div>`;
+ return `<div data-domain-ui="item" class="lrow planfact schedule-slot ${window==='current'?'is-current':window==='past'?'is-past':''}" data-schedule-slot="${esc(item.id)}"><div class="small"><b>${ScheduleTimeRange(item.start_at,item.end_at,zone)}</b><div data-window-label>${esc(planWindowLabel(window))}</div></div><div><span class="schedule-cell-label">计划</span><b>${esc(item.activity)}</b> ${item.status?badge(stateLabel(item.status)):''}<div class="small muted">${esc(item.location || '地点未记录')}</div><details data-domain-ui="disclosure" class="schedule-item-options"><summary>计划操作与来源</summary><div class="row"><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" data-edit="${esc(item.id)}">建议调整</button><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" data-cancel="${esc(item.id)}">建议取消</button></div></details></div><div><span class="schedule-cell-label">实际</span>${item.action_status?badge(stateLabel(item.action_status)):'<span class="small muted" aria-label="尚无执行结果" title="尚无执行结果">—</span>'}${item.intention_id?`<details data-domain-ui="disclosure"><summary class="small muted">关联意向</summary><p class="small">${esc(item.intention_id)}</p></details>`:''}</div></div>`;
 }
 export function refreshPlanWindows(root,items,now=Date.now()){
  const byId=new Map(items.map(item=>[item.id,item]));
@@ -53,7 +53,7 @@ export function ScheduleTimelineItem(item,zone,{expanded=false,editable=true,sch
    ${promise?`<p class="small muted">${item.promise_schedule_valid===false?'这项约定已取消、完成或改变时段；此处保留原安排记录。':'这是已接受约定的时间安排，排入不代表执行或履约。'}</p><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-promise-id="${esc(promise)}">查看原约定与证据</button>`:''}
    ${item.place_id?`<a data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" href="${esc('#/c/'+encodeURIComponent(charId)+'/world/place/'+encodeURIComponent(item.place_id))}">查看地点</a>`:''}
    ${canEdit?`<div class="row"><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-edit="${esc(item.id)}">建议调整</button><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-cancel="${esc(item.id)}">建议取消</button></div>`:''}
-   ${RawRecordDownload(item,'原始日程记录（诊断）')}
+
   </div>
  </details>`;
 }

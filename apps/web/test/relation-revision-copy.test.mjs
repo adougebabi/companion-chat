@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {approvedRoute} from '../src/approved-ui/routing.mjs';
@@ -81,13 +82,7 @@ test('关系修订用中文描述当前记录和历史，完整诊断保留版�
   assert.doesNotMatch(host.textContent, /v\d+|为基础|版本|尚?未记录|时间未知/i);
   assert.doesNotMatch(host.textContent, /\b(?:id|revision|source_ref|idempotency_key|metrics)\b|rel_fixture|rel_history_older|rel_history_later|profile_fixture|req_relation_source|req_relation_key|98765/i);
 
-  const download = host.querySelector('a[download]');
-  assert.equal(download.textContent, '原始关系记录（诊断）');
-  assert.equal(download.download, 'fluctlight-record.json');
-  const prefix = 'data:application/json;charset=utf-8,';
-  const href = download.getAttribute('href');
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), {relation, history});
+  assertBusinessRecordMoved(host,{relation,history});
 
   form.elements.evidenceRefs.value = ' note:first, , note:second ';
   const restoring = restoreButtons[1].onclick();

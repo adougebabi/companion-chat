@@ -1,3 +1,4 @@
+import {mountDiagnosticRecord} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from './support/module-server.mjs';
@@ -217,7 +218,6 @@ test('uncertain media with a ready asset offers reviewed recovery without regene
 });
 
 test('diagnostic media recovery follows the current original task and never submits from its stale snapshot',async()=>{
- const {renderRealDiagnosticRecord}=await vite.ssrLoadModule('/src/v3-domain/diagnostics.js');
  const {configureDomainService}=await vite.ssrLoadModule('/src/v3/proto/services.js');
  const store=await vite.ssrLoadModule('/src/v3/proto/store.js');
  store.replaceSnapshot({...store.get(),session:{actorId:'diagnostic-recovery-entry-owner'}});
@@ -225,7 +225,7 @@ test('diagnostic media recovery follows the current original task and never subm
  for(const status of ['failed','submission_unknown','running']){
   const host=document.createElement('div');document.body.append(host);
   configureDomainService('diagnostics',{record:async()=>({id:'media-entry',kind:'media-prompts',data:{id:'media-entry',status,revision:8,execution:{intent_id:'original/task ?#',status:'failed'}},related_workflows:[{workflow_id:'old-workflow',intent_id:'old-task'}]}),mediaRetry:async()=>{writes++;}});
-  const dispose=renderRealDiagnosticRecord(host,{params:{kind:'media-prompts',recordRef:'media-entry-ref'}});
+  const dispose=await mountDiagnosticRecord(host,{params:{kind:'media-prompts',recordRef:'media-entry-ref'}},vite);
   try{
    await new Promise(resolve=>setImmediate(resolve));
    const recovery=host.querySelector('[data-media-original-task]');
@@ -237,6 +237,6 @@ test('diagnostic media recovery follows the current original task and never subm
  }
  const host=document.createElement('div');document.body.append(host);
  configureDomainService('diagnostics',{record:async()=>({id:'media-entry',kind:'media-prompts',data:{id:'media-entry',status:'submission_unknown'},related_workflows:[{workflow_id:'old-workflow',intent_id:'old-task'}]})});
- const dispose=renderRealDiagnosticRecord(host,{params:{kind:'media-prompts',recordRef:'media-entry-ref'}});
+ const dispose=await mountDiagnosticRecord(host,{params:{kind:'media-prompts',recordRef:'media-entry-ref'}},vite);
  try{await new Promise(resolve=>setImmediate(resolve));assert.equal(host.querySelector('[data-media-original-task]'),null);assert.match(host.textContent,/当前媒体执行任务尚未读到/);assert.equal(host.querySelector('[data-media-retry]'),null);assert.equal(writes,0);}finally{dispose();host.remove();}
 });

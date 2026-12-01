@@ -23,7 +23,7 @@ import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import useWorkspaceRead from "./useWorkspaceRead";
 import WorldField, { WorldForm, WorldReader } from "./WorldFields";
 import SemanticTree from "./SemanticTree";
-import JsonDetails from "./JsonDetails";
+
 import WorkspaceGarmentArt from "./WorkspaceGarmentArt";
 import { EmptyState, InlineFeedback } from "./Presentation";
 import { WorldItemSuggestion } from "@/v3/proto/components/world-items.js";
@@ -363,10 +363,7 @@ export function WorldItemsPanel({ model: m }) {
               <WorkspaceInfo>
                 提出请求会写入聊天草稿，确认发送后才交给角色处理。目录记录不证明已经拥有、穿上或使用。
               </WorkspaceInfo>
-              <JsonDetails
-                value={current}
-                title="完整物品定义、版本与本地差异"
-              />
+
             </>
           )}
         </div>
@@ -774,7 +771,7 @@ export function WorldEventsPanel({ model: m }) {
             </>
           )}
           <Disclosure title="执行记录与来源" open={hasQueued || runs.items.some(row => row.status === "failed") ? true : undefined}>
-          {current && <><p>模板 v{current.revision}{current.source_resource_id && <> · <a href={"#/studio/edit/" + encodeURIComponent(current.source_resource_id)}>事件底稿</a> · {current.source_version}</>}</p><JsonDetails value={current} title="完整模板与运行状态" /></>}
+          {current && <><p>模板 v{current.revision}{current.source_resource_id && <> · <a href={"#/studio/edit/" + encodeURIComponent(current.source_resource_id)}>事件底稿</a> · {current.source_version}</>}</p></>}
           <div className="r-inline-actions">
             <h3>实际执行记录</h3>
             <Button
@@ -812,7 +809,7 @@ export function WorldEventsPanel({ model: m }) {
                       查看实际生活事件
                     </Button>
                   )}
-                  <JsonDetails value={row} title="执行结果、窗口与恢复记录" />
+
                   {row.status === "failed" && current && (
                     <Button
                       variant="outline"
@@ -865,10 +862,7 @@ export function WorldEventsPanel({ model: m }) {
               <SemanticTree value={event.items[0].result.effects} />
             )}
             <WorkspaceInfo>关联依据以已保存的直接记录为准。</WorkspaceInfo>
-            <JsonDetails
-              value={event.items[0]}
-              title="完整结果、证据与影响记录"
-            />
+
           </div>
         )}
       </WorkspaceDialog>

@@ -175,7 +175,7 @@ export default function SemanticTree(input = {}) {
     <span key={2}>{displayText(scalar.value)}</span>
   ) : !props.reading && __props.depth >= 7 ? (
     <p key={3} className="muted">
-      {"更多层级可在技术详情中查看。"}
+      {"还有更多已记录的内容。"}
     </p>
   ) : Array.isArray(__props.value) &&
     ["wardrobe_items", "worn_items", "used_items"].includes(__props.field) ? (

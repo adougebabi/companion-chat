@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "./support/module-server.mjs";
@@ -585,18 +586,7 @@ test('rejected item review emphasizes the frozen proposal and keeps protocol fie
   const fields=review.querySelector('.replica-key-values');
   assert.match(fields.textContent,/在窗边读诗/);assert.match(fields.textContent,/17:30/);assert.match(fields.textContent,/18:30/);assert.match(fields.textContent,/书店窗边/);assert.match(fields.textContent,/保留晚餐前的空档/);
   assert.doesNotMatch(review.textContent,/expectedRevision/);assert.equal(rebased,undefined);
-  await v.click(button(review,'原始日程调整请求（诊断）'));
-  assert.doesNotMatch(review.textContent,/expectedRevision|old-context|日程版本 3/);
-  const create=URL.createObjectURL,revoke=URL.revokeObjectURL,anchor=window.HTMLAnchorElement.prototype,click=anchor.click;
-  let blob,filename;
-  URL.createObjectURL=value=>{blob=value;return 'blob:original-suggestion';};
-  URL.revokeObjectURL=()=>{};
-  anchor.click=function(){filename=this.download;};
-  try{
-   await v.click(button(review,'下载原始记录'));
-   assert.equal(filename,'fluctlight-record.json');
-   assert.deepEqual(JSON.parse(await blob.text()),{original,latest_schedule_revision:3});
-  }finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;anchor.click=click;}
+  assertBusinessRecordMoved(review,{original,latest_schedule_revision:3});
   await v.click(button(review,'保留原建议并重新提交'));assert.equal(rebased[0],'A');assert.equal(rebased[2],'rejected-item-key');assert.equal(original.request.activity,'在窗边读诗');
  }finally{await v.dispose();}
 });

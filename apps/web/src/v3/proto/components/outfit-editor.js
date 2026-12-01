@@ -1,7 +1,7 @@
 import {inventoryClient} from '../services.js';
 import {get,subscribe} from '../store.js';
 import {Field} from './forms.js';
-import {JsonDetails} from './records.js';
+
 import {governanceCommand} from './governance-command.js';
 import {drawer,esc} from '../ui.js';
 const drafts=new Map();subscribe(()=>{if(!get('session'))drafts.clear();});

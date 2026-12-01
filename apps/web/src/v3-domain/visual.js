@@ -8,7 +8,7 @@ import {mountCursorRecords} from '../v3/proto/components/cursor-records.js';
 import {mountVersionedFields} from '../v3/proto/components/versioned-fields.js';
 import {visualBriefFields,VisualIdentityState,VisualTimeline,bindVisualAssetErrors,VisualBriefSource} from '../v3/proto/components/visual-identity-records.js';
 import {governanceCommand} from '../v3/proto/components/governance-command.js';
-import {JsonDetails} from '../v3/proto/components/records.js';
+
 import {esc} from '../v3/proto/ui.js';
 import {VisualBriefDiff} from '../v3/proto/components/visual-identity-records.js';
 export function renderRealVisualEditor(el,ctx){
@@ -18,7 +18,7 @@ export function renderRealVisualEditor(el,ctx){
   el.querySelector('[data-reload]').onclick=reload;
   const fields=Object.fromEntries(visualBriefFields.map(([name])=>[name,snapshot.brief?.[name]??'']));let history;
   const editor=mountVersionedFields(el.querySelector('[data-editor]'),{scope:[fid,'visual-brief'],snapshot,values:fields,fields:visualBriefFields,read:()=>visualClient.read(fid),save:body=>visualClient.save(fid,body),readOnly:get('characters',fid)?.status==='已退休',onSaved:saved=>{if(alive()){el.querySelector('[data-brief-source]').innerHTML=VisualBriefSource(saved.brief);el.querySelector('[data-brief-status]').textContent=`已保存参考定义 v${saved.revision}；规范参考图需另行生成与评审。`;}return history.reload({reset:true});}});
-  history=mountCursorRecords(el.querySelector('[data-history]'),{alive,label:'定义修订',read:cursor=>visualClient.history(fid,cursor),render:r=>`<div data-domain-ui="card" class="card"><h3>参考定义 v${esc(r.revision)}</h3>${VisualBriefDiff(r.before_value,r.after_value)}${JsonDetails(r,'完整修订与审核记录')}</div>`,empty:'尚无已保存定义。填写后保存即可建立首个版本。'});
+  history=mountCursorRecords(el.querySelector('[data-history]'),{alive,label:'定义修订',read:cursor=>visualClient.history(fid,cursor),render:r=>`<div data-domain-ui="card" class="card"><h3>参考定义 v${esc(r.revision)}</h3>${VisualBriefDiff(r.before_value,r.after_value)}</div>`,empty:'尚无已保存定义。填写后保存即可建立首个版本。'});
   return()=>{editor();history.dispose();};
  });
 }

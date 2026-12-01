@@ -1,10 +1,11 @@
+import {publishOperationIssue,releaseOperationIssue} from '../src/approved-ui/operation-issue-store.mjs';
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {requestDecisionText,RequestDecisionSource,RequestFailureLink} from '../src/v3/proto/components/request-failure.js';
+import {requestDecisionText,RequestFailureLink} from '../src/v3/proto/components/request-failure.js';
 import {esc,badge} from '../src/v3/proto/components/controls.js';
 import {Tabs} from '../src/v3/proto/components/forms.js';
-import {JsonDetails,RawRecordDownload} from '../src/v3/proto/components/records.js';
 import {isInternalId} from '../src/v3/internal-id.mjs';
 import {ReadingFields} from '../src/v3/proto/components/reading-fields.js';
 import {readingFields} from '../src/approved-ui/reading-fields.mjs';
@@ -16,7 +17,7 @@ import {fileURLToPath} from 'node:url';
 import {installDOM,mountReact,React} from './helpers/react-dom.mjs';
 
 const failed={id:'original-request',status:'failed',decision_reason:'The request did not produce a committed result',created_at:'2026-10-20T15:01:58.000+00:00',payload:{text:'我的建议',stance:'agree'},result:{error_code:'owner_life_request_not_applied',disposition:'not_applied'}};
-const bindings={get:()=>({actorId:"owner"}),errorMessage:()=>"读取暂不可用",domainName,esc,badge,JsonDetails,userInstant,instant:userInstant,domainStateLabel:stateLabel,requestDecisionText,RequestDecisionSource,RequestFailureLink};
+const bindings={publishOperationIssue,releaseOperationIssue,get:()=>({actorId:"owner"}),errorMessage:()=>"读取暂不可用",domainName,esc,badge,userInstant,instant:userInstant,domainStateLabel:stateLabel,requestDecisionText,RequestFailureLink};
 function load(path,names,extras={}){
  const source=readFileSync(new URL('../src/v3/proto/'+path,import.meta.url),'utf8').replace(/^import .+;\s*$/gm,'').replaceAll('export ','');
  const args={...bindings,...extras};return Function(...Object.keys(args),source+`\nreturn {${names.join(',')}};`)(...Object.values(args));
@@ -26,9 +27,7 @@ function ordinary(html){return html.replace(/<details\b[^>]*>[\s\S]*?<\/details>
 function checkDecision(html){
  assert.match(ordinary(html),/没有可确认的已提交结果/);
  assert.doesNotMatch(ordinary(html),/failed|The request|2026-10-20T15:01:58/);
- assert.match(html,/<details[^>]*><summary>请求原始状态、理由与时间<\/summary>/);
- assert.match(html,/The request did not produce a committed result/);
- assert.match(html,/2026-10-20T15:01:58.000\+00:00/);
+ assert.doesNotMatch(html,/<details|download=|The request|2026-10-20T15:01:58/);
 }
 
 test('fixed settlement reasons are localized with status/effect evidence and authored Chinese stays intact',()=>{
@@ -51,8 +50,7 @@ test('fixed settlement reasons are localized with status/effect evidence and aut
  const assessment=requestDecisionText({...failed,result:{error_code:'owner_life_assessment_failed',mutation_committed:true}});
  assert.match(assessment,/未能完成判断/);assert.doesNotMatch(assessment,/未产生|无副作用|没有操作/);
  assert.doesNotMatch(requestDecisionText({status:'mystery',decision_reason:'The requested change was committed'}),/变更已提交|成功/);
- const unsafe=RequestDecisionSource({...failed,decision_reason:'<img src=x onerror=alert(1)>'});
- assert.match(unsafe,/&lt;img/);assert.doesNotMatch(unsafe,/<img|<details[^>]*\bopen\b/);
+ assert.equal(centralRecordValue({...failed,decision_reason:'<img src=x onerror=alert(1)>'}).decision_reason,'<img src=x onerror=alert(1)>');
  assert.equal(failed.decision_reason,'The request did not produce a committed result');
 });
 
@@ -61,14 +59,14 @@ test('actual dynamic suggestion renderer localizes the exact failure and convert
  const {renderRealFeed}=load('../../v3-domain/moments.js',['renderRealFeed'],{stateLabel,get:()=>({actorId:'owner'}),list:()=>[],Field:()=>'',location:{hash:'#/feed'},mountMomentComposer:()=>({dispose(){}}),mountCursorRecords:(_el,options)=>{panels.push(options);return {dispose(){}};}});
  const dispose=renderRealFeed(el,{query:{}});const html=panels[1].render(failed);checkDecision(html);
  assert.match(ordinary(html),/执行失败 · .* · 2026-10-20 23:01 \(北京时间\)/);
- assert.match(html,/#\/diag\/request\/original-request/);assert.doesNotMatch(html,/data-retry/);dispose();
+ assert.doesNotMatch(html,/#\/diag\/request\/original-request/);assert.doesNotMatch(html,/data-retry/);dispose();
 });
 
 test('promise details localize decisions and preserve their original records',async()=>{
  const env=installDOM(),vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),appType:'custom',logLevel:'silent',server:{middlewareMode:true}});
  const {PromiseRecordContent}=await vite.ssrLoadModule('/src/react-app/shared/PromiseRecords.jsx'),record={request_id:'original-request',title:'约定',lifecycle:'failed',legacy_unlinked:true,request:failed},history={items:[],ready:true,busy:false,error:'',cursor:'',retry(){}};
  const v=await mountReact(vite,PromiseRecordContent,{props:{promise:record,history,fid:'role'}}),button=text=>[...v.host.querySelectorAll('button')].find(node=>node.textContent.trim()===text),captured=[],create=URL.createObjectURL,revoke=URL.revokeObjectURL,click=window.HTMLAnchorElement.prototype.click;
- try{assert.match(v.host.textContent,/没有可确认的已提交结果/);assert.doesNotMatch(v.host.textContent,/The request|2026-10-20T15:01:58/);await v.click(button('原始约定记录（诊断）'));URL.createObjectURL=blob=>{captured.push(blob);return 'blob:fictional';};URL.revokeObjectURL=()=>{};window.HTMLAnchorElement.prototype.click=()=>{};await v.click(button('下载原始记录'));assert.equal(captured.length,1);assert.deepEqual(JSON.parse(await captured[0].text()),record);}finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;window.HTMLAnchorElement.prototype.click=click;await v.dispose();await vite.close();env.restore();}
+ try{assert.match(v.host.textContent,/没有可确认的已提交结果/);assert.doesNotMatch(v.host.textContent,/The request|2026-10-20T15:01:58/);assertBusinessRecordMoved(v.host,record);}finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;window.HTMLAnchorElement.prototype.click=click;await v.dispose();await vite.close();env.restore();}
 });
 
 test('terminal request receipt keeps original identity and exposes raw diagnostic record without resubmission',async()=>{
@@ -78,22 +76,12 @@ test('terminal request receipt keeps original identity and exposes raw diagnosti
  await d.el.querySelector('[data-query]').onclick();assert.deepEqual(queries,[['role','original-request']]);
  requestReceipt('role',{request:{...failed,result:{disposition:'no_change'}}});
  assert.doesNotMatch(ordinary(d.el.querySelector('[data-request]').innerHTML),/目标状态已满足/);
- assert.equal(observed,failed);assert.match(d.el.querySelector('[data-request]').innerHTML,/#\/diag\/request\/original-request/);
+ assert.equal(observed,failed);assert.doesNotMatch(d.el.querySelector('[data-request]').innerHTML,/#\/diag\/request\/original-request/);
 });
 
-test('request detail keeps its complete original record after shared localization',async()=>{
- const el=element();
- const {renderRealRequest}=load('../../v3-domain/operations.js',['renderRealRequest'],{stateLabel,domainName,RawRecordDownload,isInternalId,ReadingFields,readingFields,pendingInboxPath,operationsClient:{request:async()=>failed},asyncPage:async(_el,read,paint)=>paint(await read(),()=>{})});
- await renderRealRequest(el,{params:{requestId:failed.id}});
- assert.match(el.innerHTML,/没有可确认的已提交结果/);
- assert.doesNotMatch(el.innerHTML.replace(/<a [^>]*download=[^>]*>/g,''),/failed|The request|2026-10-20T15:01:58/);
- assert.doesNotMatch(el.innerHTML,/<details\b/);
- const raw = el.innerHTML.match(/download="fluctlight-record\.json" href="data:application\/json;charset=utf-8,([^"]+)">原始请求记录（诊断）<\/a>/);
- assert.ok(raw);
- assert.deepEqual(JSON.parse(decodeURIComponent(raw[1].replaceAll('&#39;',"'"))),failed);
- assert.match(ordinary(el.innerHTML),/2026-10-20 23:01 \(北京时间\)/);
- const pending=el.innerHTML.match(/href="([^"]+)">全部待处理<\/a>/);assert.ok(pending);
- const target=new URL(pending[1].replaceAll('&amp;','&').slice(1),'http://fixture.test');assert.equal(target.pathname,'/inbox');assert.equal(target.searchParams.get('mode'),'pending');assert.equal(target.searchParams.get('charId'),'');
+test('localized request keeps its complete selected diagnostic export',()=>{
+ assert.deepEqual(centralRecordValue(failed),failed);
+ assert.match(requestDecisionText(failed),/没有可确认/);
 });
 
 test('diary renders only all/favorite filters while generation and independent shared route/sidebar remain',()=>{

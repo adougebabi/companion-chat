@@ -33,12 +33,7 @@ import WorkspacePageHeader from "../shared/WorkspacePageHeader";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import LoadingState from "../shared/LoadingState";
-import {
-  ProfileDiagnostic, ProfileExtensionsSummary, ProfileFieldsSummary, ProfileNote, ProfileTime, profileText,
-  profileFieldsForReading, personalityShape, behaviorShape, lifeShape,
-  systemShape, currentStateShape, WorkingPortraitSummary,
-  describeProfileExpression, describeProfileCurrentState,
-} from "../shared/ProfileRecordSummary";
+import { ProfileExtensionsSummary, ProfileFieldsSummary, ProfileNote, ProfileTime, profileText, profileFieldsForReading, personalityShape, behaviorShape, lifeShape, systemShape, currentStateShape, WorkingPortraitSummary, describeProfileExpression, describeProfileCurrentState } from "../shared/ProfileRecordSummary";
 import RequestStatus from "../shared/RequestStatus";
 import WearingSummary from "../shared/WearingSummary";
 import useWorkspaceRead from "../shared/useWorkspaceRead";
@@ -524,7 +519,7 @@ export default function CharacterDetailPageView({ model: m }) {
                   )}
                   <ProfileFieldsSummary value={personality} shape={personalityShape} identity={identity} present={describeProfileExpression} />
                   <ProfileExtensionsSummary value={personality} />
-                  <ProfileDiagnostic value={personality} title="原始性格记录（诊断）" />
+
                 </Section>
                 <Surface className="companion-portrait-note">
                   <div className="companion-row-between">
@@ -533,7 +528,7 @@ export default function CharacterDetailPageView({ model: m }) {
                   </div>
                   <WorkingPortraitSummary value={workingSource} activeProfileId={snapshot.activeProfileId} identity={identity} localizePolicy />
                   <ProfileExtensionsSummary value={workingSource} />
-                  <ProfileDiagnostic value={workingSource} title="原始表达画像记录（诊断）" />
+
                   <span>人格设定与最近生活共同影响此刻的表达</span>
                 </Surface>
               </div>
@@ -586,7 +581,7 @@ export default function CharacterDetailPageView({ model: m }) {
                         </div>
                         <ProfileFieldsSummary value={m.personaValue(p)} identity={identity} present={describeProfileExpression} />
                         <ProfileExtensionsSummary value={p} />
-                        <ProfileDiagnostic value={p} title="原始人格档案（诊断）" />
+
                       </article>
                     ))}
                   </div>
@@ -624,7 +619,7 @@ export default function CharacterDetailPageView({ model: m }) {
                         </h4>
                         <ProfileNote value={item.reason} label="切换原因" />
                         <ProfileExtensionsSummary value={switchSources[index]} />
-                        <ProfileDiagnostic value={switchSources[index]} title="原始人格切换记录（诊断）" />
+
                       </div>
                     ))}
                   </div>
@@ -713,7 +708,7 @@ export default function CharacterDetailPageView({ model: m }) {
                   </div>
                   <ProfileFieldsSummary value={d.current_state} shape={currentStateShape} identity={identity} title="实际外观与状态" present={describeProfileCurrentState} />
                   <ProfileExtensionsSummary value={d.current_state} />
-                  <ProfileDiagnostic value={d.current_state} title="原始当前状态记录（诊断）" />
+
                   <div className="companion-action-row">
                     <Button
                       variant="outline"
@@ -765,7 +760,7 @@ export default function CharacterDetailPageView({ model: m }) {
                   )}
                   <ProfileFieldsSummary value={d.developing_self} shape={{ summary: true, claims: { claim: true, summary: true, description: true } }} identity={identity} title="档案中的发展记录" />
                   <ProfileExtensionsSummary value={d.developing_self} />
-                  <ProfileDiagnostic value={d.developing_self} title="原始发展记录（诊断）" />
+
                   <Button
                     variant="ghost"
                     className="companion-full-link"
@@ -813,7 +808,7 @@ export default function CharacterDetailPageView({ model: m }) {
                       <ProfileNote value={item.reason} label="修订原因" />
                       <ProfileFieldsSummary value={item.changes} identity={identity} title="本次修改" showClears />
                       <ProfileExtensionsSummary value={item} />
-                      <ProfileDiagnostic value={item} title="原始资料修订记录（诊断）" />
+
                     </div>
                   ))}
                 </div>
@@ -1151,7 +1146,7 @@ export default function CharacterDetailPageView({ model: m }) {
         <ProfileNote value={initialization} label="初始来源" />
         <ProfileFieldsSummary value={{ ...core, personality }} identity={identity} present={describeProfileExpression} />
         <ProfileExtensionsSummary value={d} />
-        <ProfileDiagnostic value={d} title="原始角色档案（诊断）" />
+
       </WorkspaceDialog>
       {!m.editing.value && tab !== "persona" && (
         <ActionFeedback labels={["角色详情"]} />

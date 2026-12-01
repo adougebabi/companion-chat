@@ -118,9 +118,7 @@ test('item categories: Chinese presentation preserves raw diagnostic records', {
     await page.goto(origin+'/?category-case='+encodeURIComponent(raw)+'#/c/'+fid+'/world/items/'+fid+'-world-item');
     const main=page.getByRole('main');
     await expect(main.getByText('物品分类：'+label,{exact:true})).toBeVisible();
-    const href=await main.getByRole('link',{name:'原始世界物品记录（诊断）',exact:true}).getAttribute('href');
-    const record=JSON.parse(decodeURIComponent(href!.slice('data:application/json;charset=utf-8,'.length)));
-    expect(record.definition.category).toBe(raw);
+    await expect(main.getByRole('link',{name:'原始世界物品记录（诊断）',exact:true})).toHaveCount(0);
     await expectNoLayoutDefects(page,page.getByRole('region',{name:'世界物品详情',exact:true}),{minTarget:page.viewportSize()!.width<640?40:0});
     await page.screenshot({path:test.info().outputPath('item-category-'+raw+'.png')});
   }

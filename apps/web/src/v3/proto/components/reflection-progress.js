@@ -1,7 +1,7 @@
 import {stateLabel,errorMessage} from '../../domain-presentation.mjs';
 import {userInstant} from '../../presentation-time.mjs';
 import {esc} from '../ui.js';
-import {RawRecordDownload} from './records.js';
+
 
 function reflectionInstant(value){
  return typeof value==='string'&&Number.isFinite(Date.parse(value))?userInstant(value):'';
@@ -36,7 +36,7 @@ export function ReflectionProgress(page){
  const {latest_task:task,window}=page;
  const view=reflectionTaskPresentation(task);
  const facts=view.facts.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('');
- const taskLink=task?.intent_id?`<a data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" href="#/diag/task/${encodeURIComponent(task.intent_id)}">查看原运行记录</a>`:'';
+ const taskLink=task?.intent_id?``:'';
  const hasRecord=[task,window].some(record=>record&&Object.keys(record).length);
  return `<section data-domain-ui="alert" class="${view.attention?'banner warn':'reflection-progress-summary'}" role="status">
   ${view.title?`<h3>${esc(view.title)}</h3>`:''}
@@ -46,5 +46,5 @@ export function ReflectionProgress(page){
  </section>
  ${task?.status?`<div data-domain-ui="progress" data-value="${task.status==='completed'?100:['running','processing'].includes(task.status)?50:0}" aria-label="反思处理阶段"></div>`:''}
  ${window?.status?`<p>反思输入范围：${esc(stateLabel(window.status))}</p>`:''}
- ${hasRecord?RawRecordDownload({latest_task:task,window},'原始反思任务记录（诊断）'):''}`;
+ `;
 }

@@ -58,10 +58,7 @@ test('能力插件使用首个可读的自带名称，保留内置中文名和�
     for (const summary of summaries) {
       const row = summary.parentElement;
       const button = label => [...row.querySelectorAll('button')].find(node => node.textContent.trim() === label);
-      const diagnostic = button('原始插件记录（诊断）');
-      assert.ok(diagnostic);
-      await mounted.click(diagnostic);
-      assert.ok(button('下载原始记录'));
+      assert.equal(button('原始插件记录（诊断）'),undefined);
       assert.doesNotMatch(row.textContent, hiddenText);
     }
   } finally {

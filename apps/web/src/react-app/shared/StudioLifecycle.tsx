@@ -1,3 +1,4 @@
+import useOperationIssue from './useOperationIssue';
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -7,7 +8,7 @@ import { useCursorPage } from "../hooks/use-cursor-page";
 import CursorControls from "./CursorControls";
 import WorkspaceDialog from "./WorkspaceDialog";
 import SemanticTree from "./SemanticTree";
-import JsonDetails from "./JsonDetails";
+
 import { studioVersion } from "@/approved-ui/studio-presentation.mjs";
 import { userInstant } from "@/v3/presentation-time.mjs";
 import { persistentCommand } from "@/v3/providers/persistent-command.mjs";
@@ -144,6 +145,7 @@ export default function StudioLifecycle({
         setError("操作已有回执，实际结果尚未读回：" + errorMessage(cause));
     }
   }
+  useOperationIssue({needed:!!pending||!!error,title:'资源管理：待核对',persist:true,data:{pending,receipt,error,draft}});
   useEffect(() => {
     active.current = true;
     try {
@@ -310,7 +312,7 @@ export default function StudioLifecycle({
         {pending && (
           <Feedback kind={pending.rejection?'warning':'action-required'}>
               <p>原管理提交仍待核对，内容和身份保持。</p>
-              <JsonDetails value={pending.value} title="原管理提交" />
+
               {pending.rejection ? (
                 <Button
                   type="button"
@@ -493,7 +495,7 @@ export default function StudioLifecycle({
             <>
               <h3>{studioVersion(publication.version)} 的完整定义</h3>
               <SemanticTree value={publication.body} />
-              <JsonDetails value={publication} title="不可变发布定义与来源" />
+
               <Button
                 onClick={() => {
                   edit({ source: "published:" + publication.version });

@@ -15,7 +15,7 @@ import WorkspaceInfo from "./WorkspaceInfo";
 import {Feedback} from './Presentation';
 import useWorkspaceRead from "./useWorkspaceRead";
 import { PeopleFact, PeopleReader } from "./PeopleParts";
-import JsonDetails from "./JsonDetails";
+
 import { validTimeRange } from "./schedule-presentation.mjs";
 import DateTimeField from "./DateTimeField";
 import PersonRecords from "./PersonRecords";
@@ -461,7 +461,7 @@ export default function PersonDetail({
       >
         <div className="companion-form-stack">
           <PeopleReader source={detail} label="人物详情" />
-          {error && <Feedback kind="error" title="接触资料暂未读全" actions={<Button variant="outline" disabled={m.readOnly} onClick={()=>void record()}>重新读取接触资料</Button>} details={<pre>{error}</pre>}>人物详情仍可查看，当前没有提交接触记录。</Feedback>}
+          {error && <Feedback kind="error" title="接触资料暂未读全" actions={<Button variant="outline" disabled={m.readOnly} onClick={()=>void record()}>重新读取接触资料</Button>} failure={error}>人物详情仍可查看，当前没有提交接触记录。</Feedback>}
           {npc && (
             <>
               <Badge variant="outline">
@@ -537,7 +537,7 @@ export default function PersonDetail({
                   }
                 }}
               />
-              <JsonDetails value={npc} title="原始人物记录（诊断）" downloadOnly />
+
             </>
           )}
         </div>
@@ -879,7 +879,7 @@ function NpcFields({ draft: d, edit, places }) {
           添加生活规律
         </Button>
         {d.routine.length > 0 && (
-          <JsonDetails value={d.routine} title="原始生活规律记录（诊断）" downloadOnly />
+          null
         )}
       </Disclosure>
     </div>

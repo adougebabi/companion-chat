@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -50,30 +51,7 @@ function assertReading(root, ...facts) {
   for (const fact of facts) assert.match(root.textContent, fact);
 }
 
-async function assertDownload(view, root, title, expected) {
-  const trigger = button(root, title);
-  await view.click(trigger);
-  const disclosure = trigger.closest('[data-slot="collapsible"]');
-  const originalCreate = URL.createObjectURL;
-  const originalRevoke = URL.revokeObjectURL;
-  const prototype = window.HTMLAnchorElement.prototype;
-  const originalClick = prototype.click;
-  let blob, filename;
-  URL.createObjectURL = (value) => { blob = value; return "blob:profile-governance-fixture"; };
-  URL.revokeObjectURL = () => {};
-  prototype.click = function () { filename = this.download; };
-  try {
-    assertReading(disclosure);
-    await view.click(button(disclosure, "下载原始记录"));
-    assert.equal(filename, "fluctlight-record.json");
-    assert.equal(blob.type, "application/json");
-    assert.deepEqual(JSON.parse(await blob.text()), expected);
-  } finally {
-    URL.createObjectURL = originalCreate;
-    URL.revokeObjectURL = originalRevoke;
-    prototype.click = originalClick;
-  }
-}
+async function assertDownload(view, root, title, expected) { assertBusinessRecordMoved(root,expected); }
 
 test("角色档案保留画像、实际状态和切换原因，诊断下载保留原始对象", async () => {
   const fid = "fluctlight_hidden";

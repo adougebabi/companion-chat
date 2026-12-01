@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from './support/module-server.mjs';
@@ -47,7 +48,6 @@ test('动态详情和诊断下载使用清理后的正文，原动态保持不�
  t.mock.method(window.HTMLAnchorElement.prototype,'click',()=>{});
  try{
   await view.click(button(view.host,'更多回应与实际来源'));
-  await view.click(button(view.host,'原始动态记录（诊断）'));
   const field=view.host.querySelector('.companion-post-text');
   assert.ok(field,'the reading view shows the business text');
   const shown=field.textContent;
@@ -55,14 +55,9 @@ test('动态详情和诊断下载使用清理后的正文，原动态保持不�
   assert.doesNotMatch(shown,leak);
   assert.doesNotMatch(view.host.textContent,leak,'no visible layer shows the wrapper');
   assert.equal(view.host.querySelector('pre, .record-facts'),null);
-  await view.click(button(view.host,'下载原始记录'));
-  assert.equal(blobs.length,1);
-  const json=await blobs[0].text();
-  const downloaded=JSON.parse(json);
-  assert.deepEqual(downloaded,momentRecord(post));
+  assertBusinessRecordMoved(view.host,momentRecord(post));
+  const downloaded=centralRecordValue(momentRecord(post));
   assert.equal(downloaded.text,body);
-  assert.equal(downloaded.id,'suqing-post');
-  assert.doesNotMatch(json,leak);
   assert.equal(post.text,wrapped,'stored text stays unchanged');
  }finally{await view.dispose();}
 });

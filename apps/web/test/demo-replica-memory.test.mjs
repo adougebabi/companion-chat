@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import {reviewCommand} from "./helpers/command-sync.mjs";
 import assert from "node:assert/strict";
@@ -28,28 +29,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v)),
       (n) => n.textContent.trim() === text,
     ),
   dialog = () => [...document.querySelectorAll("[role=dialog]")].at(-1);
-async function assertDownload(v, root, title, expected) {
-  const disclosure = [...root.querySelectorAll("button")].find(node => node.textContent.trim() === title);
-  assert.ok(disclosure, title);
-  await v.click(disclosure);
-  const create = URL.createObjectURL;
-  const revoke = URL.revokeObjectURL;
-  const anchor = window.HTMLAnchorElement.prototype;
-  const click = anchor.click;
-  let blob;
-  try {
-    URL.createObjectURL = value => { blob = value; return "blob:memory-fixture"; };
-    URL.revokeObjectURL = () => {};
-    anchor.click = function () { assert.equal(this.download, "fluctlight-record.json"); };
-    await v.click(button(root, "下载原始记录"));
-    assert.ok(blob);
-    assert.deepEqual(JSON.parse(await blob.text()), expected);
-  } finally {
-    URL.createObjectURL = create;
-    URL.revokeObjectURL = revoke;
-    anchor.click = click;
-  }
-}
+async function assertDownload(v, root, title, expected) { assertBusinessRecordMoved(root,expected); }
 const memory = {
   id: "M",
   owner_fluctlight_id: "A",

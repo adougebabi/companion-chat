@@ -1,7 +1,8 @@
+import {publishOperationIssue,releaseOperationIssue} from '../../../approved-ui/operation-issue-store.mjs';
 import {errorMessage,errorRecord,errorRecordTitle,readErrorMessage} from '../../domain-presentation.mjs';
 import {get,subscribe} from '../store.js';
 import {drawer,esc} from '../ui.js';
-import {JsonDetails,RawRecordDownload} from './records.js';
+
 import {persistentCommand} from '../../providers/persistent-command.mjs';
 import {studioDraftStorage} from './studio-draft-storage.js';
 
@@ -23,12 +24,15 @@ export function durableCommandDrawer({slot,title,body,read,execute,onSaved=()=>{
   if(current()&&original?.idempotencyKey===idempotencyKey)storage().setItem(acceptedKey,JSON.stringify({version:1,idempotencyKey,value,result,inputSnapshot:submittedInputs}));
   return result;
  }});
- const d=drawer({title,body:`${body}<div data-original></div><p data-domain-ui="alert" data-feedback-kind="information" hidden data-command-error></p><div data-command-diagnostic></div>`,footer:`<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-command-close>关闭</button><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-command-retry>核对或重试原提交</button><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-command-release hidden>解除已明确拒绝的原提交</button><button data-domain-ui="button" data-domain-variant="${destructive?'destructive':'default'}" data-domain-size="default" data-command-send>${esc(button)}</button>`,onClose:()=>{active=false;if(!busy)unsubscribe();}});
+ const d=drawer({title,body:`${body}<p data-domain-ui="alert" data-feedback-kind="information" hidden data-command-error></p>`,footer:`<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-command-close>关闭</button><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-command-retry>核对或重试原提交</button><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-command-release hidden>解除已明确拒绝的原提交</button><button data-domain-ui="button" data-domain-variant="${destructive?'destructive':'default'}" data-domain-size="default" data-command-send>${esc(button)}</button>`,onClose:()=>{active=false;if(!busy)unsubscribe();}});
  const alive=()=>active&&d.el.isConnected&&current();
  let storageBlocked=false;
  function feedback(kind,text='',cause){
   if(!alive())return;const host=d.el.querySelector('[data-command-error]');host.setAttribute('data-feedback-kind',kind);host.textContent=text;host.hidden=!text;
-  d.el.querySelector('[data-command-diagnostic]').innerHTML=RawRecordDownload(errorRecord(cause),errorRecordTitle);
+  if(['error','warning','action-required'].includes(kind)){
+   let pendingRecord,acceptedRecord;try{pendingRecord=storage().getItem(key);acceptedRecord=storage().getItem(acceptedKey);}catch{}
+   publishOperationIssue({owner,key:'legacy-command:'+key,title,data:{message:text,failure:errorRecord(cause),pending_record:pendingRecord,accepted_record:acceptedRecord},returnTo:globalThis.location?.hash,persist:true});
+  }else releaseOperationIssue(owner,'legacy-command:'+key);
  }
  function accepted(){const raw=storage().getItem(acceptedKey);if(raw==null)return null;const result=JSON.parse(raw);if(result?.version!==1||!result.idempotencyKey||!result.value||typeof result.value!=='object'||Array.isArray(result.value)||!Object.hasOwn(result,'result'))throw Error('原回执记录无法读取，请先核对原记录；没有发起新提交。');return {raw,...result};}
  function readPending(){const raw=storage().getItem(key);if(raw!==null&&raw!==undefined&&!raw)throw Error('原提交记录为空，当前不能安全发起新提交。');return command.pending();}
@@ -37,7 +41,7 @@ export function durableCommandDrawer({slot,title,body,read,execute,onSaved=()=>{
   try{receipt=accepted();pending=readPending();if(storageBlocked)feedback('information');storageBlocked=false;}
   catch(cause){storageBlocked=true;onPendingChange(true);feedback('error','原提交记录暂时无法读取，当前不会发起新提交。原记录仍保留，可在记录可读后重新读取。',cause);d.el.querySelector('[data-command-send]').disabled=true;d.el.querySelector('[data-command-send]').hidden=originalOnly;d.el.querySelector('[data-command-release]').hidden=true;const retry=d.el.querySelector('[data-command-retry]');retry.hidden=false;retry.disabled=busy;retry.textContent='重新读取原提交记录';return;}
   onPendingChange(!!receipt||!!pending);
-  d.el.querySelector('[data-original]').innerHTML=receipt?JsonDetails(receipt.value,'原提交'):pending?JsonDetails(pending.value,'原提交'):'';
+
   const status=d.el.querySelector('[data-command-error]');
   if(!busy&&!status.textContent){if(receipt)feedback('action-required','原操作已有回执，请只读恢复页面结果。');else if(pending)feedback(pending.rejection?'warning':'action-required',pending.rejection?'原提交已明确被拒绝。原输入保留，可解除该提交后核对新草稿。':'原提交结果仍待核对，原输入和身份已保留。');else if(originalOnly)feedback('information','没有待核对的原提交。请关闭后先校验当前配置包，再创建导入。');}
   d.el.querySelector('[data-command-send]').disabled=busy||!!receipt||!!pending||originalOnly;d.el.querySelector('[data-command-send]').hidden=originalOnly;const retry=d.el.querySelector('[data-command-retry]');retry.textContent=receipt?'重新读取原结果':'核对或重试原提交';retry.hidden=!receipt&&!pending;retry.disabled=busy||!receipt&&(!pending||!!pending.rejection);d.el.querySelector('[data-command-release]').hidden=!!receipt||!pending?.rejection;d.el.querySelector('[data-command-release]').disabled=busy;

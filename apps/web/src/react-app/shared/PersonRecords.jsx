@@ -8,7 +8,7 @@ import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
 import useWorkspaceRead from "./useWorkspaceRead";
 import { PeopleFact, PeopleReader } from "./PeopleParts";
-import JsonDetails from "./JsonDetails";
+
 import { validTimeRange } from "./schedule-presentation.mjs";
 import { isInternalId } from "@/v3/internal-id.mjs";
 import { userInstant } from "@/v3/presentation-time.mjs";
@@ -317,15 +317,9 @@ export default function PersonRecords({ model: m, npc, placeName, onUpdated }) {
                 </Button>
               )}
               {selected.task_id && (
-                <Button variant="link" asChild>
-                  <a
-                    href={"#/diag/task/" + encodeURIComponent(selected.task_id)}
-                  >
-                    查看原任务
-                  </a>
-                </Button>
+                null
               )}
-              <JsonDetails value={selected} title={downloadTitles[selection.kind]} downloadOnly />
+
             </>
           )}
         </div>

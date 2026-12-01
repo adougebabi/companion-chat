@@ -78,6 +78,6 @@ test('D12 automatic event panel preserves scope, shows valid empty states and re
   wrong=false;await v.click(button(v.host,'重新读取自动事件记录'));
   assert.ok(v.host.querySelector('[data-slot=empty]'));assert.match(v.host.textContent,/无需先创建事件模板/);
   assert.ok(reads.every(r=>r.worldId==='world-A'&&!r.fluctlightId));
-  await v.click(button(v.host,'查看生成任务'));assert.match(w.navigated,/taskId=world_event_generation%3Aworld-A/);
+  assert.equal(button(v.host,'查看生成任务'),undefined);
  }finally{await v.dispose();}
 });

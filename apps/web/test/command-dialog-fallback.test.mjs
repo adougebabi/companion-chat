@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import {createElement} from 'react';
 import assert from 'node:assert/strict';
@@ -32,7 +33,7 @@ const latest = {
   ...internal, excerpt: '要核对的候选摘录', status: 'accepted',
   identity: {name: '纪岚', ...internal}, nested: [{...internal}],
 };
-const help = '这项操作的完整内容可在诊断记录中下载。';
+const help = '操作排查记录';
 const conflictStatus = '资料版本已变化，草稿已保留，请重新读取后核对。';
 const button = (host, label) => [...host.querySelectorAll('button')].find(node => node.textContent.trim() === label);
 
@@ -41,37 +42,7 @@ function assertNoRawFields(host) {
   assert.equal(host.querySelector('pre, code'), null);
 }
 
-async function assertDownloads(view, host, records) {
-  const downloads = [];
-  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
-  const anchor = window.HTMLAnchorElement.prototype, click = anchor.click;
-  let blob;
-  URL.createObjectURL = value => { blob = value; return 'blob:command-record'; };
-  URL.revokeObjectURL = () => {};
-  anchor.click = function () { downloads.push({filename: this.download, blob}); };
-  try {
-    for (const [title] of records) {
-      const disclosure = button(host, title);
-      assert.ok(disclosure, title);
-      await view.click(disclosure);
-      assertNoRawFields(host);
-      const download = button(host, '下载原始记录');
-      assert.ok(download, title);
-      await view.click(download);
-      await view.click(disclosure);
-    }
-    assert.equal(downloads.length, records.length);
-    for (const [index, {filename, blob: downloaded}] of downloads.entries()) {
-      assert.equal(filename, 'fluctlight-record.json');
-      assert.equal(downloaded.type, 'application/json');
-      assert.deepEqual(JSON.parse(await downloaded.text()), records[index][1], records[index][0]);
-    }
-  } finally {
-    URL.createObjectURL = create;
-    URL.revokeObjectURL = revoke;
-    anchor.click = click;
-  }
-}
+async function assertDownloads(view, host, records) { for(const [,value]of records)assertBusinessRecordMoved(host,value); }
 
 for (const [file, records, reviewTitle] of [
   ['WorkspaceCommandDialog.jsx', [['原始提交记录（诊断）', pending], ['原始核对记录（诊断）', latest]], '核对最新资料'],

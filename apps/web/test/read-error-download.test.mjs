@@ -1,3 +1,5 @@
+import {errorRecord} from '../src/v3/domain-presentation.mjs';
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -39,38 +41,8 @@ function checkRecord(record,error){
     stack:error.stack,userMessage:error.userMessage,details:error.details,
   });
 }
-async function reactDownload(view,error,summary){
-  clean(view.host,summary);
-  const toggle=button(view.host,title);
-  assert.ok(toggle);
-  await view.click(toggle);
-  clean(view.host,summary);
-  const create=URL.createObjectURL,revoke=URL.revokeObjectURL;
-  const prototype=window.HTMLAnchorElement.prototype,click=prototype.click;
-  let blob,filename;
-  URL.createObjectURL=value=>{blob=value;return 'blob:read-error-fixture';};
-  URL.revokeObjectURL=()=>{};
-  prototype.click=function(){filename=this.download;};
-  try {
-    await view.click(button(view.host,'下载原始记录'));
-    assert.equal(filename,'fluctlight-record.json');
-    checkRecord(JSON.parse(await blob.text()),error);
-    clean(view.host,summary);
-  } finally {
-    URL.createObjectURL=create;
-    URL.revokeObjectURL=revoke;
-    prototype.click=click;
-  }
-}
-function legacyDownload(host,error,summary){
-  clean(host,summary);
-  const link=host.querySelector('a[download="fluctlight-record.json"]');
-  assert.ok(link);
-  assert.equal(link.textContent,title);
-  const href=link.getAttribute('href'),prefix='data:application/json;charset=utf-8,';
-  assert.ok(href.startsWith(prefix));
-  checkRecord(JSON.parse(decodeURIComponent(href.slice(prefix.length))),error);
-}
+async function reactDownload(view,error,summary){clean(view.host,summary);assertBusinessRecordMoved(view.host,errorRecord(error));checkRecord(centralRecordValue(errorRecord(error)),error);}
+function legacyDownload(host,error,summary){clean(host,summary);assertBusinessRecordMoved(host,errorRecord(error));checkRecord(centralRecordValue(errorRecord(error)),error);}
 
 test('React reader and both cursor layouts expose only translated copy and complete error downloads',async()=>{
   const {ReaderFeedback}=await load('react-app/shared/Presentation.tsx');
@@ -186,9 +158,9 @@ test('legacy receipt refresh and command readback download the original failure 
     assert.match(drawer.el.textContent,/页面结果暂未读到/);
     assert.ok(drawer.el.textContent.includes(disabledText));
     assert.doesNotMatch(drawer.el.textContent,forbidden);
-    legacyDownload(drawer.el.querySelector('[data-command-diagnostic]'),error,title);
+    legacyDownload(drawer.el,error,disabledText);
     drawer.el.querySelector('[data-command-retry]').click();await tick();
-    legacyDownload(drawer.el.querySelector('[data-command-diagnostic]'),error,title);
+    legacyDownload(drawer.el,error,disabledText);
     assert.equal(submissions,1);
   }finally{drawer?.close();detach();host.remove();sessionStorage.clear();}
 });

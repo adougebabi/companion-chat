@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -17,11 +18,7 @@ async function mount(t,{requests,items=[]}={}){
  return {...v,tab};
 }
 const visibleText=node=>{const copy=node.cloneNode(true);copy.querySelectorAll('[hidden],[data-state="closed"]').forEach(child=>child.remove());return copy.textContent;};
-async function assertDownload(v,dialog,title,value){
- await v.click(button(dialog,title));const captured=[],create=URL.createObjectURL,revoke=URL.revokeObjectURL,click=window.HTMLAnchorElement.prototype.click;
- URL.createObjectURL=blob=>{captured.push(blob);return 'blob:fictional-download';};URL.revokeObjectURL=()=>{};window.HTMLAnchorElement.prototype.click=()=>{};
- try{await v.click(button(dialog,'下载原始记录'));assert.equal(captured.length,1);assert.deepEqual(JSON.parse(await captured[0].text()),value);}finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;window.HTMLAnchorElement.prototype.click=click;}
-}
+async function assertDownload(v,dialog,title,value){ assertBusinessRecordMoved(dialog,value); }
 
 for(const item of [
  {name:'空结果',settle:resolve=>resolve({items:[],next_cursor:''}),expected:'还没有读到日程调整建议'},

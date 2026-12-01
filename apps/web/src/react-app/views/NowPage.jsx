@@ -8,7 +8,7 @@ import WorkspacePageHeader from '../shared/WorkspacePageHeader';
 import ScheduleTimeline from '../shared/ScheduleTimeline';
 import {scheduleItemDisplay} from '../shared/schedule-presentation.mjs';
 import WearingSummary from '../shared/WearingSummary';
-import {nowEmptyText,nowStateSummary,nowStateText,NowStateDownload} from '../shared/NowState';
+import { nowEmptyText, nowStateSummary, nowStateText } from '../shared/NowState';
 import LoadingState from '../shared/LoadingState';
 import {EmptyState,InlineFeedback,ReaderFeedback} from '../shared/Presentation';
 import useWorkspaceRead from '../shared/useWorkspaceRead';
@@ -71,7 +71,7 @@ export default function NowPage({view}){
    <div className="lp-runtime-item"><span className="lp-icon-box"><SunIcon size={17}/></span><div><span className="lp-muted">今天的穿着</span><WearingSummary character={c} error={view.readError('wardrobe')} loading={w.state.loading.wardrobe}/><Button variant="link" onClick={()=>go('衣柜')}>打开衣柜<ArrowUpRightIcon size={12}/></Button></div></div>
    <ProfileFieldsSummary value={c.detail?.current_state?.appearance} shape={currentStateShape.appearance} title="此刻的外貌" identity={c.detail?.identity}/>
    <ProfileFieldsSummary value={c.detail?.inner_state ?? c.detail?.current_state?.inner_state} shape={innerStateShape} title="内在状态"/>
-   <NowStateDownload detail={c.detail} world={world} schedule={view.schedule.value.length?view.schedule.value.map(item=>item._source):undefined}/>
+
   </Surface>{!mobile&&<Surface as="section" aria-label="接下来安排" className="lp-pad"><div className="lp-row lp-between"><span className="lp-label">接下来的一点小事</span><Clock3Icon size={15}/></div><strong className="replica-next-time">{(nextDisplay?.showTime ? next.time : nextDisplay?.timeNote)||'待安排'}</strong><p className="lp-title">{nowStateText(next?.text,'活动')||'接下来的安排尚未确认。'}</p><p className="lp-muted replica-next-note">未来的安排仍会变化，生活留一点余地。</p></Surface>}
   <Button variant="ghost" className="lp-memory-card" onClick={()=>go('日记')}><div className="lp-row"><BookOpenIcon size={16}/><span className="lp-title">{c.name}写下的日常</span><ArrowUpRightIcon size={14}/></div><p className="lp-small">翻开日记，看看没有说出口的日常。</p></Button>
  </div></div></div>;

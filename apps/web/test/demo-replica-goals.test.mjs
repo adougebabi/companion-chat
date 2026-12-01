@@ -366,7 +366,7 @@ test("unknown create survives reopen with equal body/key, and newer fields becom
     await v.click(button(dialog(), "同步资料，保留输入"));
     assert.match(dialog().textContent, /核对最新资料/);
     assert.match(dialog().textContent, /期望结果：原期待/);
-    assert.ok(button(dialog(), "最新记录与来源（诊断）"));
+    assert.equal(button(dialog(), "最新记录与来源（诊断）"),undefined);
     assert.doesNotMatch(dialog().textContent, /expectedRevision|criteria_version|idempotencyKey/);
     await v.click(button(dialog(), "已核对，采用最新基线"));
     await v.click(button(dialog(), "保存目标"));

@@ -48,7 +48,7 @@ import WardrobeItemArt from "../shared/WardrobeItemArt";
 import { mediaClient } from "@/v3/proto/services.js";
 import WearingSummary from "../shared/WearingSummary";
 import ConfirmationFrame from "../shared/ConfirmationFrame";
-import JsonDetails from "../shared/JsonDetails";
+
 import LoadingState from "../shared/LoadingState";
 import { EmptyState, Feedback, InlineFeedback } from "../shared/Presentation";
 import { currentReadError } from "@/approved-ui/read-feedback.mjs";
@@ -141,18 +141,7 @@ function RecordFacts({ facts, title }) {
   );
 }
 
-function WardrobeRecordDownload({ value, kind, history = false }) {
-  if (!value || !Object.keys(value).length) return null;
-  const outfit = kind === "outfit";
-  return (
-    <JsonDetails
-      value={value}
-      title={outfit ? "原始穿搭方案（诊断）" : "原始服装记录（诊断）"}
-      filename={`wardrobe-${outfit ? "outfit" : "item"}${history ? "-history" : ""}.json`}
-      downloadOnly
-    />
-  );
-}
+
 
 const clothingCategory = value => value?.category && recordText(wardrobeCategoryLabel(value.category));
 
@@ -202,7 +191,7 @@ function WardrobeRevision({ item, kind }) {
       ]} />
       <RecordFacts title="变更前" facts={revisionFacts(item.before_value, kind)} />
       <RecordFacts title="变更后" facts={revisionFacts(item.after_value, kind)} />
-      <WardrobeRecordDownload value={item} kind={kind} history />
+
     </article>
   );
 }
@@ -1057,7 +1046,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
                 ]} />
                 <RecordHistory fid={fid} id={draft.id} kind="garment" />
                 <RecordFacts facts={[["服装分类", clothingCategory(draft._source)]]} />
-                <WardrobeRecordDownload value={draft._source} kind="garment" />
+
                 {draft._source.archived_at ? (
                   <p className="r-muted">
                     这件衣服已归档，历史和方案引用仍保留。
@@ -1173,7 +1162,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
               ["最近修改", recordTime(preview._source?.updated_at)],
             ]} />
             <RecordHistory fid={fid} id={preview.id} kind="outfit" />
-            <WardrobeRecordDownload value={preview._source} kind="outfit" />
+
           </div>
         )}
       </WorkspaceDialog>

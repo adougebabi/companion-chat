@@ -1,0 +1,44 @@
+import {readFile} from 'node:fs/promises';
+import {test,expect,fid,press} from './support/journey';
+import {expectNoLayoutDefects} from './support/layout';
+
+test.describe('technical entry cleanup',{tag:['@technical-entry-policy','@task-diagnostics']},()=>{
+ test('ordinary reading has no raw controls and developer preference cannot restore removed entries',async({page,app})=>{
+  await page.addInitScript(()=>sessionStorage.setItem('fluctlight:developer-details:human-fixture-owner','true'));
+  for(const path of ['/c/'+fid+'/profile','/feed','/inbox']){
+   await app.open(path);await expect(page.locator('.workspace-page a[download]')).toHaveCount(0);
+   await expect(page.getByRole('button',{name:/原始.*（诊断）|下载原始记录|查看技术详情/})).toHaveCount(0);
+  }
+ });
+ test('one selected native record exports the exact server envelope and returns to its source',async({page,app})=>{
+  const api='/api/diagnostic-records/model-runs/journey-model-0',source='/diag?view=calls';
+  await app.open('/diag/record/model-runs/journey-model-0?returnTo='+encodeURIComponent('#'+source));
+  const expected=await(await page.request.get(app.origin+api)).json();
+  const download=page.getByRole('link',{name:'下载当前记录',exact:true});await expect(download).toHaveCount(1);
+  await expect(page.getByRole('tab',{name:'记录内容',exact:true})).toHaveAttribute('data-state','active');
+  await expectNoLayoutDefects(page,page.locator('.workspace-page'),{minTarget:page.viewportSize()!.width<640?40:0});
+  const downloading=page.waitForEvent('download');await press(page,download);const file=await downloading;
+  expect(file.suggestedFilename()).toBe('diagnostic-record.json');expect(JSON.parse(await readFile((await file.path())!,'utf8'))).toEqual(expected);
+  await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));await expect(page).toHaveURL(app.origin+'/#'+source);
+  expect((await app.traffic()).filter(row=>row.method!=='GET'&&row.path.startsWith('/api/diagnostic'))).toHaveLength(0);
+ });
+});
+
+test('business lookup reads the explicit role and returns to its central lookup form',{tag:'@technical-entry-policy'},async({page,app})=>{
+ await app.open('/diag/lookup');await page.getByLabel('所属角色标识',{exact:true}).fill(fid);
+ await press(page,page.getByRole('button',{name:'读取完整记录',exact:true}));
+ await expect(page).toHaveURL(/#\/diag\/record\/business-character\/current/);
+ await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(1);
+ await expect(page.getByRole('link',{name:'返回来源页面',exact:true})).toHaveAttribute('href','#/diag/lookup');
+ expect((await app.traffic()).some(row=>row.method==='GET'&&row.path==='/api/fluctlights/'+fid)).toBe(true);
+});
+
+test('request diagnostic keeps the full original response envelope and safe reading summary',{tag:'@technical-entry-policy'},async({page,app})=>{
+ const record={id:'selected-request-policy',kind:'memory_suggestion',status:'failed',created_at:'2026-12-01T00:00:00Z',payload:{reason:'保留本次输入'},result:{error_code:'owner_life_assessment_failed'},tasks:[],future_extension:{constructor:'保留未知键',values:[false,0,null]}};
+ await page.route('**/api/owner-requests/selected-request-policy',route=>route.fulfill({json:record}));
+ await app.open('/diag/request/selected-request-policy?returnTo='+encodeURIComponent('#/inbox'));
+ await expect(page.locator('[data-diagnostic-summary]')).toContainText('本次请求未能完成判断');
+ const downloading=page.waitForEvent('download');await press(page,page.getByRole('link',{name:'下载当前记录',exact:true}));
+ const file=await downloading;expect(JSON.parse(await readFile((await file.path())!,'utf8'))).toEqual(record);
+ await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));await expect(page).toHaveURL(app.origin+'/#/inbox');
+});
