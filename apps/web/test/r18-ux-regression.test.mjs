@@ -15,7 +15,7 @@ test('r18 workspace feed navigation starts with everyone while explicit role lin
 test('r18 provider configuration feedback never blames an internal provider path on user input',()=>{
  const feedback=creationFeedback({code:'initialization_role_unconfigured',details:{correlation_id:'original-correlation',retryable:true,validation_error:{type:'provider',path:'provider_response'}}});
  assert.equal(feedback.type,'configuration');assert.equal(feedback.path,'provider_response');assert.equal(feedback.correlationId,'original-correlation');assert.equal(feedback.retryable,true);assert.doesNotMatch(feedback.message,/provider_response|修正原输入|问题字段/);assert.match(feedback.message,/通用模型/);
- const input=creationFeedback({code:'initialization_input_invalid',details:{validation_error:{type:'input',path:'core_persona.identity.name'}}});assert.match(input.message,/core_persona.identity.name/);
+ const input=creationFeedback({code:'initialization_input_invalid',details:{validation_error:{type:'input',path:'core_persona.identity.name'}}});assert.match(input.message,/角色名字.*还需要补充/);assert.doesNotMatch(input.message,/core_persona/);assert.equal(input.path,'core_persona.identity.name');
 });
 const catalog={endpoints:[{id:'S',kind:'openai-compatible',base_url:'https://model.invalid/v1'}],bindings:[{role:'generic_llm',endpoint_id:'S',model_id:'model-original',timeout_seconds:120}],versions:{'endpoint:S':7,'binding:generic_llm':5,'product.wakeup':2}};
 const form=()=>({endpoints:[{id:'S',name:'S',protocol:'openai-compatible',url:'https://model.invalid/v1',models:['read-only-directory'],modelsStatus:'ready'}],bindings:[{role:'generic_llm',endpoint:'S',model:'model-original',timeout:120}],versions:{...catalog.versions}});

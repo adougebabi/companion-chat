@@ -51,6 +51,7 @@ export function createCreationController({
     busy = cell(false),
     error = cell(""),
     feedback = cell(null),
+    draftSaveError = cell(false),
     progress = cell(null),
     previewFields = cell([]),
     fieldErrors = cell({}),
@@ -84,12 +85,15 @@ export function createCreationController({
             : step.value === "preview"
               ? 2
               : 3;
-      recovery.save(clone(draft));
-      if (draft.activatedId)
-        storage.setItem(
-          creationHistoryKey(owner, draft.activatedId),
-          JSON.stringify(draft),
-        );
+      try {
+        recovery.save(clone(draft));
+        if (draft.activatedId)
+          storage.setItem(creationHistoryKey(owner, draft.activatedId), JSON.stringify(draft));
+        draftSaveError.value = false;
+      } catch (cause) {
+        draftSaveError.value = true;
+        throw cause;
+      }
     }
   };
   const activation = persistentCommand({
@@ -110,13 +114,13 @@ export function createCreationController({
   if (
     !pending.value &&
     !draft.activatedId &&
-    !draft.analysis &&
-    step.value === "analysis"
+    draft.v62Step === "analysis"
   ) {
     // A persisted screen cannot restore an in-memory request or AbortController.
     step.value = "person";
     draft.requestId = randomId();
     error.value = "上次整理已停止等待，原输入已保留，请重新整理并审阅。";
+    feedback.value = creationFeedback({code:"initialization_provider_cancelled"}, {mode:draft.mode});
   }
   if (
     query.get("worldResourceId") &&
@@ -202,6 +206,11 @@ export function createCreationController({
   }
   function fail(cause) {
     if (live()) {
+      if (draftSaveError.value) {
+        feedback.value = null;
+        error.value = "当前草稿的保存状态无法确认，请先重新保存草稿。";
+        return;
+      }
       if (draft.activatedId) {
         feedback.value = null;
         error.value = errorMessage(
@@ -220,13 +229,14 @@ export function createCreationController({
           : "创建请求结果尚未确认，原身份与输入已保留。";
         return;
       }
-      feedback.value = creationFeedback(cause);
+      feedback.value = creationFeedback(cause, {mode:draft.mode});
       error.value = feedback.value.message;
       pending.value = activation.pending();
     }
   }
   function invalidate() {
     if (draft.activatedId || pending.value) return;
+    preserveRejectedPreview();
     fieldErrors.value = {};
     error.value = "";
     feedback.value = null;
@@ -244,10 +254,11 @@ export function createCreationController({
   function preserveRejectedPreview() {
     // Keep the Owner's edited data, without retaining rejected analysis authority.
     if (draft.mode !== "blank" && draft.analysis)
-      draft.rejectedPreviewText = JSON.stringify(previewDefinition(), null, 2);
+      draft.rejectedPreviewText = draft.previewJsonText ?? JSON.stringify(previewDefinition(), null, 2);
   }
   function selectWorld(world) {
     if (draft.activatedId || pending.value) return;
+    preserveRejectedPreview();
     const hadSource = !!draft.worldSource;
     draft.worldSource = null;
     if (!world) {
@@ -292,6 +303,7 @@ export function createCreationController({
   }
   function changeMode(mode) {
     if (busy.value || pending.value || draft.activatedId) return;
+    preserveRejectedPreview();
     draft.modeDrafts ??= {};
     draft.modeDrafts[draft.mode] = {
       bio: draft.bio,
@@ -358,6 +370,7 @@ export function createCreationController({
   async function analyze() {
     if (!live() || busy.value || pending.value || draft.activatedId) return;
     const attempt = ++analysisEpoch;
+    let requestId;
     error.value = "";
     feedback.value = null;
     try {
@@ -394,11 +407,12 @@ export function createCreationController({
       busy.value = true;
       analysisStartedAt.value = Date.now();
       analysisAbort = new AbortController();
-      const requestId = draft.requestId;
-      draft.analysis = null;
-      delete draft.previewDefinitionEdited;
-      draft.previewDraft = [];
-      previewFields.value = [];
+      // Retain the last review until a fresh response is parsed and persisted.
+      // A new observer identity also fences late results from another mount.
+      const previewCopy = draft.analysis
+        ? draft.previewJsonText ?? JSON.stringify(previewDefinition(), null, 2)
+        : undefined;
+      requestId = draft.requestId = randomId();
       step.value = "analysis";
       persist();
       const request = creationAnalysisRequest(draft);
@@ -461,20 +475,34 @@ export function createCreationController({
           requestId,
           analysis,
           ownerCurrent,
+          {previewCopy},
         ) ||
         !savedCurrent(requestId)
       )
         return;
-      Object.assign(draft, recovery.read());
+      const checkpoint = recovery.read();
+      Object.assign(draft, checkpoint);
+      for (const key of ["previewDefinitionEdited", "previewJsonText", "previewJsonBase", "structureDraft", "relationshipPreviewSource"])
+        if (!Object.hasOwn(checkpoint, key)) delete draft[key];
       draft.name = analysis.core_persona.identity.name || draft.name;
       initializePreview();
       step.value = "preview";
       persist();
     } catch (cause) {
       if (live() && attempt === analysisEpoch) {
-        step.value = "person";
-        fail(cause);
-        persist();
+        let current = !requestId;
+        try { current ||= savedCurrent(requestId); }
+        catch {
+          draftSaveError.value = true;
+          step.value = "person";
+          fail(cause);
+          return;
+        }
+        if (current || draftSaveError.value) {
+          step.value = "person";
+          fail(cause);
+          if (current) try { persist(); } catch { /* draftSaveError keeps the failed save visible. */ }
+        }
       }
     } finally {
       if (live() && attempt === analysisEpoch) {
@@ -499,11 +527,45 @@ export function createCreationController({
       draft.activatedId
     )
       return;
-    abortAnalysisObservation();
+    try {
+      if (!savedCurrent(draft.requestId)) return;
+      abortAnalysisObservation();
+      step.value = "person";
+      draft.requestId = randomId();
+      feedback.value = creationFeedback({code:"initialization_provider_cancelled"}, {mode:draft.mode});
+      error.value = "已停止等待这次整理，原输入已保留。";
+      persist();
+    } catch (cause) {
+      abortAnalysisObservation();
+      step.value = "person";
+      draftSaveError.value = true;
+      fail(cause);
+    }
+  }
+  function editAnalysisInput() {
+    if (!live() || busy.value || pending.value || draft.activatedId) return false;
     step.value = "person";
-    invalidate();
-    error.value = "已停止等待这次整理，原输入已保留。";
-    persist();
+    error.value = "";
+    feedback.value = null;
+    try { persist(); } catch { return false; }
+    return true;
+  }
+  function reviewAnalysis() {
+    if (!live() || busy.value || pending.value || draft.activatedId || !draft.analysis) return false;
+    try {
+      if (!savedCurrent(draft.requestId)) return false;
+      const saved = recovery.read();
+      if (saved.analysis?.analysis_id !== draft.analysis.analysis_id) return false;
+      step.value = "preview";
+      error.value = "";
+      feedback.value = null;
+      persist();
+      return true;
+    } catch (cause) {
+      draftSaveError.value = true;
+      fail(cause);
+      return false;
+    }
   }
   function persistPreview() {
     if (step.value !== "preview" || pending.value || draft.activatedId) return;
@@ -619,7 +681,7 @@ export function createCreationController({
     persist();
   }
   async function activate(retry = false) {
-    if (!live() || busy.value) return;
+    if (!live() || busy.value || draftSaveError.value) return;
     busy.value = true;
     error.value = "";
     feedback.value = null;
@@ -1012,6 +1074,7 @@ export function createCreationController({
     busy,
     error,
     feedback,
+    draftSaveError,
     fieldErrors,
     archived: !!recovery.archived,
     progress,
@@ -1036,6 +1099,8 @@ export function createCreationController({
     next,
     importFile,
     analyze,
+    editAnalysisInput,
+    reviewAnalysis,
     cancelAnalysis,
     analysisStartedAt,
     activate,
@@ -1050,7 +1115,7 @@ export function createCreationController({
         abortAnalysisObservation();
         if (current) {
           step.value = "person";
-          invalidate();
+          draft.requestId = randomId();
         }
       }
       if (current) persist();

@@ -263,7 +263,8 @@ test('model output errors do not blame user input and missing embedding explains
     }
   });
   assert.doesNotMatch(semantic.message, /修正原输入/);
-  assert.match(semantic.message, /模型返回.*字段校验/);
+  assert.match(semantic.message, /初始行动.*第 1 条.*关联目标/);
+  assert.doesNotMatch(semantic.message, /initial_intentions|字段校验/);
   assert.equal(semantic.path, 'initial_intentions[0].goal_index');
   assert.match(errorMessage({
     code: 'memory_embedding_unconfigured'

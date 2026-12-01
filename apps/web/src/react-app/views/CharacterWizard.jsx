@@ -1,5 +1,6 @@
 import {useIsMobile} from '../hooks/use-mobile';
-import {DetailSheet} from '@/components/patterns';
+import {DetailSheet, Feedback, ResponsiveTabsList} from '@/components/patterns';
+import {creationDiagnostic} from '@/v3/creation-feedback.mjs';
 import {timezoneLabel,timezoneOptions} from '@/v3/presentation-time.mjs';
 import { useEffect,useId,useRef, useState } from "react";
 import {
@@ -178,6 +179,29 @@ export default function CharacterWizardView({ model: m }) {
     resetTrigger = useRef(null),
     resetOpeningFromMenu = useRef(false);
   const worldRadioId = useId();
+  const diagnosticText = m.feedback ? JSON.stringify(creationDiagnostic(m.feedback), null, 2) : '';
+  const diagnosticScope = useRef(diagnosticText), diagnosticInput = useRef(null);
+  diagnosticScope.current = diagnosticText;
+  const [diagnosticCopy, setDiagnosticCopy] = useState('');
+  useEffect(() => { diagnosticScope.current = diagnosticText; setDiagnosticCopy(''); return () => { diagnosticScope.current = null; }; }, [diagnosticText]);
+  async function copyDiagnostic() {
+    const text = diagnosticText;
+    try {
+      if (!navigator.clipboard?.writeText) throw Error('clipboard_unavailable');
+      await navigator.clipboard.writeText(text);
+      if (diagnosticScope.current === text) setDiagnosticCopy('排查信息已复制。');
+    } catch {
+      if (diagnosticScope.current !== text) return;
+      diagnosticInput.current?.focus();
+      diagnosticInput.current?.select();
+      setDiagnosticCopy('无法自动复制，可选中下方信息手动复制。');
+    }
+  }
+  function editAnalysisInput() {
+    if (!c.editAnalysisInput()) return;
+    const inputId = d.mode === 'json' ? 'create-json' : 'create-bio';
+    queueMicrotask(() => document.getElementById(inputId)?.focus());
+  }
   const showExistingWorlds = !!d.worldSource || !m.worldsConfirmed ||
     !!m.existingWorldLoading || !!m.existingWorldError || m.existingWorlds.length > 0;
   const showPublishedWorlds = !!d.worldResourceId || !m.publishedWorldsConfirmed ||
@@ -208,7 +232,7 @@ export default function CharacterWizardView({ model: m }) {
     root.closest('.workspace-page')?.scrollTo({top:0, behavior:'instant'});
   }, [index, mobile]);
   const errorRef=useRef(null);
-  useEffect(()=>{if(!m.error)return;const key=Object.keys(m.fieldErrors)[0],id=({name:'create-name',timezone:'create-timezone',bio:'create-bio'})[key],input=id?document.getElementById(id):null;const node=input?.closest('label')||errorRef.current;node?.scrollIntoView({block:'center',behavior:'instant'});input?.focus({preventScroll:true});},[m.error]);
+  useEffect(()=>{if(!m.error)return;const key=Object.keys(m.fieldErrors)[0],id=({name:'create-name',timezone:'create-timezone',bio:'create-bio'})[key],input=id?document.getElementById(id):null;const node=input?.closest('label')||errorRef.current;node?.scrollIntoView({block:'center',behavior:'instant'});(input||errorRef.current)?.focus({preventScroll:true});},[m.error]);
   const jsonFileInput=useRef(null);
   const exampleScope=useRef(null);exampleScope.current={c,busy,locked,mode:d.mode};
   useEffect(()=>()=>{exampleScope.current=null;},[]);
@@ -416,7 +440,11 @@ export default function CharacterWizardView({ model: m }) {
                       <h2>身份与背景</h2>
                       <p>先认识是谁，再了解一路走来的经历。</p>
                     </div>
-                    {mobile && <Segment label="身份分组" value={identityGroup} onChange={setIdentityGroup} items={[["basic","基本资料"],["background","生活背景"],["values","经历与价值观"]]}/>}
+                    {mobile && <Tabs value={identityGroup} onValueChange={setIdentityGroup}>
+                      <ResponsiveTabsList value={identityGroup} aria-label="身份分组">
+                        {[["basic","基本资料"],["background","生活背景"],["values","经历与价值观"]].map(([value,label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
+                      </ResponsiveTabsList>
+                    </Tabs>}
                     <div className="creation-form-grid">
                       {fields
                         .filter((f) => f.path[0] === "identity" && (!mobile || (identityGroup === 'basic' ? ['name','nickname','gender','age','birthday','height_cm','blood_type'].includes(f.path[1]) : identityGroup === 'background' ? ['occupation','timezone','residence','birthplace'].includes(f.path[1]) : !['name','nickname','gender','age','birthday','height_cm','blood_type','occupation','timezone','residence','birthplace'].includes(f.path[1]))))
@@ -858,7 +886,33 @@ export default function CharacterWizardView({ model: m }) {
         ))}
       </nav>
       {mobile && <div ref={mobileHeadingAnchor} className="creation-mobile-intro"><h1>{['先选一个生活世界','你想怎样认识这个人？','让轮廓，变得鲜活','可以去说你好了'][index]}</h1><p>{['世界是日常的背景。','可以先留白，也可以带来已有的设定。','按主题确认，返回会保留修改。','准备会继续运行，随时可以回来查看。'][index]}</p></div>}
-      {m.error&&Object.keys(m.fieldErrors).length===0&&<div ref={errorRef}><InlineFeedback role="alert">{m.error}{m.feedback?.type==='configuration'&&<Button variant="outline" asChild><a href={m.configHref('模型用途')}>去配置中心</a></Button>}</InlineFeedback>{m.feedback&&<JsonDetails value={m.feedback} title="本次分析的技术详情"/>}{m.feedback?.correlationId&&<Button variant="ghost" asChild><a href={'#/diag?view=calls&correlationId='+encodeURIComponent(m.feedback.correlationId)+'&returnTo='+encodeURIComponent(globalThis.location?.hash||'#/library/create')}>查看本次关联运行记录</a></Button>}</div>}
+      {m.error && Object.keys(m.fieldErrors).length === 0 && <div ref={errorRef} tabIndex={-1} className="outline-none">
+        <Feedback kind="error" title={m.feedback ? '人物资料暂未整理完成' : undefined} actions={<>
+          {m.feedback?.type === 'configuration' && <Button variant="outline" asChild><a href={m.configHref('模型用途')}>去配置中心</a></Button>}
+          {m.feedback && !locked && <>
+            {d.mode !== 'blank' && <Button type="button" data-testid="creation-analysis-retry" disabled={busy || !m.canContinue || m.draftSaveError} onClick={() => void c.analyze()}>
+              {d.mode === 'json' ? '重新检查资料' : '重新整理'}
+            </Button>}
+            <Button type="button" variant="outline" data-testid="creation-analysis-edit" disabled={busy} onClick={editAnalysisInput}>返回编辑{d.mode === 'description' ? '描述' : '资料'}</Button>
+            {d.analysis?.analysis_id && <Button type="button" variant="outline" data-testid="creation-analysis-review" disabled={busy || m.draftSaveError} onClick={() => c.reviewAnalysis()}>继续审阅上次预览</Button>}
+          </>}
+        </>}>
+          <p>{m.error}</p>
+          {m.feedback && <>
+            {!m.draftSaveError && <p>本页输入已保留。{d.analysis?.analysis_id ? '上次可用的预览与修改仍保留，可以继续审阅。' : d.mode === 'json' ? '可以返回修改导入的资料，再检查一次。' : '可以重新整理，或返回编辑资料。'}</p>}
+            <Disclosure title="查看问题排查信息">
+              <p>需要协助时，可以复制这份排查信息；其中不包含人物描述和模型原文。</p>
+              <Button type="button" variant="outline" onClick={() => void copyDiagnostic()}>复制排查信息</Button>
+              {diagnosticCopy && <p role="status">{diagnosticCopy}</p>}
+              <Textarea ref={diagnosticInput} aria-label="本次整理的排查信息" readOnly rows={9} value={diagnosticText}/>
+              {m.feedback.correlationId && <Button variant="ghost" asChild><a href={'#/diag?view=calls&correlationId='+encodeURIComponent(m.feedback.correlationId)+'&returnTo='+encodeURIComponent(globalThis.location?.hash||'#/library/create')}>查看本次关联运行记录</a></Button>}
+            </Disclosure>
+          </>}
+        </Feedback>
+      </div>}
+      {m.draftSaveError && <Feedback kind="error" title="草稿保存状态暂未确认" actions={<Button type="button" variant="outline" disabled={busy} onClick={() => { try { c.persist(); } catch { /* The save error stays visible. */ } }}>重新保存草稿</Button>}>
+        本页内容仍在，请先复制需要保留的输入。保存恢复前，离开或刷新页面可能无法找回这次修改。
+      </Feedback>}
       {Object.entries(m.fieldErrors).filter(([key])=>!['name','timezone','bio'].includes(key)).map(([key,text])=><InlineFeedback key={key}>{text}</InlineFeedback>)}
       {pending && (
         <WorkspaceInfo>
@@ -1084,7 +1138,7 @@ export default function CharacterWizardView({ model: m }) {
                 <Surface className="creation-stack">
                   <h2>保留的预览副本</h2>
                   <p className="creation-muted">
-                    上次创建未被接受，预览中的修改保留在这里。可以修正或导出，使用副本时会重新整理与审阅。
+                    之前预览中的修改保留在这里。可以修正或导出；使用副本时会重新整理与审阅，不能直接跳过校验创建。
                   </p>
                   <Textarea
                     className="creation-json"
@@ -1323,6 +1377,7 @@ export default function CharacterWizardView({ model: m }) {
                         </div>
                       </div>
                       <Textarea
+                        id="create-json"
                         className="creation-json"
                         aria-label="创建 JSON"
                         data-testid="wizard-json"
@@ -1720,6 +1775,7 @@ export default function CharacterWizardView({ model: m }) {
               disabled={
                 busy ||
                 locked ||
+                m.draftSaveError ||
                 !!structured ||
                 !m.canContinue ||
                 (index === 0 && newWorldSelected && canCreateWorld) ||

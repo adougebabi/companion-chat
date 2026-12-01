@@ -126,6 +126,53 @@ test("model array recovery is visible and preserved original values can be revie
     assert.equal(f.c.previewDefinition().extensions.recovered_fields["core_persona.life_profile.relationship_seeds[0]"], "独居 <script>不执行</script>");
   } finally {await f.v.dispose();f.c.dispose();}
 });
+test('analysis failures offer real recovery and copyable diagnostics without developer mode', async () => {
+  const f=await preview();
+  const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  let attempts=0,copied='';
+  f.directory.analyze=async()=>{
+    attempts++;
+    throw Object.assign(Error('PRIVATE_PROVIDER_BODY'),{status:422,code:'initialization_persona_invalid',details:{
+      correlation_id:'initialization-analysis:04667e330d87576820a04f4b53909155',retryable:false,
+      validation_error:{path:'core_persona.life_profile.relationship_seeds[0]',type:'type_invalid'},provider_body:'PRIVATE_PROVIDER_BODY',
+    }});
+  };
+  const update=async()=>{
+    Object.assign(f.m,{step:f.c.step.value,currentStep:f.c.step.value==='preview'?2:1,error:f.c.error.value,
+      feedback:f.c.feedback.value,busy:f.c.busy.value,draftSaveError:f.c.draftSaveError.value,previewFields:f.c.previewFields.value});
+    await f.v.update({model:f.m});
+  };
+  try {
+    f.c.step.value='person';f.c.persist();await f.c.analyze();await update();
+    const alert=f.v.host.querySelector('[role=alert]');
+    assert.match(alert.textContent,/模型整理.*人物关系.*第 1 条/);
+    assert.doesNotMatch(alert.textContent,/relationship_seeds|PRIVATE_PROVIDER_BODY/);
+    assert.equal(document.activeElement,alert.parentElement);
+    assert.ok(button(alert,'重新整理'));assert.ok(button(alert,'返回编辑描述'));
+    assert.ok(button(alert,'继续审阅上次预览'));
+    assert.equal(f.v.host.querySelector('[aria-label="本次整理的排查信息"]'),null);
+    await f.v.click(button(alert,'查看问题排查信息'));
+    const diagnostic=f.v.host.querySelector('[aria-label="本次整理的排查信息"]');
+    assert.ok(diagnostic.readOnly);assert.match(diagnostic.value,/relationship_seeds\[0\]/);
+    assert.doesNotMatch(diagnostic.value,/PRIVATE_PROVIDER_BODY|一段描述|core_persona.*identity/);
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text;}}});
+    await f.v.click(button(alert,'复制排查信息'));
+    assert.equal(copied,diagnostic.value);assert.match(alert.textContent,/排查信息已复制/);
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied');}}});
+    await f.v.click(button(alert,'复制排查信息'));
+    assert.match(alert.textContent,/手动复制/);assert.equal(document.activeElement,diagnostic);
+    await f.v.click(button(alert,'返回编辑描述'));assert.equal(f.c.error.value,'');assert.equal(f.c.step.value,'person');
+    await f.c.analyze();await update();
+    await f.v.click(button(f.v.host,'继续审阅上次预览'));assert.equal(f.c.step.value,'preview');assert.equal(attempts,2);
+    await update();assert.equal(f.v.host.querySelector('[role=alert]'),null);
+    f.c.step.value='person';await f.c.analyze();await update();
+    const previous=attempts;await f.v.click(button(f.v.host,'重新整理'));await f.v.flush();
+    assert.equal(attempts,previous+1);assert.equal(f.c.feedback.value.retryable,false);
+  } finally {
+    if(clipboard)Object.defineProperty(navigator,'clipboard',clipboard);else delete navigator.clipboard;
+    await f.v.dispose();f.c.dispose();
+  }
+});
 test("policy fields follow their actual types without rewriting legacy analysis", () => {
   const core = {identity:{}, behavioral_policy:{punctuation_style:2, humor_style:3, response_delay:"随当前活动自然回复", emoji_frequency:0.35}, life_profile:{}};
   const fields = profileFields(core), find = key => fields.find(field => field.path.at(-1) === key);

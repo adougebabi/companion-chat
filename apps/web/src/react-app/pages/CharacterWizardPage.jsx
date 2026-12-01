@@ -440,6 +440,7 @@ function createCharacterWizardPageController(__props, context, lifecycle) {
           busy: busy.value,
           error: error.value,
           feedback: feedback.value,
+          draftSaveError: c.draftSaveError.value,
           fieldErrors: fieldErrors.value,
           progress: progress.value,
           previewFields: previewFields.value,

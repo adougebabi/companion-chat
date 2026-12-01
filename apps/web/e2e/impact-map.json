@@ -52,6 +52,14 @@
     "src/lib/reply-body.mjs"
   ],
   "areas": {
+    "@creation-recovery": [
+      "src/state/creation-controller.mjs",
+      "src/v3/creation-feedback.mjs",
+      "src/v3/creation-draft.mjs",
+      "src/react-app/pages/CharacterWizardPage.jsx",
+      "src/react-app/views/CharacterWizard.jsx",
+      "e2e/creation-feedback.spec.ts"
+    ],
     "@schedule": [
       "e2e/timeline-date.spec.ts",
       "e2e/time-input-localization.spec.ts",
