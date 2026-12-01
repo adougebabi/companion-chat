@@ -38,6 +38,25 @@ export function chatConversation(){
   ],nextBeforeSequence:null};
 }
 
+// Stored call shapes as recorded by the provider (one composed system message
+// with "# 运行协议" / "# 行动规则", task data as a JSON string; the response
+// as {text, structured, normalized_fields}). Values are illustrative.
+const wardrobeItems=[
+ {id:'item-canvas-shoes',description:'平底帆布鞋',slot:'shoes',clothing_type:'shoes',seasons:[],ownership:'owned',availability:'available',source_verified:true},
+ {id:'item-wide-jeans',description:'浅蓝色阔腿牛仔裤',slot:'lower_body',clothing_type:'lower_body',seasons:['spring','autumn'],ownership:'owned',availability:'available',source_verified:true},
+ {id:'item-knit-cardigan',description:'米白色针织开衫',slot:'outer',clothing_type:'outer',seasons:['autumn','winter'],ownership:'borrowed',availability:'available',source_verified:true},
+ {id:'item-linen-shirt',description:'白色亚麻衬衫',slot:'upper_body',clothing_type:'upper_body',seasons:['spring','summer'],ownership:'owned',availability:'unavailable',source_verified:true,laundry_note:'送洗中'},
+];
+const wardrobeInput={select_only:false,starter_items_allowed:true,persona:{identity:{name:'林夏希',age:24,gender:'女',occupation:'插画师'},personality:'安静、细致，喜欢自己做决定',preferences:{style_preferences:'简洁、舒适、浅色系',daily_outfit_preferences:'方便走路和画画的搭配'}},current_life:{timezone:'Asia/Shanghai',current_time:'2026-12-01 09:30（周二）',scene:'',activity:'',location:'',world_effects:[]},current_appearance:{wearing_state:'',item_refs:['item-canvas-shoes']},registered_items:wardrobeItems,plans:[{name:'工作室日常',tags:['工作日','室内'],item_refs:['item-linen-shirt','item-wide-jeans','item-canvas-shoes'],unusable_item_refs:[]}]};
+const rules='# 运行协议\n\n'+longText('只依据已提供的资料做判断',4)+'\n\n# 行动规则\n\n你负责虚构角色的初始衣柜准备。依据 persona 中的身份、性格和穿搭偏好完成本阶段任务。\n'+longText('可用衣物必须满足 source_verified=true',6);
+const wardrobePrompt=[{role:'system',content:rules},{role:'user',content:JSON.stringify(wardrobeInput)}];
+const wardrobeResult={items:[{key:'new-tee',description:'灰色纯棉圆领T恤',clothing_type:'upper_body',seasons:['spring','summer','autumn']}],plans:[{name:'工作室日常（替换内搭）',tags:['工作日'],item_refs:['new-tee','item-wide-jeans','item-canvas-shoes','item-knit-cardigan']}],wear_item_refs:[],reason:'现有可用衣物缺少可用的上装（亚麻衬衫送洗中），补一件灰色T恤组成完整搭配；地点、活动和天气未知，只按通用日常准备。'};
+const wardrobeResponse={text:JSON.stringify(wardrobeResult),structured:wardrobeResult,normalized_fields:['plans.0.tags']};
+const scheduleInput={date:'2026-12-01',persona:{identity:{name:'林夏希',occupation:'插画师'}},current_life:{timezone:'Asia/Shanghai',current_time:'2026-12-01 07:00'},existing_items:[{title:'上午画稿',start_at:'09:30',end_at:'12:00',status:'pending'}]};
+const scheduleResult={items:[{title:'午饭',start_at:'12:00',end_at:'13:00'},{title:'下午整理作品',start_at:'14:00',end_at:'17:30'}],summary:'保留上午画稿，补充午饭和下午的整理时间。'};
+const schedulePrompt=[{role:'system',content:'# 运行协议\n\n'+longText('只依据记录安排',3)+'\n\n# 行动规则\n\n为今天生成日程。'},{role:'user',content:JSON.stringify(scheduleInput)}];
+const scheduleResponse={text:JSON.stringify(scheduleResult),structured:scheduleResult};
+
 export function createDataset():ScenarioDataset{
  const tasks:Record<string,TaskSeed>={
   queued:task('queued',{status:'pending',steps:[step('s1','intent.accepted','pending',0)]}),
@@ -48,6 +67,8 @@ export function createDataset():ScenarioDataset{
   'no-calls':task('no-calls',{status:'failed',runs:1,started_at:at(1),completed_at:at(1),source:{last_error:'目标资料缺失，规划未开始。',error_code:'goal_missing'},steps:[step('s1','intent.accepted','queued',0),step('s2','workflow.failed','failed',1,'goal_missing')]}),
   media:task('media',{kind:'media.generation',status:'running',correlation_id:'media:media-1',source:{media_intent_id:'media-1',correlation_id:'media:media-1'},runs:1,created_at:recent(4),started_at:recent(3),steps:[{...step('s1','intent.accepted','queued',0),at:recent(4)},{...step('s2','workflow.started','running',0),at:recent(3)}]}),
   control:task('control',{kind:'platform.control',status:'failed',runs:1,started_at:at(2),completed_at:at(3),source:{last_error:'provider HTTP 503: upstream overloaded',error_code:'provider_unavailable'},steps:[step('s1','intent.accepted','pending',0),step('s2','workflow.started','running',2),step('s3','workflow.failed','failed',3,'provider_unavailable')]}),
+  wardrobe:task('wardrobe',{kind:'wardrobe.initialize',status:'completed',runs:1,started_at:at(2),completed_at:at(4),steps:[step('s1','intent.accepted','queued',0),step('s2','workflow.started','running',2),step('s3','workflow.completed','completed',4)]}),
+  schedule:task('schedule',{kind:'schedule.current_day',status:'completed',runs:1,started_at:at(2),completed_at:at(3),steps:[step('s1','intent.accepted','queued',0),step('s2','workflow.started','running',2),step('s3','workflow.completed','completed',3)]}),
   long:task('long',{status:'failed',runs:1,started_at:at(2),completed_at:at(4),source:{last_error:longText('模型返回无法解析的结构',6),error_code:'schema_mismatch'},steps:[step('s1','intent.accepted','queued',0),step('s2','workflow.failed','failed',4,'schema_mismatch')]}),
  };
  const call=(sequence:number,status:string,minute:number,seconds:number,extra:Partial<CallSeed>={}):CallSeed=>({sequence,status,minute,seconds,prompt:{messages:[{role:'system',content:'你是林夏的目标规划器。'},{role:'user',content:'请为本周目标给出三步计划。'}]},response:status==='completed'?{content:'1. 周二完成写生选点；2. 周四约你一起试拍；3. 周末整理作品。'}:undefined,stage:status==='completed'?'final_response':'failed',...extra});
@@ -55,6 +76,8 @@ export function createDataset():ScenarioDataset{
   'corr-running':[call(1,'completed',2,3.2)],
   'corr-succeeded':[call(1,'completed',2,2.4),call(2,'completed',4,1.8)],
   'corr-failed':[call(1,'completed',2,2.1),call(2,'failed',5,30,{error_code:'provider_unavailable'}),call(3,'failed',9,30,{error_code:'provider_unavailable'})],
+  'corr-wardrobe':[call(1,'completed',3,6.2,{role:'cognitive_assessment',prompt:wardrobePrompt,response:wardrobeResponse,stage:'final_response'})],
+  'corr-schedule':[call(1,'completed',2,4.1,{role:'schedule_generation',prompt:schedulePrompt,response:scheduleResponse,stage:'final_response'})],
   'corr-long':[call(1,'failed',3,41.5,{prompt:longText('完整提示词',40),response:longText('模型原始输出',30),error_code:'schema_mismatch'})],
   'corr-loop':[
    call(3,'completed',5,1.8,{role:'conversation_cognition',logical_run_id:'loop-main',round_count:3,stage:'final_response',model_id:'second-recorded-model',prompt:'Loop 第 3 次请求',response:'已核对工具结果，给出最终回答。'}),
@@ -123,6 +146,8 @@ export const scenarios:Scenario[]=[
  {id:'task-control-failed',label:'失败 · 可重试的运行时控制任务（platform.control）',hash:'#/diag?view=tasks&taskId=control'},
  {id:'task-no-calls',label:'5 失败 · 没有模型调用',hash:'#/diag?view=tasks&taskId=no-calls'},
  {id:'task-media',label:'媒体任务执行中（刷新只读取状态）',hash:'#/diag?view=tasks&taskId=media'},
+ {id:'task-wardrobe',label:'初始穿搭准备 · 模型调用输入输出可读展示',hash:'#/diag?view=tasks&taskId=wardrobe'},
+ {id:'task-schedule',label:'日程生成 · 同一套调用记录展示',hash:'#/diag?view=tasks&taskId=schedule'},
  {id:'task-long',label:'8 超长输入 / 输出 / 错误',hash:'#/diag?view=tasks&taskId=long'},
  {id:'task-slow',label:'9a 请求加载中（每次读取延迟 0.8 秒）',hash:'#/diag?view=tasks&taskId=failed',delayMs:800},
  {id:'task-read-error',label:'9b 任务读取失败（第一次），重试后恢复',hash:'#/diag?view=tasks&taskId=failed',failFirst:{pattern:/^\/api\/diagnostics\/tasks\//,times:1}},
