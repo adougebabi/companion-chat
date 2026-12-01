@@ -3899,6 +3899,175 @@
         ],
         "additionalProperties": false
       },
+      "BrowserNPCWorkProfile": {
+        "type": "object",
+        "properties": {
+          "work_place_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "day": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekday",
+              "weekend"
+            ]
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 5
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 5
+          },
+          "sleep_start": {
+            "type": "string",
+            "maxLength": 5
+          },
+          "sleep_end": {
+            "type": "string",
+            "maxLength": 5
+          },
+          "activity": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "inferred": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "work_place_id",
+          "day",
+          "start",
+          "end",
+          "sleep_start",
+          "sleep_end",
+          "activity",
+          "inferred"
+        ],
+        "additionalProperties": false
+      },
+      "BrowserNPCWorkProfileBody": {
+        "type": "object",
+        "properties": {
+          "workPlaceId": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "day": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekday",
+              "weekend"
+            ]
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 5
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 5
+          },
+          "sleepStart": {
+            "type": "string",
+            "maxLength": 5
+          },
+          "sleepEnd": {
+            "type": "string",
+            "maxLength": 5
+          },
+          "activity": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "inferred": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workPlaceId",
+          "day",
+          "start",
+          "end",
+          "sleepStart",
+          "sleepEnd",
+          "activity",
+          "inferred"
+        ],
+        "additionalProperties": false
+      },
+      "BrowserNPCDayAdjustment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "work_hours",
+              "day_off",
+              "slot"
+            ]
+          },
+          "start_clock": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_clock": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "activity": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "source_kind": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          },
+          "local_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "mode",
+          "local_date"
+        ],
+        "additionalProperties": false
+      },
       "BrowserRuntimeNPC": {
         "type": "object",
         "properties": {
@@ -3992,6 +4161,15 @@
             "type": "object",
             "additionalProperties": true
           },
+          "work_profile": {
+            "$ref": "#/components/schemas/BrowserNPCWorkProfile"
+          },
+          "day_adjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserNPCDayAdjustment"
+            }
+          },
           "runtime_clock": {
             "anyOf": [
               {
@@ -4039,7 +4217,8 @@
                 "enum": [
                   "schedule_prediction",
                   "initial_place",
-                  "fixed_prediction"
+                  "fixed_prediction",
+                  "day_adjustment"
                 ]
               },
               "timezone": {
@@ -5019,6 +5198,9 @@
               "$ref": "#/components/schemas/BrowserNPCRoutineSlot"
             },
             "maxItems": 42
+          },
+          "workProfile": {
+            "$ref": "#/components/schemas/BrowserNPCWorkProfileBody"
           },
           "status": {
             "type": "string",

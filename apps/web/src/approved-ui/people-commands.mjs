@@ -1,5 +1,37 @@
 import { zonedInputInstant } from "../v3/zoned-input.mjs";
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+// The work profile derives the routine on the server; the browser only
+// collects it. An empty profile keeps the hand-written routine.
+export function npcWorkDraft(profile) {
+  const p = profile && typeof profile === "object" ? profile : {};
+  return {
+    enabled: !!p.work_place_id,
+    workPlaceId: p.work_place_id || "",
+    day: p.day || "daily",
+    start: p.start || "09:00",
+    end: p.end || "18:00",
+    sleepStart: p.sleep_start || "",
+    sleepEnd: p.sleep_end || "",
+    activity: p.activity || "工作",
+  };
+}
+export function npcWorkProfileBody(work) {
+  if (!work?.enabled) return {};
+  if (!work.workPlaceId) throw Error("请选择工作地点。");
+  if (!["daily", "weekday", "weekend"].includes(work.day)) throw Error("请选择上班的日子。");
+  if (!clock.test(work.start) || !clock.test(work.end) || work.start >= work.end)
+    throw Error("上班时间须早于下班时间，且在同一天内。");
+  const body = { workPlaceId: work.workPlaceId, day: work.day, start: work.start, end: work.end, activity: (work.activity || "工作").trim().slice(0, 128) || "工作" };
+  if (work.sleepStart || work.sleepEnd) {
+    if (!clock.test(work.sleepStart) || !clock.test(work.sleepEnd)) throw Error("请填写有效的就寝与起床时间。");
+    if (!(work.sleepStart > work.sleepEnd && work.sleepEnd <= work.start && work.end <= work.sleepStart))
+      throw Error("睡眠须跨过午夜，并且在上班时间之外。");
+    body.sleepStart = work.sleepStart;
+    body.sleepEnd = work.sleepEnd;
+  }
+  return body;
+}
 export function npcDraft(row) {
   return {
     name: row.name,
@@ -10,6 +42,7 @@ export function npcDraft(row) {
     status: row.status,
     enabled: row.enabled !== false,
     positionMode: row.position_mode || "unknown",
+    work: npcWorkDraft(row.work_profile),
     revision: row.revision,
     source: clone(row),
   };
@@ -29,7 +62,10 @@ export function npcWrite(d) {
     d.routine.length > 42
   )
     throw Error("人物状态或生活规律无效。");
+  const workProfile = npcWorkProfileBody(d.work);
+  const hadProfile = !!d.source?.work_profile?.work_place_id;
   return {
+    ...(d.work?.enabled || hadProfile ? { workProfile } : {}),
     name: d.name.trim(),
     role: d.role,
     background: d.background,
@@ -56,6 +92,9 @@ export function acknowledgeNpcDraft(d, result, body) {
       status: body.status,
       enabled: body.enabled,
       position_mode: body.positionMode,
+      ...(body.workProfile
+        ? { work_profile: body.workProfile.workPlaceId ? { work_place_id: body.workProfile.workPlaceId, day: body.workProfile.day, start: body.workProfile.start, end: body.workProfile.end, sleep_start: body.workProfile.sleepStart, sleep_end: body.workProfile.sleepEnd, activity: body.workProfile.activity } : {} }
+        : {}),
       revision: result.revision,
     },
   };
@@ -73,6 +112,7 @@ export function rebaseNpcDraft(d, row) {
     "status",
     "enabled",
     "positionMode",
+    "work",
   ])
     if (JSON.stringify(d[key]) === JSON.stringify(before[key]))
       next[key] = after[key];

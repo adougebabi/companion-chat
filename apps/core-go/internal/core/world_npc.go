@@ -9,7 +9,7 @@ import (
 )
 
 func (a *App) readWorldNPCs(ctx context.Context, fid, world string) ([]any, error) {
-	items, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT jsonb_build_object('id',id,'world_id',world_id,'actor_id',actor_id,'source_resource_id',source_resource_id,'source_version',source_version,'name',name,'role',role,'bio',background,'home_place_id',home_place_id,'routine',routine,'status',status,'confirmed_place_id',confirmed_place_id,'confirmed_at',confirmed_at,'revision',revision,'full_fluctlight',false,'enabled',enabled,'position_mode',position_mode,'local_overrides',local_overrides,'runtime_clock',(SELECT to_jsonb(c) FROM public.world_npc_runtime_clocks c WHERE c.npc_id=world_npcs.id),'current_presence',(SELECT to_jsonb(pr) FROM public.world_npc_effective_presence_sources pr WHERE pr.npc_id=world_npcs.id AND pr.world_id=world_npcs.world_id AND pr.definition_revision=world_npcs.revision AND pr.status='active' AND pr.start_at<=$2 AND pr.end_at>$2 ORDER BY pr.start_at DESC,pr.id DESC LIMIT 1)) FROM public.world_npcs WHERE world_id=$1 ORDER BY name,id`, world, a.now().UTC())
+	items, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT jsonb_build_object('id',id,'world_id',world_id,'actor_id',actor_id,'source_resource_id',source_resource_id,'source_version',source_version,'name',name,'role',role,'bio',background,'home_place_id',home_place_id,'routine',routine,'status',status,'confirmed_place_id',confirmed_place_id,'confirmed_at',confirmed_at,'revision',revision,'full_fluctlight',false,'enabled',enabled,'position_mode',position_mode,'local_overrides',local_overrides,'work_profile',work_profile,'runtime_clock',(SELECT to_jsonb(c) FROM public.world_npc_runtime_clocks c WHERE c.npc_id=world_npcs.id),'current_presence',(SELECT to_jsonb(pr) FROM public.world_npc_effective_presence_sources pr WHERE pr.npc_id=world_npcs.id AND pr.world_id=world_npcs.world_id AND pr.definition_revision=world_npcs.revision AND pr.status='active' AND pr.start_at<=$2 AND pr.end_at>$2 ORDER BY pr.start_at DESC,pr.id DESC LIMIT 1)) FROM public.world_npcs WHERE world_id=$1 ORDER BY name,id`, world, a.now().UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -25,6 +25,9 @@ func (a *App) readWorldNPCs(ctx context.Context, fid, world string) ([]any, erro
 		npc := mapValue(raw)
 		if npc["status"] != "active" || npc["enabled"] == false {
 			continue
+		}
+		if err := attachNPCDayAdjustments(ctx, a.DB.Pool(), npc, a.now().In(loc)); err != nil {
+			return nil, err
 		}
 		if plan := npcPlannedPosition(npc, a.now().In(loc)); plan != nil {
 			npc["planned_position"] = plan
@@ -44,8 +47,20 @@ func npcPlannedPosition(npc map[string]any, at time.Time) map[string]any {
 		}
 		return nil
 	}
+	if off := npcDayOff(npc); off != nil {
+		// A day off keeps the NPC home (or off-map) until the next local day.
+		home := stringValue(npc["home_place_id"])
+		if home == "" {
+			return nil
+		}
+		activity := stringValue(off["activity"])
+		if activity == "" {
+			activity = "今天不上班，在家休息"
+		}
+		return map[string]any{"place_id": home, "activity": activity, "source": "day_adjustment", "timezone": at.Location().String(), "window_start": npcClockAt(at, 0).UTC().Format(time.RFC3339Nano), "window_end": npcClockAt(at.AddDate(0, 0, 1), 0).UTC().Format(time.RFC3339Nano)}
+	}
 	minute := at.Hour()*60 + at.Minute()
-	for _, raw := range arrayValue(npc["routine"]) {
+	for _, raw := range npcEffectiveRoutine(npc) {
 		slot := mapValue(raw)
 		start, ok1 := parseNPCClock(stringValue(slot["start"]))
 		end, ok2 := parseNPCClock(stringValue(slot["end"]))
@@ -247,7 +262,23 @@ func (a *App) updateWorldNPCTx(ctx context.Context, tx pgx.Tx, owner, fid, id, m
 		return nil, ErrInvalidArguments
 	}
 	home := stringValue(body["home_place_id"])
-	routine, err := validateNPCRoutine(ctx, tx, world, home, body["routine"])
+	var profile map[string]any
+	if raw, present := body["work_profile"]; present {
+		if profile, err = normalizeNPCWorkProfile(raw, home); err != nil {
+			return nil, err
+		}
+	} else if err := tx.QueryRow(ctx, `SELECT work_profile FROM public.world_npcs WHERE id=$1`, id).Scan(&profile); err != nil {
+		return nil, err
+	}
+	routineInput := body["routine"]
+	if len(profile) > 0 {
+		// A work profile is authoritative: its routine is derived, not hand-written.
+		if profile, err = normalizeNPCWorkProfile(profile, home); err != nil {
+			return nil, err
+		}
+		routineInput = npcRoutineFromProfile(profile, home)
+	}
+	routine, err := validateNPCRoutine(ctx, tx, world, home, routineInput)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +320,7 @@ func (a *App) updateWorldNPCTx(ctx context.Context, tx pgx.Tx, owner, fid, id, m
 			overrides[field] = value
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE public.world_npcs SET name=$3,role=$4,background=$5,status=$6,home_place_id=$7,routine=$8,enabled=$9,position_mode=$10,local_overrides=$11,revision=revision+1,updated_at=now() WHERE id=$1 AND world_id=$2`, id, world, name, role, background, status, nullableString(home), jsonBytes(routine), enabled, mode, jsonBytes(overrides))
+	_, err = tx.Exec(ctx, `UPDATE public.world_npcs SET name=$3,role=$4,background=$5,status=$6,home_place_id=$7,routine=$8,enabled=$9,position_mode=$10,local_overrides=$11,work_profile=$12,revision=revision+1,updated_at=now() WHERE id=$1 AND world_id=$2`, id, world, name, role, background, status, nullableString(home), jsonBytes(routine), enabled, mode, jsonBytes(overrides), jsonBytes(profile))
 	if err != nil {
 		return nil, err
 	}

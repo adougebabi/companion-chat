@@ -617,6 +617,102 @@ function PersonRoutine({ routine, placeName }) {
   );
 }
 
+const npcAdjustmentText = (a) =>
+  a.mode === "day_off"
+    ? "今天不上班" + (a.activity ? "：" + a.activity : "")
+    : a.mode === "work_hours"
+      ? `今天工作时间改为 ${a.start_clock}–${a.end_clock}`
+      : `今天 ${a.start_clock}–${a.end_clock}：${a.activity || "外出"}`;
+
+// A work profile derives the routine (work, home, sleep) on the server; world
+// events can still change a single day. Hand-written slots apply only without it.
+function NpcWorkFields({ draft: d, edit, places }) {
+  const work = d.work || {};
+  const set = (patch) => edit({ work: { ...work, ...patch } });
+  const active = places.filter((p) => p.status === "active" || p.id === work.workPlaceId);
+  const time = (label, key) =>
+    field(
+      label,
+      <FieldInput
+        type="time"
+        aria-label={label}
+        value={work[key] || ""}
+        onChange={(e) => set({ [key]: e.target.value })}
+      />,
+    );
+  const adjustments = Array.isArray(d.source?.day_adjustments) ? d.source.day_adjustments : [];
+  return (
+    <Disclosure title="工作与作息">
+      <label className="companion-checkbox-row">
+        <Switch
+          aria-label="按工作地点与作息生成日程"
+          checked={!!work.enabled}
+          onCheckedChange={(enabled) => set({ enabled })}
+        />
+        按工作地点与作息生成日程
+      </label>
+      {work.enabled ? (
+        <>
+          <div className="companion-edit-grid">
+            {field(
+              "工作地点",
+              <ChoiceSelect
+                aria-label="工作地点"
+                value={work.workPlaceId || ""}
+                onChange={(e) => set({ workPlaceId: e.target.value })}
+              >
+                <option value="">请选择</option>
+                {active.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.alias || p.name}
+                  </option>
+                ))}
+              </ChoiceSelect>,
+            )}
+            {field(
+              "上班的日子",
+              <ChoiceSelect
+                aria-label="上班的日子"
+                value={work.day || "daily"}
+                onChange={(e) => set({ day: e.target.value })}
+              >
+                <option value="daily">每天</option>
+                <option value="weekday">工作日</option>
+                <option value="weekend">周末</option>
+              </ChoiceSelect>,
+            )}
+            {time("上班", "start")}
+            {time("下班", "end")}
+            {time("就寝", "sleepStart")}
+            {time("起床", "sleepEnd")}
+          </div>
+          {field(
+            "工作内容",
+            <FieldInput
+              aria-label="工作内容"
+              value={work.activity || ""}
+              onChange={(e) => set({ activity: e.target.value })}
+            />,
+          )}
+          <p className="companion-caption">
+            “常在的地点”作为住处：下班回家、睡觉都在那里；未设定住处时，下班后不出现在世界的地点里。开启后生活规律由作息自动生成，世界事件可以临时改变某一天（加班、休息、外出）。
+          </p>
+        </>
+      ) : null}
+      {adjustments.length ? (
+        <ul className="companion-caption" aria-label="今天的日程调整">
+          {adjustments.map((a) => (
+            <li key={a.id}>
+              {npcAdjustmentText(a)}
+              {a.note ? `（${a.note}）` : ""}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Disclosure>
+  );
+}
+
 function NpcFields({ draft: d, edit, places }) {
   const input = (label, key, long = false) =>
     field(
@@ -663,6 +759,7 @@ function NpcFields({ draft: d, edit, places }) {
         </ChoiceSelect>,
       )}
       {input("背景与性格", "background", true)}
+      <NpcWorkFields draft={d} edit={edit} places={places} />
       <Disclosure title="生活规律、出现与归档">
         <div className="companion-edit-grid">
           {field(

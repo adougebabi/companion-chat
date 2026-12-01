@@ -234,6 +234,14 @@ func (a *App) executeWorldEvent(ctx context.Context, run map[string]any, at time
 					return err
 				}
 			}
+			if e["kind"] == "npc_schedule" {
+				// One trigger of a template adjusts the NPC once per world-local
+				// date, however many world members recorded the run.
+				source := fmt.Sprint("world-event-template:", t["id"], ":", t["revision"])
+				if err := a.applyNPCScheduleEffectTx(ctx, tx, stringValue(r["world_id"]), source, e, at); err != nil {
+					return err
+				}
+			}
 		}
 		placeName := ""
 		if place := stringValue(life["place_id"]); place != "" {

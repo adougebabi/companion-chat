@@ -26,7 +26,7 @@ func npcNextBoundary(npc map[string]any, at time.Time) time.Time {
 	}
 	for day := 0; day <= 1; day++ {
 		date := at.AddDate(0, 0, day)
-		for _, raw := range arrayValue(npc["routine"]) {
+		for _, raw := range npcEffectiveRoutine(npc) {
 			slot := mapValue(raw)
 			minute, ok := parseNPCClock(stringValue(slot["start"]))
 			if !ok || !npcDayMatches(stringValue(slot["day"]), date.Weekday()) {
@@ -60,6 +60,9 @@ func (a *App) advanceNPCPresenceTx(ctx context.Context, tx pgx.Tx, fid, world st
 	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
+		return nil, err
+	}
+	if err := attachNPCDayAdjustments(ctx, tx, npc, at.In(loc)); err != nil {
 		return nil, err
 	}
 	planned := npcPlannedPosition(npc, at.In(loc))

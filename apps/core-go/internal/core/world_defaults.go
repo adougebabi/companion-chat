@@ -135,6 +135,7 @@ func (a *App) EnsureWorldDefaults(ctx context.Context, limit int) (int, error) {
 	worlds := []string{}
 	rows, err := a.DB.Pool().Query(ctx, `SELECT DISTINCT world_id FROM (
  SELECT world_id FROM public.world_npcs WHERE background=$1 AND position_mode='unknown' AND routine='[]'::jsonb
+ UNION SELECT world_id FROM public.world_npcs WHERE background=$1 AND position_mode='routine' AND work_profile='{}'::jsonb AND routine<>'[]'::jsonb
  UNION SELECT world_id FROM public.world_event_templates WHERE id LIKE 'world_template_starter_%' AND revision=1 AND enabled=false AND definition->'trigger'->>'mode'='manual'
 ) w ORDER BY world_id LIMIT $2`, seedNPCBackground, limit)
 	if err != nil {
@@ -163,6 +164,11 @@ func (a *App) EnsureWorldDefaults(ctx context.Context, limit int) (int, error) {
 			if err != nil {
 				return err
 			}
+			profiles, err := a.ensureSeedNPCWorkProfilesTx(ctx, tx, world)
+			if err != nil {
+				return err
+			}
+			npcs += profiles
 			starters, err := a.enableStarterWorldEventsTx(ctx, tx, world)
 			count += npcs + starters
 			return err

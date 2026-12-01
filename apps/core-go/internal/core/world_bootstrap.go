@@ -90,7 +90,13 @@ func (a *App) bootstrapWorldTx(ctx context.Context, tx pgx.Tx, fid, world string
 		if _, err := tx.Exec(ctx, `INSERT INTO public.actors(id,actor_type,status) VALUES($1,'npc','active')`, actor); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO public.world_npcs(id,world_id,actor_id,source_resource_id,source_version,name,role,background,routine,position_mode) VALUES($1,$2,$3,$4,'v1',$5,'居民',$6,$7,$8)`, npc, world, actor, source, name, definition["background"], jsonBytes(defaultNPCRoutine(routinePlaces, index)), map[bool]string{true: "routine", false: "unknown"}[len(routinePlaces) > 0]); err != nil {
+		routine, profile := defaultNPCRoutine(routinePlaces, index), map[string]any{}
+		if inferred := inferSeedNPCWorkProfile(routine); inferred != nil {
+			if normalized, err := normalizeNPCWorkProfile(inferred, ""); err == nil {
+				profile, routine = normalized, npcRoutineFromProfile(normalized, "")
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO public.world_npcs(id,world_id,actor_id,source_resource_id,source_version,name,role,background,routine,position_mode,work_profile) VALUES($1,$2,$3,$4,'v1',$5,'居民',$6,$7,$8,$9)`, npc, world, actor, source, name, definition["background"], jsonBytes(routine), map[bool]string{true: "routine", false: "unknown"}[len(routinePlaces) > 0], jsonBytes(profile)); err != nil {
 			return err
 		}
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 const worldEventGenerationInstruction = `你为一个独立共享世界提议本小时的随机事件，也可以判断无事发生。依据真实世界背景、地点、NPC、实际在场成员与近期事件选择；不从职业、日程预测或世界成员关系推断实际在场。保持世界日常连续性，避免每小时强行制造事故。只返回 JSON：decision 为 no_event 或 propose，reason 为中文；propose 时提供 name（简短中文事件名）和 event，可选 target_actor_ref 只能引用 supplied present_characters 的 ref。未指定人物时是世界/地点事件，不能有 character scope 效果。人物伤情需要真实在场、合适的触发地点、minor 等级且可恢复；不能凭想象补一个被影响的人物。
-event 是完整 world-event.v1 对象：schema_version、description、category(environment/visitor/shop/encounter/temporary_state)、intensity(low/medium)、duration_minutes(1..1440)、trigger、condition、effects。trigger={mode:"manual",interval_minutes:60,cooldown_minutes:60,probability:1}，表示只执行这次提议，不建立新的自动生成时钟。condition={day:"daily",start:"00:00",end:"00:00",place_ids:[],require_presence:false} 可按事实收紧；时间使用世界时区。effects 为1..8项，每项 kind 只能是 weather/atmosphere/traffic/place_availability/npc_visit/temporary_state/temporary_injury，scope 为 world/place/character；place scope 必须用真实 place_id，其余 scope 不填 place_id；npc_visit 使用真实 npc_id。value 为具体事实文本，关闭地点时为 closed/open。temporary_injury 使用现有 body_effect:{body_part:"hand",description:"...",severity:"minor",impact:"pain"}，scope=character、condition.require_presence=true，最多一项。只使用提供的地点和 NPC 标识，不伪造运行时 ID。提议还须经过独立 Kev 审核，生成内容不证明发生、入库、到达或认识任何人。`
+event 是完整 world-event.v1 对象：schema_version、description、category(environment/visitor/shop/encounter/temporary_state)、intensity(low/medium)、duration_minutes(1..1440)、trigger、condition、effects。trigger={mode:"manual",interval_minutes:60,cooldown_minutes:60,probability:1}，表示只执行这次提议，不建立新的自动生成时钟。condition={day:"daily",start:"00:00",end:"00:00",place_ids:[],require_presence:false} 可按事实收紧；时间使用世界时区。effects 为1..8项，每项 kind 只能是 weather/atmosphere/traffic/place_availability/npc_visit/npc_schedule/temporary_state/temporary_injury，scope 为 world/place/character；place scope 必须用真实 place_id，其余 scope 不填 place_id；npc_visit 使用真实 npc_id。npc_schedule 调整一名 NPC 当天（世界时区）的日程：scope=world、真实 npc_id、value 写原因，schedule={mode:"work_hours",start:"HH:mm",end:"HH:mm"} 表示当天在原工作地点改为该时段（如活动加班到 22:00），{mode:"day_off"} 表示当天不上班在家，{mode:"slot",start,end,place_id,activity} 表示当天该时段去真实地点做某事；只调整有 work_profile 的 NPC 的工作时段。店铺当天闭店用 place_availability=closed，人多热闹用 place scope 的 atmosphere。value 为具体事实文本，关闭地点时为 closed/open。temporary_injury 使用现有 body_effect:{body_part:"hand",description:"...",severity:"minor",impact:"pain"}，scope=character、condition.require_presence=true，最多一项。只使用提供的地点和 NPC 标识，不伪造运行时 ID。提议还须经过独立 Kev 审核，生成内容不证明发生、入库、到达或认识任何人。`
 
 func worldEventGenerationSchema() map[string]any {
 	return objectSchema(map[string]any{"decision": enumStringSchema("no_event", "propose"), "name": map[string]any{"type": "string", "maxLength": 256}, "reason": stringSchema(), "target_actor_ref": stringSchema(), "event": openObjectSchema()}, []string{"decision", "reason"}, false)
@@ -86,7 +86,7 @@ func (a *App) worldEventGenerationContextWith(ctx context.Context, q lifeContext
 	if err != nil {
 		return nil, err
 	}
-	npcs, err := readWorldObjects(ctx, q, `SELECT jsonb_build_object('id',id,'name',name,'role',role) FROM public.world_npcs WHERE world_id=$1 AND status='active' AND enabled ORDER BY id`, world)
+	npcs, err := readWorldObjects(ctx, q, `SELECT jsonb_build_object('id',id,'name',name,'role',role,'work_profile',NULLIF(work_profile,'{}'::jsonb)) FROM public.world_npcs WHERE world_id=$1 AND status='active' AND enabled ORDER BY id`, world)
 	if err != nil {
 		return nil, err
 	}
@@ -597,6 +597,12 @@ func (a *App) executeAmbientWorldEvent(ctx context.Context, run map[string]any, 
 			effect := mapValue(raw)
 			if effect["kind"] == "npc_visit" {
 				if err := a.executeWorldNPCVisitTx(ctx, tx, "", r, effect, at, end); err != nil {
+					return err
+				}
+			}
+			if effect["kind"] == "npc_schedule" {
+				source := fmt.Sprint("world-event-template:", t["id"], ":", t["revision"])
+				if err := a.applyNPCScheduleEffectTx(ctx, tx, world, source, effect, at); err != nil {
 					return err
 				}
 			}

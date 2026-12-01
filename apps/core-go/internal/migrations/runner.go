@@ -459,6 +459,9 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, worldEventStartersSQL); err != nil {
 		return fmt.Errorf("install world event starters: %w", err)
 	}
+	if _, err := tx.Exec(ctx, npcSchedulesSQL); err != nil {
+		return fmt.Errorf("apply NPC schedules: %w", err)
+	}
 	if current != Head && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != KevOneMinutePreviousHead {
 		if _, err := tx.Exec(ctx, `SELECT public.seed_world_event_starters(id) FROM public.life_worlds`); err != nil {
 			return fmt.Errorf("seed existing world event templates: %w", err)

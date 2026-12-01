@@ -66,6 +66,8 @@ _Avoid_: a character's world copy when referring to the same shared world
 
 **NPC** is an independent supporting actor in a world. Its world identity and experiences are shared, while each Fluctlight instance's relationship with and memory of that NPC remain separately evidenced.
 
+**NPC work profile** is where and when an NPC works and sleeps. It derives the NPC's daily routine by rule (work at the work place, otherwise at its home), without any model call. A **day adjustment** changes one world-local date only (longer or shorter hours, a day off, a one-off errand) and is produced by a world event's `npc_schedule` effect; the base routine resumes the next day. Shop closure and crowding remain place effects (`place_availability`, place `atmosphere`).
+
 **Relationship** is a directed state owned by one Fluctlight instance and targeting another actor. The reverse direction, when the target is another Fluctlight instance, is a separate relationship with its own evidence and evolution.
 
 The old terms `摇光`, `persona`, and `companion` are deprecated domain and product vocabulary. They must not be used in new requirements, product copy, architecture documents, APIs, schemas, or new code identifiers. Existing code may retain them only as historical implementation details until the old system is retired; the clean-start system does not provide naming compatibility aliases.
