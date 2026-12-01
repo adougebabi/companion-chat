@@ -24,6 +24,17 @@ init 默认共用机器级 CLI，支持 `--prefix DIR --from CLIENT_PACKAGE`。�
 
 接入后再 repository register、knowledge index 与当前责任流程。机器级 upgrade 使用安装 prefix 参数。中间文件放项目外私有目录，不进 Git。每个写请求使用稳定 operation_id/idempotency_key，修改请求必须换键；网络结果未知先查原回执，不回退本地。
 
+### 流程类型与一步领取
+
+任务有流程类型（`task show` 的 `task.flow`、`task.owner`）：
+
+- `single`（新任务默认）：任务绑定一个负责 runner。由 clone 创建的任务绑定创建它的 runner，看板创建的任务由首次领取者绑定。define、analysis、execute 和验收失败后的修复只由负责人领取；验收默认也由负责人完成，定义时写 `"flow": {"mode": "single", "verify": "open"}` 则验收可由拉取同一提交的其他执行者领取。
+- `multi`：各阶段不绑定，任一可用执行者领取。没有 flow 字段的旧任务按 multi 处理。
+
+创建时可在定义 JSON 里写 `flow`；之后用 `task flow --task ID --mode single|multi [--verify owner|open] --reason R --expected-revision REV --operation-id OP --idempotency-key KEY` 修改，不改变定义版本。别人负责的任务领取会返回 `TASK_BOUND`（写明负责人），也不会出现在 `runner queue-list --state claimable` 里：直接换其他工作，不要重复实现。负责人失联时由审核者在看板「解除绑定」（或 `task unbind`），下一个领取者成为负责人。
+
+开始一个任务用一条命令：`./ael runner take --task ID --session HOST_SESSION_ID --json`。它依次完成 knowledge index、读取 revision、candidate capture、context publish 和 claim，操作键自动生成，租约保存到私有目录。输出只含 unit、验收项或检查定义、`lease_file` 和提交命令；`taken: false` 时说明原因（等待中、别人负责、已完成）。完成当前单元后用 `runner submit --lease-file LEASE --status pass --summary TEXT --continue`：提交后在同一命令里领取同一任务的下一单元（返回 `continued`），从 define 一路到各项检查。验收由其他机器接手时，验收方先拉取开发方提交的 commit，工作区干净即可直接 take；候选内容一致时 Server 接受新工作区，不需要 runner recover。下方手写请求的分步流程继续可用，用于恢复或特殊情况。
+
 ### 常规领取与提交
 
 `runner claim --runner RUNNER --file PRIVATE_CLAIM_JSON --out PRIVATE_CLAIM_RECEIPT` 返回的私有文件可直接用于 `--lease-file`。CLI 从中读取任务、领取版本和租约；检查方式可从领取的检查定义取得。有可靠宿主 PID 时，领取时传 `--owner-pid PID`，或由宿主设置 `AEL_RUNNER_OWNER_PID`。CLI 返回 keeper_pid，此后自动续租，宿主退出后停止。keeper 启动问题不会使已成功的领取失败：首个心跳较慢时返回 `warnings` 中的 `KEEPER_UNCONFIRMED`，keeper 继续在后台续租（日志在 `CLAIM.keeper.log`），可通过租约文件中 lease_until 是否推进确认；keeper 未能启动时返回 `KEEPER_FAILED`，按提示单独运行 `runner keepalive`。对已有回执可单独启动 keepalive。手动 heartbeat 的私有请求只需 operation_id、idempotency_key，成功后更新同一租约文件。
@@ -57,9 +68,9 @@ init 默认共用机器级 CLI，支持 `--prefix DIR --from CLIENT_PACKAGE`。�
 ### 低层接口与证据约束
 
 1. `runner register --file PRIVATE_JSON --operation-id OP --idempotency-key KEY`：文件含 id、workspace_id、checkout_id、repository、version、capabilities（例如 development、model、scenario）、expected_revision:"absent"。可选 alias 和 machine 提供客户端别名与设备声明，未提供时使用 runner ID 并显示设备未声明。这是身份/能力声明，不是 OS 隔离证明。
-2. `task show --task ID` / `next --task ID` 取得 revision、next_action、current_step；父范围先 `runner next --runner ID --parent EPIC` 查询合法后继，再 claim，不凭查询直接工作。人工责任保持 wait_human；父级叶子与集成条件继续生效。
+2. `task show --task ID` / `next --task ID`（也可写 `task show ID`）取得 revision、next_action、current_step；开始实现前确认 attempts 中没有其他执行者 `running` 的责任，`next_action` 为 wait_executor 时表示已有人在做；父范围先 `runner next --runner ID --parent EPIC` 查询合法后继，再 claim，不凭查询直接工作。人工责任保持 wait_human；父级叶子与集成条件继续生效。轮到人工检查时，先为该检查写审核说明，再停下等待：`task review-brief --task ID --check CHECK --file brief.json --expected-revision REV --operation-id OP --idempotency-key KEY`，brief 含 `summary`（一句话：请审核者判断什么）、`changes`（改了什么、为什么需要人工）、`steps`（怎么查看：页面、操作、对照对象）、`focus`（重点看哪些）和 `evidence`（当前候选上已上传的附件 ID，截图可多达 500 个）。说明绑定当前候选，候选变化后需重写；说明不是检查结论。
 3. `candidate capture --task ID --repository REPO --checkout CHECKOUT --workspace WORKSPACE --runner ID --expected-revision REV --operation-id OP --idempotency-key KEY`，然后 context publish/show，核对实际原文、版本、workspace_matches、validity。
-4. `runner claim --runner ID --file PRIVATE_JSON --out NEW_PRIVATE_FILE`：请求含 task_id、可选 parent_id、context_id、expected_revision、operation_id、idempotency_key。请求文件必须私有（0600），返回的 attempt/token 仅保存到新私有文件，可读及 JSON 输出均不打印 token。保存领取请求用于响应丢失时原键重试到新文件；这只读取原领取结果，不重新授权。领取结果以 `--out` 租约文件为准：返回码 0 且该文件存在即已领取，不依赖标准输出是否可解析；标准输出写出失败时返回 `OUTPUT_WRITE_FAILED` 并给出已保存的租约文件路径。`RUNNER_WIP` 的 detail 列出占用该 runner 的 task、attempt、unit 与状态，先提交、interrupt 或 recover 该单元再领取。
+4. `runner claim --runner ID --file PRIVATE_JSON --out NEW_PRIVATE_FILE`：请求含 task_id、可选 parent_id、context_id、expected_revision、operation_id、idempotency_key。请求文件必须私有（0600），返回的 attempt/token 仅保存到新私有文件，可读及 JSON 输出均不打印 token。保存领取请求用于响应丢失时原键重试到新文件；这只读取原领取结果，不重新授权。领取结果以 `--out` 租约文件为准：返回码 0 且该文件存在即已领取，不依赖标准输出是否可解析；标准输出写出失败时返回 `OUTPUT_WRITE_FAILED` 并给出已保存的租约文件路径。`RUNNER_WIP` 的 detail 列出占用该 runner 的 task、attempt、unit 与状态，先提交、interrupt 或 recover 该单元再领取。`CLAIM_CONFLICT` 的 detail 写明该任务正由哪个执行者（runner、attempt、unit、租约期限、最后联系时间）持有：持有者是其他执行者时，说明已有人在做，不要在本地重复实现，改领其他工作或等待；是本 runner 时先 recover 该责任。`--json` 下错误对象写到 stderr、返回码 1，stdout 为空；脚本先判断返回码再解析 stdout，不要把空 stdout 当成 JSON 解析错误反复重试。
 5. 由 Agent 从私有 claim 文件取 attempt.id/token/fence，以私有 JSON 请求调用 `runner heartbeat` / `runner progress` / `runner interrupt`。共有 task_id、attempt_id、token、fence、operation_id、idempotency_key；progress 另含 summary/next/stage，interrupt 另含 reason。续租按当前租约期限进行，无常驻助手也可工作。撤权/过期停止提交有效结果；停工是 Agent 的责任，AEL 不杀宿主进程。失联展示最后上报/未知。
 6. 未在领取时绑定 keeper 时，开始可能耗时的工具调用前，宿主并行运行 `runner keepalive --lease-file CLAIM --owner-pid HOST_PID`，绑定本次执行的常驻 Agent 或真实长步骤进程，并监视退出状态。续租不用询问用户。宿主结束、失权或通信失败后核对回执及当前责任；禁止把租约过期当作旧执行者停工的证明。自行使用宿主工具完成本责任。只验收任务不得修改源码。结果产生后 `runner observe --runner ID --repository REPO --file PRIVATE_JSON` 读取本项目候选并提交已有 Attempt observe；文件含共有租约字段及领取时 expected_revision。也可在文件中提供 candidate，此时不传 repository。observe 不启动检查或复制工作区。候选包含 Git HEAD 与工作区内容：执行步骤若要以提交验收，先提交再 observe/submit；带 `--repository` 登记执行候选时如有未提交改动，输出 `warnings` 中的 `CANDIDATE_UNCOMMITTED`，此后在检查完成前不得提交、amend、stash 或 reset，否则候选改变。
 7. 仅当约定需要单独上传文件时使用 `artifact upload --task ID --attempt AT --candidate HASH --file LOCAL --lease-file PRIVATE_JSON --expected-revision CLAIM_REV --operation-id OP --idempotency-key KEY`。lease-file 含 runner_id、task_id、attempt_id、token、fence、expected_revision、lease_until（RFC3339；续租后更新）。上传后原件固定。只选任务所需依据、报告、日志与截图；不默认上传所有源码、HOME、聊天或密钥。
