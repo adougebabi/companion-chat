@@ -214,7 +214,7 @@
     },
     {
       "path": "docs/frontend-ui-quality.md",
-      "hash": "01b6ff4927d0558cd30e3dc9d6e5b5d2ee49e2e01459addea2e27401aa8c0014",
+      "hash": "61011d763fad2177e336a0e66d2b0c2d3ae972ddf7e6d258e3f81eacde47b580",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -228,7 +228,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/frontend-ui-quality.md",
-        "hash": "01b6ff4927d0558cd30e3dc9d6e5b5d2ee49e2e01459addea2e27401aa8c0014",
+        "hash": "61011d763fad2177e336a0e66d2b0c2d3ae972ddf7e6d258e3f81eacde47b580",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -256,7 +256,7 @@
     },
     {
       "path": "docs/llm-prompt-composition.md",
-      "hash": "eb7145d468606e1cff887570d5448b28f69a24ce34081e8ebf9d30069703388a",
+      "hash": "7949d7b701d79e6d62bac6aca999f66b4a8ca2c1f04ec00a4ea4114a2e8531c3",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -270,7 +270,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-prompt-composition.md",
-        "hash": "eb7145d468606e1cff887570d5448b28f69a24ce34081e8ebf9d30069703388a",
+        "hash": "7949d7b701d79e6d62bac6aca999f66b4a8ca2c1f04ec00a4ea4114a2e8531c3",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
