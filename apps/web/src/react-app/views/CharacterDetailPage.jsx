@@ -39,7 +39,7 @@ import WearingSummary from "../shared/WearingSummary";
 import useWorkspaceRead from "../shared/useWorkspaceRead";
 import { EmptyState, InlineFeedback } from "../shared/Presentation";
 import { ActionFeedback } from "../components";
-import { behavioralFields, profileChanges } from "@/approved-ui/profile-fields.mjs";
+import { behavioralFields } from "@/approved-ui/profile-fields.mjs";
 import {
   semanticEntries,
   workingPersonaPresentation,
@@ -196,16 +196,7 @@ export default function CharacterDetailPageView({ model: m }) {
     if (tab === "life" && typeof w.loadWardrobe === "function")
       void w.loadWardrobe().catch(() => {});
   }, [tab, m.fid]);
-  const dirty = (() => {
-    try {
-      return (
-        m.editing.value &&
-        Object.keys(profileChanges(core, m.fields.value)).length > 0
-      );
-    } catch {
-      return true;
-    }
-  })();
+  const dirty=m.editing.value&&m.fields.value.some(field=>JSON.stringify(field.value)!==JSON.stringify(field.initial));
   const personaOptions = m.personas.value.filter(
     (p) =>
       p.id !== snapshot.activeProfileId &&
@@ -244,8 +235,8 @@ export default function CharacterDetailPageView({ model: m }) {
   };
   const cancel = () => {
     if (m.saving.value) return;
-    if (dirty) setCancelOpen(true);
-    else m.editing.value = false;
+    if (dirty||m.draftBlocked?.value) setCancelOpen(true);
+    else m.discardEditDraft();
   };
   const refresh = () =>
     m.last?.value?.readbackPending
@@ -935,6 +926,8 @@ export default function CharacterDetailPageView({ model: m }) {
             await m.save();
           }}
         >
+          {m.draftRestored?.value&&<InlineFeedback kind="information">已恢复未保存的编辑，保存资料后才会更新角色设定。</InlineFeedback>}
+          {m.draftError?.value&&<InlineFeedback kind="error">{m.draftError.value}</InlineFeedback>}
           <ProfileForm
             replica
             fields={m.fields.value}
@@ -979,14 +972,17 @@ export default function CharacterDetailPageView({ model: m }) {
       {cancelOpen && (
         <ConfirmationFrame
           title="放下这次修改？"
-          description="尚未保存的修改会被放弃，已保存的资料会保留。"
+          description={m.draftError?.value?<span role="alert">{m.draftError.value}</span>:"关闭前可以保留草稿，或明确放弃本次编辑；已保存资料保持不变。"}
           onClose={() => setCancelOpen(false)}
         >
-          <AlertDialogCancel>继续编辑</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => {
-              m.editing.value = false;
-              setCancelOpen(false);
+          <AlertDialogCancel size="lg">继续编辑</AlertDialogCancel>
+          <AlertDialogAction size="lg" variant="outline" disabled={m.draftBlocked?.value} onClick={event=>{event.preventDefault();if(m.keepEditDraft())setCancelOpen(false);}}>
+            保留草稿并关闭
+          </AlertDialogAction>
+          <AlertDialogAction size="lg"
+            onClick={event => {
+              event.preventDefault();
+              if(m.discardEditDraft())setCancelOpen(false);
             }}
           >
             放弃修改

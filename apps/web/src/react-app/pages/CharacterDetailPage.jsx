@@ -1,3 +1,5 @@
+import {createProfileEditDraft} from '@/approved-ui/profile-edit-draft.mjs';
+import {studioDraftStorage} from '@/v3/proto/components/studio-draft-storage.js';
 import { useController } from "@/react-app/page";
 import { selector, jsonValueSnapshot } from "@/state/view-model";
 import { persistentCommand } from "@/v3/providers/persistent-command.mjs";
@@ -42,6 +44,9 @@ export function createProfileModel(lifecycle) {
     pendingProfile = lifecycle.cell(null),
     error = lifecycle.cell(""),
     conflict = lifecycle.cell(false),
+    draftError = lifecycle.cell(""),
+    draftBlocked = lifecycle.cell(false),
+    draftRestored = lifecycle.cell(false),
     last = lifecycle.cell(null),
     switching = lifecycle.cell(false),
     target = lifecycle.cell(""),
@@ -188,18 +193,51 @@ export function createProfileModel(lifecycle) {
       if (live() && token === epoch) readingDetail.value = false;
     }
   }
+  const editDraft=createProfileEditDraft({owner,fid,storage:studioDraftStorage});
+  const draftValues=value=>value?.map(field=>({path:jsonValueSnapshot(field.path),value:jsonValueSnapshot(field.value)}))??null;
+  function clearEditDraft(){
+    if(!live())return false;
+    try{editDraft.clear();draftError.value='';draftBlocked.value=false;draftRestored.value=false;return true;}
+    catch{draftError.value='本机草稿暂未清除，当前窗口和输入仍保留，请恢复本机存储后重试。';return false;}
+  }
+  function keepEditDraft(){
+    if(!live()||saving.value)return false;
+    if(draftBlocked.value){draftError.value='原本机草稿暂时无法读取，未覆盖原记录；请先明确处理这份草稿。';return false;}
+    try{
+      editDraft.save({base:jsonValueSnapshot(base.value),baseline:baseline.value,values:draftValues(fields.value),conflict:conflict.value,readbackPending:readbackPending.value,acceptedRevision:acceptedRevision.value,submitted:draftValues(submittedFields.value)});
+      draftError.value='';draftRestored.value=true;editing.value=false;return true;
+    }catch{draftError.value='本机草稿保存未成功，当前窗口和输入仍保留；请恢复本机存储后重试。';return false;}
+  }
+  function discardEditDraft(){
+    if(!live()||saving.value||!clearEditDraft())return false;
+    editing.value=false;return true;
+  }
   function edit() {
     if (!live() || !detail.value || readOnly.value) return;
     base.value = coreFromDetail(detail.value);
     baseline.value = detail.value.current_revision;
     fields.value = profileFields(base.value, semanticLabel);
-    editing.value = true;
-    error.value = "";
+    error.value = '';
     conflict.value = false;
+    draftError.value='';draftBlocked.value=false;draftRestored.value=false;
+    try{
+      const stored=editDraft.read();
+      if(stored){
+        const restored=profileFields(stored.base,semanticLabel),values=new Map(stored.values.map(row=>[JSON.stringify(row.path),row.value]));
+        if(stored.values.some(row=>!restored.some(field=>JSON.stringify(field.path)===JSON.stringify(row.path))))throw Error('草稿字段与当前编辑器不匹配');
+        for(const field of restored)if(values.has(JSON.stringify(field.path)))field.value=values.get(JSON.stringify(field.path));
+        base.value=stored.base;baseline.value=stored.baseline;fields.value=restored;
+        conflict.value=stored.conflict||stored.baseline!==detail.value.current_revision;
+        readbackPending.value=stored.readbackPending;acceptedRevision.value=stored.acceptedRevision;submittedFields.value=stored.submitted;
+        draftRestored.value=true;
+      }
+    }catch{draftBlocked.value=true;draftError.value='本机档案草稿暂时无法读取，原记录仍保留；未用当前资料覆盖草稿。';}
+    editing.value = true;
   }
   async function save(original) {
     if (!live() || saving.value || readOnly.value || readbackPending.value)
       return;
+    if(draftBlocked.value&&!original){draftError.value="原本机草稿暂时无法读取，请先明确处理后再提交新修改。";return;}
     try {
       const changes = profileChanges(base.value, fields.value);
       if (
@@ -211,7 +249,7 @@ export function createProfileModel(lifecycle) {
       )
         throw Error("请填写角色名字");
       if (!original && !Object.keys(changes).length) {
-        editing.value = false;
+        if(clearEditDraft())editing.value = false;
         return;
       }
       if (!original && !Number.isSafeInteger(baseline.value))
@@ -263,7 +301,7 @@ export function createProfileModel(lifecycle) {
                 );
             }
             if (live()) {
-              if (!Object.keys(profileChanges(base.value, fields.value)).length)
+              if (!Object.keys(profileChanges(base.value, fields.value)).length&&clearEditDraft())
                 editing.value = false;
               void w.refreshDirectory();
             }
@@ -303,17 +341,19 @@ export function createProfileModel(lifecycle) {
       editing.value &&
       !Object.keys(profileChanges(base.value, fields.value)).length
     )
-      editing.value = false;
+      if(clearEditDraft())editing.value = false;
   }
   async function rebase() {
     try {
+      const before=refreshPendingProfile();
       if (last.value) await last.value.release();
       if (!live()) return;
+      const ok=await read({preserve:true});
+      if(!ok||!live())return;
+      const pending=profileChannel.pending();
+      if(pending?.rejection&&pending.idempotencyKey===before?.idempotencyKey)profileChannel.releaseRejected();
       refreshPendingProfile();
-      await read({
-        preserve: true,
-      });
-      conflict.value = false;
+      conflict.value=false;
     } catch (cause) {
       if (live()) error.value = errorMessage(cause);
     }
@@ -749,6 +789,11 @@ export function createProfileModel(lifecycle) {
     resumeProfileSave,
     error,
     conflict,
+    draftError,
+    draftBlocked,
+    draftRestored,
+    keepEditDraft,
+    discardEditDraft,
     personaRecord,
     personaSubmitted,
     personaReceipt,

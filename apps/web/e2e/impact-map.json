@@ -267,6 +267,12 @@
       "e2e/technical-entry-policy.spec.ts",
       "e2e/ui19-feedback.spec.ts",
       "src/approved-ui/operation-failure-facts.mjs"
+    ],
+    "@profile-draft-recovery": [
+      "src/approved-ui/profile-edit-draft.mjs",
+      "src/react-app/pages/CharacterDetailPage.jsx",
+      "src/react-app/views/CharacterDetailPage.jsx",
+      "e2e/profile-draft-recovery.spec.ts"
     ]
   },
   "nonUi": [

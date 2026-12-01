@@ -554,3 +554,47 @@ test("current portrait localizes user-sourced policy rows and preserves free tex
     await f.dispose();
   }
 });
+
+for(const failure of ['conflict','unknown'])test('profile '+failure+' keeps current editor input on close and after remount without releasing the original submission',async()=>{
+ let f=await fixture({intercept:({url,method})=>method==='POST'&&url.pathname.endsWith('/foundation-revisions')?Response.json({code:failure==='conflict'?'revision_conflict':'fixture_unknown',message:'保存暂未完成'},{status:failure==='conflict'?409:503}):undefined});
+ const api=f.api,original=api.state('A').detail.identity.name;
+ try{
+  await f.v.click(button(f.v.host,'编辑资料'));await f.v.input(dialog().querySelector('[aria-label="名字"]'),'第一次提交的编辑');await f.v.click(button(dialog(),'保存资料'));
+  await f.v.input(dialog().querySelector('[aria-label="名字"]'),'失败后继续输入，仍要保留');
+  await f.v.click(button(dialog(),'取消'));const confirm=document.querySelector('[role=alertdialog]');assert.ok(confirm);assert.ok(button(confirm,'保留草稿并关闭'));
+  await f.v.click(button(confirm,'保留草稿并关闭'));assert.equal(!!document.querySelector('[role=dialog]'),false);
+  const originalKey=Object.keys(sessionStorage).find(key=>key.includes('approved-command:')&&key.includes('profile:A'));assert.ok(originalKey);const pending=sessionStorage.getItem(originalKey);
+  await f.dispose();f=await fixture({retainStorage:true,existing:api});await f.v.click(button(f.v.host,'编辑资料'));
+  assert.equal(dialog().querySelector('[aria-label="名字"]').value,'失败后继续输入，仍要保留');assert.equal(sessionStorage.getItem(originalKey),pending);
+  await f.v.click(button(dialog(),'取消'));await f.v.click(button(document.querySelector('[role=alertdialog]'),'放弃修改'));await f.v.click(button(f.v.host,'编辑资料'));
+  assert.equal(dialog().querySelector('[aria-label="名字"]').value,original);assert.equal(sessionStorage.getItem(originalKey),pending,'放弃编辑草稿不解除原提交');
+ }finally{await f.dispose();}
+});
+
+test('profile keep-close leaves the editor and typed values open when local draft storage fails',async t=>{
+ const f=await fixture();try{
+  await f.v.click(button(f.v.host,'编辑资料'));await f.v.input(dialog().querySelector('[aria-label="名字"]'),'存储失败也不能丢');await f.v.click(button(dialog(),'取消'));
+  const prototype=Object.getPrototypeOf(sessionStorage),original=prototype.setItem;t.mock.method(prototype,'setItem',function(key,value){if(key.endsWith(':edit-draft'))throw Error('quota exceeded');return original.call(this,key,value);});
+  await f.v.click(button(document.querySelector('[role=alertdialog]'),'保留草稿并关闭'));
+  assert.equal(f.c.editing.value,true);assert.match(document.querySelector('[role=alertdialog]').textContent,/草稿保存未成功/);
+  await f.v.click(button(document.querySelector('[role=alertdialog]'),'继续编辑'));assert.equal(dialog().querySelector('[aria-label="名字"]').value,'存储失败也不能丢');
+ }finally{await f.dispose();}
+});
+
+test('restored profile draft keeps its original baseline until explicit rebase and clears after a successful save',async()=>{
+ let f=await fixture(),api=f.api;try{
+  await f.v.click(button(f.v.host,'编辑资料'));await f.v.input(dialog().querySelector('[aria-label="名字"]'),'保留的本机名字');await f.v.click(button(dialog(),'取消'));await f.v.click(button(document.querySelector('[role=alertdialog]'),'保留草稿并关闭'));await f.dispose();
+  api.state('A').detail.current_revision++;api.state('A').detail.identity.occupation='另一处更新的工作';
+  f=await fixture({retainStorage:true,existing:api});await f.v.click(button(f.v.host,'编辑资料'));assert.equal(f.c.conflict.value,true);assert.equal(dialog().querySelector('[aria-label="名字"]').value,'保留的本机名字');
+  await f.v.click(button(dialog(),'读取最新资料，保留当前编辑'));assert.equal(f.c.conflict.value,false);assert.equal(dialog().querySelector('[aria-label="名字"]').value,'保留的本机名字');
+  await f.v.click(button(dialog(),'保存资料'));assert.equal(!!document.querySelector('[role=dialog]'),false);assert.equal(api.state('A').detail.identity.name,'保留的本机名字');assert.equal(api.state('A').detail.identity.occupation,'另一处更新的工作');assert.equal(Object.keys(sessionStorage).some(key=>key.endsWith(':edit-draft')),false);
+ }finally{await f.dispose();}
+});
+
+test('profile edit draft is cleared on Owner switch and an old editor cannot recreate it',async()=>{
+ const f=await fixture();try{
+  await f.v.click(button(f.v.host,'编辑资料'));await f.v.input(dialog().querySelector('[aria-label="名字"]'),'只属于当前账号');await f.v.click(button(dialog(),'取消'));await f.v.click(button(document.querySelector('[role=alertdialog]'),'保留草稿并关闭'));
+  const key=Object.keys(sessionStorage).find(key=>key.endsWith(':edit-draft'));assert.ok(key);await f.v.dispose();f.w.dispose();
+  act(()=>store.replaceSnapshot({...store.get(),session:{actorId:'another-owner'}}));await new Promise(resolve=>setTimeout(resolve,0));assert.equal(sessionStorage.getItem(key),null);assert.equal(f.c.keepEditDraft(),false);assert.equal(sessionStorage.getItem(key),null);
+ }finally{await f.dispose();}
+});
