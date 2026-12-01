@@ -176,6 +176,16 @@ func validateWorldEventReferencesTx(ctx context.Context, tx pgx.Tx, world string
 				return invalid("event NPC is not available in this world")
 			}
 		}
+		if e["kind"] == "npc_schedule" {
+			var mode string
+			var hasWork bool
+			if err := tx.QueryRow(ctx, `SELECT position_mode,COALESCE(work_profile->>'work_place_id','')<>'' FROM public.world_npcs WHERE world_id=$1 AND id=$2`, world, e["npc_id"]).Scan(&mode, &hasWork); err != nil {
+				return err
+			}
+			if err := npcScheduleApplies(mode, hasWork, stringValue(mapValue(e["schedule"])["mode"])); err != nil {
+				return err
+			}
+		}
 	}
 	for _, id := range places {
 		var valid bool

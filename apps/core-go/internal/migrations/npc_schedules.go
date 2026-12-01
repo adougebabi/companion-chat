@@ -5,6 +5,11 @@ package migrations
 // each one only changes one local date and expires with it.
 const npcSchedulesSQL = `
 ALTER TABLE public.world_npcs ADD COLUMN IF NOT EXISTS work_profile jsonb NOT NULL DEFAULT '{}'::jsonb;
+-- Set once the work profile has been decided (seeded, backfilled, skipped by
+-- the backfill, or saved by the Owner); the seed backfill never touches a
+-- settled NPC, so an Owner who switches the profile off keeps it off.
+ALTER TABLE public.world_npcs ADD COLUMN IF NOT EXISTS work_profile_settled boolean NOT NULL DEFAULT false;
+UPDATE public.world_npcs SET work_profile_settled=true WHERE NOT work_profile_settled AND work_profile<>'{}'::jsonb;
 CREATE TABLE IF NOT EXISTS public.world_npc_day_adjustments (
  id varchar(128) PRIMARY KEY,
  world_id varchar(128) NOT NULL REFERENCES public.life_worlds(id),

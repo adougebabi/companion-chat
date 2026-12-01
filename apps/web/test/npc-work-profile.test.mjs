@@ -39,3 +39,15 @@ test("acknowledged and rebased drafts keep the saved profile", () => {
   const rebased = rebaseNpcDraft(npcDraft(saved.source), row({ revision: 5, work_profile: { work_place_id: "other", day: "daily", start: "08:00", end: "16:00" } }));
   assert.equal(rebased.work.workPlaceId, "other");
 });
+
+test("acknowledging a save keeps the routine and profile Core saved, not the submitted ones", () => {
+  const d = npcDraft(row({ routine: [{ day: "daily", start: "09:00", end: "10:00", place_id: "old", activity: "旧" }] }));
+  d.work = { ...d.work, enabled: true, workPlaceId: "shop", day: "daily", start: "10:00", end: "20:00", activity: "看店" };
+  const body = npcWrite(d);
+  const derived = [{ day: "daily", start: "10:00", end: "20:00", place_id: "shop", activity: "看店" }];
+  const profile = { work_place_id: "shop", day: "daily", start: "10:00", end: "20:00", activity: "看店", sleep_start: "23:00", sleep_end: "07:00" };
+  const saved = acknowledgeNpcDraft(d, { revision: 4, routine: derived, work_profile: profile }, body);
+  assert.deepEqual(saved.source.routine, derived);
+  assert.deepEqual(saved.routine, derived);
+  assert.deepEqual(saved.source.work_profile, profile);
+});

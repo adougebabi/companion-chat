@@ -182,7 +182,29 @@ func attachNPCDayAdjustments(ctx context.Context, q lifeContextQuerier, npc map[
 	if err != nil {
 		return err
 	}
-	npc["day_adjustments"] = items
+	// Only adjustments that change this NPC's plan are attached, so reads never
+	// report a change (e.g. new working hours) that planning ignores.
+	hasWork := stringValue(mapValue(npc["work_profile"])["work_place_id"]) != ""
+	applied := []any{}
+	for _, raw := range items {
+		if npcScheduleApplies(stringValue(npc["position_mode"]), hasWork, stringValue(mapValue(raw)["mode"])) == nil {
+			applied = append(applied, raw)
+		}
+	}
+	npc["day_adjustments"] = applied
+	return nil
+}
+
+// npcScheduleApplies reports whether a day adjustment of the given mode can
+// change the plan of an NPC: only routine NPCs follow a daily plan, and new
+// working hours need a work place from the work profile.
+func npcScheduleApplies(positionMode string, hasWorkProfile bool, mode string) error {
+	if positionMode != "routine" {
+		return invalid("npc_schedule requires an NPC that follows a routine")
+	}
+	if mode == "work_hours" && !hasWorkProfile {
+		return invalid("npc_schedule work_hours requires an NPC with a work profile")
+	}
 	return nil
 }
 
@@ -244,19 +266,45 @@ func validateNPCScheduleEffect(e map[string]any) error {
 	return nil
 }
 
-// inferSeedNPCWorkProfile picks the place where a default routine spends the
-// most time and spans its first start to last end there.
+// npcWorkActivityWords mark a routine slot as work rather than leisure.
+var npcWorkActivityWords = []string{"工作", "上班", "看店", "营业", "值班", "当班", "收银"}
+
+func npcWorkActivity(activity string) bool {
+	for _, word := range npcWorkActivityWords {
+		if strings.Contains(activity, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// npcWorkBreakMinutes is the longest stretch elsewhere (a meal) that still
+// counts as a break inside one working block.
+const npcWorkBreakMinutes = 90
+
+// inferSeedNPCWorkProfile turns a default routine into a work profile only
+// when it clearly is a work routine: the place where it spends the most time
+// is only used for work activities, and the span from the first to the last
+// work slot there is interrupted elsewhere by short breaks at most. Leisure
+// routines (walks, reading, chatting) get no profile and stay as they are.
 func inferSeedNPCWorkProfile(routine []any) map[string]any {
 	minutes := map[string]int{}
 	first, last := map[string]int{}, map[string]int{}
+	type span struct {
+		start, end int
+		place      string
+		activity   string
+	}
+	slots := []span{}
 	for _, raw := range routine {
 		s := mapValue(raw)
 		start, ok1 := parseNPCClock(stringValue(s["start"]))
 		end, ok2 := parseNPCClock(stringValue(s["end"]))
 		place := stringValue(s["place_id"])
-		if !ok1 || !ok2 || end <= start || place == "" {
-			continue
+		if !ok1 || !ok2 || end <= start || place == "" || stringValue(s["day"]) != "daily" {
+			return nil
 		}
+		slots = append(slots, span{start, end, place, stringValue(s["activity"])})
 		if _, seen := first[place]; !seen || start < first[place] {
 			first[place] = start
 		}
@@ -274,26 +322,38 @@ func inferSeedNPCWorkProfile(routine []any) map[string]any {
 	if best == "" {
 		return nil
 	}
+	for _, s := range slots {
+		if s.place == best && !npcWorkActivity(s.activity) {
+			return nil
+		}
+		if s.place != best && s.start < last[best] && first[best] < s.end && s.end-s.start > npcWorkBreakMinutes {
+			return nil
+		}
+	}
 	clock := func(m int) string { return fmt.Sprintf("%02d:%02d", m/60, m%60) }
 	return map[string]any{"work_place_id": best, "day": "daily", "start": clock(first[best]), "end": clock(last[best]), "activity": "工作", "inferred": true}
 }
 
 // ensureSeedNPCWorkProfilesTx gives untouched default NPCs a work profile and
-// its derived routine. Owner-edited NPCs keep their own routine.
+// its derived routine. An NPC qualifies only while its routine still equals
+// the shipped default routine and nobody has settled its work profile; every
+// candidate is settled here, whether it got a profile or not, so the backfill
+// never revisits it. Owner edits settle the NPC too (see updateWorldNPCTx), so
+// an Owner-customised routine or a switched-off profile is never overwritten.
 func (a *App) ensureSeedNPCWorkProfilesTx(ctx context.Context, tx pgx.Tx, world string) (int, error) {
-	rows, err := tx.Query(ctx, `SELECT id,routine,COALESCE(home_place_id,'') FROM public.world_npcs WHERE world_id=$1 AND background=$2 AND name=ANY($3) AND position_mode='routine' AND work_profile='{}'::jsonb AND routine<>'[]'::jsonb FOR UPDATE`, world, seedNPCBackground, seedNPCNames)
+	rows, err := tx.Query(ctx, `SELECT id,name,routine,COALESCE(home_place_id,'') FROM public.world_npcs WHERE world_id=$1 AND `+seedNPCWorkProfileCandidate+` FOR UPDATE`, world, seedNPCBackground, seedNPCNames)
 	if err != nil {
 		return 0, err
 	}
 	type target struct {
-		id, home string
-		routine  []any
+		id, name, home string
+		routine        []any
 	}
 	targets := []target{}
 	for rows.Next() {
 		var t target
 		var raw []byte
-		if err := rows.Scan(&t.id, &raw, &t.home); err != nil {
+		if err := rows.Scan(&t.id, &t.name, &raw, &t.home); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -306,15 +366,15 @@ func (a *App) ensureSeedNPCWorkProfilesTx(ctx context.Context, tx pgx.Tx, world 
 	}
 	updated := 0
 	for _, t := range targets {
-		inferred := inferSeedNPCWorkProfile(t.routine)
-		if inferred == nil {
+		profile := seedNPCWorkProfile(t.name, t.routine, t.home)
+		if profile == nil {
+			// Not a shipped work routine: keep the routine, never look again.
+			if _, err := tx.Exec(ctx, `UPDATE public.world_npcs SET work_profile_settled=true WHERE id=$1`, t.id); err != nil {
+				return updated, err
+			}
 			continue
 		}
-		profile, err := normalizeNPCWorkProfile(inferred, t.home)
-		if err != nil {
-			continue
-		}
-		if _, err := tx.Exec(ctx, `UPDATE public.world_npcs SET work_profile=$2,routine=$3,revision=revision+1,updated_at=now() WHERE id=$1`, t.id, jsonBytes(profile), jsonBytes(npcRoutineFromProfile(profile, t.home))); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE public.world_npcs SET work_profile=$2,routine=$3,work_profile_settled=true,revision=revision+1,updated_at=now() WHERE id=$1`, t.id, jsonBytes(profile), jsonBytes(npcRoutineFromProfile(profile, t.home))); err != nil {
 			return updated, err
 		}
 		if err := invalidateNPCPresenceTx(ctx, tx, t.id, a.now().UTC(), "npc_definition_changed"); err != nil {
@@ -323,4 +383,32 @@ func (a *App) ensureSeedNPCWorkProfilesTx(ctx context.Context, tx pgx.Tx, world 
 		updated++
 	}
 	return updated, nil
+}
+
+// seedNPCWorkProfileCandidate selects the rows ensureSeedNPCWorkProfilesTx
+// processes ($2 seed background, $3 seed names). EnsureWorldDefaults uses the
+// same predicate, so every selected world makes progress.
+const seedNPCWorkProfileCandidate = `background=$2 AND name=ANY($3) AND position_mode='routine' AND work_profile='{}'::jsonb AND NOT work_profile_settled AND routine<>'[]'::jsonb`
+
+// seedNPCWorkProfile returns the normalized profile for a seed NPC whose
+// routine is still exactly its shipped default and clearly a work routine.
+func seedNPCWorkProfile(name string, routine []any, home string) map[string]any {
+	index := -1
+	for i, seed := range seedNPCNames {
+		if seed == name {
+			index = i
+		}
+	}
+	if index < 0 || !isDefaultNPCRoutine(routine, index) {
+		return nil
+	}
+	inferred := inferSeedNPCWorkProfile(routine)
+	if inferred == nil {
+		return nil
+	}
+	profile, err := normalizeNPCWorkProfile(inferred, home)
+	if err != nil {
+		return nil
+	}
+	return profile
 }

@@ -57,6 +57,17 @@ func worldNPCRoutinePlacesTx(ctx context.Context, tx pgx.Tx, world string) ([]st
 	return places, nil
 }
 
+type seedNPCSlot struct{ start, end, activity string }
+
+// seedNPCRoutineTemplate is the shipped routine shape of seed NPC index: its
+// slots and, per slot, which routine place it uses.
+func seedNPCRoutineTemplate(index int) ([]seedNPCSlot, []int) {
+	if index%2 == 0 {
+		return []seedNPCSlot{{"09:00", "12:00", "看店、整理货架"}, {"12:00", "13:30", "吃午饭"}, {"13:30", "18:30", "看店、和熟客聊天"}, {"19:00", "21:00", "饭后散步"}}, []int{0, 1, 0, 2}
+	}
+	return []seedNPCSlot{{"10:00", "12:00", "晨间散步、晒太阳"}, {"12:00", "13:30", "吃午饭"}, {"14:00", "17:30", "在会客处看书、和人聊天"}, {"18:00", "20:00", "傍晚散步"}}, []int{2, 1, 3, 2}
+}
+
 // defaultNPCRoutine gives each base NPC a distinct, non-overlapping daily
 // routine over the given public places. An empty list yields no routine.
 func defaultNPCRoutine(places []string, index int) []any {
@@ -64,21 +75,35 @@ func defaultNPCRoutine(places []string, index int) []any {
 		return []any{}
 	}
 	at := func(i int) string { return places[i%len(places)] }
-	type slot struct{ start, end, activity string }
-	var slots []slot
-	var picks []int
-	if index%2 == 0 {
-		slots = []slot{{"09:00", "12:00", "看店、整理货架"}, {"12:00", "13:30", "吃午饭"}, {"13:30", "18:30", "看店、和熟客聊天"}, {"19:00", "21:00", "饭后散步"}}
-		picks = []int{0, 1, 0, 2}
-	} else {
-		slots = []slot{{"10:00", "12:00", "晨间散步、晒太阳"}, {"12:00", "13:30", "吃午饭"}, {"14:00", "17:30", "在会客处看书、和人聊天"}, {"18:00", "20:00", "傍晚散步"}}
-		picks = []int{2, 1, 3, 2}
-	}
+	slots, picks := seedNPCRoutineTemplate(index)
 	routine := make([]any, 0, len(slots))
 	for i, s := range slots {
 		routine = append(routine, map[string]any{"day": "daily", "start": s.start, "end": s.end, "place_id": at(picks[i]), "activity": s.activity})
 	}
 	return routine
+}
+
+// isDefaultNPCRoutine reports whether routine is still the shipped default of
+// seed NPC index for some list of places: same slots in order, and slots that
+// share a template place share a place (the place list may have changed since
+// the routine was written, so concrete ids are not compared).
+func isDefaultNPCRoutine(routine []any, index int) bool {
+	slots, picks := seedNPCRoutineTemplate(index)
+	if len(routine) != len(slots) {
+		return false
+	}
+	for i, raw := range routine {
+		slot, ok := raw.(map[string]any)
+		if !ok || len(slot) != 5 || slot["day"] != "daily" || slot["start"] != slots[i].start || slot["end"] != slots[i].end || slot["activity"] != slots[i].activity || stringValue(slot["place_id"]) == "" {
+			return false
+		}
+		for j := 0; j < i; j++ {
+			if picks[i] == picks[j] && mapValue(routine[j])["place_id"] != slot["place_id"] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // ensureSeedNPCRoutinesTx gives untouched base NPCs (seed background, unknown
@@ -133,11 +158,14 @@ func (a *App) EnsureWorldDefaults(ctx context.Context, limit int) (int, error) {
 		return 0, ErrInvalidArguments
 	}
 	worlds := []string{}
+	// Each branch selects exactly the rows the steps below change (and settle),
+	// so a world that is selected always makes progress and cannot starve others.
 	rows, err := a.DB.Pool().Query(ctx, `SELECT DISTINCT world_id FROM (
- SELECT world_id FROM public.world_npcs WHERE background=$1 AND position_mode='unknown' AND routine='[]'::jsonb
- UNION SELECT world_id FROM public.world_npcs WHERE background=$1 AND position_mode='routine' AND work_profile='{}'::jsonb AND routine<>'[]'::jsonb
+ SELECT n.world_id FROM public.world_npcs n WHERE n.background=$2 AND n.name=ANY($3) AND n.position_mode='unknown' AND n.routine='[]'::jsonb
+  AND EXISTS(SELECT 1 FROM public.world_places p WHERE p.world_id=n.world_id AND p.status='active' AND (p.framework_key IS NULL OR p.framework_key NOT LIKE '["home",%'))
+ UNION SELECT world_id FROM public.world_npcs WHERE `+seedNPCWorkProfileCandidate+`
  UNION SELECT world_id FROM public.world_event_templates WHERE id LIKE 'world_template_starter_%' AND revision=1 AND enabled=false AND definition->'trigger'->>'mode'='manual'
-) w ORDER BY world_id LIMIT $2`, seedNPCBackground, limit)
+) w ORDER BY world_id LIMIT $1`, limit, seedNPCBackground, seedNPCNames)
 	if err != nil {
 		return 0, err
 	}

@@ -182,4 +182,40 @@ func TestWorldDefaultsBackfillUntouchedSeedsOnly(t *testing.T) {
 	if err := pool.QueryRow(f.ctx, `SELECT position_mode FROM public.world_npcs WHERE world_id=$1 AND name='林晚晴'`, world).Scan(&edited); err != nil || edited != "unknown" {
 		t.Fatalf("backfill touched an Owner-edited resident: %s %v", edited, err)
 	}
+	// Work profile backfill: an unsettled default work routine is inferred once;
+	// a leisure default is settled without a profile; an Owner who switched the
+	// profile off (settled) keeps it off.
+	ordered, err := func() ([]string, error) {
+		var out []string
+		err := withTransaction(f.ctx, pool, func(tx pgx.Tx) (err error) {
+			out, err = worldNPCRoutinePlacesTx(f.ctx, tx, world)
+			return err
+		})
+		return out, err
+	}()
+	if err != nil || len(ordered) == 0 {
+		t.Fatal("routine places", ordered, err)
+	}
+	for index, name := range seedNPCNames {
+		if _, err := pool.Exec(f.ctx, `UPDATE public.world_npcs SET background=$3,position_mode='routine',routine=$4,work_profile='{}',work_profile_settled=false WHERE world_id=$1 AND name=$2`, world, name, seedNPCBackground, jsonBytes(defaultNPCRoutine(ordered, index))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count, err := f.app.EnsureWorldDefaults(f.ctx, 20); err != nil || count != 1 {
+		t.Fatalf("work profile backfill = %d err=%v (want the shopkeeper only)", count, err)
+	}
+	var shop, walker []byte
+	if err := pool.QueryRow(f.ctx, `SELECT work_profile FROM public.world_npcs WHERE world_id=$1 AND name=$2`, world, seedNPCNames[0]).Scan(&shop); err != nil || len(decodeObject(shop)) == 0 {
+		t.Fatalf("shopkeeper profile %s %v", shop, err)
+	}
+	if err := pool.QueryRow(f.ctx, `SELECT work_profile FROM public.world_npcs WHERE world_id=$1 AND name=$2 AND work_profile_settled AND routine=$3`, world, seedNPCNames[1], jsonBytes(defaultNPCRoutine(ordered, 1))).Scan(&walker); err != nil || len(decodeObject(walker)) != 0 {
+		t.Fatalf("leisure resident must keep its routine: %s %v", walker, err)
+	}
+	// Owner switches the profile off: the save settles it and it stays off.
+	if _, err := pool.Exec(f.ctx, `UPDATE public.world_npcs SET work_profile='{}',routine=$3,work_profile_settled=true WHERE world_id=$1 AND name=$2`, world, seedNPCNames[0], jsonBytes(defaultNPCRoutine(ordered, 0))); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := f.app.EnsureWorldDefaults(f.ctx, 20); err != nil || count != 0 {
+		t.Fatalf("switched-off profile re-inferred = %d err=%v", count, err)
+	}
 }

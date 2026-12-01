@@ -205,7 +205,7 @@ func (a *App) applyWorldNPCTx(ctx context.Context, tx pgx.Tx, fid string, p worl
 	if _, err := tx.Exec(ctx, `INSERT INTO public.actors(id,actor_type,status) VALUES($1,'npc','active')`, actor); err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO public.world_npcs(id,world_id,actor_id,source_resource_id,source_version,name,role,background,home_place_id,routine) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, world, actor, p.ID, p.Version, values["name"], values["role"], values["background"], nullableString(home), jsonBytes(routine))
+	_, err = tx.Exec(ctx, `INSERT INTO public.world_npcs(id,world_id,actor_id,source_resource_id,source_version,name,role,background,home_place_id,routine,work_profile_settled) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true)`, id, world, actor, p.ID, p.Version, values["name"], values["role"], values["background"], nullableString(home), jsonBytes(routine))
 	return map[string]any{"id": id, "actor_id": actor, "revision": 1}, err
 }
 
@@ -320,14 +320,16 @@ func (a *App) updateWorldNPCTx(ctx context.Context, tx pgx.Tx, owner, fid, id, m
 			overrides[field] = value
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE public.world_npcs SET name=$3,role=$4,background=$5,status=$6,home_place_id=$7,routine=$8,enabled=$9,position_mode=$10,local_overrides=$11,work_profile=$12,revision=revision+1,updated_at=now() WHERE id=$1 AND world_id=$2`, id, world, name, role, background, status, nullableString(home), jsonBytes(routine), enabled, mode, jsonBytes(overrides), jsonBytes(profile))
+	_, err = tx.Exec(ctx, `UPDATE public.world_npcs SET name=$3,role=$4,background=$5,status=$6,home_place_id=$7,routine=$8,enabled=$9,position_mode=$10,local_overrides=$11,work_profile=$12,work_profile_settled=true,revision=revision+1,updated_at=now() WHERE id=$1 AND world_id=$2`, id, world, name, role, background, status, nullableString(home), jsonBytes(routine), enabled, mode, jsonBytes(overrides), jsonBytes(profile))
 	if err != nil {
 		return nil, err
 	}
 	if err := invalidateNPCPresenceTx(ctx, tx, id, a.now().UTC(), "npc_definition_changed"); err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id, "actor_id": actor, "revision": revision + 1, "status": "saved", "history_preserved": true}, nil
+	// The saved routine may be derived from the work profile, so the client
+	// takes both from here instead of echoing what it submitted.
+	return map[string]any{"id": id, "actor_id": actor, "revision": revision + 1, "status": "saved", "history_preserved": true, "routine": routine, "work_profile": profile}, nil
 }
 
 func (a *App) worldNPCDetail(ctx context.Context, fid, id string) (map[string]any, error) {

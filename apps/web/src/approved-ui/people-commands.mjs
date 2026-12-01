@@ -79,8 +79,12 @@ export function npcWrite(d) {
   };
 }
 export function acknowledgeNpcDraft(d, result, body) {
+  // Core derives the routine from a work profile; keep what it saved rather
+  // than the submitted (possibly stale) slots.
+  const routine = Array.isArray(result.routine) ? result.routine : body.routine;
   return {
     ...d,
+    routine: clone(routine),
     revision: result.revision,
     source: {
       ...d.source,
@@ -88,11 +92,13 @@ export function acknowledgeNpcDraft(d, result, body) {
       role: body.role,
       bio: body.background,
       home_place_id: body.homePlaceId,
-      routine: clone(body.routine),
+      routine: clone(routine),
       status: body.status,
       enabled: body.enabled,
       position_mode: body.positionMode,
-      ...(body.workProfile
+      ...(result.work_profile && typeof result.work_profile === "object"
+        ? { work_profile: clone(result.work_profile) }
+        : body.workProfile
         ? { work_profile: body.workProfile.workPlaceId ? { work_place_id: body.workProfile.workPlaceId, day: body.workProfile.day, start: body.workProfile.start, end: body.workProfile.end, sleep_start: body.workProfile.sleepStart, sleep_end: body.workProfile.sleepEnd, activity: body.workProfile.activity } : {} }
         : {}),
       revision: result.revision,

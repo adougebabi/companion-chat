@@ -154,6 +154,74 @@ func TestSeedRoutineInfersWorkProfile(t *testing.T) {
 	}
 }
 
+func TestLeisureSeedRoutineGetsNoWorkProfile(t *testing.T) {
+	places := []string{"grocer", "food", "square", "meeting"}
+	// The walking/reading resident is not at work anywhere.
+	if profile := inferSeedNPCWorkProfile(defaultNPCRoutine(places, 1)); profile != nil {
+		t.Fatal("leisure routine became a work block", profile)
+	}
+	if seedNPCWorkProfile(seedNPCNames[1], defaultNPCRoutine(places, 1), "") != nil {
+		t.Fatal("leisure seed NPC must keep its plain routine")
+	}
+	// A single place mixing work with meals and walks is not clearly work.
+	if profile := inferSeedNPCWorkProfile(defaultNPCRoutine([]string{"only"}, 0)); profile != nil {
+		t.Fatal("mixed routine became a work block", profile)
+	}
+	// Work interrupted by a long stay elsewhere is not one work block.
+	long := []any{
+		map[string]any{"day": "daily", "start": "09:00", "end": "11:00", "place_id": "shop", "activity": "看店"},
+		map[string]any{"day": "daily", "start": "11:00", "end": "14:00", "place_id": "park", "activity": "散步"},
+		map[string]any{"day": "daily", "start": "14:00", "end": "18:00", "place_id": "shop", "activity": "看店"},
+	}
+	if profile := inferSeedNPCWorkProfile(long); profile != nil {
+		t.Fatal("long interruption accepted", profile)
+	}
+}
+
+func TestSeedWorkProfileOnlyForUntouchedDefaultRoutine(t *testing.T) {
+	places := []string{"grocer", "food", "square"}
+	routine := defaultNPCRoutine(places, 0)
+	if profile := seedNPCWorkProfile(seedNPCNames[0], routine, ""); profile == nil || profile["work_place_id"] != "grocer" {
+		t.Fatal("untouched work seed routine must be inferred", profile)
+	}
+	// Same shape over a different place list is still the shipped default.
+	if !isDefaultNPCRoutine(defaultNPCRoutine([]string{"a", "b", "c", "d"}, 0), 0) {
+		t.Fatal("default over other places not recognised")
+	}
+	edited := defaultNPCRoutine(places, 0)
+	mapValue(edited[1])["end"] = "13:00"
+	if isDefaultNPCRoutine(edited, 0) || seedNPCWorkProfile(seedNPCNames[0], edited, "") != nil {
+		t.Fatal("an Owner-edited routine must never be overwritten")
+	}
+	moved := defaultNPCRoutine(places, 0)
+	mapValue(moved[2])["place_id"] = "square"
+	if isDefaultNPCRoutine(moved, 0) {
+		t.Fatal("moving one work slot to another place is an edit")
+	}
+	if seedNPCWorkProfile("其他人", routine, "") != nil {
+		t.Fatal("only seed NPCs are backfilled")
+	}
+	if isDefaultNPCRoutine(defaultNPCRoutine(places, 1), 0) {
+		t.Fatal("routines of different seeds must not match")
+	}
+}
+
+func TestNPCScheduleAdjustmentsOnlyWhenTheyApply(t *testing.T) {
+	if npcScheduleApplies("routine", true, "work_hours") != nil || npcScheduleApplies("routine", false, "day_off") != nil || npcScheduleApplies("routine", false, "slot") != nil {
+		t.Fatal("applicable adjustment rejected")
+	}
+	if npcScheduleApplies("routine", false, "work_hours") == nil {
+		t.Fatal("work_hours without a work profile changes nothing and must be rejected")
+	}
+	for _, mode := range []string{"fixed", "unknown"} {
+		for _, kind := range []string{"work_hours", "day_off", "slot"} {
+			if npcScheduleApplies(mode, true, kind) == nil {
+				t.Fatal("adjustment for a non-routine NPC accepted", mode, kind)
+			}
+		}
+	}
+}
+
 func TestNPCScheduleEventEffectIsClosed(t *testing.T) {
 	valid := []map[string]any{
 		{"kind": "npc_schedule", "scope": "world", "npc_id": "n", "value": "店庆加班", "schedule": map[string]any{"mode": "work_hours", "start": "10:00", "end": "22:00"}},

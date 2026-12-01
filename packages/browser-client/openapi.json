@@ -5281,6 +5281,16 @@
           },
           "history_preserved": {
             "type": "boolean"
+          },
+          "routine": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserNPCRoutineSlot"
+            }
+          },
+          "work_profile": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
