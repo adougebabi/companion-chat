@@ -250,6 +250,10 @@ func (b *browserBackend) dispatch(ctx context.Context, method, endpoint, session
 			}
 		}
 		return b.server.app.KevDecisionsPage(ctx, actorID, filter)
+	case path == "/internal/worlds" && method == http.MethodGet:
+		return b.server.app.OwnerWorlds(ctx, actorID)
+	case strings.HasPrefix(path, "/internal/worlds/") && method == http.MethodGet:
+		return b.server.app.OwnerWorld(ctx, actorID, pathPart(splitInternalPath(path), 2))
 	case path == "/internal/settings" && method == http.MethodGet:
 		return b.server.app.ReadSettings(ctx, actorID)
 	case path == "/internal/settings" && method == http.MethodPut:
@@ -662,6 +666,7 @@ func (b *browserBackend) activate(ctx context.Context, actorID string, body map[
 	if mode == "blank_slate" {
 		initialization = nil
 	}
+	ctx = core.WithInitialWorld(ctx, stringValue(body["world_id"]))
 	item, err := b.server.app.AdmitFluctlight(ctx, actorID, core.StableFluctlightID(actorID, requestID), name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]), stringValue(body["initialization_timezone"]))
 	if err != nil {
 		return nil, browserBackendError(err, "activation_persistence_failed")

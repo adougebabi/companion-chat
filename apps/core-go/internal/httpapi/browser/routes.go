@@ -365,6 +365,14 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		s.callAny(response, request, "/internal/fluctlights", http.MethodGet, nil, s.readOnlyError(http.StatusForbidden, "fluctlights_unavailable", "Fluctlights are unavailable"), nil)
 		return
 	}
+	if worldID, ok := match(path, "/api/worlds/:worldId"); ok && methodName == http.MethodGet {
+		s.callAny(response, request, "/internal/worlds/"+escape(worldID), http.MethodGet, nil, s.readOnlyError(http.StatusNotFound, "world_not_found", "World is unavailable"), nil)
+		return
+	}
+	if path == "/api/worlds" && methodName == http.MethodGet {
+		s.callAny(response, request, "/internal/worlds", http.MethodGet, nil, s.readOnlyError(http.StatusForbidden, "worlds_unavailable", "Worlds are unavailable"), nil)
+		return
+	}
 	if path == "/api/actor-groups" && methodName == http.MethodGet {
 		s.callAny(response, request, "/internal/actor-groups", http.MethodGet, nil, s.readOnlyError(http.StatusForbidden, "actor_groups_unavailable", "Actor groups are unavailable"), nil)
 		return
@@ -613,6 +621,9 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		}
 		if analysisID, exists := body["analysisId"]; exists {
 			mapped["analysis_id"] = analysisID
+		}
+		if worldID, exists := body["worldId"]; exists {
+			mapped["world_id"] = worldID
 		}
 		if actorUser, exists := body["actorUser"]; exists {
 			mapped["actor_user"] = actorUser
@@ -2004,6 +2015,9 @@ func validateActivation(value map[string]any) bool {
 		return false
 	}
 	if analysisID, exists := value["analysisId"]; exists && !validateString(analysisID, 1, 128) {
+		return false
+	}
+	if worldID, exists := value["worldId"]; exists && !validateString(worldID, 1, 128) {
 		return false
 	}
 	if mode == "llm_defined" && (!isObject(value["corePersona"]) || !isObject(value["developingSelf"]) || !validateInteger(value["schemaVersion"], 1)) {

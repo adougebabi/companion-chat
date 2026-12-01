@@ -328,7 +328,7 @@ func validateMemoryActorScopeTx(ctx context.Context, tx pgx.Tx, record memoryRec
 		}
 		if actorType == "npc" {
 			var visible bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.world_npcs n JOIN public.life_worlds w ON w.id=n.world_id JOIN public.relationships r ON r.owner_fluctlight_id=w.fluctlight_id AND r.target_actor_id=n.actor_id WHERE n.actor_id=$1 AND w.fluctlight_id=$2)`, actorID, record.FluctlightID).Scan(&visible); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.world_npcs n JOIN public.life_worlds w ON w.id=n.world_id JOIN public.relationships r ON r.owner_fluctlight_id=$2 AND r.target_actor_id=n.actor_id WHERE n.actor_id=$1 AND w.owner_actor_id=$3)`, actorID, record.FluctlightID, ownerActorID).Scan(&visible); err != nil {
 				return err
 			}
 			if !visible {

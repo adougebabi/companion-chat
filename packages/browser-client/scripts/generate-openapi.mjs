@@ -182,6 +182,7 @@ const schema = {
           initialIntentions: jsonObjectArray,
           initialRelationships: jsonObjectArray,
           actorUser: {$ref:"#/components/schemas/BrowserActorUserSettings"},
+          worldId: { type: "string", minLength: 1, maxLength: 128, description: "Existing Owner world to join; bound inside creation admission." },
         },
         required: ["requestId", "initializationMode"],
       },

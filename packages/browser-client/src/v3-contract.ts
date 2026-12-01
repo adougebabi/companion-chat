@@ -130,6 +130,9 @@ export type ReflectionCatalog = CursorPage<ReflectionSummary> & {window:Record<s
 export type ReflectionFeedbackBody = {text:string;stance?:'agree'|'disagree';idempotencyKey:string};
 
 export type WorldCatalog = import("./index.js").BrowserWorldCatalog;
+export type OwnerWorld = { id: string; name: string; background?: string; rules?: string; timezone?: string; revision: number; source_resource_id?: string | null; source_version?: string | null; creator_fluctlight_id?: string | null; members: Array<{ fluctlight_id: string; name: string }>; npc_count: number; place_count: number };
+export type OwnerWorldDirectory = { items: OwnerWorld[]; next_cursor: null };
+export type OwnerWorldView = { available: true; world: { id: string; name: string; background?: string; rules?: string; flavor?: string; description?: string; timezone?: string; revision: number }; places: Array<import("./index.js").BrowserRuntimePlace> };
 export type WorldCreateBody = import("./index.js").BrowserWorldCreateBody;
 export type WorldSelectBody = import("./index.js").BrowserWorldSelectBody;
 export type WorldDeleteBody = import("./index.js").BrowserWorldDeleteBody;
@@ -392,6 +395,12 @@ export const v3ContractMethods = {
   async submitReflectionFeedback(this: object, fluctlightId: string, reflectionId: string, body: ReflectionFeedbackBody): Promise<OwnerRequestEnvelope> {
     return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/reflections/${encodeURIComponent(reflectionId)}/feedback`, { method: "POST", body }) as Promise<OwnerRequestEnvelope>;
   },
+  async ownerWorlds(this: object): Promise<OwnerWorldDirectory> {
+    return clientOf(this).json("/api/worlds") as Promise<OwnerWorldDirectory>;
+  },
+  async ownerWorld(this: object, worldId: string): Promise<OwnerWorldView> {
+    return clientOf(this).json(`/api/worlds/${encodeURIComponent(worldId)}`) as Promise<OwnerWorldView>;
+  },
   async worldCatalog(this: object, fluctlightId: string): Promise<WorldCatalog> {
     return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/world/catalog`) as Promise<WorldCatalog>;
   },
@@ -601,6 +610,8 @@ declare module "./index.ts" {
     reflection(fluctlightId: string, reflectionId: string): Promise<ReflectionDetail>;
     submitReflectionFeedback(fluctlightId: string, reflectionId: string, body: ReflectionFeedbackBody): Promise<OwnerRequestEnvelope>;
     reflectionFeedback(fluctlightId:string,reflectionId:string,options?:{cursor?:string;limit?:number}):Promise<CursorPage<OwnerRequest>>;
+    ownerWorlds(): Promise<OwnerWorldDirectory>;
+    ownerWorld(worldId: string): Promise<OwnerWorldView>;
     worldCatalog(fluctlightId: string): Promise<WorldCatalog>;
     catalogWorld(fluctlightId: string, worldId: string): Promise<WorldView>;
     createCatalogWorld(fluctlightId: string, body: WorldCreateBody): Promise<WorldWriteResult>;

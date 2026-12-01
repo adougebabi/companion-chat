@@ -1074,7 +1074,7 @@ export default function CharacterWizardView({ model: m }) {
                             <footer>
                               <span>
                                 {existing
-                                  ? "来自 " + row.characterName
+                                  ? row.characterName ? "已有成员：" + row.characterName : "暂无角色，世界与 NPC 已保留"
                                   : row.published_version + " · 已发布"}
                               </span>
                               <span>{existing ? "加入共享世界" : "固定版本"}</span>

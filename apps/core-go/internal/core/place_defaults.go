@@ -99,7 +99,7 @@ func appendPlaceDefaultHistory(ctx context.Context, tx pgx.Tx, place, source map
 	actor, _ := ctx.Value(worldMutationActorKey{}).(string)
 	var fid *string
 	var owner string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(NULLIF($2::varchar,''),w.fluctlight_id),w.owner_actor_id FROM public.life_worlds w WHERE w.id=$1`, place["world_id"], actor).Scan(&fid, &owner); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT NULLIF($2::varchar,''),w.owner_actor_id FROM public.life_worlds w WHERE w.id=$1`, place["world_id"], actor).Scan(&fid, &owner); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO public.world_place_default_history(id,world_id,place_id,operation,place_revision,default_revision,before_value,after_value,source,reason,audit_id,owner_actor_id,fluctlight_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, randomID("place_history_"), place["world_id"], place["id"], operation, intValue(place["revision"]), intValue(source["revision"]), jsonBytes(before), jsonBytes(after), jsonBytes(source), reason, nilIfEmpty(audit), owner, fid)

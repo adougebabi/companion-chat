@@ -2607,6 +2607,12 @@
           },
           "actorUser": {
             "$ref": "#/components/schemas/BrowserActorUserSettings"
+          },
+          "worldId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Existing Owner world to join; bound inside creation admission."
           }
         },
         "required": [
@@ -4196,6 +4202,193 @@
           "places",
           "npcs",
           "scenes"
+        ],
+        "additionalProperties": false
+      },
+      "BrowserOwnerWorldDirectory": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "background": {
+                  "type": "string"
+                },
+                "rules": {
+                  "type": "string"
+                },
+                "timezone": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "source_resource_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source_version": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "creator_fluctlight_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "members": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "fluctlight_id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "fluctlight_id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "npc_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "place_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "revision",
+                "members",
+                "npc_count",
+                "place_count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next_cursor": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "BrowserOwnerWorldView": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "const": true
+          },
+          "world": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "background": {
+                "type": "string"
+              },
+              "rules": {
+                "type": "string"
+              },
+              "flavor": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "timezone": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "source_resource_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source_version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "revision"
+            ],
+            "additionalProperties": false
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrowserRuntimePlace"
+            }
+          }
+        },
+        "required": [
+          "available",
+          "world",
+          "places"
         ],
         "additionalProperties": false
       },
@@ -28661,6 +28854,40 @@
     "/api/actor-groups/{groupId}": {
       "delete": {
         "operationId": "deleteActorGroup"
+      }
+    },
+    "/api/worlds": {
+      "get": {
+        "operationId": "ownerWorlds",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserOwnerWorldDirectory"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/worlds/{worldId}": {
+      "get": {
+        "operationId": "ownerWorld",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserOwnerWorldView"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/fluctlights/{fluctlightId}/world/catalog": {

@@ -356,3 +356,36 @@ func worldPlaceReferenced(ctx context.Context, q lifeContextQuerier, world, id s
 	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.world_items WHERE world_id=$1 AND place_id=$2) OR EXISTS(SELECT 1 FROM public.world_npcs WHERE world_id=$1 AND (home_place_id=$2 OR confirmed_place_id=$2 OR EXISTS(SELECT 1 FROM jsonb_array_elements(routine) r WHERE r->>'place_id'=$2))) OR EXISTS(SELECT 1 FROM public.world_places WHERE world_id=$1 AND (parent_place_id=$2 OR details->'connection_place_ids' ? $2)) OR EXISTS(SELECT 1 FROM public.world_encounters WHERE place_id=$2) OR EXISTS(SELECT 1 FROM public.world_npc_presence_runs WHERE world_id=$1 AND place_id=$2) OR EXISTS(SELECT 1 FROM public.world_npc_opportunities WHERE world_id=$1 AND place_id=$2) OR EXISTS(SELECT 1 FROM public.world_event_templates t WHERE t.world_id=$1 AND (t.definition->'condition'->'place_ids' ? $2 OR EXISTS(SELECT 1 FROM jsonb_array_elements(t.definition->'effects') e WHERE e->>'place_id'=$2))) OR EXISTS(SELECT 1 FROM public.world_event_runs r WHERE r.world_id=$1 AND (r.definition->'condition'->'place_ids' ? $2 OR EXISTS(SELECT 1 FROM jsonb_array_elements(r.definition->'effects') e WHERE e->>'place_id'=$2))) OR EXISTS(SELECT 1 FROM public.life_events WHERE result->>'place_id'=$2) OR EXISTS(SELECT 1 FROM public.life_schedule_items WHERE place_id=$2 OR action_plan->>'place_id'=$2)`, world, id).Scan(&used)
 	return used, err
 }
+
+// OwnerWorlds lists every world the Owner holds, independent of whether any
+// character is currently bound. Worlds and NPCs outlive character cleanup, so
+// creation must be able to join them before any character exists.
+func (a *App) OwnerWorlds(ctx context.Context, owner string) (map[string]any, error) {
+	items, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT jsonb_build_object('id',w.id,'name',w.name,'background',w.background,'rules',w.rules,'timezone',w.timezone,'revision',w.revision,'source_resource_id',w.source_resource_id,'source_version',w.source_version,'creator_fluctlight_id',w.fluctlight_id,
+		'members',COALESCE((SELECT jsonb_agg(jsonb_build_object('fluctlight_id',f.id,'name',COALESCE(f.core_persona->'identity'->>'name',f.id)) ORDER BY f.created_at,f.id) FROM public.fluctlight_world_bindings b JOIN public.fluctlights f ON f.id=b.fluctlight_id WHERE b.world_id=w.id AND f.status<>'retired'),'[]'::jsonb),
+		'npc_count',(SELECT count(*) FROM public.world_npcs n WHERE n.world_id=w.id),
+		'place_count',(SELECT count(*) FROM public.world_places p WHERE p.world_id=w.id))
+		FROM public.life_worlds w WHERE w.owner_actor_id=$1 ORDER BY w.created_at,w.id`, owner)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"items": items, "next_cursor": nil}, nil
+}
+
+// OwnerWorld reads one Owner world's configuration and places without going
+// through a member character, for worlds whose characters were all cleared.
+func (a *App) OwnerWorld(ctx context.Context, owner, worldID string) (map[string]any, error) {
+	var raw []byte
+	err := a.DB.Pool().QueryRow(ctx, `SELECT jsonb_build_object('id',id,'name',name,'background',background,'rules',rules,'flavor',flavor,'description',description,'timezone',timezone,'revision',revision,'source_resource_id',source_resource_id,'source_version',source_version) FROM public.life_worlds WHERE id=$1 AND owner_actor_id=$2`, worldID, owner).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	places, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT jsonb_build_object('id',id,'world_id',world_id,'name',name,'desc',description,'parent_place_id',parent_place_id,'status',status,'revision',revision) || details FROM public.world_places WHERE world_id=$1 ORDER BY name,id`, worldID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"available": true, "world": decodeObject(raw), "places": places}, nil
+}

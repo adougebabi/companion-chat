@@ -818,7 +818,7 @@ func (s *Server) activateCreation(response http.ResponseWriter, request *http.Re
 		initialization = nil
 	}
 	stable := core.StableFluctlightID(actorID, requestID)
-	item, err := s.app.AdmitFluctlight(request.Context(), actorID, stable, name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]))
+	item, err := s.app.AdmitFluctlight(core.WithInitialWorld(request.Context(), stringValue(body["world_id"])), actorID, stable, name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]))
 	if err != nil {
 		correlationID := "activation:" + stable
 		code, details := activationFailureDetails(err, correlationID)

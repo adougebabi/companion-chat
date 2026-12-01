@@ -2,6 +2,7 @@ package browser
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +77,25 @@ func TestWorldConfigurationCopyTransportRequiresCompleteClosedSource(t *testing.
 		if validWorldSurfaceBody("POST", path, body) {
 			t.Fatal("invalid copy field admitted", key)
 		}
+	}
+}
+
+func TestActivationJoinWorldIsBoundedText(t *testing.T) {
+	base := map[string]any{"requestId": "request", "initializationMode": "blank_slate", "name": "blank"}
+	for _, tt := range []struct {
+		world any
+		valid bool
+	}{{"world-1", true}, {"", false}, {float64(1), false}, {strings.Repeat("w", 129), false}} {
+		body := map[string]any{}
+		for k, v := range base {
+			body[k] = v
+		}
+		body["worldId"] = tt.world
+		if actual := validateActivation(body); actual != tt.valid {
+			t.Fatalf("worldId=%v valid=%v want=%v", tt.world, actual, tt.valid)
+		}
+	}
+	if !validateActivation(base) {
+		t.Fatal("activation without a world choice must stay valid")
 	}
 }

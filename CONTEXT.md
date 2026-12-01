@@ -62,7 +62,7 @@ _Avoid_: a character's world copy when referring to the same shared world
 
 **Life world** is the part of a world experienced by one Fluctlight instance through its plans, current situation and actual interactions. It is that actor's perspective, not ownership of the world's identities.
 
-**World membership** is an actor's association with an existing world. Joining a world preserves the identities of its places and NPCs; creating a world copy creates a separate world.
+**World membership** is an actor's association with an existing world. Joining a world preserves the identities of its places and NPCs; creating a world copy creates a separate world. Worlds are held by the Owner and outlive their members: a world with no remaining character is still listed and joinable. Choosing an existing world at creation binds membership inside the creation transaction, so the new character's preparation never waits on a later step.
 
 **NPC** is an independent supporting actor in a world. Its world identity and experiences are shared, while each Fluctlight instance's relationship with and memory of that NPC remain separately evidenced.
 

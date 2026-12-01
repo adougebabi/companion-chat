@@ -1925,6 +1925,9 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 			// A request-id replay is idempotent. The caller will read and return
 			// the already committed aggregate after repairing deterministic
 			// lifecycle intents in the same transaction.
+			if err := bindInitialWorldTx(ctx, tx, actorID, id); err != nil {
+				return err
+			}
 			return ensureCreationLifecycleIntentsTx(ctx, tx, id, wakeUpSettings.IntervalSeconds, now)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -1933,6 +1936,9 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO public.fluctlights (id,created_by_actor_id,initialization_mode,status,current_revision,core_persona,identity,personality,behavioral_policy,life_profile,provenance,created_at,updated_at) VALUES ($1,$2,$3,'active',0,$4,$5,$6,$7,$8,$9,$10,$10)`, id, actorID, mode, jsonBytes(corePersona), jsonBytes(identity), jsonBytes(personality), jsonBytes(policy), jsonBytes(lifeProfile), jsonBytes(provenance), now); err != nil {
+			return err
+		}
+		if err := bindInitialWorldTx(ctx, tx, actorID, id); err != nil {
 			return err
 		}
 		if deferredCompilation {

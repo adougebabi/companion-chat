@@ -59,7 +59,7 @@ func (a *App) decorateFeedMoment(ctx context.Context, owner string, row map[stri
 			return err
 		}
 	default:
-		err := a.DB.Pool().QueryRow(ctx, `SELECT n.name FROM public.world_npcs n JOIN public.life_worlds w ON w.id=n.world_id WHERE n.actor_id=$1 AND w.fluctlight_id=$2`, author, fid).Scan(&name)
+		err := a.DB.Pool().QueryRow(ctx, `SELECT n.name FROM public.world_npcs n JOIN public.life_worlds w ON w.id=n.world_id JOIN public.fluctlights f ON f.id=$2 AND f.created_by_actor_id=w.owner_actor_id WHERE n.actor_id=$1 LIMIT 1`, author, fid).Scan(&name)
 		if err == nil {
 			kind = "npc"
 		} else if !errors.Is(err, pgx.ErrNoRows) {

@@ -423,10 +423,14 @@ export function createCreationController({
         if (draft.coreValues?.trim())
           request.description += "\n核心价值观期望：" + draft.coreValues.trim();
         if (draft.worldSource) {
-          const source = await client.catalogWorld(
-            draft.worldSource.fluctlightId,
-            draft.worldSource.worldId,
-          );
+          // Worlds are Owner-held; a kept world may have no member character.
+          const source =
+            typeof client.ownerWorld === "function"
+              ? await client.ownerWorld(draft.worldSource.worldId)
+              : await client.catalogWorld(
+                  draft.worldSource.fluctlightId,
+                  draft.worldSource.worldId,
+                );
           if (!savedCurrent(requestId)) return;
           const world = source.world || {};
           request.description +=
@@ -661,24 +665,47 @@ export function createCreationController({
     if (!fid || !live()) return;
     const current = () =>
       savedCurrent(requestId) && recovery.read().activatedId === fid;
-    if (!draft.groupConfirmed) {
-      await directory.move(fid, draft.activationGroupId || "");
-      if (!current()) return;
-      Object.assign(draft, recovery.read());
-      draft.groupConfirmed = true;
-      persist();
+    // The world comes first: persona preparation waits on the world binding,
+    // while a group is only directory placement and must never block it.
+    let result;
+    try {
+      result = await finishCreationWorld({
+        client,
+        recovery,
+        storage,
+        owner,
+        ownerCurrent: current,
+      });
+    } catch (cause) {
+      if (current()) {
+        Object.assign(draft, recovery.read());
+        draft.worldStepError = errorMessage(cause, "世界步骤未完成，原选择已保留。");
+        persist();
+      }
+      throw cause;
     }
-    const result = await finishCreationWorld({
-      client,
-      recovery,
-      storage,
-      owner,
-      ownerCurrent: current,
-    });
     if (!current() || result.stale) return;
     Object.assign(draft, recovery.read());
-    if (!result.configured) error.value = result.warning;
+    if (result.configured) delete draft.worldStepError;
+    else {
+      draft.worldStepError = result.warning || "世界步骤未完成，原选择已保留。";
+      error.value = draft.worldStepError;
+    }
     persist();
+    if (!draft.groupConfirmed) {
+      try {
+        await directory.move(fid, draft.activationGroupId || "");
+        if (!current()) return;
+        Object.assign(draft, recovery.read());
+        draft.groupConfirmed = true;
+        delete draft.groupStepError;
+      } catch (cause) {
+        if (!current()) return;
+        Object.assign(draft, recovery.read());
+        draft.groupStepError = errorMessage(cause, "分组未能确认，可稍后在角色目录调整。");
+      }
+      persist();
+    }
   }
   async function activate(retry = false) {
     if (!live() || busy.value || draftSaveError.value) return;
@@ -728,6 +755,10 @@ export function createCreationController({
               ? { worldSource: clone(draft.worldSource) }
               : {}),
           };
+          // Joining an existing world is bound inside the creation transaction,
+          // so persona preparation never waits on a later browser step.
+          if (draft.worldSource?.worldId)
+            value.body = { ...value.body, worldId: draft.worldSource.worldId };
         }
         if (!value) throw Error("原创建请求尚未读取，请保留草稿核对。");
         const result = retry
