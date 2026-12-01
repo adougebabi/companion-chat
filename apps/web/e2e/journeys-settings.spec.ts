@@ -97,7 +97,7 @@ journey('settings-kev',async({page,app})=>{
   expect(labelGeometry.height,'a short setting label must fit on one line beside its checkbox, with its hint below').toBeLessThanOrEqual(labelGeometry.lineHeight+1);
   await press(page,mediaLabel);await expect(mediaToggle).not.toBeChecked();await press(page,mediaLabel);await expect(mediaToggle).toBeChecked();await app.checkpoint('kev-checkbox-label-and-hint');
   await page.locator('[data-section="高级"]').getByLabel('服务地址',{exact:true}).fill('http://fixture-kev.invalid/v2/systemone');await choose(page,'决策策略','带置信门槛的最优选择');
-  await page.getByLabel('决策总预算（毫秒）',{exact:true}).fill('500');await press(page,page.getByTestId('config-save'));expect(await writes(app)).toHaveLength(0);await expect(page.getByText('辅助决策阶段总等待时间不能短于单次请求超时',{exact:true})).toBeVisible();
+  await page.getByLabel('决策总预算（毫秒）',{exact:true}).fill('500');await press(page,page.getByTestId('config-save'));expect(await writes(app)).toHaveLength(0);await expect(page.getByText('决策模型阶段总等待时间不能短于单次请求超时',{exact:true})).toBeVisible();
   await page.getByLabel('决策总预算（毫秒）',{exact:true}).fill('3000');await page.getByLabel('最低置信概率精确值',{exact:true}).fill('0.7');await save(page);
   const value=(await catalog(page,app)).effective_values.kev;expect(value).toMatchObject({endpoint:'http://fixture-kev.invalid/v2/systemone',strategy:'choice_guarded',timeout_ms:1000,budget_ms:3000,min_probability:.7,min_margin:.1});expect(Object.keys(value.points)).toHaveLength(11);
   await page.reload();await category(page,'高级设置');await expect(page.getByLabel('决策总预算（毫秒）',{exact:true})).toHaveValue('3000');await expect(page.getByText('已保存配置',{exact:true})).toBeVisible();

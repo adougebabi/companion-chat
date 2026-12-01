@@ -14,11 +14,11 @@ test('actual scenarios and schema fallbacks distinguish calls sharing a generic 
  assert.match(callPurpose({scenario:'future-scenario',binding_role:'generic_llm'}).label,/future-scenario/);
 });
 test('Kev combines actual mixed points and world queries use recorded identifiers',()=>{
- assert.equal(callPurpose({scenario:'kev_decision',metrics:{decision_point:'world.event.admit'}}).label,'Kev 世界事件入库审核');
+ assert.equal(callPurpose({scenario:'kev_decision',metrics:{decision_point:'world.event.admit'}}).label,'决策模型 · 世界事件入库审核');
  const combined=callPurpose({scenario:'kev_decision',metrics:{decision_points:['media.capture_plan','media.view_plan']}});
- assert.equal(combined.label,'Kev 组合决策');assert.ok(combined.codes.includes('media.capture_plan'));
+ assert.equal(combined.label,'决策模型 · 组合决策');assert.ok(combined.codes.includes('media.capture_plan'));
  assert.ok(JSON.parse(callPurposeSearchQuery('日程生成').qAny).includes('schedule_generation'));assert.ok(JSON.parse(callPurposeSearchQuery('记忆检索向量').qAny).includes('embedding'));
- assert.deepEqual(callPurposeSearchQuery('Kev 世界事件入库审核'),{q:'world.event.admit'});
+ assert.deepEqual(callPurposeSearchQuery('决策模型 · 世界事件入库审核'),{q:'world.event.admit'});
  assert.deepEqual(callPurposeSearchQuery('raw-correlation'),{q:'raw-correlation'});assert.ok(JSON.parse(callPurposeSearchQuery('回复动作核验').qAny).includes('reply_action_consistency'));
 });
 

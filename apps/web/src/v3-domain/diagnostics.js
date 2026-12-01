@@ -13,7 +13,7 @@ import {downloadDiagnostics} from '../v3/proto/components/diagnostic-download.js
 import {diagnosticClear} from '../v3/proto/components/diagnostic-clear.js';
 import {DiagnosticCard as card} from '../v3/proto/components/diagnostic-card.js';
 
-const titles={turns:'回合诊断',links:'执行器关联','media-recoveries':'媒体恢复尝试',lifecycle:'生命周期事件','model-runs':'物理模型调用','agent-runs':'逻辑 Agent 运行',events:'系统诊断事件','media-prompts':'媒体请求与实际提示词',kev:'自动行动评估（KEV）','workflow-intents':'已提交的工作流任务',audit:'所有者操作审计',harm:'安全拦截记录'};
+const titles={turns:'回合诊断',links:'执行器关联','media-recoveries':'媒体恢复尝试',lifecycle:'生命周期事件','model-runs':'物理模型调用','agent-runs':'逻辑 Agent 运行',events:'系统诊断事件','media-prompts':'媒体请求与实际提示词',kev:'决策模型（System 1）','workflow-intents':'已提交的工作流任务',audit:'所有者操作审计',harm:'安全拦截记录'};
 export function renderRealDiagnosticRecords(el,ctx){
  const section=ctx.def.mockSection||ctx.params.kind||'events',kind=section==='workflows'?'workflow-intents':section,owner=get('session')?.actorId;
  ctx.setHeading?.('运行诊断 · '+(titles[kind]||'诊断记录'));

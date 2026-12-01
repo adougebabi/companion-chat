@@ -132,10 +132,19 @@ export function configurationPlan({
       body,
     });
   }
-  const values = {};
+  const values = {}, secretWrites = [];
   for (const group of settings)
     for (const field of group.fields) {
       try{
+      if (field.type === "secret") {
+        const purpose = field._secretPurpose, token = String(field.value || "").trim();
+        if (!purpose) continue;
+        if (token && field.clear) throw Error(field.label + "：不能同时填写新令牌并清除已保存的令牌");
+        if (token === "configured") throw Error(field.label + "：请填写实际令牌内容");
+        if (token) secretWrites.push({ kind: "secret:" + purpose, operation: "settings", body: { secrets: { [purpose]: token } } });
+        else if (field.clear) secretWrites.push({ kind: "secret:" + purpose, operation: "settings", body: { clearSecrets: [purpose] } });
+        continue;
+      }
       let value = field.value;
       if (field._initial == null && (value === "" || value === false)) continue;
       if (field.type === "json") {
@@ -182,7 +191,7 @@ export function configurationPlan({
     }
   if(values['media.comfyui'])validateComfySetting(values['media.comfyui']);
   const kev=values.kev&&{...catalog.effective_values.kev,...values.kev};
-  if(kev&&kev.budget_ms<kev.timeout_ms)throw Error('辅助决策阶段总等待时间不能短于单次请求超时');
+  if(kev&&kev.budget_ms<kev.timeout_ms)throw Error('决策模型阶段总等待时间不能短于单次请求超时');
   const original =
     quiet._policy?.quiet_hours ||
     catalog.effective_values["product.autonomy"]?.quiet_hours ||
@@ -247,6 +256,7 @@ export function configurationPlan({
       });
     }
   }
+  writes.push(...secretWrites);
   if (Object.keys(values).length)
     writes.push({ kind: "settings", operation: "settings", body: { values } });
   return writes;

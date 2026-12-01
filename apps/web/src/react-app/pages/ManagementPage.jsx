@@ -14,10 +14,11 @@ import { diagnosticProjection as baseDiagnosticProjection } from "@/approved-ui/
 import { catalogLabel } from "@/v3/runtime-catalog.mjs";
 import ModelDirectory from "@/react-app/shared/ModelDirectory";
 import SettingsField from "@/react-app/shared/SettingsField";
-import { configurationFields, conversationReplyDisplayValue } from "@/v3/proto/components/configuration-fields.js";
+import { configurationFields, configurationSecretFields, conversationReplyDisplayValue } from "@/v3/proto/components/configuration-fields.js";
 import {
   acknowledgeConfiguration,
   clearAcknowledgedCredentials,
+  acknowledgeSettingSecrets,
 } from "@/approved-ui/configuration-ack.mjs";
 import { persistentCommand } from "@/v3/providers/persistent-command.mjs";
 import { configurationPlan } from "@/approved-ui/configuration-plan.mjs";
@@ -106,7 +107,12 @@ function uiField(settingKey, field, values) {
     _initial: raw,
   };
 }
-function editableConfiguration(settings,endpoints,bindings,quiet){const value=field=>{if(field.type==='json'){try{return JSON.parse(field.value);}catch{return field.value;}}if(field.type==='number'&&field.value!=='')return Number(field.value);if(field.type==='select')return field._choices?.find(choice=>choice.label===field.value)?.value??field.value;return field.value;};return JSON.stringify({settings:settings.map(group=>group.fields.map(value)),endpoints:endpoints.map(e=>[e.id,e.name,e.protocol,e.url.replace(/\/+$/,''),e.secret,e.clearSecret]).sort((a,b)=>a[0].localeCompare(b[0])),bindings:bindings.map(b=>[b.role,b.endpoint,b.model,b.timeout,b.temperature??'',b.topP??'',!!b.clearOverride]).sort((a,b)=>a[0].localeCompare(b[0])),quiet:[quiet.enabled,quiet.start,quiet.end,quiet.days,quiet.character,quiet.behavior]});}
+// Credential fields never carry a saved value: the draft holds only a new
+// token or an explicit clear, and the catalog says whether one is configured.
+function secretField(settingKey, field, configuredSecrets) {
+  return {label:field.label,value:'',clear:false,type:'secret',configured:(configuredSecrets||[]).includes(field.purpose),_key:field.key,_settingKey:settingKey,_definition:field,_secretPurpose:field.purpose,_initial:undefined};
+}
+function editableConfiguration(settings,endpoints,bindings,quiet){const value=field=>{if(field.type==='secret')return [field.value||'',!!field.clear];if(field.type==='json'){try{return JSON.parse(field.value);}catch{return field.value;}}if(field.type==='number'&&field.value!=='')return Number(field.value);if(field.type==='select')return field._choices?.find(choice=>choice.label===field.value)?.value??field.value;return field.value;};return JSON.stringify({settings:settings.map(group=>group.fields.map(value)),endpoints:endpoints.map(e=>[e.id,e.name,e.protocol,e.url.replace(/\/+$/,''),e.secret,e.clearSecret]).sort((a,b)=>a[0].localeCompare(b[0])),bindings:bindings.map(b=>[b.role,b.endpoint,b.model,b.timeout,b.temperature??'',b.topP??'',!!b.clearOverride]).sort((a,b)=>a[0].localeCompare(b[0])),quiet:[quiet.enabled,quiet.start,quiet.end,quiet.days,quiet.character,quiet.behavior]});}
 
 function modelBindingRows(snapshot) {
   const roles = [
@@ -304,7 +310,7 @@ function createManagementPageController(props, context, lifecycle) {
       ["后台任务", "workflow-intents"],
       ["生命周期", "lifecycle"],
       ["回合诊断", "turns"],
-      ["Kev 决策", "kev"],
+      ["决策模型（System 1）", "kev"],
       ["世界事件生成与审核","world-event-generations"],
       ["系统事件与主动触达", "events"],
       ["重试耗尽的后台任务", "workflow-intents"],
@@ -440,7 +446,8 @@ function createManagementPageController(props, context, lifecycle) {
       fields: keys.flatMap((key) =>
         (configurationFields[key] || [])
           .filter((f) => !["model_ref", "quiet_hours"].includes(f.key))
-          .map((f) => uiField(key, f, snapshot.effective_values[key])),
+          .map((f) => uiField(key, f, snapshot.effective_values[key]))
+          .concat((configurationSecretFields[key] || []).map((f) => secretField(key, f, snapshot.configured_secrets))),
       ),
     }));
     endpoints.value = snapshot.endpoints.map((e) => ({
@@ -676,9 +683,11 @@ function createManagementPageController(props, context, lifecycle) {
         ...next.versions,
       };
       for (const group of settings.value)
-        for (const field of group.fields)
+        for (const field of group.fields) {
           field._initial =
             next.effective_values[field._settingKey]?.[field._key];
+          if (field.type === 'secret') field.configured = (next.configured_secrets || []).includes(field._secretPurpose);
+        }
       for (const endpoint of endpoints.value)
         endpoint._source = next.endpoints.find(
           (e) => e.id === (endpoint._source?.id || endpoint.name),
@@ -741,11 +750,11 @@ function createManagementPageController(props, context, lifecycle) {
                 },
               }),
         };
-        if (operation.operation === "endpoint") {
+        if (operation.operation === "endpoint")
           body.expectedVersions["endpoint:" + body.endpointId] ??= 0;
+        if (operation.operation === "endpoint" || operation.operation === "settings")
           for (const purpose of [...Object.keys(body.secrets || {}), ...(body.clearSecrets || [])])
             body.expectedVersions['secret:' + purpose] ??= 0;
-        }
         if (operation.operation === "binding") {
           if (body.clearOverride) body.expectedVersions = {['binding:' + body.role]: versions['binding:' + body.role] ?? 0};
           else {
@@ -792,6 +801,8 @@ function createManagementPageController(props, context, lifecycle) {
           submitted.endpoints,
           operation.body,
         );
+        if (operation.operation === "settings")
+          acknowledgeSettingSecrets(catalog, settings.value, submitted.settings, operation.body);
         completed++;
       }
       if (plan.some(operation => operation.operation === 'binding' || operation.operation === 'endpoint' || operation.operation === 'settings' && (operation.body.values?.['plugins.domains'] || operation.body.values?.['media.comfyui']))) {
@@ -1010,6 +1021,7 @@ function createManagementPageController(props, context, lifecycle) {
   lifecycle.onDispose(() => {
     active = false;
     for (const endpoint of endpoints.value) endpoint.secret = "";
+    for (const group of settings.value) for (const field of group.fields) if (field.type === "secret") field.value = "";
   });
   const currentReturnTo=()=>new URLSearchParams((globalThis.location?.hash || "").split("?")[1] || "").get("returnTo") || "";
   const navigationQuery=initial=>{const query=new URLSearchParams(initial),returnTo=currentReturnTo();if(/^#?\/(?!\/)/.test(returnTo))query.set('returnTo',returnTo);return query;};
@@ -1027,7 +1039,7 @@ function createManagementPageController(props, context, lifecycle) {
         loadMoreReference:()=>readReference(reference.value,true),
         retryReference:()=>readReference(reference.value,referenceSections.value.find(section=>section.title===reference.value)?.failedMore||false),
         referenceTitle:record=>record.kind==='world-event-generations'?(record.data?.world_name?record.data.world_name+' · ':'')+(record.data?.title||'世界事件生成'):domainName(record.data?.event_type||record.data?.intent_type||record.data?.agent_id||record.data?.boundary,({"agent-runs":"逻辑执行记录",events:"系统事件",links:"关联信息",kev:"辅助决策",harm:"安全拦截"})[record.kind]||"后台运行记录"),
-        referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待 Kev 审核',awaiting_kev:'待 Kev 审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
+        referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待决策模型审核',awaiting_kev:'待决策模型审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
         currentSection,
         packSuggestion,adoptPackSuggestion,canAdoptPackSuggestion:selector(canAdoptPackSuggestion),retryPackSuggestion:()=>void readPackSuggestion(true),
         dirty:selector(()=>loaded&&confirmedEditable()!==editableConfiguration(settings.value,endpoints.value,bindings.value,quiet.value)),

@@ -74,3 +74,9 @@ test('an original-only recovery drawer without a pending identity cannot create 
  assert.equal(host.querySelector('[data-command-error]').attributes['data-feedback-kind'],'information');
  await host.querySelector('[data-command-send]').onclick();assert.equal(admitted,0);
 });
+
+test('decision model connection test names a rejected Authorization token instead of a generic failure',()=>{
+ const summary=configurationTestSummary({call_status:'unavailable',policy_outcome:'original',decision_id:'d',config_version:1,error_code:'authorization_invalid'});
+ assert.equal(summary.state,'failed');assert.equal(summary.reason,'授权令牌缺失或无效');assert.match(summary.text,/授权令牌缺失或无效/);assert.match(summary.text,/决策模型（System 1）/);
+ assert.equal(configurationTestSummary({call_status:'unavailable',error_code:'http_error'}).reason,undefined);
+});

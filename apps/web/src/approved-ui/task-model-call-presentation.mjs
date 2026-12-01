@@ -1,8 +1,8 @@
 // Read-only projections. Never infer a physical call's sequence from list order.
 const purposes = {
-  admin_connection_test:'Kev 连接测试',
+  admin_connection_test:'决策模型 · 连接测试',
   'life.world.event':'世界事件感知','life.world.changed':'世界日程关联整理','life.world.schedule_reconcile':'世界日程关联整理',
-  world_event_generation:'世界随机事件生成',kev_decision:'Kev 决策','media.subject_route':'Kev 入镜范围决策','media.capture_plan':'Kev 拍摄方式决策','media.view_plan':'Kev 视图构图决策','world.event.admit':'Kev 世界事件入库审核','tools.select':'Kev 工具选择','context.select':'Kev 上下文选择','runtime.wakeup':'Kev 唤醒判断','runtime.reflection':'Kev 反思判断','goal.completion_check':'Kev 目标评估判断','goal.replenish_plan':'Kev 目标补充判断','persona.switch':'Kev 人格切换判断',
+  world_event_generation:'世界随机事件生成',kev_decision:'决策模型（System 1）','media.subject_route':'决策模型 · 入镜范围决策','media.capture_plan':'决策模型 · 拍摄方式决策','media.view_plan':'决策模型 · 视图构图决策','world.event.admit':'决策模型 · 世界事件入库审核','tools.select':'决策模型 · 工具选择','context.select':'决策模型 · 上下文选择','runtime.wakeup':'决策模型 · 唤醒判断','runtime.reflection':'决策模型 · 反思判断','goal.completion_check':'决策模型 · 目标评估判断','goal.replenish_plan':'决策模型 · 目标补充判断','persona.switch':'决策模型 · 人格切换判断',
   initialization:'人物初始化',persona_compilation:'人格资料整理',wardrobe_preparation:'初始穿搭准备',wardrobe_preparation_v1:'初始穿搭准备',
   schedule_generation:'日程生成',schedule_response:'日程生成',schedule_replan:'日程重排',schedule_replan_planner:'日程重排',schedule_replan_plan:'日程重排',
   conversation_cognition:'对话思考',conversation:'对话思考',fact_only_reply:'聊天回复',conversation_reply:'聊天回复',reply_action_consistency:'回复动作核验',reply_action_check:'回复动作核验',
@@ -15,9 +15,9 @@ const purposes = {
 };
 
 export function callPurpose(call, fallback='模型调用') {
-  if(call.metrics?.kev_agent==='admin_connection_test')return {label:'Kev 连接测试',code:'admin_connection_test',codes:['admin_connection_test','kev_decision'],known:true};
+  if(call.metrics?.kev_agent==='admin_connection_test')return {label:'决策模型 · 连接测试',code:'admin_connection_test',codes:['admin_connection_test','kev_decision'],known:true};
   const points=call.metrics?.decision_points;
-  if(Array.isArray(points)&&points.length>1)return {label:'Kev 组合决策',code:'kev_decision',codes:['kev_decision',...points.filter(value=>typeof value==='string')],known:true};
+  if(Array.isArray(points)&&points.length>1)return {label:'决策模型 · 组合决策',code:'kev_decision',codes:['kev_decision',...points.filter(value=>typeof value==='string')],known:true};
   const codes=[call.metrics?.decision_point,call.metrics?.native_event_type,call.scenario,call.trigger_scenario,call.metrics?.scenario,call.metrics?.trigger_scenario,call.metrics?.context_projection?.schema,call.role,call.binding_role].filter(value=>typeof value==='string'&&value.trim());
   for(const code of codes)if(Object.hasOwn(purposes,code))return {label:purposes[code],code,codes,known:true};
   const specific=codes.find(code=>!['generic_llm','cognitive_assessment'].includes(code));

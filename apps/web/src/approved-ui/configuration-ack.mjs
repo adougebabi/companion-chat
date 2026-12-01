@@ -120,3 +120,25 @@ export function clearAcknowledgedCredentials(endpoints, submitted, body) {
       endpoint.clearSecret = false;
   }
 }
+
+/** A settings secret receipt updates only its purpose's configured state and
+ * clears the matching input when it is still what was submitted. */
+export function acknowledgeSettingSecrets(catalog, settings, submitted, body) {
+  const set = Object.entries(body.secrets || {}).filter(([, value]) => typeof value === "string" && value && value !== "configured").map(([purpose]) => purpose),
+    cleared = body.clearSecrets || [];
+  if (!set.length && !cleared.length) return;
+  const configured = new Set(catalog.configured_secrets || []);
+  for (const purpose of set) configured.add(purpose);
+  for (const purpose of cleared) configured.delete(purpose);
+  catalog.configured_secrets = [...configured].sort();
+  const original = new Map(submitted.flatMap((group) => group.fields).filter((field) => field.type === "secret").map((field) => [field._secretPurpose, field]));
+  for (const group of settings)
+    for (const field of group.fields) {
+      const purpose = field._secretPurpose;
+      if (field.type !== "secret" || (!set.includes(purpose) && !cleared.includes(purpose))) continue;
+      field.configured = configured.has(purpose);
+      const sent = original.get(purpose);
+      if (sent && field.value === sent.value) field.value = "";
+      if (sent && !!field.clear === !!sent.clear) field.clear = false;
+    }
+}
