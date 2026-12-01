@@ -256,7 +256,7 @@
     },
     {
       "path": "docs/llm-prompt-composition.md",
-      "hash": "eb7145d468606e1cff887570d5448b28f69a24ce34081e8ebf9d30069703388a",
+      "hash": "7949d7b701d79e6d62bac6aca999f66b4a8ca2c1f04ec00a4ea4114a2e8531c3",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -270,7 +270,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-prompt-composition.md",
-        "hash": "eb7145d468606e1cff887570d5448b28f69a24ce34081e8ebf9d30069703388a",
+        "hash": "7949d7b701d79e6d62bac6aca999f66b4a8ca2c1f04ec00a4ea4114a2e8531c3",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -361,7 +361,7 @@
     },
     {
       "path": "docs/technical-entry-cleanup.md",
-      "hash": "a4b2803aee96aeab50d7b22a7399fdee843badef89a765d7b8de444cc654ba93",
+      "hash": "36fc565e389e7d68eff6a7c307cb78ba9f26786cde35e302e72c8f0473df42ae",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -375,7 +375,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/technical-entry-cleanup.md",
-        "hash": "a4b2803aee96aeab50d7b22a7399fdee843badef89a765d7b8de444cc654ba93",
+        "hash": "36fc565e389e7d68eff6a7c307cb78ba9f26786cde35e302e72c8f0473df42ae",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }

@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 const wardrobePreparationCommonInstruction = `你负责虚构角色的初始衣柜准备。依据 persona 中的身份、性格和穿搭偏好，以及 current_life、current_appearance、registered_items 和 plans 完成本阶段任务。
 资料只用于穿搭判断。偏好、职业与方案名称都不能证明当前场景、物品所有权或实际穿着。
@@ -14,8 +17,9 @@ Owner 已授权在没有完整可用搭配时补齐适量、符合人格的虚�
 新增 items 最多 16 件，每件恰好包含 key、description、clothing_type、seasons。key 为本次唯一局部引用，不得伪造运行时 id；description 为具体中文描述；clothing_type 只能是 outer、upper_body、underwear、panties、lower_body、socks、shoes、accessory；seasons 使用 spring、summer、autumn、winter，未知为 []。未知性别、尺码和身体测量不是授权初始库存的前置条件，不得编造这些个人属性或衣物尺寸。
 生成 1–4 套实用且主体覆盖完整的 plans，每套恰好包含 name、tags、item_refs；tags 为一个或多个情境标签，item_refs 使用已有真实衣物 id 或本次新增 key。跨方案复用衣物，避免重复创建。`
 
-const wardrobePreparationSelectInstruction = `本阶段 select_only=true，只选择初始穿搭，不创建衣物或方案，items 和 plans 必须为 []。若提供 selection_feedback，它是上一候选相对于当前选衣阶段的校验反馈；按 error 修正，selectable_item_refs 是当前可选库存 id，不得再次将库存复制为新建 items。
-从合适的已保存方案或可用已登记衣物中组合一套完整搭配，将所有选中衣物的真实 id 写入 wear_item_refs，最多 16 件。返回前逐项核对可用性和完整主体覆盖；不可遗漏作为内搭的 upper_body 而只选 outer。保留仍适合且可用的当前穿戴，包含需要保留的配饰；当前搭配已合适时沿用，不做无故更换。不要因为某套方案的标签或名称就假定当下活动。`
+const wardrobePreparationSelectInstruction = `本阶段 select_only=true，只选择初始穿搭，不创建衣物或方案，items 和 plans 必须为 []。若提供 selection_feedback，它是上一候选相对于当前选衣阶段的校验反馈；按 error 修正，selectable_item_refs 是当前可选库存 id。若有 selected_item_refs，它列出上一候选实际选中的 id；missing_body_slots 指明缺少的主体部位。依据目录补齐后完整重提，不得再次将库存复制为新建 items。
+wear_item_refs 是交给 wardrobe.wear(mode=full) 的最终完整穿搭，不是增量。继续穿的当前衣物也必须写入本次列表；current_appearance.item_refs 不会自动合并进去，reason 中提到裤子或鞋子也不能代替选择它们的真实 id。
+从合适的已保存方案或可用已登记衣物中组合一套完整搭配，将所有选中衣物的真实 id 写入 wear_item_refs，最多 16 件。返回前逐项核对可用性和完整主体覆盖；不可遗漏作为内搭的 upper_body 而只选 outer。保留仍适合且可用的当前穿戴，包含需要保留的配饰；当前搭配已合适时沿用，并列出整套搭配的全部选中 id。不要因为某套方案的标签或名称就假定当下活动。`
 
 func wardrobePreparationMessages(foundation, sections, life map[string]any, items, plans []map[string]any, selectOnly bool, previous ...map[string]any) []map[string]any {
 	catalog := make([]map[string]any, 0, len(items))
@@ -64,7 +68,13 @@ func wardrobePreparationMessages(foundation, sections, life map[string]any, item
 					selectable = append(selectable, stringValue(item["id"]))
 				}
 			}
-			input["selection_feedback"] = map[string]any{"error": err.Error(), "selectable_item_refs": selectable}
+			feedback := map[string]any{"error": err.Error(), "selectable_item_refs": selectable}
+			var incomplete *wardrobeIncompleteSelectionError
+			if errors.As(err, &incomplete) {
+				feedback["selected_item_refs"] = incomplete.selectedItemRefs
+				feedback["missing_body_slots"] = incomplete.missingBodySlots
+			}
+			input["selection_feedback"] = feedback
 		}
 	}
 	instruction := wardrobePreparationSelectInstruction
