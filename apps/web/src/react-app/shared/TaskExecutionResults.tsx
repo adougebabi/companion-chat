@@ -6,6 +6,7 @@ import DiagnosticStatus from './DiagnosticStatus';
 import RecordView from './RecordView';
 import JsonDetails from './JsonDetails';
 import RawContent from './RawContent';
+import {CallInputView,CallOutputView} from './CallRecordView';
 import {diagnosticTimeLabel,taskEventText,taskEventReason,taskRoundRecords,taskModelFailureReason} from '@/approved-ui/task-presentation.mjs';
 import {callDurationLabel,callPurpose,modelCallGroups} from '@/approved-ui/task-model-call-presentation.mjs';
 
@@ -33,8 +34,8 @@ export default function TaskExecutionResults({task,calls,available,isReflection=
        <JsonDetails value={call.prompt??null} title="模型输入（诊断）" filename="model-input.json" downloadOnly downloadEmpty downloadNull/>
        <JsonDetails value={call.response??null} title="模型输出（诊断）" filename="model-output.json" downloadOnly downloadEmpty downloadNull/>
       </>:<>
-       <RawContent label="输入" value={call.prompt} missing="未记录输入"><RecordView value={call.prompt} emptyText="未记录输入"/></RawContent>
-       <RawContent label="输出" value={call.response} missing="未记录输出"><RecordView value={call.response} emptyText="未记录输出"/></RawContent>
+       <RawContent label="输入" value={call.prompt} missing="未记录输入" rawToggle><CallInputView value={call.prompt}/></RawContent>
+       <RawContent label="输出" value={call.response} missing="未记录输出" rawToggle><CallOutputView value={call.response} input={call.prompt}/></RawContent>
        <JsonDetails value={record} title="本轮原始记录" downloadOnly/>
       </>}
      </CollapsibleContent>
