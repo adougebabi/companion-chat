@@ -103,3 +103,27 @@ func TestActivationJoinWorldIsBoundedText(t *testing.T) {
 		t.Fatal("activation without a world choice must stay valid")
 	}
 }
+
+func TestActivationCarriesExactlyOneCreationWorldChoice(t *testing.T) {
+	for _, tt := range []struct {
+		extra map[string]any
+		valid bool
+	}{
+		{map[string]any{"useDefaultWorld": true}, true},
+		{map[string]any{"useDefaultWorld": "yes"}, false},
+		{map[string]any{"worldResourceId": "r", "worldResourceVersion": "v1"}, true},
+		{map[string]any{"worldResourceId": "r"}, false},
+		{map[string]any{"worldResourceId": "", "worldResourceVersion": "v1"}, false},
+		{map[string]any{"worldId": "w", "useDefaultWorld": true}, false},
+		{map[string]any{"worldId": "w", "worldResourceId": "r", "worldResourceVersion": "v1"}, false},
+		{map[string]any{"useDefaultWorld": true, "worldResourceId": "r", "worldResourceVersion": "v1"}, false},
+	} {
+		body := map[string]any{"requestId": "request", "initializationMode": "blank_slate", "name": "blank"}
+		for k, v := range tt.extra {
+			body[k] = v
+		}
+		if actual := validateActivation(body); actual != tt.valid {
+			t.Fatalf("%v valid=%v want=%v", tt.extra, actual, tt.valid)
+		}
+	}
+}

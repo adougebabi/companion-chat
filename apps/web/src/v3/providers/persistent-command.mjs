@@ -2,7 +2,16 @@ import { randomId } from '../../random-id.mjs';
 // This stores a submitted command identity and its immutable input, never a
 // business result. Unknown transport outcomes must replay that exact command
 // before the UI can start another proposal, including after a page refresh.
-export function persistentCommand({key,storage,execute,cancelUnaccepted,preAdmissionConflicts=['revision_conflict'],retainedValidationCodes=[]}){
+// A deterministic failure is one the server will return again for the same
+// idempotent command: an explicit `retryable:false` on a 4xx outcome, or a code
+// the caller lists in `terminalCodes`. Replaying it can never succeed, so the
+// identity is released instead of trapping the page behind an unconfirmed replay.
+export function deterministicCommandFailure(error,terminalCodes=[]){
+ const status=error?.status;
+ if(!Number.isInteger(status)||status<400||status>=500||[401,403,408,425,429].includes(status))return false;
+ return error?.details?.retryable===false||error?.retryable===false||terminalCodes.includes(error?.code);
+}
+export function persistentCommand({key,storage,execute,cancelUnaccepted,preAdmissionConflicts=['revision_conflict'],retainedValidationCodes=[],terminalCodes=[]}){
  let running=false;
  function owns(record,exactAttempt=false){
   const raw=storage().getItem(key);if(!raw)return false;
@@ -30,6 +39,9 @@ export function persistentCommand({key,storage,execute,cancelUnaccepted,preAdmis
    // Validation rejection is known to precede domain admission. Network/5xx,
    // authentication loss and conflict preserve the original recovery identity.
    if(record.attempts===1&&[400,422].includes(error?.status)&&!retainedValidationCodes.includes(error?.code)&&owns(record,true))storage().removeItem(key);
+   // Unlike an assumed pre-admission CAS conflict, a deterministic outcome holds
+   // on any attempt: the same idempotent command keeps producing it.
+   else if(!retainedValidationCodes.includes(error?.code)&&deterministicCommandFailure(error,terminalCodes)&&owns(record,true)){storage().removeItem(key);try{error.commandReleased=true;}catch{}}
    // These CAS errors precede the atomic admission transaction. A conflict
    // after an earlier unknown attempt cannot prove the original had no effect.
    if(record.attempts===1&&error?.status===409&&preAdmissionConflicts.includes(error?.code)&&owns(record,true)){

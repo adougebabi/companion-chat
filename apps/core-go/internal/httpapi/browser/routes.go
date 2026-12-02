@@ -625,6 +625,13 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		if worldID, exists := body["worldId"]; exists {
 			mapped["world_id"] = worldID
 		}
+		if body["useDefaultWorld"] == true {
+			mapped["use_default_world"] = true
+		}
+		if resourceID, exists := body["worldResourceId"]; exists {
+			mapped["world_resource_id"] = resourceID
+			mapped["world_resource_version"] = body["worldResourceVersion"]
+		}
 		if actorUser, exists := body["actorUser"]; exists {
 			mapped["actor_user"] = actorUser
 		}
@@ -2017,6 +2024,25 @@ func validateActivation(value map[string]any) bool {
 		return false
 	}
 	if worldID, exists := value["worldId"]; exists && !validateString(worldID, 1, 128) {
+		return false
+	}
+	if useDefault, exists := value["useDefaultWorld"]; exists {
+		if _, ok := useDefault.(bool); !ok {
+			return false
+		}
+	}
+	_, hasResource := value["worldResourceId"]
+	_, hasVersion := value["worldResourceVersion"]
+	if hasResource != hasVersion || (hasResource && (!validateString(value["worldResourceId"], 1, 128) || !validateString(value["worldResourceVersion"], 1, 128))) {
+		return false
+	}
+	choices := 0
+	for _, chosen := range []bool{value["worldId"] != nil, value["useDefaultWorld"] == true, hasResource} {
+		if chosen {
+			choices++
+		}
+	}
+	if choices > 1 {
 		return false
 	}
 	if mode == "llm_defined" && (!isObject(value["corePersona"]) || !isObject(value["developingSelf"]) || !validateInteger(value["schemaVersion"], 1)) {

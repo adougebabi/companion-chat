@@ -11,6 +11,7 @@ import {
 } from "../v3/creation-json.mjs";
 import { finishCreationWorld } from "../v3/creation-world.mjs";
 import { persistentCommand } from "../v3/providers/persistent-command.mjs";
+import { ACTIVATION_TERMINAL_CODES, activationTerminalFailure, activationWorldFields } from "../v3/creation-activation-failure.mjs";
 import { creationFeedback } from "../v3/creation-feedback.mjs";
 import { errorMessage } from "../v3/domain-presentation.mjs";
 import { reviewWorldReuse, confirmWorldReuse } from "../v3/reuse-world.mjs";
@@ -100,6 +101,7 @@ export function createCreationController({
     key: recovery.commandKey,
     storage: () => storage,
     preAdmissionConflicts: ["activation_analysis_stale"],
+    terminalCodes: ACTIVATION_TERMINAL_CODES,
     execute: async (value) => {
       if (!live()) throw Error("所有者已变化，原创建请求已保留");
       const result = await directory.activate(value.body);
@@ -755,10 +757,9 @@ export function createCreationController({
               ? { worldSource: clone(draft.worldSource) }
               : {}),
           };
-          // Joining an existing world is bound inside the creation transaction,
-          // so persona preparation never waits on a later browser step.
-          if (draft.worldSource?.worldId)
-            value.body = { ...value.body, worldId: draft.worldSource.worldId };
+          // Every world choice is bound inside the creation transaction, so
+          // persona preparation never waits on a later browser step.
+          value.body = { ...value.body, ...activationWorldFields(draft) };
         }
         if (!value) throw Error("原创建请求尚未读取，请保留草稿核对。");
         const result = retry
@@ -788,7 +789,19 @@ export function createCreationController({
         step.value = "person";
         persist();
       }
+      const terminal =
+        live() && !draft.activatedId && !activation.pending() && activationTerminalFailure(cause);
       fail(cause);
+      if (terminal) {
+        // A deterministic rejection released the original command: nothing was
+        // created, so leave "progress" for the step that can fix the cause.
+        pending.value = null;
+        if (terminal.invalidateAnalysis) invalidate();
+        step.value = terminal.step;
+        persist();
+        error.value = terminal.message;
+        feedback.value = { ...(feedback.value || {}), message: terminal.message, code: terminal.code, retryable: false };
+      }
     } finally {
       if (live()) {
         busy.value = false;

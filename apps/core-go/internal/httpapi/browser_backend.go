@@ -666,12 +666,40 @@ func (b *browserBackend) activate(ctx context.Context, actorID string, body map[
 	if mode == "blank_slate" {
 		initialization = nil
 	}
-	ctx = core.WithInitialWorld(ctx, stringValue(body["world_id"]))
-	item, err := b.server.app.AdmitFluctlight(ctx, actorID, core.StableFluctlightID(actorID, requestID), name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]), stringValue(body["initialization_timezone"]))
+	item, err := b.server.app.AdmitFluctlight(withCreationWorldChoice(ctx, body), actorID, core.StableFluctlightID(actorID, requestID), name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]), stringValue(body["initialization_timezone"]))
 	if err != nil {
-		return nil, browserBackendError(err, "activation_persistence_failed")
+		return nil, deterministicActivationError(browserBackendError(err, "activation_persistence_failed"))
 	}
 	return map[string]any{"id": item.ID, "core_persona": item.CorePersona, "identity": item.Identity, "personality": item.Personality, "behavioral_policy": item.BehavioralPolicy, "life_profile": item.LifeProfile, "provenance": item.Provenance, "status": item.Status, "current_revision": item.CurrentRevision}, nil
+}
+
+// withCreationWorldChoice forwards the single creation world choice (join an
+// existing world, the daily default world, or a published world template) so
+// admission binds it inside the creation transaction.
+func withCreationWorldChoice(ctx context.Context, body map[string]any) context.Context {
+	ctx = core.WithInitialWorld(ctx, stringValue(body["world_id"]))
+	ctx = core.WithInitialDefaultWorld(ctx, body["use_default_world"] == true)
+	return core.WithInitialWorldTemplate(ctx, stringValue(body["world_resource_id"]), stringValue(body["world_resource_version"]))
+}
+
+// Activation replays are idempotent: a replay of a committed creation returns
+// the committed character. These outcomes therefore prove the request did not
+// and will never take effect, so the browser may release its pending command.
+func deterministicActivationError(err error) error {
+	var coreErr *browser.CoreError
+	if !errors.As(err, &coreErr) {
+		return err
+	}
+	switch coreErr.Code {
+	case "activation_analysis_conflict", "activation_request_conflict", "initial_world_not_found", "initial_world_template_not_found", "world_choice_required", "initial_world_choice_invalid":
+		details := map[string]any{}
+		for key, value := range coreErr.Details {
+			details[key] = value
+		}
+		details["retryable"] = false
+		coreErr.Details = details
+	}
+	return err
 }
 
 func browserInitializationAnalysisError(err error) error {
