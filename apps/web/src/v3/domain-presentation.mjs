@@ -52,6 +52,7 @@ export function errorMessage(error, fallback='操作未完成，请稍后重试�
 function presentError(error,fallback,reading) {
  const text=String(error?.message ?? error ?? ''), code=String(error?.code ?? '');
  const source=code+' '+text;
+ if(code==='browser_request_timeout')return reading||error?.details?.method==='GET'?'读取超时，请稍后重试。':'提交等待超时，结果尚未确认，请先核对原提交结果。';
  if(/diagnostic_debug_read_disabled|FLUCTLIGHT_DIAGNOSTIC_DEBUG_READ/.test(source))return '诊断读取未开启，需要管理员在服务端开启后再查看。';
  if(reading){
   if(error?.status===401||code==='unauthorized')return '登录状态已失效，请重新登录后再读取。';

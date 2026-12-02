@@ -324,8 +324,8 @@ export class BrowserClient {
   async setStatus(fluctlightId: string, body: { status: "active" | "paused"; expectedRevision: number; reason: string }): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/status\`, { method: "PUT", body }) as Promise<Record<string, unknown>>; }
   async retireFluctlight(fluctlightId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/retire\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async recoverPersonaPreparation(fid:string,body:BrowserPersonaPreparationBody):Promise<BrowserPersonaPreparation>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/persona-preparation/recover\`,{method:"POST",body}) as Promise<BrowserPersonaPreparation>;}
-  async submitFoundationRevision(fluctlightId: string, body: BrowserFoundationProposalBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
-  async acceptFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/accept\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
+  async submitFoundationRevision(fluctlightId: string, body: BrowserFoundationProposalBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions\`, { method: "POST", body, timeoutMs: this.readTimeoutMs }) as Promise<Record<string, unknown>>; }
+  async acceptFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/accept\`, { method: "POST", body, timeoutMs: this.readTimeoutMs }) as Promise<Record<string, unknown>>; }
   async rejectFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/reject\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async rollbackFoundationRevision(fluctlightId: string, body: BrowserFoundationRestoreBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/rollback\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async conversationDirectory(fluctlightId: string, options: { limit?: number; cursor?: string } = {}): Promise<BrowserConversationDirectoryPage> {
@@ -478,12 +478,14 @@ export class BrowserClient {
       if (response.status === 204) return undefined;
       return response.json();
     })();
+    // Manual profile revision writes opt into the same client deadline as reads.
     // Model-triggering writes keep their server-owned task/timeout lifecycle.
     try {
     if (timeoutMs <= 0) return await work;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new BrowserApiError(0, "browser_request_timeout", "服务读取超时，请重试；原会话和已提交请求已保留。", { path, method, retryable: true }));
+        const message = method === "GET" ? "服务读取超时，请重试；原会话和已提交请求已保留。" : "提交等待超时，结果尚未确认，请先核对原提交结果。";
+        reject(new BrowserApiError(0, "browser_request_timeout", message, { path, method, retryable: true }));
         controller.abort();
       }, timeoutMs);
     });

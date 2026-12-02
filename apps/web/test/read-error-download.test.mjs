@@ -166,11 +166,18 @@ test('legacy receipt refresh and command readback download the original failure 
 });
 
 test('read summaries translate known failures and retain safe business copy',async()=>{
-  const {readErrorMessage}=await load('v3/domain-presentation.mjs');
+  const {readErrorMessage,errorMessage}=await load('v3/domain-presentation.mjs');
   assert.equal(readErrorMessage(apiError('private_read_failure',500)),retryText);
   assert.equal(readErrorMessage(new BrowserApiError(500,'unknown','请求返回了一个未知错误。')),retryText);
   assert.equal(readErrorMessage(apiError('private_read_failure',401)),'登录状态已失效，请重新登录后再读取。');
   assert.equal(readErrorMessage(apiError('private_read_failure',403)),'当前账户没有读取此内容的权限。');
   assert.equal(readErrorMessage(apiError('request_timeout',504)),'读取超时，请稍后重试。');
+  const timeout=new BrowserApiError(0,'browser_request_timeout','客户端等待超时',{method:'GET'});
+  assert.equal(readErrorMessage(timeout),'读取超时，请稍后重试。');
+  assert.equal(errorMessage(timeout),'读取超时，请稍后重试。');
+  const writeTimeout=new BrowserApiError(0,'browser_request_timeout','客户端等待超时',{method:'POST'});
+  const retained=new Error(writeTimeout.message,{cause:writeTimeout});retained.code=writeTimeout.code;
+  assert.equal(errorMessage(writeTimeout),'提交等待超时，结果尚未确认，请先核对原提交结果。');
+  assert.equal(errorMessage(retained),'提交等待超时，结果尚未确认，请先核对原提交结果。');
   assert.equal(readErrorMessage(new Error('当前世界不属于此角色。')),'当前世界不属于此角色。');
 });

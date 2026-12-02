@@ -26,3 +26,36 @@ test('JSON deadline includes a body that stalls after successful headers',async(
  const client=new BrowserClient('http://example.test',(async()=>response) as typeof fetch,5);
  await assert.rejects(client.health('/health/ready'),(error:unknown)=>error instanceof BrowserApiError&&error.code==='browser_request_timeout');
 });
+
+for (const stage of ['proposal', 'acceptance'] as const) for (const stalled of ['headers', 'body'] as const) {
+ test('manual profile '+stage+' deadline includes stalled '+stalled+' and aborts the transport', async () => {
+  let aborted = false;
+  const fetcher = ((_url, init) => {
+   init?.signal?.addEventListener('abort', () => { aborted = true; });
+   if (stalled === 'headers') return new Promise<Response>(() => {});
+   const response = Response.json({});
+   response.json = () => new Promise(() => {});
+   return Promise.resolve(response);
+  }) as typeof fetch;
+  const client = new BrowserClient('http://example.test', fetcher, 5);
+  const command = stage === 'proposal'
+   ? client.submitFoundationRevision('A', {changes: {identity: {name: '原提交'}}, expectedRevision: 4, reason: '修改资料', idempotencyKey: 'original-key'})
+   : client.acceptFoundationRevision('A', 'proposal-original', {expectedRevision: 4, reason: '修改资料'});
+  await assert.rejects(command, (error: unknown) => error instanceof BrowserApiError
+   && error.code === 'browser_request_timeout' && error.status === 0
+   && error.details.method === 'POST' && error.details.path === '/api/fluctlights/A/foundation-revisions'+(stage === 'proposal' ? '' : '/proposal-original/accept')
+   && error.message.includes('结果尚未确认'));
+  assert.equal(aborted, true, 'fetch 不响应 abort 时仍按客户端期限退出');
+ });
+}
+
+test('profile deadline does not add a client timeout to model-triggering writes', async () => {
+ let aborted = false;
+ const client = new BrowserClient('http://example.test', (async (_url, init) => {
+  init?.signal?.addEventListener('abort', () => { aborted = true; });
+  await new Promise(resolve => setTimeout(resolve, 15));
+  return Response.json({request: {id: 'model-owned-request'}});
+ }) as typeof fetch, 5);
+ assert.deepEqual(await client.triggerWakeUp('A'), {request: {id: 'model-owned-request'}});
+ assert.equal(aborted, false);
+});

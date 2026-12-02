@@ -598,3 +598,50 @@ test('profile edit draft is cleared on Owner switch and an old editor cannot rec
   act(()=>store.replaceSnapshot({...store.get(),session:{actorId:'another-owner'}}));await new Promise(resolve=>setTimeout(resolve,0));assert.equal(sessionStorage.getItem(key),null);assert.equal(f.c.keepEditDraft(),false);assert.equal(sessionStorage.getItem(key),null);
  }finally{await f.dispose();}
 });
+
+for (const stage of ['proposal', 'acceptance']) test('profile '+stage+' deadline unlocks a hung save without dropping its original identity', async () => {
+  let release, entered = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  const f = await fixture({intercept: ({url, method}) => {
+    const matches = stage === 'proposal' ? url.pathname.endsWith('/foundation-revisions') : url.pathname.endsWith('/accept');
+    if (method === 'POST' && matches && !entered) { entered = true; return gate; }
+  }});
+  // Exercise the real client's configured deadline without waiting 15 seconds.
+  f.w.client.readTimeoutMs = 10;
+  try {
+    await f.v.click(button(f.v.host, '编辑资料'));
+    await f.v.input(dialog().querySelector('[aria-label="名字"]'), '挂起的原提交');
+    await f.v.click(button(dialog(), '保存资料'));
+    assert.equal(entered, true, '保存请求确实已挂起');
+    assert.equal(f.c.saving.value, false, '请求超过期限后必须恢复关闭操作');
+    assert.equal(button(dialog(), '取消').disabled, false);
+    assert.match(dialog().textContent, /提交等待超时，结果尚未确认/);
+    assert.equal(f.c.last.value.outcomeUnknown, true);
+    const failure = JSON.stringify(f.c.last.value.failure);
+    const key = Object.keys(sessionStorage).find(key => key.includes('approved-command:') && key.includes('profile:A'));
+    assert.ok(key);
+    const pending = sessionStorage.getItem(key);
+    await f.v.input(dialog().querySelector('[aria-label="名字"]'), '挂起后继续修改的草稿');
+    await f.v.click(button(dialog(), '取消'));
+    await f.v.click(button(document.querySelector('[role=alertdialog]'), '保留草稿并关闭'));
+    assert.equal(!!dialog(), false);
+    release(Response.json(stage === 'proposal'
+      ? {id: 'late-proposal', fluctlight_id: 'A'}
+      : {id: 'late-acceptance', fluctlight_id: 'A', status: 'accepted', revision: 5}));
+    await f.v.flush();
+    assert.equal(sessionStorage.getItem(key), pending, '晚到响应不能清理未知原提交');
+    assert.equal(JSON.stringify(f.c.last.value.failure), failure, '晚到响应不能重写超时诊断');
+    assert.equal(writes(f).length, stage === 'proposal' ? 0 : 1, '超时后不自动继续写入');
+    await f.v.click(button(f.v.host, '编辑资料'));
+    assert.equal(dialog().querySelector('[aria-label="名字"]').value, '挂起后继续修改的草稿');
+    await f.v.click(button(dialog(), '核对或重试原资料保存'));
+    assert.equal(sessionStorage.getItem(key), null, '同一原提交经真实回执核对后才能清理');
+    assert.equal(f.api.state('A').detail.identity.name, '挂起的原提交');
+    assert.equal(dialog().querySelector('[aria-label="名字"]').value, '挂起后继续修改的草稿');
+    assert.equal(writes(f).filter(call => call.path.endsWith('/foundation-revisions')).every(call => call.body.idempotencyKey === JSON.parse(pending).idempotencyKey), true);
+  } finally {
+    release(Response.json({code: 'fixture_unavailable', message: '结束挂起'}, {status: 503}));
+    await f.v.flush();
+    await f.dispose();
+  }
+});
