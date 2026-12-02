@@ -33,7 +33,7 @@ import WorkspaceInfo from "../shared/WorkspaceInfo";
 import LoadingState from "../shared/LoadingState";
 import PageSkeleton from "../shared/PageSkeleton";
 import { EmptyState, InlineFeedback,Feedback,ResultFeedback } from "../shared/Presentation";
-import JsonDetails from "../shared/JsonDetails";
+
 import { jsonValueSnapshot } from "@/state/view-model";
 import {
   goalAssessment,
@@ -51,11 +51,7 @@ function GoalRecordFacts({ facts }) {
     <p className="lp-muted" key={label}>{label}：{value}</p>
   ));
 }
-function GoalRecordDownload({ value, title }) {
-  return value && Object.keys(value).length > 0
-    ? <JsonDetails value={value} title={title} downloadOnly />
-    : null;
-}
+
 function GoalDefinitionSummary({ outcome, motivation, criteria, deadline, deadlinePolicy, scope, status, reason, ownerProtected }) {
   const conditions = Array.isArray(criteria) ? criteria.map(goalRecordText).filter(Boolean) : [];
   return <GoalRecordFacts facts={[
@@ -116,7 +112,7 @@ function GoalPlanRecords({ goal }) {
                 ["前置阶段", prerequisites],
               ]}/>
               {criteria(row.criteria)}
-              <GoalRecordDownload value={row} title="原始目标阶段记录（诊断）" />
+
             </article>
           );
         })}
@@ -141,7 +137,7 @@ function GoalPlanRecords({ goal }) {
                 ["当前阻碍", goalRecordText(row.blocker)],
               ]}/>
               {criteria(row.criteria)}
-              <GoalRecordDownload value={row} title="原始行动承诺记录（诊断）" />
+
             </article>
           );
         })}
@@ -1119,7 +1115,7 @@ export default function GoalsPage({ route, onGo }) {
             >
               重新读取目标详情
             </Button>
-            <GoalRecordDownload value={detailFailure} title="原始目标读取错误记录（诊断）"/>
+
           </InlineFeedback>
         )}
         {selected && (
@@ -1215,7 +1211,7 @@ export default function GoalsPage({ route, onGo }) {
                       <p>{title}</p>
                       {status && <Badge variant="outline">{status}</Badge>}
                       <GoalRecordFacts facts={facts} />
-                      <GoalRecordDownload value={record} title={kind === "evidence" ? "原始目标证据记录（诊断）" : "原始目标修订记录（诊断）"} />
+
                     </div>
                   );
                 })}
@@ -1230,7 +1226,7 @@ export default function GoalsPage({ route, onGo }) {
                 )}
               </Disclosure>
             ))}
-            <GoalRecordDownload value={selected} title="原始目标与推进记录（诊断）" />
+
             {!selectedTerminal && (
               <div className="lp-action-row">
                 <Button

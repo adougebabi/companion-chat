@@ -1,8 +1,9 @@
+import useOperationIssue from './useOperationIssue';
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "../controls";
 import { Feedback } from "./Presentation";
-import JsonDetails,{DeveloperDetails} from "./JsonDetails";
+import { DeveloperDetails } from "./JsonDetails";
 import LoadingState from "./LoadingState";
 import { jsonValueSnapshot } from "@/state/view-model";
 import { useWorkspace } from "../page";
@@ -43,6 +44,7 @@ export default function RequestStatus({
     [loading, setLoading] = useState(false),
     [error, setError] = useState(null),
     [paused, setPaused] = useState(false);
+  useOperationIssue({needed:!!record&&['failed','conflict'].includes(record.status),title:'请求处理未完成',identity:'request:'+owner+':'+requestId,persist:true,data:{...record,request_id:kind==='owner'?requestId:undefined}});
   const latest = useRef(initial),
     notify = useRef(onTerminal),
     query = useRef(null);
@@ -200,30 +202,10 @@ export default function RequestStatus({
           {record.tasks_state === "failed" && (
             <p role="status">关联任务尚未完整读到，可以重新读取。</p>
           )}
-          <DeveloperDetails><div className="lp-action-row">
-            {kind === "owner" && (
-              <Button variant="link" asChild>
-                <a href={"#/diag/request/" + encodeURIComponent(requestId)}>
-                  查看原请求与关联任务
-                </a>
-              </Button>
-            )}
-            {record.task_id && (
-              <Button variant="link" asChild>
-                <a href={"#/diag/task/" + encodeURIComponent(record.task_id)}>
-                  查看关联任务
-                </a>
-              </Button>
-            )}
-            {record.tasks?.map((task) => (
-              <Button key={task.task_id} variant="link" asChild>
-                <a href={"#/diag/task/" + encodeURIComponent(task.task_id)}>
-                  查看任务 · {renderRecord ? stateLabel(task.status) : task.status}
-                </a>
-              </Button>
-            ))}
-          </div></DeveloperDetails>
-          {!renderRecord && <JsonDetails value={record} title="原请求与运行记录"/>}
+
+          {record.tasks?.map((task)=><p key={task.task_id}>关联任务：{stateLabel(task.status)}</p>)}
+
+
         </>
       )}
       {paused && (

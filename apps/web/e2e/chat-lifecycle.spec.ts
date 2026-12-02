@@ -62,10 +62,9 @@ test('built app: ordinary pages hide developer records and one advanced preferen
   await expect(toggle).toHaveAttribute('aria-checked','true');await expect(page.getByTestId('config-save')).toBeDisabled();
   await page.goto(origin+'/#/c/'+fid+'/profile');
   await page.getByRole('tab',{name:/修订与来源/}).click();
-  await page.getByRole('button',{name:'查看完整设定与来源',exact:true}).click();
-  await expect(page.getByRole('button',{name:'原始角色档案（诊断）',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'原始角色档案（诊断）',exact:true})).toHaveCount(0);
   await page.goto(origin+'/#/c/'+fid+'/world/items/'+fid+'-world-item');
-  await expect(page.getByRole('link',{name:'原始世界物品记录（诊断）',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'原始世界物品记录（诊断）',exact:true})).toHaveCount(0);
   await page.goto(origin+'/#/settings?section='+encodeURIComponent('高级'));await expect(toggle).toHaveAttribute('aria-checked','true');await toggle.click();
   await page.goto(origin+'/#/c/'+fid+'/world/items/'+fid+'-world-item');
   await expect(page.getByRole('link',{name:'原始世界物品记录（诊断）',exact:true})).toBeHidden();

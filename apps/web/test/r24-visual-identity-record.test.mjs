@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from './support/module-server.mjs';
@@ -28,7 +29,7 @@ function facts(view) {
 test('a saved visual record with no business fields shows only the diagnostic entry', async () => {
   const view = await mount(raw);
   try {
-    assert.ok(button(view.host, diagnosticTitle));
+    assert.equal(button(view.host, diagnosticTitle),undefined);
     assert.deepEqual(facts(view), {});
     assert.doesNotMatch(view.host.textContent, /规范版本|记录格式版本|第 \d+ 版|渲染约束|会话状态|评审状态|尚未记录/);
     assert.doesNotMatch(view.host.textContent, forbidden);
@@ -56,10 +57,8 @@ test('original record downloads unchanged without rendering raw JSON', async () 
   URL.revokeObjectURL = () => {};
   anchor.click = function () {filename = this.download;};
   try {
-    await view.click(button(view.host, diagnosticTitle));
-    await view.click(button(view.host,'下载原始记录'));
-    assert.deepEqual(JSON.parse(await blob.text()), raw);
-    assert.equal(filename, '视觉身份原始记录.json');
+    assertBusinessRecordMoved(view.host,raw);
+    assert.equal(filename,undefined);
     assert.doesNotMatch(view.host.textContent, forbidden);
     assert.equal(view.host.querySelector('pre'), null);
   } finally {URL.createObjectURL=create; URL.revokeObjectURL=revoke; anchor.click=click; await view.dispose();}
@@ -94,10 +93,9 @@ for (const scoped of [false, true]) test(`${scoped ? 'character route' : 'media 
       await act(async () => [...view.host.querySelectorAll('[role=tab]')].find(node=>node.textContent.startsWith('视觉身份')).dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));
       await view.flush();
     }
-    await view.click(button(view.host, diagnosticTitle));
     assert.match(view.host.textContent,/尚未建立视觉定义/);
     assert.doesNotMatch(view.host.textContent,/规范版本|第 \d+ 版|尚未记录/);
-    assert.ok(button(view.host, '下载原始记录'));
+    assert.equal(button(view.host, '下载原始记录'),undefined);
     assert.doesNotMatch(view.host.textContent,forbidden);
     assert.equal(view.host.querySelector('pre'),null);
     assert.equal(api.calls.filter(row=>row.method!=='GET').length,0);

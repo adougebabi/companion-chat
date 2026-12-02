@@ -3,7 +3,7 @@ import {get} from '../store.js';
 import {mountCursorRecords} from './cursor-records.js';
 import {OutfitRecord,requestInventoryAction} from './inventory-actions.js';
 import {outfitEditor} from './outfit-editor.js';
-import {JsonDetails} from './records.js';
+
 import {drawer,esc} from '../ui.js';
 export function mountOutfitCatalogue(box,{fid,revision,worn,alive,onSaved}){
  const readOnly=get('characters',fid)?.status==='已退休';
@@ -14,7 +14,7 @@ export function mountOutfitCatalogue(box,{fid,revision,worn,alive,onSaved}){
   list.querySelectorAll('[data-outfit-edit]').forEach(button=>{button.disabled=readOnly;button.onclick=()=>outfitEditor(fid,{outfit:data.items.find(o=>o.id===button.dataset.outfitEdit),profileId:data.profile_id,revision},onSaved);});
   list.querySelectorAll('[data-outfit-history]').forEach(button=>button.onclick=()=>{
    let history;const d=drawer({title:'套装修订',body:'<div data-revisions></div>',onClose:()=>history?.dispose()});
-   history=mountCursorRecords(d.el.querySelector('[data-revisions]'),{label:'套装修订',read:cursor=>inventoryClient.outfitHistory(fid,button.dataset.outfitHistory,cursor),render:row=>`<div data-domain-ui="card" class="card"><b>套装 v${esc(row.revision)}</b>${JsonDetails(row.before_value,'修改前')}${JsonDetails(row.after_value,'保存时的组合')}${JsonDetails(row.owner_audit,'Owner修正理由')}</div>`,empty:'这套旧穿搭没有修订快照；当前定义仍可查看，之后保存会保留真实修订。'});
+   history=mountCursorRecords(d.el.querySelector('[data-revisions]'),{label:'套装修订',read:cursor=>inventoryClient.outfitHistory(fid,button.dataset.outfitHistory,cursor),render:row=>`<div data-domain-ui="card" class="card"><b>套装 v${esc(row.revision)}</b></div>`,empty:'这套旧穿搭没有修订快照；当前定义仍可查看，之后保存会保留真实修订。'});
   });
   list.querySelectorAll('[data-outfit]').forEach(button=>{button.disabled ||= readOnly;button.onclick=()=>{const outfit=data.items.find(o=>o.id===button.dataset.outfit);requestInventoryAction(fid,'outfit',{outfitId:outfit.id,expectedOutfitRevision:outfit.revision,profileId:data.profile_id},revision,onSaved,alive);};});
  }});return {dispose(){panel.dispose();}};

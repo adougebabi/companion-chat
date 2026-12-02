@@ -109,19 +109,36 @@ const lifecycleDiagnosticsQuery = (options: BrowserLifecycleDiagnosticsFilter, d
   return query.toString();
 };
 
+export type BrowserErrorTransport = { method: string; path: string; identifiers: Record<string,string>; headers: Record<string,string> };
+const errorIdentifierKeys = ["request_id","requestId","correlation_id","correlationId","trace_id","traceId"];
+function errorTransport(response: Response, payload: unknown, method: string, path: string): BrowserErrorTransport {
+  const identifiers: Record<string,string> = {}, headers: Record<string,string> = {};
+  if (payload && typeof payload === "object") for (const key of errorIdentifierKeys) {
+    const value = (payload as Record<string,unknown>)[key];
+    if (typeof value === "string" && value.trim()) identifiers[key] = value;
+  }
+  for (const key of ["x-request-id","x-correlation-id","x-trace-id","traceparent","x-amzn-trace-id"]) {
+    const value = response.headers?.get?.(key);
+    if (value) headers[key] = value;
+  }
+  return { method, path, identifiers, headers };
+}
+
 export class BrowserApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly userMessage: string;
   readonly details: Record<string, unknown>;
+  declare readonly transport?: BrowserErrorTransport;
 
-  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}) {
+  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}, transport?: BrowserErrorTransport) {
     super(userMessage);
     this.name = "BrowserApiError";
     this.status = status;
     this.code = code;
     this.userMessage = userMessage;
     this.details = details;
+    if (transport) this.transport = transport;
   }
 }
 
@@ -307,8 +324,8 @@ export class BrowserClient {
   async setStatus(fluctlightId: string, body: { status: "active" | "paused"; expectedRevision: number; reason: string }): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/status\`, { method: "PUT", body }) as Promise<Record<string, unknown>>; }
   async retireFluctlight(fluctlightId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/retire\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async recoverPersonaPreparation(fid:string,body:BrowserPersonaPreparationBody):Promise<BrowserPersonaPreparation>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/persona-preparation/recover\`,{method:"POST",body}) as Promise<BrowserPersonaPreparation>;}
-  async submitFoundationRevision(fluctlightId: string, body: BrowserFoundationProposalBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
-  async acceptFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/accept\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
+  async submitFoundationRevision(fluctlightId: string, body: BrowserFoundationProposalBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions\`, { method: "POST", body, timeoutMs: this.readTimeoutMs }) as Promise<Record<string, unknown>>; }
+  async acceptFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/accept\`, { method: "POST", body, timeoutMs: this.readTimeoutMs }) as Promise<Record<string, unknown>>; }
   async rejectFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/reject\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async rollbackFoundationRevision(fluctlightId: string, body: BrowserFoundationRestoreBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/rollback\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async conversationDirectory(fluctlightId: string, options: { limit?: number; cursor?: string } = {}): Promise<BrowserConversationDirectoryPage> {
@@ -456,17 +473,19 @@ export class BrowserClient {
         const code = typeof payload?.code === "string" ? payload.code : "browser_request_failed";
         const message = typeof payload?.message === "string" ? payload.message : \`Browser request failed: \${response.status}\`;
         const details = payload?.details && typeof payload.details === "object" && !Array.isArray(payload.details) ? payload.details as Record<string, unknown> : {};
-        throw new BrowserApiError(response.status, code, message, details);
+        throw new BrowserApiError(response.status, code, message, details, errorTransport(response, payload, method, path));
       }
       if (response.status === 204) return undefined;
       return response.json();
     })();
+    // Manual profile revision writes opt into the same client deadline as reads.
     // Model-triggering writes keep their server-owned task/timeout lifecycle.
     try {
     if (timeoutMs <= 0) return await work;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new BrowserApiError(0, "browser_request_timeout", "服务读取超时，请重试；原会话和已提交请求已保留。", { path, method, retryable: true }));
+        const message = method === "GET" ? "服务读取超时，请重试；原会话和已提交请求已保留。" : "提交等待超时，结果尚未确认，请先核对原提交结果。";
+        reject(new BrowserApiError(0, "browser_request_timeout", message, { path, method, retryable: true }));
         controller.abort();
       }, timeoutMs);
     });

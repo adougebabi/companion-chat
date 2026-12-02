@@ -28,18 +28,17 @@ export const errorRecordTitle='原始错误记录（诊断）';
 export const olderHistoryReadMessage='更早的对话记录暂时无法读取，请重试。';
 
 // Error.message and Error.stack are own properties but are not enumerable.
-export function errorRecord(error){
+export function errorRecord(error){return captureError(error,new WeakSet());}
+function captureError(error,seen){
  if(error==null||error==='')return null;
  if(typeof error!=='object')return {message:String(error)};
+ if(seen.has(error))return {name:error.name,message:error.message,circular_cause:true};
+ seen.add(error);
  const keys=Object.getOwnPropertyNames(error);
  if(!keys.length&&!error.name)return null;
- return {
-  ...Object.fromEntries(keys.map(key=>[key,error[key]])),
-  name:error.name,
-  message:error.message,
-  stack:error.stack,
-  code:error.code,
- };
+ const value={...Object.fromEntries(keys.map(key=>[key,error[key]])),name:error.name,message:error.message,stack:error.stack,code:error.code};
+ if(error.cause!=null)value.cause=captureError(error.cause,seen);
+ return value;
 }
 export function feedbackDiagnostic(cause){
  return {name:cause?.name,code:cause?.code,status:cause?.status,message:String(cause?.message??cause??''),requestId:cause?.requestId??cause?.details?.request_id,correlationId:cause?.correlationId??cause?.details?.correlation_id,stack:cause?.stack};
@@ -53,6 +52,7 @@ export function errorMessage(error, fallback='操作未完成，请稍后重试�
 function presentError(error,fallback,reading) {
  const text=String(error?.message ?? error ?? ''), code=String(error?.code ?? '');
  const source=code+' '+text;
+ if(code==='browser_request_timeout')return reading||error?.details?.method==='GET'?'读取超时，请稍后重试。':'提交等待超时，结果尚未确认，请先核对原提交结果。';
  if(/diagnostic_debug_read_disabled|FLUCTLIGHT_DIAGNOSTIC_DEBUG_READ/.test(source))return '诊断读取未开启，需要管理员在服务端开启后再查看。';
  if(reading){
   if(error?.status===401||code==='unauthorized')return '登录状态已失效，请重新登录后再读取。';

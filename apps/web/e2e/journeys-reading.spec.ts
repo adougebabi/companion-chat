@@ -15,9 +15,8 @@ test('feed detail groups responses and leaves one gap before comments',{tag:['@j
   expect(count.y-actions.y-actions.height).toBeGreaterThanOrEqual(8);
   expect(none.y-count.y-count.height).toBeGreaterThanOrEqual(8);
   const raw=detail.getByRole('button',{name:'原始动态记录（诊断）',exact:true});
-  await expect(raw).toBeVisible();
-  for(const expanded of [false,true]){
-    if(expanded)await press(page,raw);
+  await expect(raw).toHaveCount(0);
+  for(const expanded of [false]){
     const post=(await detail.getByTestId('feed-post-post-two').boundingBox())!,comments=(await detail.locator('.companion-comments').boundingBox())!;
     expect(comments.y-post.y-post.height).toBeGreaterThanOrEqual(12);
     expect(comments.y-post.y-post.height).toBeLessThanOrEqual(24);

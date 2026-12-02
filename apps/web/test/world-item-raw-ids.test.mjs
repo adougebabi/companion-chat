@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {approvedRoute} from '../src/approved-ui/routing.mjs';
@@ -62,19 +63,7 @@ async function mount(t, {detail = false, record = item, readPlaces = async () =>
   return host;
 }
 
-function assertDownload(row, expected) {
-  assert.doesNotMatch(row.textContent, /world_item_|world_|place_|res_|req_|actor_|fluctlight_|\bv1\b|版本|尚未记录|未记录|\b(?:id|revision|source[ _]ref|idempotency[ _]key|metrics|correlation[ _]id|updated_at|upper_body)\b|2026-11-22T19:25:00Z|945/i);
-  assert.equal(row.querySelector('details, pre, code, .record-facts'), null);
-  const links = row.querySelectorAll('a[download]');
-  assert.equal(links.length, 1);
-  const [download] = links;
-  assert.equal(download.textContent, '原始世界物品记录（诊断）');
-  assert.equal(download.download, 'fluctlight-record.json');
-  const prefix = 'data:application/json;charset=utf-8,';
-  const href = download.getAttribute('href');
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), expected);
-}
+function assertDownload(row, expected) { assertBusinessRecordMoved(row,expected); }
 
 function assertSummary(row, heading) {
   assert.equal(row.querySelector(heading).textContent, item.name);

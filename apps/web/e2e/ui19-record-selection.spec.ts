@@ -1,0 +1,73 @@
+import type {Page} from '@playwright/test';
+import {test,expect,press,choose,fid} from './support/journey';
+
+const tasks=['context-task-A','context-task-B'];
+const source='/inbox?mode=pending';
+async function installTasks(page:Page){
+ await page.route('**/api/pending**',route=>{
+  const items=tasks.map((id,index)=>({id,fluctlight_id:fid,title:'上下文任务 '+(index?'B':'A'),status:'failed',href:'#/diag/task/'+id}));
+  return route.fulfill({json:new URL(route.request().url()).pathname.endsWith('/count')?{count:2,partial:false}:{groups:[{kind:'failed_task',status:'ok',count:2,items,next_cursor:''}],count:2,partial:false}});
+ });
+ await page.route('**/api/diagnostics/tasks/context-task-*',route=>{
+  const id=new URL(route.request().url()).pathname.split('/').at(-1)!;
+  return route.fulfill({json:{task_id:id,title:'上下文任务 '+(id.endsWith('A')?'A':'B'),workflow_id:'context-workflow-'+id,fluctlight_id:fid,kind:'goal.plan',status:'failed',runs:1,steps:[],future:{flag:false,count:0}}});
+ });
+ await page.route('**/api/workflow-controls/context-workflow-*',route=>route.fulfill({json:{intent:{intent_id:'context-intent',status:'failed',revision:1},runtime_state:'available',runtime:{run_id:'context-run',status:'failed'},allowed_actions:[],commands:[]}}));
+}
+async function navigate(page:Page,path:string){await page.evaluate(value=>{location.hash=value;},path);await expect(page).toHaveURL(new RegExp('#'+path.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$'));}
+async function openTask(page:Page,index:number,count:number){
+ await press(page,page.locator('[data-pending-kind="failed_task"]').getByRole('link',{name:'打开来源',exact:true}).nth(index));
+ const dialog=page.getByRole('dialog',{name:'任务记录',exact:true});
+ await expect(dialog.getByTestId('task-detail')).toHaveAttribute('data-task-surface','business');
+ await expect(page.locator('[data-technical-entry="global-workspace"]')).toHaveAttribute('aria-label','查看操作排查记录，共'+count+'项');
+ await press(page,dialog.getByRole('button',{name:'返回通知',exact:true}));await expect(dialog).toHaveCount(0);
+}
+async function selectedRecord(page:Page){
+ const href=await page.getByRole('link',{name:'下载当前记录',exact:true}).getAttribute('href');
+ return JSON.parse(decodeURIComponent(href!.slice(href!.indexOf(',')+1)));
+}
+
+test.describe('UI19 source-bound diagnostic selection',{tag:'@operation-issue-context'},()=>{
+ test.use({journeyScenario:{OPERATIONS:'normal',DIAGNOSTICS:'normal'}});
+ test('task A to B to A selects A and manual selection remains in the URL',async({page,app})=>{
+  await installTasks(page);await app.open(source);
+  await openTask(page,0,1);await openTask(page,1,2);await openTask(page,0,2);
+  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  const a=new URL(page.url()).hash.split('?')[1],idA=new URLSearchParams(a).get('record');expect(idA).toBeTruthy();
+  expect((await selectedRecord(page)).task_id).toBe(tasks[0]);
+  await expect(page.getByRole('link',{name:'返回这项操作',exact:true})).toHaveAttribute('href','#'+source);
+  await choose(page,'操作排查记录',/^上下文任务 B：待核对/);
+  expect(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('record')).not.toBe(idA);
+  await expect.poll(async()=>(await selectedRecord(page)).task_id).toBe(tasks[1]);
+  await page.goBack();await expect.poll(async()=>(await selectedRecord(page)).task_id).toBe(tasks[0]);
+  await app.checkpoint('ui19-task-A-reselected');
+  expect((await app.traffic()).filter(row=>row.method!=='GET')).toEqual([]);
+ });
+ test('profile to inbox to profile targets the profile failure and retains its draft and pending identity',async({page,app})=>{
+  await installTasks(page);let failures=0;
+  await page.route(/\/foundation-revisions$/,route=>{if(route.request().method()!=='POST')return route.continue();failures++;return route.fulfill({status:503,json:{code:'selection_profile_failure',message:'保存结果尚未确认'}});});
+  const profile='/c/'+fid+'/profile';await app.open(profile);await press(page,page.getByRole('button',{name:'编辑资料',exact:true}));
+  const editor=page.getByRole('dialog',{name:/^编辑.*的资料$/});await editor.getByLabel('名字',{exact:true}).fill('定位排查后还要保留的草稿');await press(page,editor.getByRole('button',{name:'保存资料',exact:true}));await expect.poll(()=>failures).toBe(1);
+  await press(page,editor.getByRole('button',{name:'取消',exact:true}));await press(page,page.getByRole('alertdialog').getByRole('button',{name:'保留草稿并关闭',exact:true}));
+  const pending=await page.evaluate(()=>Object.fromEntries(Object.entries(sessionStorage).filter(([key])=>key.includes('approved-command:')&&key.includes('profile:'))));
+  await navigate(page,source);await openTask(page,0,2);await navigate(page,profile);
+  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  const record=await selectedRecord(page);expect(record.failure.code).toBe('selection_profile_failure');expect(record.task_id).toBeUndefined();
+  await expect(page.getByRole('link',{name:'返回这项操作',exact:true})).toHaveAttribute('href','#'+profile);
+  await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));await press(page,page.getByRole('button',{name:'编辑资料',exact:true}));
+  await expect(editor.getByLabel('名字',{exact:true})).toHaveValue('定位排查后还要保留的草稿');
+  expect(await page.evaluate(()=>Object.fromEntries(Object.entries(sessionStorage).filter(([key])=>key.includes('approved-command:')&&key.includes('profile:'))))).toEqual(pending);expect(failures).toBe(1);
+  await app.checkpoint('ui19-profile-context-kept');
+ });
+ test('missing context or identity never substitutes another record and supports explicit selection',async({page,app})=>{
+  await installTasks(page);await app.open(source);await openTask(page,0,1);await openTask(page,1,2);
+  await navigate(page,'/feed');await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  await expect(page.getByRole('status')).toContainText('当前来源没有匹配的排查记录');
+  await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(0);
+  await choose(page,'操作排查记录',/^上下文任务 A：待核对/);expect((await selectedRecord(page)).task_id).toBe(tasks[0]);
+  const query=new URLSearchParams(new URL(page.url()).hash.split('?')[1]);query.set('record','missing-context-record');
+  await navigate(page,'/diag/recovery?'+query.toString());await expect(page.getByRole('status')).toContainText('这份排查记录暂不可用');await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(0);
+  await page.reload();await expect(page.getByRole('status')).toContainText('当前没有临时排查记录');await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(0);
+  await app.checkpoint('ui19-missing-context-empty');
+ });
+});

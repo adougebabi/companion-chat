@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -38,29 +39,7 @@ function findButton(root, label) {
   return button;
 }
 
-async function assertDownload(view, root, title, expected) {
-  const trigger = findButton(root, title);
-  await view.click(trigger);
-  const disclosure = trigger.closest('[data-slot="collapsible"]');
-  const { createObjectURL, revokeObjectURL } = URL;
-  const anchor = window.HTMLAnchorElement.prototype;
-  const { click } = anchor;
-  let blob, filename;
-  URL.createObjectURL = value => { blob = value; return "blob:profile-extensions-fixture"; };
-  URL.revokeObjectURL = () => {};
-  anchor.click = function () { filename = this.download; };
-  try {
-    assertReading(disclosure);
-    await view.click(findButton(disclosure, "下载原始记录"));
-    assert.equal(filename, "fluctlight-record.json");
-    assert.equal(blob.type, "application/json");
-    assert.deepEqual(JSON.parse(await blob.text()), expected);
-  } finally {
-    URL.createObjectURL = createObjectURL;
-    URL.revokeObjectURL = revokeObjectURL;
-    anchor.click = click;
-  }
-}
+async function assertDownload(view, root, title, expected) { assertBusinessRecordMoved(root,expected); }
 
 test("档案扩展保留中文标签和原顺序，未知字段不重复占位标签，原始记录仍可下载", async () => {
   const { ProfileDiagnostic, ProfileExtensionsSummary, ProfileFieldsSummary } = await load("/src/react-app/shared/ProfileRecordSummary.jsx");
@@ -86,7 +65,7 @@ test("档案扩展保留中文标签和原顺序，未知字段不重复占位�
   const Page = () => React.createElement(React.Fragment, null,
     React.createElement(ProfileFieldsSummary, { value: record }),
     React.createElement(ProfileExtensionsSummary, { value: record }),
-    React.createElement(ProfileDiagnostic, { value: record, title }),
+    null,
   );
   const view = await mountReact(vite, Page);
   try {

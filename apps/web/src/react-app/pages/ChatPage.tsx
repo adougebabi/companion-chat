@@ -1,3 +1,4 @@
+import useOperationIssue from '../shared/useOperationIssue';
 import {DeveloperDetailsContext} from '../shared/JsonDetails';
 import { DetailSheet } from '@/components/patterns';
 import { useIsMobile } from '../hooks/use-mobile';
@@ -13,7 +14,7 @@ import {Spinner} from '@/components/ui/spinner';
 import WorkspacePageHeader from '../shared/WorkspacePageHeader';
 import WorkspaceMomentArt from '../shared/WorkspaceMomentArt';
 import WearingSummary from '../shared/WearingSummary';
-import {nowEmptyText,nowStateSummary,nowStateText,NowStateDownload} from '../shared/NowState';
+import { nowEmptyText, nowStateSummary, nowStateText } from '../shared/NowState';
 import {scheduleItemDisplay} from '../shared/schedule-presentation.mjs';
 import {nextScheduleItem,type scheduleProjection} from '@/approved-ui/presentation.mjs';
 import {readErrorCause,serviceUnavailableNotice,settingsHref} from '@/approved-ui/service-unavailable.mjs';
@@ -26,7 +27,6 @@ import {SidebarProvider,Sidebar,SidebarContent} from '@/components/ui/sidebar';
 import {Feedback} from "@/react-app/shared/Presentation";
 import {ArrowUpRightIcon as ExternalLinkIcon,MoreHorizontalIcon as MoreActionsIcon} from "lucide-react";
 import ChatTurnFeedback from "../components/ChatTurnFeedback";
-import TurnDetailsDrawer from "../shared/TurnTimeline";
 import PersonaPreparationFeedback from '../shared/PersonaPreparationFeedback';
 import {
   useContext,
@@ -106,8 +106,6 @@ export default function ChatPage({
     key:storageKey,
     text:typeof value==='function'?value(current.key===storageKey?current.text:readDraft(storageKey)):value,
   }));
-  const [diagnosticRoute,setDiagnosticRoute]=useState<any>(null);
-  const [turnDetails,setTurnDetails]=useState<{turnId:string;trigger:HTMLElement|null}|null>(null);
   const [now, setNow] = useState(Date.now);
   const [historyOpen,setHistoryOpen]=useState(false);
   const mobile = useIsMobile(), [mobileMenu,setMobileMenu] = useState(false), [mobileNow,setMobileNow] = useState(false);
@@ -234,15 +232,8 @@ export default function ChatPage({
       }
     }); } finally { if(submittedDraftRevision.current===revision)submittedDraftRevision.current=null; }
   }
-  const turn = chatDiagnosticTurn(store),
-    diagnosticHref = turn
-      ? "#/diag/turns?correlationId=" + encodeURIComponent("turn:" + turn)
-      : "#/diag";
-  const openTurnDiagnostic=(turnId:string|null)=>{
-    const href=turnId?'#/diag/turns?correlationId='+encodeURIComponent('turn:'+turnId):'#/diag';
-    setDiagnosticRoute(approvedRoute(href+(href.includes('?')?'&':'?')+'returnTo='+encodeURIComponent(location.hash)));
-  };
-  const openDiagnostic=(event:any)=>{event.preventDefault();openTurnDiagnostic(turn);};
+  const turn=chatDiagnosticTurn(store);
+
   const pending = messages.findLast(
     (message) =>
       message.kind === "user" &&
@@ -273,8 +264,10 @@ export default function ChatPage({
         )
       : readFailure;
   const latestUserMessage=messages.findLast(message=>message.kind==='user');
+
   const messageOwnsError=!!turn&&messages.some(message=>message.turnId===turn&&['failed','cancelled'].includes(message.turnStatus||''))||!!latestUserMessage&&['failed','cancelled'].includes(latestUserMessage.turnStatus||'')&&
     /^(?:回复未完成[:：]|本次生成已执行部分操作|回复已取消|正在结束本次生成)/.test(snapshot.error||'');
+  useOperationIssue({needed:(!messageOwnsError&&(!!error||!!readNotice))||!!snapshot.recoveryStorageError,title:'对话暂未完成',identity:'chat:'+scope,persist:true,data:{error,read_notice:readNotice,recovery_error:snapshot.recoveryStorageError,turn_id:turn,correlation_id:turn?'turn:'+turn:undefined}});
   async function reread(){
     setReadLoading(true);setReadFailure('');
     const live=()=>pageActive.current&&workspace.currentScope()===scope;
@@ -318,7 +311,7 @@ export default function ChatPage({
         </div>
       </div> : <p className="replica-caption">还没有读到接下来的安排。</p>}
     </div>
-    <NowStateDownload detail={character.detail} schedule={diagnosticSchedule}/>
+
     </Surface><div className="companion-soft-note"><LeafIcon size={17}/><p>生活在继续，故事也在慢慢生长。<br/>这里是 {character.name} 的小小世界。</p></div></>;
   return (
     <div className="replica-chat companion-page">
@@ -396,7 +389,7 @@ export default function ChatPage({
                     >
                       {workspace.clock(message.createdAt, "Asia/Shanghai")}
                     </time></ControlHint>
-                    {developerDetails&&!mine&&message.turnId&&<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground max-sm:-my-3 max-sm:size-10" aria-label="本轮详情" data-turn-details-trigger={message.turnId} onClick={event=>setTurnDetails({turnId:message.turnId!,trigger:event.currentTarget})}><ListTreeIcon aria-hidden="true"/></Button>}
+
                   </MessageHeader>
                   <Bubble className="replica-message-bubble" variant={mine?"tinted":"outline"} align={mine?"end":"start"}>
                     <BubbleContent className="companion-bubble">
@@ -427,9 +420,7 @@ export default function ChatPage({
               {waiting.label}</div>
               {waiting.detail && <small>{waiting.detail}</small>}
               {developerDetails&&waiting.showDiagnostics && (
-                <Button variant="link" asChild>
-                  <a href={diagnosticHref} onClick={openDiagnostic}>查看本次运行 <ExternalLinkIcon className="inline size-3.5 shrink-0" aria-hidden="true"/></a>
-                </Button>
+                null
               )}
             </MessageContent></Message></MessageScrollerItem>
           )}
@@ -441,15 +432,13 @@ export default function ChatPage({
                 <Button asChild><a href={settingsHref('模型用途')}>去配置模型</a></Button>
                 <Button variant="outline" disabled={snapshot.loading||readLoading} onClick={()=>void reread()}>重新读取</Button>
               </div>
-              <div><Button variant="link" asChild className="h-auto px-0"><a href={diagnosticHref} onClick={openDiagnostic}>查看本次运行 <ExternalLinkIcon className="inline size-3.5 shrink-0" aria-hidden="true"/></a></Button></div>
+              <div></div>
             </Alert>
           </MessageScrollerItem>}
           {error && !readNotice && !messageOwnsError && dismissedError!==JSON.stringify([scope,turn,error]) && (
             <MessageScrollerItem messageId="error"><Feedback kind="error" onDismiss={()=>setDismissedError(JSON.stringify([scope,turn,error]))} actions={<>
               <Button variant="outline" disabled={snapshot.loading||readLoading} onClick={()=>void reread()}>重新读取</Button>
-              <Button variant="link" asChild>
-                <a href={diagnosticHref} onClick={openDiagnostic}>查看本次运行 <ExternalLinkIcon className="inline size-3.5 shrink-0" aria-hidden="true"/></a>
-              </Button>
+
             </>}>{error}</Feedback></MessageScrollerItem>
           )}
               </MessageScrollerContent>
@@ -511,8 +500,8 @@ export default function ChatPage({
       </DetailSheet>
       {(historyOpen||historyRoute)&&<ConversationHistory key={historyRoute?historyRoute.path+'?'+historyRoute.query:'inline'} initialQuery={historyRoute?.query.get('q')||''} initialConversationId={historyRoute?.query.get('conversation')||''} initialMessageId={historyRoute?.query.get('message')||''} returnFocus={()=>historyFocus.current} busy={busy||archived} onClose={closeHistory}/>}
       {attachment&&<WorkspaceDialog open onOpenChange={open=>{if(!open)setAttachment(null);}} title="对话附件" description={character.name+' 的历史对话图片'} returnFocus={()=>attachmentFocus.current}><MediaPreview src={workspace.services.mediaClient.url(attachment)} alt={character.name+' 的附件'}/></WorkspaceDialog>}
-      {turnDetails&&<TurnDetailsDrawer key={turnDetails.turnId} turnId={turnDetails.turnId} returnFocus={()=>turnDetails.trigger} onClose={()=>setTurnDetails(null)}/>}
-      {diagnosticRoute&&<DetailDrawer title="本次对话运行" testId="chat-diagnostic-drawer" onClose={()=>setDiagnosticRoute(null)}><DomainPage route={diagnosticRoute}/></DetailDrawer>}
+
+
     </div>
   );
 }

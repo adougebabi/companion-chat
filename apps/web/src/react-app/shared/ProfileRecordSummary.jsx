@@ -6,7 +6,7 @@ import { userInstant } from "@/v3/presentation-time.mjs";
 import { narrativeFields, readingExtensions, readingFields, readingText, selectReadingFields } from "@/approved-ui/reading-fields.mjs";
 import { readingFieldLabel } from "@/v3/proto/components/reading-fields.js";
 import { creationScaleHints } from "./CreationScaleHint";
-import JsonDetails from "./JsonDetails";
+
 import SemanticTree, { hasVisibleSemanticValue } from "./SemanticTree";
 import { currentActivityDisplay } from "./schedule-presentation.mjs";
 
@@ -102,10 +102,7 @@ export function ProfileFieldsSummary({ value, shape = profileShape, identity, ti
   </>;
 }
 
-export function ProfileDiagnostic({ value, title }) {
-  if (value == null || value === "" || (typeof value === "object" && !Object.keys(value).length)) return null;
-  return <JsonDetails value={value} title={title} downloadOnly />;
-}
+
 
 function ExtensionValue({ value }) {
   if (Array.isArray(value)) {
@@ -196,7 +193,7 @@ export function describeProfileCurrentState(state) {
 export function WorkingPortraitSummary({ value, identity, activeProfileId, localizePolicy = false }) {
   const working = workingPersonaPresentation(value);
   if (activeProfileId !== undefined && typeof working?.profile_id === "string" && working.profile_id !== activeProfileId) {
-    return <p>当前人格的表达画像尚未读回，可下载留存记录核对。</p>;
+    return <p>当前人格的表达画像尚未读回，请重新读取资料后核对。</p>;
   }
   const text = working?.portrait_text ?? working?.working_persona?.portrait_text;
   const rows = typeof text === "string" ? portraitPresentation(text, { includeOccurrences: true }) : [];
@@ -284,6 +281,6 @@ export function GovernanceHistorySummary({ entry, showExtensions = false }) {
     <ProfileTime value={entry.occurred_at || entry.created_at} />
     <ProfileNote value={entry.reason || entry.note} />
     {showExtensions && <ProfileExtensionsSummary value={entry} />}
-    <ProfileDiagnostic value={entry} title="原始治理历史记录（诊断）" />
+
   </div>;
 }

@@ -49,9 +49,11 @@ add('/c/:charId/people/npc/:npcId', '人物关系', '人物详情与接触记录
 add('/c/:charId/people/relation/:relId', '人物关系', '关系修订', () => import('../v3-domain/world-details.js').then(module => module.renderRelEdit), 'renderRelEdit');
 add('/c/:charId/people/owner', '人物关系', '关于你', () => import('../react-app/pages/PeoplePage.jsx').then(module => module.default), 'PeoplePage', {native:'people',initialTab:'you'});
 add('/diag/task/:taskId', '管理中心', '原任务与恢复', () => import('../react-app/pages/TaskDetailPage.tsx').then(module => module.default), 'TaskDetailPage', {native:'task'});
-add('/diag/request/:requestId', '管理中心', '请求处理详情', () => import('../v3-domain/operations.js').then(module => module.renderRealRequest), 'renderRealRequest');
+add('/diag/request/:requestId', '管理中心', '请求处理详情', () => import('../react-app/pages/DiagnosticRecordPage.tsx').then(module => module.default), 'DiagnosticRecordPage', {native:'diagnostic-record'});
 add('/diag/workflow/:workflowId', '管理中心', '工作流执行与恢复', () => import('../react-app/shared/WorkflowRecovery.tsx').then(module => module.default), 'WorkflowRecovery', {native:'workflow'});
-add('/diag/record/:kind/:recordRef', '管理中心', '完整诊断记录', () => import('../v3-domain/diagnostics.js').then(module => module.renderRealDiagnosticRecord), 'renderRealDiagnosticRecord');
+add('/diag/record/:kind/:recordRef', '管理中心', '完整诊断记录', () => import('../react-app/pages/DiagnosticRecordPage.tsx').then(module => module.default), 'DiagnosticRecordPage', {native:'diagnostic-record'});
+add('/diag/recovery', '管理中心', '操作排查记录', () => import('../react-app/pages/OperationIssuesPage.tsx').then(module => module.default), 'OperationIssuesPage', {native:'operation-issues'});
+add('/diag/lookup', '管理中心', '查阅完整业务记录', () => import('../react-app/pages/DiagnosticLookupPage.tsx').then(module => module.default), 'DiagnosticLookupPage', {native:'diagnostic-lookup'});
 add('/diag/:section', '管理中心', '运行诊断', () => import('../v3-domain/diagnostics.js').then(module => module.renderRealDiagnosticRecords), 'renderRealDiagnosticRecords');
 add('/data/backup/:backupId', '管理中心', '备份与恢复记录', () => import('../v3-domain/backups.js').then(module => module.renderRealBackup), 'renderRealBackup');
 add('/data/pack/:packId', '管理中心', '导入草稿', () => import('../v3-domain/data-tools.js').then(module => module.renderRealPack), 'renderRealPack');

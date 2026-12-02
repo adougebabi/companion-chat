@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {approvedRoute} from '../src/approved-ui/routing.mjs';
@@ -82,15 +83,7 @@ test('NPC 关系正文仅展示描述和北京时间，诊断下载完整，保�
   assert.equal(rows[2].textContent, '这次修订没有说明');
   assert.doesNotMatch(host.textContent, hidden);
 
-  const downloads = host.querySelectorAll('a[download]');
-  assert.equal(downloads.length, 1);
-  const [download] = downloads;
-  assert.equal(download.textContent, '原始关系记录（诊断）');
-  assert.equal(download.download, 'fluctlight-record.json');
-  const prefix = 'data:application/json;charset=utf-8,';
-  const href = download.getAttribute('href');
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), relationshipContext);
+  assertBusinessRecordMoved(host,relationshipContext);
 
   const route = approvedRoute(links[0].getAttribute('href'));
   assert.equal(route.feature.render, 'renderRelEdit');

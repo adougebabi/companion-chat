@@ -1,9 +1,9 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {installDOM} from './helpers/react-dom.mjs';
 import {renderRealDiaryEntry} from '../src/v3-domain/diary.js';
 import {configureDomainService} from '../src/v3/proto/services.js';
-import {RawRecordDownload} from '../src/v3/proto/components/records.js';
 import {closeOverlay, overlaySnapshot, subscribeOverlays} from '../src/state/overlays.ts';
 
 const env = installDOM();
@@ -80,7 +80,7 @@ test('独立日记详情保留正文、中文来源摘要与原链接，并完�
     ['已确认生活事件', '#/c/role/world/event/private-event'],
   ]);
   assert.equal(sources.querySelector('details'), null);
-  assert.deepEqual(download(sources, '原始日记记录（诊断）'), diary);
+  assertBusinessRecordMoved(sources,diary);
   const rows = [...attempts.querySelectorAll('[data-domain-ui="item"]')];
   assert.deepEqual(rows.map(row => row.querySelector('p').textContent), [
     '第 1 次整理 · 等待整理 · 2026-11-23 09:45 (北京时间)',
@@ -95,8 +95,7 @@ test('独立日记详情保留正文、中文来源摘要与原链接，并完�
   assert.match(rows[2].textContent, /这次整理遇到问题，请查看原任务诊断。/);
   assert.match(rows[3].textContent, /今天的交流值得记下。/);
   assert.doesNotMatch(attempts.textContent, /no_source_material/);
-  assert.equal(rows[0].querySelector('a').textContent, '查看原任务');
-  assert.equal(rows[0].querySelector('a').getAttribute('href'), '#/diag/task/private%2Ftask');
+  assert.equal(rows[0].querySelector('a'),null);
   assert.match(attempts.textContent, /更早执行记录仍保留在任务诊断中/);
 });
 
@@ -109,8 +108,7 @@ test('独立日记详情省略空素材、引用和注记占位，保留原始�
   assert.deepEqual([...host.querySelectorAll('details [data-domain-ui="item"] p')].map(node => node.textContent), [
     '第 1 次整理 · 正在回顾', '第 2 次整理 · 尚未运行',
   ]);
-  assert.deepEqual(download(host, '原始日记记录（诊断）'), entry);
-  for (const empty of [null, undefined, '', {}, []]) assert.equal(RawRecordDownload(empty, '原始记录（诊断）'), '');
+  assertBusinessRecordMoved(host,entry);
 });
 
 test('独立日记注记冲突显示最新注记和收藏状态，保留草稿与原始记录下载', async t => {
@@ -136,7 +134,7 @@ test('独立日记注记冲突显示最新注记和收藏状态，保留草稿�
     assert.equal(form.elements.namedItem('note').value, '我的本地草稿');
     assert.equal(form.elements.namedItem('favorite').checked, true);
     assert.equal(form.querySelector('button[type=submit]').disabled, true);
-    assert.deepEqual(download(form, '原始注记记录（诊断）'), entry.annotation);
+    assertBusinessRecordMoved(form,entry.annotation);
     form.querySelector('[data-keep]').click();
     assert.equal(form.querySelector('[data-note-error]').textContent, '注记草稿已保留。');
     form.querySelector('[data-refresh]').click();

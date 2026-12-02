@@ -1,3 +1,4 @@
+import useOperationIssue from './useOperationIssue';
 import {useState} from "react";
 import { Trace, TraceLine, TraceTitle, TraceIcon } from "@/components/ui/trace";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,7 +16,7 @@ function linkedTaskId(href) {
   try { return decodeURIComponent(match[1]) || null; } catch { return null; }
 }
 function StageActions({stage, props}) {
-  const taskId = linkedTaskId(stage.href);
+  useOperationIssue({needed:['failed','unknown'].includes(stage.state),title:stage.title+'：准备未完成',data:{...stage,task_id:linkedTaskId(stage.href)},persist:true});
   return (
     <div className="row">
       {stage.state === "failed" && stage.configSection ? (
@@ -53,28 +54,8 @@ function StageActions({stage, props}) {
         onClick={event => props.onSkip(stage, event.currentTarget)}>
         跳过此环节
       </ActionButton>}
-      {taskId && typeof props.onOpenTask === "function" ? (
-        <ActionButton variant="ghost" type="button"
-          onClick={(event) => props.onOpenTask(taskId, event.currentTarget)}>
-          {stage.linkLabel || "查看任务记录"}
-        </ActionButton>
-      ) : stage.href ? (
-        <ActionButton variant="ghost" asChild key={2}>
-          <a
-            key={2}
-            href={
-              (stage.href.startsWith('#/diag/task/')?'#/diag?view=tasks&taskId='+encodeURIComponent(stage.href.slice('#/diag/task/'.length)):stage.href) +
-              (stage.href.includes("?")||stage.href.startsWith('#/diag/task/') ? "&" : "?") +
-              "returnTo=" +
-              encodeURIComponent(
-                globalThis.location?.hash || "#/library",
-              )
-            }
-          >
-            {stage.linkLabel || (stage.href.startsWith('#/diag/task/')?'查看任务记录':'查看准备记录')}
-          </a>
-        </ActionButton>
-      ) : null}
+
+      {stage.href&&!stage.href.startsWith('#/diag')&&<ActionButton variant="ghost" asChild><a href={stage.href+(stage.href.includes('?')?'&':'?')+'returnTo='+encodeURIComponent(globalThis.location?.hash||'#/library')}>{stage.linkLabel||'查看准备记录'}</a></ActionButton>}
     </div>
   );
 }

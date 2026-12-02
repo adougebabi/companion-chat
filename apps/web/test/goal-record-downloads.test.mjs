@@ -1,3 +1,5 @@
+import {errorRecord} from '../src/v3/domain-presentation.mjs';
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -95,8 +97,8 @@ test('独立目标规划显示中文时间、涉及目标、采纳结果和安�
     '合并等待时间（秒）']) assert.ok(host.textContent.includes(expected), expected);
   assert.doesNotMatch(host.textContent, /复核条件：|目标集\s*v/);
   assertClean(host);
-  assert.deepEqual(download(host, caption), [badRun, goodRun, declinedRun]);
-  assert.deepEqual(download(host, '原始目标来源审查记录（诊断）'), [source]);
+  assertBusinessRecordMoved(host,[badRun, goodRun, declinedRun]);
+  assertBusinessRecordMoved(host,[source]);
 
   const form = host.querySelector('[data-policy]');
   form.elements.reason.value = '修改规划重试设置';
@@ -120,7 +122,8 @@ test('规划命令和初次读取失败只在诊断下载中保留原始报错',
   await host.querySelector('[data-plan]').onclick();
   assert.match(host.textContent, /规划服务暂时未能完成这次请求，可以稍后重试/);
   assertClean(host);
-  const [record] = download(host, caption);
+  const record=centralRecordValue(errorRecord(cause));
+  assertBusinessRecordMoved(host,record);
   assert.equal(record.message, modelError);
   assert.equal(record.stack, cause.stack);
   assert.deepEqual(record.details, technical);
@@ -132,7 +135,7 @@ test('规划命令和初次读取失败只在诊断下载中保留原始报错',
   const failedRead = await mountLegacy(t, renderRealGoalPlanning);
   assert.match(failedRead.textContent, /目标规划暂时无法读取/);
   assertClean(failedRead);
-  assert.deepEqual(download(failedRead, caption), [record]);
+  assertBusinessRecordMoved(failedRead,[record]);
 });
 
 for(const entry of ['list','object'])test(entry+'入口复用目标详情，摘要与完整记录保持一致', async () => {
@@ -168,13 +171,7 @@ for(const entry of ['list','object'])test(entry+'入口复用目标详情，摘�
       ['原始目标阶段记录（诊断）', goal.stages[0]], ['原始行动承诺记录（诊断）', goal.commitments[0]],
       ['原始目标证据记录（诊断）', evidence], ['原始目标修订记录（诊断）', revision], ['原始目标与推进记录（诊断）', goal],
     ];
-    for (const [title, expected] of records) {
-      const disclosure = button(dialog, title);
-      assert.ok(disclosure, title);
-      await view.click(disclosure);
-      await view.click(button(disclosure.closest('.product-disclosure'), '下载原始记录'));
-      assert.deepEqual(JSON.parse(await blobs.at(-1).text()), expected);
-    }
+    for(const [,expected]of records)assertBusinessRecordMoved(dialog,expected);
     assertClean(dialog);
     for (const expected of ['推进方式：按地点归类', '完成图册初稿', '窗口开始：2026-11-23 09:44 (北京时间)',
       '下一步：整理现有草图', '实际证据：已选出三张画作', '变更原因：新增画册整理条件']) {

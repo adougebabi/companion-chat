@@ -122,7 +122,7 @@ test(`${archived?'archived':'active'} chat ${archived?'hides':'retains'} ${statu
       assert.ok(notice);
       assert.match(notice.textContent,status==='failed'?/人格资料准备失败/:/人格资料正在准备.*准备完成后即可聊天/);
       assert.match(notice.textContent,/重新读取准备状态/);
-      assert.match(notice.textContent,/查看人格准备任务/);
+      assert.doesNotMatch(notice.textContent,/查看人格准备任务/);
       assert.equal(v.host.querySelector('[data-testid=chat-archived]'),null);
       await v.input(v.host.querySelector('textarea'),'保留准备中的草稿');
     }

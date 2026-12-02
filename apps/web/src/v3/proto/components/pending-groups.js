@@ -6,7 +6,7 @@ import {get} from '../store.js';
 import {domainName,stateLabel,errorMessage} from '../../domain-presentation.mjs';
 import {isInternalId} from '../../internal-id.mjs';
 import {userInstant} from '../../presentation-time.mjs';
-import {RawRecordDownload} from './records.js';
+
 
 const pendingTitle=value=>({'daily_review.current_day':'日常回顾','schedule.current_day':'当日日程规划','reflection.current_window':'当前阶段反思','visual_identity.prepare':'视觉身份准备'})[value]||domainName(value,'待处理任务');
 const labels={capability:'能力请求',persona_proposal:'人格与身份提案',studio_apply:'待应用定义',failed_task:'失败任务',owner_request:'正在处理的请求'};
@@ -29,7 +29,7 @@ function renderPendingItem(item,kind,returnTo) {
       ${summary ? `<div class="small muted">${summary}</div>` : ''}
       ${item.status ? `<div class="pending-state">${badge(stateLabel(item.status),'plain')}</div>` : ''}
       ${kind === 'failed_task' ? serviceWarning : ''}
-      ${RawRecordDownload(item,'原始事项记录（诊断）')}
+
     </div>
     ${href ? `<a data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" href="${href}">打开来源</a>` : ''}
   </div>`;

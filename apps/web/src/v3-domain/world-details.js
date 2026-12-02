@@ -1,6 +1,6 @@
 import {errorMessage} from '../v3/domain-presentation.mjs';
 import {isInternalId} from '../v3/internal-id.mjs';
-import {RawRecordDownload} from '../v3/proto/components/records.js';
+
 import {userInstant} from '../v3/presentation-time.mjs';
 import {sourceHref} from '../v3/proto/components/source-navigation.js';
 import {openOwnerMediaDrawer} from '../v3/proto/components/media-generation-drawer.js';
@@ -69,7 +69,7 @@ function renderPlacePage(el, ctx, _alive, view) {
   <section data-domain-ui="card" class="card"><h3>相关安排</h3>${store.list('schedule',v=>v.placeId===p.id&&(!v.charId||v.charId===ctx.charId)).map(v=>`<div data-domain-ui="item" class="lrow small">${esc(v.time)} ${esc(v.title)} ${badge(v.state)}</div>`).join('')||'<p class="small muted">当前读取范围没有相关安排。</p>'}<a href="#/c/${ctx.charId}/life/schedule">查看日程</a></section>
   <section data-domain-ui="card" class="card"><h3>发生过的事</h3>${store.list('events',v=>v.placeId===p.id&&inWorld(ctx,v)).map(v=>`<div data-domain-ui="item" class="lrow small">${objLink(v.id)} ${badge(v.state)}</div>`).join('')||'<p class="small muted">当前读取范围没有相关事件。</p>'}<a href="#/c/${ctx.charId}/media">查看媒体库</a></section></div>
   ${p.resourceId || p.source_resource_id ? `<p class="small"><a href="${esc(placeHref)}">${esc(name || alias || '查看这个地点')}</a></p>` : ''}
-  ${RawRecordDownload(record,'原始地点记录（诊断）')}</div>`;
+  </div>`;
   const image=el.querySelector('[data-place-image]');image?.addEventListener('error',()=>image.remove(),{once:true});
 }
 function renderScenePage(el, ctx, alive, view) {
@@ -112,7 +112,7 @@ async function renderNpcPage(el, ctx,alive=()=>true) {
     return `<div data-domain-ui="item" class="lrow small"><span>${esc(description)}</span>${time}</div>`;
   }).join('');
   const relationDownload = relations.length || history.length
-    ? RawRecordDownload({relationships: relations, relationship_history: history}, '原始关系记录（诊断）')
+    ? ''
     : '';
   el.innerHTML=`<div class="grid g2 items-start"><div data-domain-ui="card" class="card"><div class="row">${Avatar({src:n.avatar,name:n.name,size:'lg'})}<div class="grow"><h2 class="m-0">${esc(n.name)}</h2><div class="small muted">${esc(n.role)} · 初始地点 ${esc(nameOf(n.placeId) || '未知')}</div></div></div><p>${esc(n.bio)}</p><div data-domain-ui="alert" class="banner info small" data-test="npc-not-full">NPC 是独立运行人物，不是完整摇光。生活规律仅用于预计；实际接触必须有事件与证据来源。</div><h3 class="[margin-top:12px]">与 ${esc(c.name)} 有关的实际接触</h3><div data-npc-runtime-records></div></div><div data-domain-ui="card" class="card">${relations.length?`<h3>与 ${esc(c.name)} 的关系</h3>${relationRows}`:''}
   ${historyRows?`<h3 class="[margin-top:12px]">关系变化</h3><div class="chain" data-test="rel-revs">${historyRows}</div>`:''}
@@ -134,7 +134,7 @@ async function renderRelEditPage(el,ctx,alive=()=>true) {
     return `<div data-domain-ui="item" class="lrow"><span class="grow">${esc(description)}</span><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" data-restore-relation>恢复此修订字段</button></div>`;
   }).join('');
   el.innerHTML=`<div data-domain-ui="card" class="card [max-width:640px]"><div class="row"><h3 class="grow">关系修正</h3>${badge('所有者修改')}</div><p class="small muted">在当前关系记录基础上追加修订，保留旧记录与来源。</p><form class="stack" data-rf>${Field({label:'关系描述',name:'summary',value:r.summary || '',attrs:{required:true}})}${Field({label:'修正原因',name:'reason',attrs:{required:true}})}${Field({label:'证据引用（逗号分隔）',name:'evidenceRefs',attrs:{required:true}})}<details data-domain-ui="disclosure" class="mgmt"><summary>关系语义与指标</summary><div class="stack [margin-top:8px]">${Field({label:'关系语义',name:'semantic',value:r.role?.label || r.role?.primary || ''})}${Field({label:'亲密度（推测，0—100；留空表示未知）',name:'intimacy',value:typeof r.metrics?.intimacy==='number' ? r.metrics.intimacy*100 : '',type:'number',attrs:{min:0,max:100,step:'any'}})}</div></details><div class="row"><button data-domain-ui="button" type="button" data-domain-variant="outline" data-domain-size="default" data-back>取消</button><button data-domain-ui="button" data-domain-variant="default" data-domain-size="default">保存修正</button></div><p data-domain-ui="alert" data-error role="alert"></p></form></div><details data-domain-ui="disclosure" class="mgmt small muted [max-width:640px] [margin-top:12px]"><summary>对象历史与恢复</summary><p>恢复通过受控命令追加一个新修订，保留来源与生活时间线。</p>${historyRows || '<p>暂无可恢复修订</p>'}</details>
-  <div class="row [margin-top:12px]">${RawRecordDownload({relation:r,history},'原始关系记录（诊断）')}</div>`;
+  <div class="row [margin-top:12px]"></div>`;
   el.querySelector('[data-back]').onclick=()=>ctx.navigate(`#/c/${ctx.charId}/people`);
   const evidence=()=>el.querySelector('[name=evidenceRefs]').value.split(',').map(v=>v.trim()).filter(Boolean);
   let busy=false;

@@ -5,6 +5,15 @@ import (
 	"fmt"
 )
 
+type wardrobeIncompleteSelectionError struct {
+	selectedItemRefs []string
+	missingBodySlots []string
+}
+
+func (*wardrobeIncompleteSelectionError) Error() string {
+	return "wardrobe_initial_wear_incomplete"
+}
+
 func wardrobeSelectionItemIDs(proposal map[string]any, items []map[string]any) ([]string, error) {
 	// Compatibility with models that echo inventory in the generation DTO.
 	// Resolve only exact IDs or unique description/type pairs; never create or
@@ -77,8 +86,11 @@ func wardrobeSelectionItemIDs(proposal map[string]any, items []map[string]any) (
 			}
 		}
 	}
-	if !wardrobeCoversBody(selectedItems) {
-		return nil, errors.New("wardrobe_initial_wear_incomplete")
+	if missing := wardrobeMissingBodySlots(selectedItems); len(missing) > 0 {
+		return nil, &wardrobeIncompleteSelectionError{
+			selectedItemRefs: append([]string(nil), ids...),
+			missingBodySlots: missing,
+		}
 	}
 	return ids, nil
 }

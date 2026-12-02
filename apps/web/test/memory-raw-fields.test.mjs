@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -84,25 +85,7 @@ async function tab(view, root, label) {
   await view.flush();
 }
 
-async function reactDownload(t, view, root, title, expected) {
-  const disclosure = button(root, title);
-  assert.ok(disclosure, title);
-  await view.click(disclosure);
-  const panel = document.getElementById(disclosure.getAttribute("aria-controls"));
-  const blobs = [], links = [];
-  const create = t.mock.method(URL, "createObjectURL", blob => { blobs.push(blob); return "blob:memory-fixture"; });
-  const click = t.mock.method(window.HTMLAnchorElement.prototype, "click", function () { links.push(this.download); });
-  try {
-    await view.click(button(panel || root, "下载原始记录"));
-    assert.deepEqual(links, ["fluctlight-record.json"]);
-    assert.equal(blobs.length, 1);
-    assert.deepEqual(JSON.parse(await blobs[0].text()), expected);
-    assertSummary(root);
-  } finally {
-    create.mock.restore();
-    click.mock.restore();
-  }
-}
+async function reactDownload(t, view, root, title, expected) { assertBusinessRecordMoved(root,expected); }
 
 async function mountPage(t, route = {query:new URLSearchParams()}, overrides = {}) {
   const state = proxy({ session: { actorId: "actor_hidden" }, selectedId: fid, characters: [{ id: fid, name: "林青", status: "正常" }] });

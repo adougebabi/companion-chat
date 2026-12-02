@@ -4,7 +4,7 @@ import {get} from '../store.js';
 import {configurationClient} from '../services.js';
 import {Field} from './forms.js';
 import {esc,confirm} from '../ui.js';
-import {JsonDetails} from './records.js';
+
 import {configurationCommand} from './configuration-command.js';
 import {studioDraftStorage} from './studio-draft-storage.js';
 
@@ -22,7 +22,7 @@ export function mountConfigurationEditor(host,{slotKey,title,fields,initial={},v
  const normalized=(f,value)=>{if(f.type==='number'&&String(value??'').trim()!=='')return String(Number(value));if(['json','workflow','boolean-map','action-types','quiet-hours'].includes(f.type)){try{return JSON.parse(value);}catch{/* Invalid drafts remain dirty and editable. */}}return value;};
  const dirty=()=>fields.some(f=>!f.derived&&JSON.stringify(normalized(f,draft.fields[f.key]))!==JSON.stringify(normalized(f,display(current[f.key],f.type))));
  const credentialDirty=()=>!!(host.querySelector('[data-credential]')?.value||host.querySelector('[data-clear-credential]')?.checked);
- const savedMarkup=()=>savedSummary(current)+JsonDetails(current,'已保存配置与来源（不含凭据）');
+ const savedMarkup=()=>savedSummary(current)+'';
  const persist=()=>{if(live()){storage.setItem(slot+':draft',JSON.stringify(draft));const status=host.querySelector('[data-draft-state]');if(status)status.textContent=dirty()?'有未保存修改，仅保存本区。':'当前普通字段与已保存值一致。';onDraftChange();paint();}};
  const command=configurationCommand({slot,alive:live,readSecret:()=>host.querySelector('[data-credential]')?.value||''});
  function sourceLabel(){return ({stored:'已保存配置',runtime_default:'当前使用系统默认',unconfigured:'尚未配置'}[source]||source)+(settingKey?' · 基线 v'+(base[settingKey]??0):'');}

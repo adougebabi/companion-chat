@@ -1,3 +1,4 @@
+import {OperationIssueNotice} from '@/react-app/shared/OperationIssueEntry';
 // UI Lab gallery: every shared pattern in each applicable state, with fixed
 // fixture data. Dev/test only. Playwright iterates GALLERY × states × viewports.
 import { useState, type ReactNode } from 'react';
@@ -20,6 +21,7 @@ import {
 } from '@/components/patterns';
 import TurnDetailsDrawer, { type TurnRecord, type TurnRecordReader } from '@/react-app/shared/TurnTimeline';
 import DiagnosticRecords from '@/react-app/shared/DiagnosticRecords';
+import DiagnosticRecordView from '@/react-app/shared/DiagnosticRecordView';
 import {userInstant} from '@/v3/presentation-time.mjs';
 import {diagnosticProjection} from '@/approved-ui/presentation.mjs';
 import WorkspaceDialog from '@/react-app/shared/WorkspaceDialog';
@@ -104,6 +106,18 @@ function SheetDemo({ kind, state, mobileMode = "page" }: { kind: 'detail' | 'edi
   );
 }
 
+function ReadingFooterDemo({state}:{state:string}){
+  const [open,setOpen]=useState(true),unavailable=['empty','loading','disabled'].includes(state),count=state==='empty'?0:100;
+  return <DetailSheet open={open} onOpenChange={setOpen} footerLayout="reading" title="阅读记录与导航" hideDescription={false} description="查看记录不会修改业务内容，正文独立滚动，页脚操作始终可达。" footer={<div className="ui-stack w-full">
+    <nav aria-label="阅读导航" className="ui-actions"><span className="mr-auto text-xs text-muted-foreground">已加载 {count} 条记录</span><Button size="sm" variant="outline" disabled={unavailable} onClick={()=>record('reading-top')}>回到顶部</Button><Button size="sm" variant="outline" disabled={unavailable} onClick={()=>record('reading-bottom')}>前往底部</Button></nav>
+    <div className="ui-actions"><span className="min-w-0 flex-1 text-xs text-muted-foreground">{state==='long'?'这是较长的阅读说明，原草稿与当前选择仍然保留。'.repeat(3):'只读浏览，原草稿保持。'}</span><Button disabled={unavailable} onClick={()=>record('reading-continue')}>继续这段对话</Button></div>
+  </div>}>
+    <DataState label="阅读记录" loading={state==='loading'} error={state==='error'?'记录暂未读全，请重试。':undefined} empty={state==='empty'} hasData={!['empty','loading','error'].includes(state)} onRetry={()=>record('reading-retry')}>
+      <div className="ui-stack">{Array.from({length:state==='long'?30:3},(_,index)=><p key={index}>第 {index+1} 条记录：{state==='long'?LONG:'用于核对阅读正文、页脚控件和滚动。'}</p>)}</div>
+    </DataState>
+  </DetailSheet>;
+}
+
 const TAB_LABELS = ['当天安排', '接下来几天', '意向', '约定', '生活倾向'];
 function DateFieldDemo({state}:{state:string}){
   const [value,setValue]=useState(state==='empty'?'':'2026-11-30');
@@ -162,7 +176,7 @@ function TaskDemo({ state }: { state: string }) {
   return <AsyncTaskStatus state={s} message={state === 'long' ? LONG : s === 'failed' ? '图片服务没有在 120 秒内返回结果。' : '为 2026-11-17 规划日程。'}
     progress={s === 'running' ? 60 : undefined} updatedAt="更新于 2026-11-16 10:30（北京时间）"
     onRetry={() => record('retry', 'task')} onCancel={() => record('cancel', 'task')}
-    details={s === 'failed' ? <pre className="whitespace-pre-wrap break-all text-xs">{state === 'long' ? LONG_WORD.repeat(3) : 'provider_timeout after 120s'}</pre> : undefined} />;
+    failure={s === 'failed' ? state === 'long' ? LONG_WORD.repeat(3) : 'provider_timeout after 120s' : undefined} />;
 }
 
 const FEEDBACK_TITLES: Record<string, string> = { information: '日程按北京时间显示', 'action-required': '有 2 项建议等待你确认', warning: '部分记录暂未读全', error: '保存失败' };
@@ -170,7 +184,7 @@ function FeedbackDemo({ state }: { state: string }) {
   const kind = (state === 'long' ? 'warning' : state) as FeedbackKind;
   return <Feedback kind={kind} title={state === 'long' ? LONG : FEEDBACK_TITLES[kind]}
     actions={kind === 'action-required' || kind === 'error' || state === 'long' ? <Button type="button" variant="outline" onClick={() => record('feedback-action', kind)}>{kind === 'error' ? '重新保存' : '去处理'}</Button> : undefined}
-    details={state === 'long' ? LONG_WORD : undefined}>{state === 'long' ? LONG : '这是一条固定的示例反馈文本。'}</Feedback>;
+    failure={state === 'long' ? LONG_WORD : undefined}>{state === 'long' ? LONG : '这是一条固定的示例反馈文本。'}</Feedback>;
 }
 
 function PageDemo({ state }: { state: string }) {
@@ -347,7 +361,10 @@ const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
   page: s => <PageDemo state={s} />,
   'date-field': s => <DateFieldDemo state={s}/>,
   'time-field': s => <TimeFieldDemo state={s}/>,
+  'operation-issue-entry': s => <OperationIssueNotice count={s==='empty'?0:s==='long'?1234:1} onOpen={()=>record('operation-inspect')}/>,
+  'diagnostic-record': s => <DiagnosticRecordView record={['normal','long'].includes(s)?{kind:'model-runs',ref:'fixture-record',data:{status:'completed',prompt:[{role:'user',content:s==='long'?LONG.repeat(30):'保留真实记录的输入。'}],response:{content:'已记录的输出',tool_calls:[{name:'record_note',arguments:{text:'原始工具参数保留'}}]},metrics:{elapsed_ms:1200},unknown_field:{empty:null,enabled:false,count:0}}}:undefined} loading={s==='loading'} error={s==='error'?'该记录暂未读到，原查询保持。':''} onRetry={()=>record('diagnostic-retry')}/>,
   'detail-sheet': s => <SheetDemo kind="detail" state={s} />,
+  'reading-footer': s => <ReadingFooterDemo state={s}/>,
   'edit-sheet': s => <SheetDemo kind="edit" state={s} />,
   tabs: s => <TabsDemo state={s} />,
   'tabs-actions': s => <TabsDemo state={s} withActions />,

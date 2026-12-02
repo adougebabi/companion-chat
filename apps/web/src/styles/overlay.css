@@ -143,7 +143,7 @@
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
   }
-  [data-responsive-sheet] > [data-responsive-sheet-part="footer"] :is(button, a)[data-variant],
+  [data-responsive-sheet] > [data-responsive-sheet-part="footer"]:not([data-footer-layout="reading"]) :is(button, a)[data-variant],
   [data-responsive-sheet] .domain-overlay-content > footer :is(button, a)[data-variant] {
     width: 100%;
   }

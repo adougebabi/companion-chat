@@ -45,7 +45,7 @@
     },
     {
       "path": "README.md",
-      "hash": "39f717cc90790c377a224ee8c030dcc0c892c4c4cfbdf71180f3b0e9317a2d97",
+      "hash": "a560f47377d44b6647b48c7ad2daccb6d05afbe97fcfea7c2bf3ff11ff4b90b0",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -59,7 +59,7 @@
         "tasks": null,
         "critical": false,
         "path": "README.md",
-        "hash": "39f717cc90790c377a224ee8c030dcc0c892c4c4cfbdf71180f3b0e9317a2d97",
+        "hash": "a560f47377d44b6647b48c7ad2daccb6d05afbe97fcfea7c2bf3ff11ff4b90b0",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -103,6 +103,27 @@
         "critical": false,
         "path": "docs/capability-architecture.md",
         "hash": "542587b042085c8575984b7a24314aa5c97455c27d0d7d52d81e5dbe09017c88",
+        "body": "",
+        "reason": "inherited baseline; implementation compliance has not been verified"
+      }
+    },
+    {
+      "path": "docs/creation-error-recovery.md",
+      "hash": "2dab283748fe14e67bc9cc45219d89025868339cde9b05a0fff85a8df2fa4571",
+      "action": "historical",
+      "reason": "original file remains the sole authoritative source",
+      "record": {
+        "id": "source:docs/creation-error-recovery.md",
+        "title": "creation-error-recovery.md",
+        "kind": "reference",
+        "status": "historical",
+        "paths": null,
+        "source": "docs/creation-error-recovery.md",
+        "superseded_by": "",
+        "tasks": null,
+        "critical": false,
+        "path": "docs/creation-error-recovery.md",
+        "hash": "2dab283748fe14e67bc9cc45219d89025868339cde9b05a0fff85a8df2fa4571",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -214,7 +235,7 @@
     },
     {
       "path": "docs/frontend-ui-quality.md",
-      "hash": "34df69909819d1153105843146020d873006b23e79241fe97bc442ba79a1f8db",
+      "hash": "3ae8a785eb42bf7df914bf831376bc5df9050d3081582e57aa9ea9ad04e1ed06",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -228,7 +249,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/frontend-ui-quality.md",
-        "hash": "34df69909819d1153105843146020d873006b23e79241fe97bc442ba79a1f8db",
+        "hash": "3ae8a785eb42bf7df914bf831376bc5df9050d3081582e57aa9ea9ad04e1ed06",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -255,8 +276,29 @@
       }
     },
     {
+      "path": "docs/history-reading-footer.md",
+      "hash": "011fe5cd9df63b57702e754c010c244f4259d24f121e10d248a07f5320043cad",
+      "action": "historical",
+      "reason": "original file remains the sole authoritative source",
+      "record": {
+        "id": "source:docs/history-reading-footer.md",
+        "title": "history-reading-footer.md",
+        "kind": "reference",
+        "status": "historical",
+        "paths": null,
+        "source": "docs/history-reading-footer.md",
+        "superseded_by": "",
+        "tasks": null,
+        "critical": false,
+        "path": "docs/history-reading-footer.md",
+        "hash": "011fe5cd9df63b57702e754c010c244f4259d24f121e10d248a07f5320043cad",
+        "body": "",
+        "reason": "inherited baseline; implementation compliance has not been verified"
+      }
+    },
+    {
       "path": "docs/llm-prompt-composition.md",
-      "hash": "fe8420979a6cdae02d589b7b06b5eeee1cd51680c8b628ef2337c800ad702646",
+      "hash": "7949d7b701d79e6d62bac6aca999f66b4a8ca2c1f04ec00a4ea4114a2e8531c3",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -270,14 +312,14 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-prompt-composition.md",
-        "hash": "fe8420979a6cdae02d589b7b06b5eeee1cd51680c8b628ef2337c800ad702646",
+        "hash": "7949d7b701d79e6d62bac6aca999f66b4a8ca2c1f04ec00a4ea4114a2e8531c3",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
     },
     {
       "path": "docs/llm-task-input-contracts.md",
-      "hash": "4bbd85e646ab8d4b0b9e74022a508af2197da4e93b56dea4bd4db9ad8ea6c82f",
+      "hash": "18608b6b0aebe562595d0052d0b029bf1ac5c258d15f81f869bc3313f2d0b278",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -291,7 +333,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-task-input-contracts.md",
-        "hash": "4bbd85e646ab8d4b0b9e74022a508af2197da4e93b56dea4bd4db9ad8ea6c82f",
+        "hash": "18608b6b0aebe562595d0052d0b029bf1ac5c258d15f81f869bc3313f2d0b278",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -355,6 +397,27 @@
         "critical": false,
         "path": "docs/reports/frontend-mock-journeys-1128.md",
         "hash": "650508531a7c970d97b1922690afb90955c0ec7395424e4432415efb3cd6f4fb",
+        "body": "",
+        "reason": "inherited baseline; implementation compliance has not been verified"
+      }
+    },
+    {
+      "path": "docs/technical-entry-cleanup.md",
+      "hash": "502524bff8620efa1146dca1491bdb2f52ead9158718ba846a79c110a443bc36",
+      "action": "historical",
+      "reason": "original file remains the sole authoritative source",
+      "record": {
+        "id": "source:docs/technical-entry-cleanup.md",
+        "title": "technical-entry-cleanup.md",
+        "kind": "reference",
+        "status": "historical",
+        "paths": null,
+        "source": "docs/technical-entry-cleanup.md",
+        "superseded_by": "",
+        "tasks": null,
+        "critical": false,
+        "path": "docs/technical-entry-cleanup.md",
+        "hash": "502524bff8620efa1146dca1491bdb2f52ead9158718ba846a79c110a443bc36",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -1034,7 +1097,7 @@
   ],
   "counts": {
     "connected": 1,
-    "historical": 47,
+    "historical": 50,
     "retired": 1
   }
 }

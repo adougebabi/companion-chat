@@ -30,11 +30,7 @@ import {
   labelFor, memoryFacts, memoryRevisionFacts, memorySourceFacts, memoryStatuses,
   memoryTypes, recordText, recordTime, scoreText, unitScore as number, reflectionReading,
 } from "@/approved-ui/memory-record-summary.mjs";
-import {
-  ClaimSummary, claimDownload, claimStatuses, memoryDownload, RecordDownload,
-  ReflectionChanges, ReflectionFeedbackSummary, ReflectionObservations,
-  reflectionDownload, reflectionStatus, reflectionTitle, SummaryFacts,
-} from "./MemoryRecordSummary";
+import { ClaimSummary, claimDownload, claimStatuses, memoryDownload, ReflectionChanges, ReflectionFeedbackSummary, ReflectionObservations, reflectionDownload, reflectionStatus, reflectionTitle, SummaryFacts } from "./MemoryRecordSummary";
 import {
   canRestoreSelfRevision,
   selfCategoryLabels,
@@ -905,7 +901,7 @@ export default function MemoryPage({ route }) {
                 ["完成时间", recordTime(reflections.extra.latest_task.completed_at)],
                 ["下次尝试", recordTime(reflections.extra.latest_task.next_attempt_at)],
               ]} />
-              <RecordDownload value={reflections.extra.latest_task} title={reflectionDownload} />
+
             </Disclosure>
           )}
         </TabsContent>
@@ -1128,7 +1124,7 @@ export default function MemoryPage({ route }) {
                       来源尚未有效，不能把这条记忆当作当前已确认事实。
                     </WorkspaceInfo>
                   )}
-                  <RecordDownload value={selected} title={memoryDownload} />
+
                 </TabsContent>
                 <TabsContent value="source">
                   <p className="lp-muted">
@@ -1159,7 +1155,7 @@ export default function MemoryPage({ route }) {
                             <ArrowUpRightIcon size={14} />
                           </Button>
                         )}
-                      <RecordDownload value={row} title={memoryDownload} />
+
                     </div>
                   ))}
                   <More source={sources} label="来源" />
@@ -1196,7 +1192,7 @@ export default function MemoryPage({ route }) {
                             </Button>
                           )}
                       </div>
-                      <RecordDownload value={row} title={memoryDownload} />
+
                     </div>
                   ))}
                   <More source={revisions} label="修订" />
@@ -1220,7 +1216,7 @@ export default function MemoryPage({ route }) {
                     onTerminal={() => void refreshSelection()}
                     renderRecord={(record) => <>
                       <ReflectionFeedbackSummary record={record} />
-                      <RecordDownload value={record} title={reflectionDownload} />
+
                     </>}
                   />
                 )}
@@ -1240,12 +1236,12 @@ export default function MemoryPage({ route }) {
                       >
                         跟进原反馈请求
                       </Button>
-                      <RecordDownload value={row} title={reflectionDownload} />
+
                     </div>
                   ))}
                   <More source={feedback} label="反馈记录" />
                 </Disclosure>
-                <RecordDownload value={selected} title={reflectionDownload} />
+
               </>
             ) : (
               <>
@@ -1253,7 +1249,7 @@ export default function MemoryPage({ route }) {
                 <WorkspaceInfo>
                   复核记录你已阅读当前认识，证据和置信度仍以实际反思为准。认识正文由实际反思产生。
                 </WorkspaceInfo>
-                <RecordDownload value={selected} title={claimDownload} />
+
                 <Disclosure title="之前的认识与历史恢复">
                   <ReadStatus source={revisions} label="认识修订" />
                   {revisions.items.map((row, index) => (
@@ -1285,7 +1281,7 @@ export default function MemoryPage({ route }) {
                             恢复此版内容
                           </Button>
                         )}
-                      <RecordDownload value={row} title={claimDownload} />
+
                     </div>
                   ))}
                   <More source={revisions} label="认识修订" />
@@ -1299,7 +1295,7 @@ export default function MemoryPage({ route }) {
                         ["复核时间", recordTime(row.created_at)],
                         ["复核对象", row.claim_revision === selected.revision ? "当前认识" : "历史认识"],
                       ]} />
-                      <RecordDownload value={row} title={claimDownload} />
+
                     </div>
                   ))}
                   <More source={reviews} label="复核记录" />

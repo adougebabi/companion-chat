@@ -1,3 +1,4 @@
+import useOperationIssue from '../shared/useOperationIssue';
 import {useState} from 'react';
 import {useIsMobile} from '../hooks/use-mobile';
 import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
@@ -29,7 +30,7 @@ import { InlineFeedback } from "../shared/Presentation";
 import StudioDefinitionForm from "../shared/StudioDefinitionForm";
 import StudioLifecycle from "../shared/StudioLifecycle";
 import StudioApply from "../shared/StudioApply";
-import JsonDetails from "../shared/JsonDetails";
+
 import {
   studioKindNames,
   studioVersion,
@@ -39,6 +40,7 @@ export default function StudioEditorView({ model: m }) {
   const [mobileSection,setMobileSection]=useState(m.initialSection || "edit");
   const narrow=useIsMobile(1001);
   const { w, controller: c, state: s, d, r, readOnly, changes, jobs } = m;
+  useOperationIssue({needed:!!s.pending||!!s.rebaseReview||!!s.error,title:'创作资源：待核对',persist:true,data:{pending:s.pending,latest:s.rebaseReview?.resource,error:s.error,draft:d}});
   const creating = m.resourceId === "new";
   return (
     <div className="replica-studio resource-page" data-testid="studio-editor">
@@ -122,7 +124,7 @@ export default function StudioEditorView({ model: m }) {
                   重试原提交
                 </Button>
               )}
-              <JsonDetails value={s.pending.value} title="原提交内容" />
+
             </WorkspaceInfo>
           )}
           {s.readbackPending && (
@@ -305,10 +307,7 @@ export default function StudioEditorView({ model: m }) {
                         尚未读到运行引用。发布、应用和实际使用分别记录。
                       </p>
                     )}
-                    <JsonDetails
-                      value={changes}
-                      title="保存版本与当前工作草稿的完整差异"
-                    />
+
                   </Surface>
                 )}
               </div>
@@ -469,7 +468,7 @@ export default function StudioEditorView({ model: m }) {
           </>
         }
       >
-        <JsonDetails value={s.rebaseReview?.resource} title="最新资源与版本" />
+
       </WorkspaceDialog>
       <WorkspaceDialog
         open={!!s.publishReview}

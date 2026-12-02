@@ -226,7 +226,7 @@ test('failed assessment links the original diagnostic without replaying or misla
     decision_reason: 'The request did not produce a committed result'
   };
   assert.match(requestDecisionText(request), /未能完成判断/);
-  assert.match(RequestFailureLink(request), /eventType=owner.life.request.assessment_failed&q=req-123%26x/);
+  assert.doesNotMatch(RequestFailureLink(request), /href=|eventType=/);
   assert.doesNotMatch(RequestFailureLink(request), /data-retry|已恢复|已完成/);
   assert.equal(RequestFailureLink({
     ...request,

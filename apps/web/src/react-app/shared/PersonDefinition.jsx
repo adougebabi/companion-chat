@@ -6,7 +6,7 @@ import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
 import useWorkspaceRead from "./useWorkspaceRead";
 import { PeopleReader, PeopleFact } from "./PeopleParts";
-import JsonDetails from "./JsonDetails";
+
 import SemanticTree from "./SemanticTree";
 const clone = (value) => JSON.parse(JSON.stringify(value));
 export default function PersonDefinition({ model: m, onClose }) {
@@ -229,7 +229,7 @@ export default function PersonDefinition({ model: m, onClose }) {
           ["background", "背景与性格"],
         ].map(([field, label]) => {
           const Input = field === "background" ? Textarea : FieldInput;
-          return (
+  return (
             <label className="replica-field" key={field}>
               <span>{label}</span>
               <Input
@@ -420,7 +420,7 @@ export default function PersonDefinition({ model: m, onClose }) {
             发布版本 {version} · 目标{" "}
             {m.catalog.extra.world?.name || "原预览世界"}
           </p>
-          <JsonDetails value={d.preview} title="已核对的差异与版本" />
+
         </div>
       ),
     });
@@ -552,10 +552,7 @@ export default function PersonDefinition({ model: m, onClose }) {
                   <PeopleReader source={preview} label="人物应用预览" />
                   {preview.items[0] && (
                     <>
-                      <JsonDetails
-                        value={preview.items[0]}
-                        title="精确发布版本的当前差异"
-                      />
+
                       {preview.items[0].diff.map((row) => (
                         <label className="replica-field" key={row.field}>
                           <span>
@@ -618,9 +615,7 @@ export default function PersonDefinition({ model: m, onClose }) {
                   )}
                 </>
               )}
-              <Disclosure title="完整人物资源与不可变版本">
-                <JsonDetails value={r} title="资源原记录" />
-              </Disclosure>
+
             </>
           )}
         </div>

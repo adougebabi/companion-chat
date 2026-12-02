@@ -174,18 +174,7 @@ function createDiaryGenerationController(__props, { emit: __emit }, lifecycle) {
           <OperationStatus kind={receipt.value.status==='failed'?'error':['pending','running'].includes(receipt.value.status)?'progress':receipt.value.status==='completed'?'success':receipt.value.status==='cancelled'?'warning':'information'} key={0}>
             {displayText(readValue(diaryRequestText)(receipt.value)) + " "}
             {receipt.value.workflow_id ? (
-              <ActionButton variant="ghost" asChild  key={0}>
-                <a
-                  key={0}
-
-                  href={
-                    "#/diag/task/" +
-                    encodeURIComponent(receipt.value.workflow_id)
-                  }
-                >
-                  {"查看原任务"}
-                </a>
-              </ActionButton>
+              null
             ) : null}
           </OperationStatus>
         ) : null}

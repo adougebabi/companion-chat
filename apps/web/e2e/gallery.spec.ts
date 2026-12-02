@@ -224,8 +224,8 @@ test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
     await page.getByRole('button', { name: '重新读取约定' }).click();
     await open(page, 'task-status', 'failed');
     await page.getByRole('button', { name: '重试' }).click();
-    await page.getByRole('button', { name: '查看技术详情' }).click();
-    await expect(page.getByText('provider_timeout after 120s')).toBeVisible();
+    await expect(page.getByRole('button', { name: '查看技术详情' })).toHaveCount(0);
+    await expect(page.getByText('provider_timeout after 120s')).toHaveCount(0);
     const actions = (await events(page)).map(e => `${e.action}:${e.args[0]}`);
     expect(actions).toContain('retry:task');
     await open(page, 'task-status', 'running');

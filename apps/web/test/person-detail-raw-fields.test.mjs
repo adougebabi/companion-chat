@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -168,10 +169,7 @@ test("人物与接触详情显示中文业务摘要并下载完整原始记录",
     assert.equal(fact(person, "关系摘要").textContent, "已经互通姓名。");
     assert.equal(person.querySelector('a[href="#/studio/edit/res_private"]').textContent, "查看人物定义");
 
-    await view.click(button(person, "原始人物记录（诊断）"));
-    assertSummaryOnly(person);
-    await view.click(button(person, "下载原始记录"));
-    assert.deepEqual(JSON.parse(await blobs[0].text()), npc);
+    assertBusinessRecordMoved(person,npc);
     await view.click(button(person, "接触、在场与相遇记录"));
     assert.match(person.querySelector(".companion-timeline").textContent, /10:25 \(北京时间\).*两人谈起了上次借阅的诗集/);
     assertSummaryOnly(person);
@@ -186,11 +184,8 @@ test("人物与接触详情显示中文业务摘要并下载完整原始记录",
       "接触已记录", contact.result.summary,
     ]);
     assert.equal(encounter.querySelector('a[href="#/c/reader/world/event/event_private"]').textContent, "查看实际生活事件");
-    await view.click(button(encounter, "原始接触记录（诊断）"));
-    assertSummaryOnly(encounter);
-    await view.click(button(encounter, "下载原始记录"));
-    assert.deepEqual(JSON.parse(await blobs[1].text()), contact);
-    assert.deepEqual(filenames, ["fluctlight-record.json", "fluctlight-record.json"]);
+    assertBusinessRecordMoved(encounter,contact);
+    assert.deepEqual(filenames,[]);
   } finally {
     await view.dispose();
   }
@@ -215,13 +210,13 @@ test("人物与接触记录省略空字段、无效时间与无法解析的地�
   const view = await mountDetail(person, [encounter]);
   try {
     const detail = dialog();
-    assert.ok(button(detail, "原始人物记录（诊断）"));
+    assert.equal(button(detail, "原始人物记录（诊断）"),undefined);
     assert.doesNotMatch(detail.textContent, /人物背景|生活规律|预计地点|上次确认地点|上次实际接触|尚未设定|地点名称待读取/);
     await view.click(button(detail, "接触、在场与相遇记录"));
     assert.equal(detail.querySelector(".companion-timeline time"), null);
     await view.click(button(detail, "详情"));
     const record = dialog();
-    assert.ok(button(record, "原始接触记录（诊断）"));
+    assert.equal(button(record, "原始接触记录（诊断）"),undefined);
     assert.equal(record.querySelectorAll(".profile-key-value").length, 0);
     assert.doesNotMatch(record.textContent, /unknown_internal_status|invalid-instant/);
     assertSummaryOnly(detail);

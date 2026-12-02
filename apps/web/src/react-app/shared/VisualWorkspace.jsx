@@ -32,7 +32,7 @@ import { isInternalId } from "@/v3/internal-id.mjs";
 import { userInstant } from "@/v3/presentation-time.mjs";
 import VisualIdentityRecord, { VisualReviewReading } from "./VisualIdentityRecord";
 import { ProfileNote, profileText } from "./ProfileRecordSummary";
-import JsonDetails from "./JsonDetails";
+
 
 const reviewSources = {
   manual: "人工评审",
@@ -1025,9 +1025,7 @@ export default function VisualWorkspace({ model: m }) {
             : "受理时已排入准备"}
           。当前状态以本页重新读取的会话为准。
           {receipt.taskId && (
-            <a href={"#/diag/task/" + encodeURIComponent(receipt.taskId)}>
-              查看实际任务
-            </a>
+            null
           )}
         </WorkspaceInfo>
       )}
@@ -1060,7 +1058,7 @@ export default function VisualWorkspace({ model: m }) {
             <History size={13} />
             定义修订
           </Button>
-          {definition?.brief && <JsonDetails title="原始媒体记录（诊断）" value={definition} downloadOnly />}
+          {definition?.brief && null}
         </Surface>
         <Surface className="panel r-padded">
           <h2 className="r-inline-title">候选与评审记录</h2>
@@ -1087,7 +1085,7 @@ export default function VisualWorkspace({ model: m }) {
                     查看当时的图片
                   </Button>
                 ))}
-                <JsonDetails title="原始事件记录（诊断）" value={row} downloadOnly />
+
               </div>
             );
           })}
@@ -1146,7 +1144,7 @@ export default function VisualWorkspace({ model: m }) {
             {row.reason?.trim() && <p>{row.reason}</p>}
             {row.created_at && <small>{userInstant(row.created_at)}</small>}
             <VisualBriefRevision row={row} />
-            <JsonDetails title="原始媒体记录（诊断）" value={row} downloadOnly />
+
           </div>
         ))}
         <MediaMore source={history} label="定义修订" />

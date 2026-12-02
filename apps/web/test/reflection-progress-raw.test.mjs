@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -75,14 +76,7 @@ test('反思时间线展示中文进度，原始任务与输入窗口仅下载�
     '已安排重试：2026-11-23 10:15 (北京时间)','失败原因反思处理失败',
     '反思输入范围：等待新的经历',
   ])assert.ok(host.textContent.includes(expected),expected);
-  const links=disclosure.querySelectorAll('a[download]');
-  assert.equal(links.length,1);
-  assert.equal(links[0].textContent,'原始反思任务记录（诊断）');
-  checkDownload(links[0],raw);
-  const original=[...disclosure.querySelectorAll('a')].find(link=>link.textContent==='查看原运行记录');
-  const originalRoute=featureRoute(original.hash.slice(1),new URLSearchParams());
-  assert.equal(originalRoute.render,'TaskDetailPage');
-  assert.equal(originalRoute.params.taskId,intent);
+  assertBusinessRecordMoved(disclosure,raw);
 });
 
 test('反思进度省略空字段和无效时间，保留旧任务原值',async t=>{
@@ -92,14 +86,14 @@ test('反思进度省略空字段和无效时间，保留旧任务原值',async 
   assert.match(progress.textContent,/已完成/);
   assert.doesNotMatch(progress.textContent,/尚未记录|未记录|时间未知|开始时间|完成时间|已安排重试|第 .* 次尝试|失败原因|反思输入范围|查看原运行记录/);
   assert.equal(progress.querySelector('dl, p'),null);
-  checkDownload(progress.querySelector('a[download]'),raw);
+  assertBusinessRecordMoved(progress,raw);
   const {ReflectionProgress}=await vite.ssrLoadModule('/src/v3/proto/components/reflection-progress.js');
   progress.innerHTML=ReflectionProgress({latest_task:null,window:{}});
   assert.match(progress.textContent,/还没有反思任务记录/);
   assert.equal(progress.querySelector('a[download]'),null);
   progress.innerHTML=ReflectionProgress({latest_task:null,window:inputWindow});
   assert.match(progress.textContent,/反思输入范围：等待新的经历/);
-  checkDownload(progress.querySelector('a[download]'),{latest_task:null,window:inputWindow});
+  assertBusinessRecordMoved(progress,{latest_task:null,window:inputWindow});
 });
 
 test('原反思运行记录展开后保留执行摘要和完整诊断下载',async()=>{
@@ -116,7 +110,7 @@ test('原反思运行记录展开后保留执行摘要和完整诊断下载',asy
       diagnosticsClient:{workflow:async()=>snapshot,page:async()=>({items:[record],next_cursor:''})},
     },
   };
-  const view=await mountReact(vite,await route.load(),{workspace,props:{route:{feature:route,query:new URLSearchParams()}}});
+  const view=await mountReact(vite,await route.load(),{workspace,props:{surface:'diagnostic',route:{feature:route,query:new URLSearchParams()}}});
   const {host}=view;
   const button=title=>[...host.querySelectorAll('button')].find(node=>node.textContent.trim()===title);
   const tab=async title=>{

@@ -1,3 +1,4 @@
+import useOperationIssue from './useOperationIssue';
 import {InlineFeedback as OperationStatus, Feedback} from './Presentation';
 import {useEffect, useMemo, useSyncExternalStore, useRef, useId} from 'react';
 import {Button} from '@/components/ui/button';
@@ -6,7 +7,6 @@ import {createDomainCommand} from '@/state/domain-command.mjs';
 import {stateLabel} from '@/v3/domain-presentation.mjs';
 import {useWorkspace, afterPaint} from '../page';
 import RecordEditor from './RecordEditor';
-import JsonDetails,{DeveloperDetails} from './JsonDetails';
 import CommandSyncAction from './CommandSyncAction';
 import {ClaimValueSummary, ProfileFieldsSummary, ProfileTime} from './ProfileRecordSummary';
 
@@ -45,7 +45,7 @@ function OperationRecord({value, title, requiredForReview=false}: {value: any; t
   {value.claim && <ClaimValueSummary value={value.value} />}
   {value.identity && <ProfileFieldsSummary value={{identity: value.identity}} identity={value.identity} />}
   <ProfileTime value={value.created_at} />
-  <JsonDetails value={value} title={title} requiredForReview={requiredForReview} downloadOnly downloadEmpty />
+
  </div>;
 }
 
@@ -73,7 +73,8 @@ export default function CommandDialog({action, onClose}: any) {
  const snapshot = action.snapshot;
  const latest = state.review?.object;
  const recovering=!!(state.pending||state.review||state.readbackPending);
- const recordHelp=<p className="text-sm text-muted-foreground">这项操作的完整内容可在诊断记录中下载。</p>;
+ useOperationIssue({needed:recovering||!!state.error,title:action.title+'：待核对',identity:'command:'+owner+':'+action.identity,persist:true,data:{pending:state.pending,snapshot,latest,draft:state.draft,error:state.error}});
+ const recordHelp=<p className="text-sm text-muted-foreground">完整核对记录可从页面顶部的操作排查记录查看，关闭窗口会保留草稿与原提交。</p>;
  return <WorkspaceDialog open onOpenChange={open=>!open&&onClose()} busy={state.busy} title={action.title}
   description={action.description || '核对当前输入后提交。原提交结果未知时，会保留原内容与身份。'}
   footer={state.draft&&<>
@@ -99,7 +100,7 @@ export default function CommandDialog({action, onClose}: any) {
      </div>
     </form>}
     {(pending != null || snapshot != null || latest != null) &&
-     (recovering?recordHelp:<DeveloperDetails>{recordHelp}</DeveloperDetails>)}
+     (recovering&&recordHelp)}
     {pending != null && <OperationRecord value={pending} title="原始提交记录（诊断）" requiredForReview />}
     {snapshot != null && <OperationRecord value={snapshot} title="操作打开时的原始记录（诊断）" requiredForReview={recovering} />}
     {state.review && <section className="grid gap-3">

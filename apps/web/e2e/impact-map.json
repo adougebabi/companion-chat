@@ -58,7 +58,11 @@
       "src/v3/creation-draft.mjs",
       "src/react-app/pages/CharacterWizardPage.jsx",
       "src/react-app/views/CharacterWizard.jsx",
-      "e2e/creation-feedback.spec.ts"
+      "e2e/creation-feedback.spec.ts",
+      "src/approved-ui/operation-issue-store.mjs",
+      "src/react-app/pages/OperationIssuesPage.tsx",
+      "src/react-app/shared/OperationIssueEntry.tsx",
+      "src/react-app/shared/useOperationIssue.ts"
     ],
     "@schedule": [
       "e2e/timeline-date.spec.ts",
@@ -130,14 +134,17 @@
       "e2e/chat-turn-details.spec.ts",
       "src/state/conversation.ts",
       "src/react-app/shared/ChatAttachment.tsx",
-      "e2e/chat-lifecycle.spec.ts"
+      "e2e/chat-lifecycle.spec.ts",
+      "src/approved-ui/operation-issue-store.mjs",
+      "src/react-app/pages/OperationIssuesPage.tsx",
+      "src/react-app/shared/OperationIssueEntry.tsx",
+      "src/react-app/shared/useOperationIssue.ts"
     ],
     "@patterns": [
       "src/react-app/shared/TurnTimeline.tsx",
       "e2e/gallery.spec.ts",
       "e2e/visual.spec.ts",
       "ui-lab/fixtures/gallery.tsx",
-      "ui-lab/fixtures/gallery-catalog.ts",
       "ui-lab/fixtures/gallery-catalog.ts"
     ],
     "@mobile": [
@@ -249,6 +256,37 @@
       "src/react-app/pages/InboxPage.jsx",
       "src/react-app/views/MediaWorkspace.jsx",
       "e2e/demo-six-alignment.spec.ts"
+    ],
+    "@technical-entry-policy": [
+      "src/approved-ui/diagnostic-object-read.mjs",
+      "src/approved-ui/diagnostic-record-export.mjs",
+      "src/approved-ui/request-record-presentation.mjs",
+      "src/react-app/pages/DiagnosticRecordPage.tsx",
+      "src/react-app/pages/DiagnosticLookupPage.tsx",
+      "src/react-app/shared/DiagnosticRecordView.tsx",
+      "e2e/technical-entry-policy.spec.ts",
+      "e2e/ui19-feedback.spec.ts",
+      "src/approved-ui/operation-failure-facts.mjs"
+    ],
+    "@profile-draft-recovery": [
+      "src/approved-ui/profile-edit-draft.mjs",
+      "src/react-app/pages/CharacterDetailPage.jsx",
+      "src/react-app/views/CharacterDetailPage.jsx",
+      "e2e/profile-draft-recovery.spec.ts"
+    ],
+    "@world-event-recovery": [
+      "src/v3/proto/components/world-event-runtime.js",
+      "e2e/world-event-recovery.spec.ts"
+    ],
+    "@operation-issue-context": [
+      "src/approved-ui/operation-issue-store.mjs",
+      "src/react-app/shared/OperationIssueEntry.tsx",
+      "src/react-app/pages/OperationIssuesPage.tsx",
+      "e2e/ui19-record-selection.spec.ts"
+    ],
+    "@history-footer": [
+      "src/react-app/shared/ConversationHistory.tsx",
+      "e2e/history-footer.spec.ts"
     ]
   },
   "nonUi": [
@@ -259,6 +297,7 @@
     "nginx.conf",
     "public/**",
     "src/v3/proto/services.js",
-    "src/v3/proto/store.js"
+    "src/v3/proto/store.js",
+    "src/approved-ui/technical-entry-policy.mjs"
   ]
 }

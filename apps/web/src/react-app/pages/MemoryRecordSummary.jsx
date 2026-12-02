@@ -6,16 +6,14 @@ import { profileEnumLabel, reflectionSubject } from "@/approved-ui/behavior-enum
 import { selfCategoryLabels } from "@/v3/proto/components/self-claims.js";
 import { stateLabel } from "@/v3/domain-presentation.mjs";
 import { requestDecisionText } from "@/v3/proto/components/request-failure.js";
-import JsonDetails from "../shared/JsonDetails";
+
 import { ClaimValueSummary } from "../shared/ProfileRecordSummary";
 
 export const memoryDownload = "原始记忆记录（诊断）";
 export const reflectionDownload = "原始反思记录（诊断）";
 export const claimDownload = "原始认识记录（诊断）";
 
-export function RecordDownload({ value, title }) {
-  return value && Object.keys(value).length ? <JsonDetails value={value} title={title} downloadOnly /> : null;
-}
+
 
 export function SummaryFacts({ facts }) {
   const present = facts.filter(([, value]) => value);

@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -43,7 +44,7 @@ test('反思诊断每轮展示可读模型输入输出并分别下载三个原�
       return {items:rounds,next_cursor:''};
     }},
   }};
-  const view=await mountReact(vite,await route.load(),{workspace,props:{route:{feature:route,query:new URLSearchParams()}}});
+  const view=await mountReact(vite,await route.load(),{workspace,props:{surface:'diagnostic',route:{feature:route,query:new URLSearchParams()}}});
   const {host}=view;
   const downloads=[],blobs=new Map();
   const create=URL.createObjectURL,revoke=URL.revokeObjectURL;
@@ -110,10 +111,5 @@ test('用户反思进度保留中文摘要与原始记录下载',async()=>{
   assert.match(host.textContent,/第 2 次尝试/);
   assert.match(host.textContent,/已安排重试：2026-11-23 10:15 \(北京时间\)/);
   assert.doesNotMatch(host.textContent,hidden);
-  const links=host.querySelectorAll('a[download]');
-  assert.equal(links.length,1);
-  assert.equal(links[0].textContent,'原始反思任务记录（诊断）');
-  const href=links[0].getAttribute('href'),prefix='data:application/json;charset=utf-8,';
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))),raw);
+  assertBusinessRecordMoved(host,raw);
 });

@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from './support/module-server.mjs';
@@ -45,7 +46,6 @@ test('diary detail keeps prose and annotations above Chinese provenance and down
     assert.match(article.textContent, /已收藏/);
     assert.equal(article.querySelector('.lp-annotation p').textContent, entry.annotation.note);
     await v.click(button(article, '生成尝试、素材与来源'));
-    await v.click(button(article, '原始日记记录（诊断）'));
     clean(article);
     assert.equal(article.textContent.split(entry.body).length - 1, 1);
     assert.equal(article.textContent.split(entry.annotation.note).length - 1, 1);
@@ -55,10 +55,7 @@ test('diary detail keeps prose and annotations above Chinese provenance and down
     assert.match(article.textContent, /可用素材 2 条（远程交流 1 条）/);
     assert.match(article.textContent, /正文引用来源 1 条/);
     assert.match(article.textContent, /更早记录保留在实际任务诊断/);
-    assert.equal([...article.querySelectorAll('a')].find(node => node.textContent === '查看原任务').getAttribute('href'), '#/diag/task/private%2Ftask');
-    await v.click(button(article, '下载原始记录'));
-    assert.deepEqual(links, ['fluctlight-record.json']);
-    assert.deepEqual(JSON.parse(await blobs[0].text()), entry);
+    assertBusinessRecordMoved(article,entry);
     clean(article);
   } finally {
     URL.createObjectURL = create; URL.revokeObjectURL = revoke; anchor.click = click;
@@ -71,12 +68,11 @@ test('diary provenance omits missing materials, references, attempt time and emp
   const v = await mountReact(vite, DiaryProvenance, {props:{entry}});
   try {
     await v.click(button(v.host, '生成尝试、素材与来源'));
-    await v.click(button(v.host, '原始日记记录（诊断）'));
     clean(v.host);
     assert.match(v.host.textContent, /第 1 次整理 · 整理未完成/);
     assert.doesNotMatch(v.host.textContent, /可用素材|正文引用来源|远程交流|已收藏|你的批注|更早记录/);
     assert.equal(v.host.querySelector('time, a'), null);
-    assert.ok(button(v.host, '下载原始记录'));
+    assertBusinessRecordMoved(v.host,entry);
   } finally {await v.dispose();}
 });
 

@@ -11,10 +11,7 @@ import {useCursorPage} from '../hooks/use-cursor-page';
 import RecordShell from '../shared/RecordShell';
 import CursorControls from '../shared/CursorControls';
 import CommandDialog from '../shared/CommandDialog';
-import {
-  CapabilitySummary, GovernanceHistorySummary, ProfileDiagnostic, ProfileExtensionsSummary, ProfileFieldsSummary,
-  ProfileNote, ProfileTime, profileText,
-} from '../shared/ProfileRecordSummary';
+import { CapabilitySummary, GovernanceHistorySummary, ProfileExtensionsSummary, ProfileFieldsSummary, ProfileNote, ProfileTime, profileText } from '../shared/ProfileRecordSummary';
 import SelfPage from './SelfPage';
 import ProfileForm from '../shared/ProfileForm';
 import {foundationProposalDraft,foundationProposalChanges,foundationProposalMode,rebaseFoundationProposal} from '@/approved-ui/profile-fields.mjs';
@@ -100,7 +97,7 @@ function GovernanceBody({route}:any){
            {kind === 'foundation' ? <>
              <ProfileFieldsSummary value={current} identity={current?.identity} />
              <ProfileExtensionsSummary value={current} />
-             <ProfileDiagnostic value={current} title="原始当前身份记录（诊断）" />
+
              <Button type="button" className="w-fit max-w-full justify-self-start whitespace-normal" disabled={retired || !read.fresh} onClick={propose}>创建修订提议</Button>
            </> : <p className="text-sm text-muted-foreground">申请来自角色真实运行，审核和执行授权分别处理。</p>}
            <form className="flex flex-wrap items-end gap-3" role="search" onSubmit={event => {
@@ -145,7 +142,7 @@ export function GovernanceRecord({record,kind,onOpen}:any) {
           <ProfileExtensionsSummary value={record} />
         </> : <CapabilitySummary record={record} />}
         <ProfileTime value={record.created_at} />
-        <ProfileDiagnostic value={record} title="原始治理记录（诊断）" />
+
         {onOpen && <Button type="button" variant="outline" onClick={onOpen}>查看详情与审核</Button>}
       </CardContent>
     </Card>

@@ -1,3 +1,5 @@
+import {stateLabel} from '@/v3/domain-presentation.mjs';
+import {userInstant} from '@/v3/presentation-time.mjs';
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -381,9 +383,13 @@ export default function MediaGrants({ model: m, asset }) {
                   record.kind === "uses" ? "实际任务使用记录" : "授权修订记录"
                 }
               >
-                <pre className="replica-source-record">
-                  {JSON.stringify(row, null, 2)}
-                </pre>
+                <div className="ui-stack">
+                  <p>{stateLabel(row.status||row.action||row.operation)}</p>
+                  {row.purpose&&<p>用途：{(Object.hasOwn(referencePurposes,row.purpose)?referencePurposes[row.purpose]:'参考使用')||'参考使用'}</p>}
+                  {(row.created_at||row.used_at)&&<p>{userInstant(row.created_at||row.used_at)}</p>}
+                  {row.reason&&<p className="whitespace-pre-wrap break-words">{row.reason}</p>}
+                  {Number.isInteger(row.revision)&&<p>第 {row.revision} 次修订</p>}
+                </div>
               </Disclosure>
             ))}
             {records.ready && !records.items.length && <p>尚无这类记录。</p>}

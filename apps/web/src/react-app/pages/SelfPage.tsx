@@ -11,10 +11,7 @@ import {useDomainRead} from '../hooks/use-domain-read';
 import RecordShell from '../shared/RecordShell';
 import CursorControls from '../shared/CursorControls';
 import CommandDialog from '../shared/CommandDialog';
-import {
- ClaimReadingSummary, ClaimValueSummary, ProfileDiagnostic, ProfileExtensionsSummary, ProfileFieldsSummary,
- ProfileNote, ProfileTime, WorkingPortraitSummary, personalityShape, profileText,
-} from '../shared/ProfileRecordSummary';
+import { ClaimReadingSummary, ClaimValueSummary, ProfileExtensionsSummary, ProfileFieldsSummary, ProfileNote, ProfileTime, WorkingPortraitSummary, personalityShape, profileText } from '../shared/ProfileRecordSummary';
 import {GovernanceNavigation} from './GovernancePage';
 import {canRestoreSelfRevision,selfCategoryLabels} from '@/v3/proto/components/self-claims.js';
 import {stateLabel} from '@/v3/domain-presentation.mjs';
@@ -41,7 +38,7 @@ function ClaimCard({claim,onOpen,onAction,retired}:any){
     <Button type="button" variant="outline" disabled={retired} onClick={()=>onAction(claim,'review')}>复核认可</Button>
     <Button type="button" variant="outline" disabled={retired||claim.status==='forgotten'} onClick={()=>onAction(claim,'forget')}>遗忘此认识</Button>
    </div>
-   <ProfileDiagnostic value={claim} title="原始认识记录（诊断）" />
+
   </CardContent>
  </Card>;
 }
@@ -84,7 +81,7 @@ function SelfClaim({route}:any) {
      <ClaimSnapshot value={entry.before_value} title="修改前的认识" />
      <ClaimSnapshot value={entry.after_value} title="修改后的认识" />
      <ProfileExtensionsSummary value={entry} />
-     <ProfileDiagnostic value={entry} title="原始认识修订记录（诊断）" />
+
      {canRestoreSelfRevision(entry)&&read.data
       ? <Button type="button" variant="outline" disabled={actions.retired||!read.fresh} onClick={()=>actions.operate(read.data,'restore',entry.revision)}>恢复此版本内容</Button>
       : <p className="text-sm text-muted-foreground">此记录没有可恢复的完整有效快照。</p>}
@@ -99,7 +96,7 @@ function SelfClaim({route}:any) {
      <ProfileNote value={entry.reason} label="复核意见" />
      <ProfileTime value={entry.created_at} />
      <ProfileExtensionsSummary value={entry} />
-     <ProfileDiagnostic value={entry} title="原始复核记录（诊断）" />
+
     </div>)}
     {!reviews.items.length&&!reviews.loading&&<p>尚无人工复核。正常反思不以人工审核为前提。</p>}
     <CursorControls page={reviews} label="复核" />
@@ -129,7 +126,7 @@ function SelfSummary({route}:any){const w=useWorkspace(),fid=route.fid,owner=w.s
     <ProfileFieldsSummary value={personality} shape={personalityShape} title="稳定性格" />
     <WorkingPortraitSummary value={compilation} activeProfileId={detail?.personality_runtime?.active_profile_id} />
     <ProfileExtensionsSummary value={[personality, compilation]} />
-    <ProfileDiagnostic value={personality != null || compilation != null ? {personality, persona_compilation:compilation} : null} title="原始人格快照（诊断）" />
+
     <h3 className="font-medium">最近的反思</h3>
     {reflections.items.map((entry:any)=><Button key={entry.id} type="button" variant="ghost" className="h-auto justify-start whitespace-normal text-left" onClick={()=>w.navigatePath('/c/'+encodeURIComponent(fid)+'/growth/reflection/'+encodeURIComponent(entry.id))}>
      {profileText(reflectionReading(entry).text)}{entry.status && ' · '+stateLabel(entry.status)}
@@ -150,7 +147,7 @@ function SelfSummary({route}:any){const w=useWorkspace(),fid=route.fid,owner=w.s
       <Button type="button" variant="outline" disabled={actions.retired||!read.fresh} onClick={()=>decide(proposal,false)}>暂不采纳</Button>
       <Button type="button" disabled={actions.retired||!read.fresh} onClick={()=>decide(proposal,true)}>采纳</Button>
      </div>
-     <ProfileDiagnostic value={proposal} title="原始身份提议记录（诊断）" />
+
     </div>):<p>暂无待确认提议。</p>}
     <Button type="button" variant="link" onClick={()=>w.navigatePath('/c/'+encodeURIComponent(fid)+'/governance?tab=foundation')}>身份核心与完整修订</Button>
    </CardContent>

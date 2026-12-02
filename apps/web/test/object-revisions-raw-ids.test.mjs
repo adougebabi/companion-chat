@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {approvedRoute} from '../src/approved-ui/routing.mjs';
@@ -52,13 +53,7 @@ test('修订目录左对齐显示中文摘要，逐条下载完整原始记录�
   assert.equal(details.querySelector('time').dateTime, resource.updated_at);
   assert.doesNotMatch(row.textContent, /res_|world_item_|place_|req_|actor_|fluctlight_|\bv\d+\b|版本|849|578|尚未记录|\b(?:id|revision|source[ _]ref|idempotency[ _]key|metrics|correlation[ _]id|updated_at)\b|2026-11-20T06:09:00Z/i);
   assert.equal(row.querySelector('details, pre, code, .record-facts'), null);
-  const download = row.querySelector('a[download]');
-  assert.equal(download.textContent, '原始修订记录（诊断）');
-  assert.equal(download.download, 'fluctlight-record.json');
-  const prefix = 'data:application/json;charset=utf-8,';
-  const href = download.getAttribute('href');
-  assert.ok(href.startsWith(prefix));
-  assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), resource);
+  assertBusinessRecordMoved(row,resource);
 });
 
 test('缺失或仅含内部引用的标题使用中文兜底，空时间与未知类型不透出原始值', async t => {

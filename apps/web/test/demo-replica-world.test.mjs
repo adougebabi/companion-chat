@@ -53,10 +53,10 @@ test('D12 world events show automatic world-only generation and task records wit
     assert.ok(auto.querySelector('[data-slot=badge]'));
     await f.v.click(button(auto, '加载更多自动事件'));
     assert.equal(reads.at(-1).cursor, 'opaque/+?world-history'); assert.match(auto.textContent, /本小时无事件/);
-    await f.v.click(button(auto, '查看生成任务'));
-    assert.equal(new URLSearchParams(location.hash.split('?')[1]).get('taskId'), 'world_event_generation:A-world-one');
-    await f.v.click(button(auto, '查看生成与审核记录'));
-    assert.equal(location.hash, '#/diag/record/world-event-generations/generated%2Fmarket');
+    assert.equal(button(auto, '查看生成任务'),undefined);
+    assert.equal(new URLSearchParams(location.hash.split('?')[1]).get('taskId'),null);
+    assert.equal(button(auto, '查看生成与审核记录'),undefined);
+    assert.doesNotMatch(location.hash,/#\/diag/);
     assert.equal(f.writes().length, 0);
     assert.ok(reads.every(row => row.worldId === 'A-world-one' && !row.fluctlightId));
   } finally { location.hash = ''; await f.dispose(); }

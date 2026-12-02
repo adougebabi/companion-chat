@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {proxy,snapshot,subscribe} from 'valtio/vanilla';
@@ -26,18 +27,4 @@ export async function nativePending(t,{groups=[],characters={},hash='#/diag/pend
 
 export const pendingButton=(root,label)=>[...root.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
 
-export async function assertNativePendingDownload(t,view,row,item){
- assert.equal(row.querySelector('pre,code,.record-facts'),null);
- const trigger=pendingButton(row,'原始事项记录（诊断）');assert.ok(trigger);
- await view.click(trigger);
- assert.equal(row.querySelector('pre,code,.record-facts'),null);
- const blobs=[],downloads=[];
- t.mock.method(URL,'createObjectURL',blob=>{blobs.push(blob);return 'blob:pending-record';});
- t.mock.method(URL,'revokeObjectURL',()=>{});
- const click=window.HTMLAnchorElement.prototype.click;
- t.mock.method(window.HTMLAnchorElement.prototype,'click',function(){if(this.download)downloads.push({name:this.download,href:this.href});else click.call(this);});
- await view.click(pendingButton(row,'下载原始记录'));
- assert.deepEqual(downloads,[{name:'fluctlight-record.json',href:'blob:pending-record'}]);
- assert.equal(blobs[0].type,'application/json');assert.deepEqual(JSON.parse(await blobs[0].text()),item);
- await view.click(trigger);
-}
+export async function assertNativePendingDownload(t,view,row,item){assertBusinessRecordMoved(row,item);}

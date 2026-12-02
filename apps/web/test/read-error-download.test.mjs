@@ -1,3 +1,5 @@
+import {errorRecord} from '../src/v3/domain-presentation.mjs';
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -39,38 +41,8 @@ function checkRecord(record,error){
     stack:error.stack,userMessage:error.userMessage,details:error.details,
   });
 }
-async function reactDownload(view,error,summary){
-  clean(view.host,summary);
-  const toggle=button(view.host,title);
-  assert.ok(toggle);
-  await view.click(toggle);
-  clean(view.host,summary);
-  const create=URL.createObjectURL,revoke=URL.revokeObjectURL;
-  const prototype=window.HTMLAnchorElement.prototype,click=prototype.click;
-  let blob,filename;
-  URL.createObjectURL=value=>{blob=value;return 'blob:read-error-fixture';};
-  URL.revokeObjectURL=()=>{};
-  prototype.click=function(){filename=this.download;};
-  try {
-    await view.click(button(view.host,'下载原始记录'));
-    assert.equal(filename,'fluctlight-record.json');
-    checkRecord(JSON.parse(await blob.text()),error);
-    clean(view.host,summary);
-  } finally {
-    URL.createObjectURL=create;
-    URL.revokeObjectURL=revoke;
-    prototype.click=click;
-  }
-}
-function legacyDownload(host,error,summary){
-  clean(host,summary);
-  const link=host.querySelector('a[download="fluctlight-record.json"]');
-  assert.ok(link);
-  assert.equal(link.textContent,title);
-  const href=link.getAttribute('href'),prefix='data:application/json;charset=utf-8,';
-  assert.ok(href.startsWith(prefix));
-  checkRecord(JSON.parse(decodeURIComponent(href.slice(prefix.length))),error);
-}
+async function reactDownload(view,error,summary){clean(view.host,summary);assertBusinessRecordMoved(view.host,errorRecord(error));checkRecord(centralRecordValue(errorRecord(error)),error);}
+function legacyDownload(host,error,summary){clean(host,summary);assertBusinessRecordMoved(host,errorRecord(error));checkRecord(centralRecordValue(errorRecord(error)),error);}
 
 test('React reader and both cursor layouts expose only translated copy and complete error downloads',async()=>{
   const {ReaderFeedback}=await load('react-app/shared/Presentation.tsx');
@@ -186,19 +158,26 @@ test('legacy receipt refresh and command readback download the original failure 
     assert.match(drawer.el.textContent,/页面结果暂未读到/);
     assert.ok(drawer.el.textContent.includes(disabledText));
     assert.doesNotMatch(drawer.el.textContent,forbidden);
-    legacyDownload(drawer.el.querySelector('[data-command-diagnostic]'),error,title);
+    legacyDownload(drawer.el,error,disabledText);
     drawer.el.querySelector('[data-command-retry]').click();await tick();
-    legacyDownload(drawer.el.querySelector('[data-command-diagnostic]'),error,title);
+    legacyDownload(drawer.el,error,disabledText);
     assert.equal(submissions,1);
   }finally{drawer?.close();detach();host.remove();sessionStorage.clear();}
 });
 
 test('read summaries translate known failures and retain safe business copy',async()=>{
-  const {readErrorMessage}=await load('v3/domain-presentation.mjs');
+  const {readErrorMessage,errorMessage}=await load('v3/domain-presentation.mjs');
   assert.equal(readErrorMessage(apiError('private_read_failure',500)),retryText);
   assert.equal(readErrorMessage(new BrowserApiError(500,'unknown','请求返回了一个未知错误。')),retryText);
   assert.equal(readErrorMessage(apiError('private_read_failure',401)),'登录状态已失效，请重新登录后再读取。');
   assert.equal(readErrorMessage(apiError('private_read_failure',403)),'当前账户没有读取此内容的权限。');
   assert.equal(readErrorMessage(apiError('request_timeout',504)),'读取超时，请稍后重试。');
+  const timeout=new BrowserApiError(0,'browser_request_timeout','客户端等待超时',{method:'GET'});
+  assert.equal(readErrorMessage(timeout),'读取超时，请稍后重试。');
+  assert.equal(errorMessage(timeout),'读取超时，请稍后重试。');
+  const writeTimeout=new BrowserApiError(0,'browser_request_timeout','客户端等待超时',{method:'POST'});
+  const retained=new Error(writeTimeout.message,{cause:writeTimeout});retained.code=writeTimeout.code;
+  assert.equal(errorMessage(writeTimeout),'提交等待超时，结果尚未确认，请先核对原提交结果。');
+  assert.equal(errorMessage(retained),'提交等待超时，结果尚未确认，请先核对原提交结果。');
   assert.equal(readErrorMessage(new Error('当前世界不属于此角色。')),'当前世界不属于此角色。');
 });

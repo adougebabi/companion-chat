@@ -40,8 +40,8 @@ test('goal list still opens the same definition, records and command form',{tag:
  await expect(detail).toContainText('尚无证据来源。');
  await detail.getByRole('button',{name:'目标修订历史',exact:true}).click();
  await expect(detail.locator('.replica-goal-record')).toContainText('验收样本');
- await expect(detail.getByRole('button',{name:'原始目标修订记录（诊断）',exact:true})).toBeVisible();
- await expect(detail.getByRole('button',{name:'原始目标与推进记录（诊断）'})).toBeVisible();
+ await expect(detail.getByRole('button',{name:'原始目标修订记录（诊断）',exact:true})).toHaveCount(0);
+ await expect(detail.getByRole('button',{name:'原始目标与推进记录（诊断）'})).toHaveCount(0);
  await expectNoLayoutDefects(page,detail,{minTarget:page.viewportSize()!.width<640?40:0});
  await page.keyboard.press('Escape');
  await expect(page.getByRole('button',{name:'查看目标 完成一幅新的水彩作品',exact:true})).toBeFocused();
@@ -65,7 +65,7 @@ test('unread goal failure stays readonly, retry keeps its ID and long content re
  }finally{releaseInitialRead();}
  await expect(detail.getByRole('button',{name:'重新读取目标详情'})).toBeVisible();
  await expect(detail.getByRole('button',{name:'编辑',exact:true})).toHaveCount(0);
- await expect(detail.getByRole('button',{name:'原始目标读取错误记录（诊断）',exact:true})).toBeVisible();
+ await expect(detail.getByRole('button',{name:'原始目标读取错误记录（诊断）',exact:true})).toHaveCount(0);
  await expectNoLayoutDefects(page,detail,{minTarget:page.viewportSize()!.width<640?40:0});
  await detail.getByRole('button',{name:'重新读取目标详情'}).click();
  await expect(detail.getByRole('heading',{name:longTitle,exact:true})).toBeVisible();

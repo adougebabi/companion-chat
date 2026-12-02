@@ -3,7 +3,7 @@ import {mockWorld} from '../v3/proto/services.js';
 import {asyncPage} from '../v3/proto/components/async-page.js';
 import {mountCursorRecords} from '../v3/proto/components/cursor-records.js';
 import {Button,Field,SearchForm} from '../v3/proto/components/forms.js';
-import {WorldItemCard,WorldItemDownload,WorldItemPlaceName,WorldItemSource,WorldItemSuggestion,WorldItemSummary} from '../v3/proto/components/world-items.js';
+import {WorldItemCard,WorldItemPlaceName,WorldItemSource,WorldItemSuggestion,WorldItemSummary} from '../v3/proto/components/world-items.js';
 import {governanceCommand} from '../v3/proto/components/governance-command.js';
 import {MissingWorld} from '../v3/proto/components/world-presentation.js';
 
@@ -66,7 +66,7 @@ export function renderWorldItem(el,ctx){
   el.innerHTML=`<div data-domain-ui="card" class="card">
     ${WorldItemSummary(item,{world,place})}
     ${WorldItemSource(item)}
-    ${WorldItemDownload(item)}
+
     <a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="${base}/world/items">返回物品目录</a>
     <a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="${base}/life/wardrobe">查看实际衣柜</a>
     ${item.available&&!retired?`<a data-domain-ui="button" data-domain-variant="default" data-domain-size="default" href="${base}/chat?say=${encodeURIComponent(WorldItemSuggestion(item))}">在对话中提出取得请求</a>

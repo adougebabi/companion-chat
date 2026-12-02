@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -67,7 +68,7 @@ async function mountTimeline(t, events) {
 function assertCleanEvent(entry) {
   assert.doesNotMatch(entry.textContent, /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b|\b(?:id|revision|metrics)\b|private-|版本|尚未记录/i);
   assert.equal(entry.querySelector('pre, code'), null);
-  assert.ok(button(entry, diagnosticTitle));
+  assert.equal(button(entry, diagnosticTitle),undefined);
 }
 
 test('视觉时间线翻译已知码，未知码显示通用标题，保留业务摘要、评审和图片入口', async t => {
@@ -101,29 +102,6 @@ test('视觉时间线翻译已知码，未知码显示通用标题，保留业�
 test('失败事件展开后仅提供诊断下载，下载保留原始事件码及完整记录', async t => {
   const view = await mountTimeline(t, [failure]);
   const entry = view.host.querySelector('.r-timeline-entry');
-  await view.click(button(entry, diagnosticTitle));
   assertCleanEvent(entry);
-  const download = button(entry, '下载原始记录');
-  assert.ok(download);
-
-  const create = URL.createObjectURL;
-  const revoke = URL.revokeObjectURL;
-  const anchor = window.HTMLAnchorElement.prototype;
-  const click = anchor.click;
-  let blob, filename;
-  URL.createObjectURL = value => { blob = value; return 'blob:visual-event-fixture'; };
-  URL.revokeObjectURL = () => {};
-  anchor.click = function () { filename = this.download; };
-  try {
-    await view.click(download);
-    assert.equal(filename, 'fluctlight-record.json');
-    const downloaded = JSON.parse(await blob.text());
-    assert.equal(downloaded.summary, failureCode);
-    assert.deepEqual(downloaded, failure);
-    assertCleanEvent(entry);
-  } finally {
-    URL.createObjectURL = create;
-    URL.revokeObjectURL = revoke;
-    anchor.click = click;
-  }
+  assertBusinessRecordMoved(entry,failure);
 });

@@ -119,7 +119,7 @@ test('inbox previews and detail filter raw model sections without restoring an e
   assert.doesNotMatch(ui.host.textContent,/内部认知|事务记录|使用工具|# 回复/);
   await ui.click(ui.host.querySelector('.replica-notice-main'));
   assert.equal(document.querySelector('.replica-inbox-body').textContent,'我在这里陪着你。');
-  const dialog=document.querySelector('[role=dialog]');const disclosure=button(dialog,'原始通知记录（诊断）');assert.ok(disclosure);await ui.click(disclosure);assert.ok(button(dialog,'下载原始记录'));
+  const dialog=document.querySelector('[role=dialog]');assert.equal(button(dialog,'原始通知记录（诊断）'),undefined);
   assert.doesNotMatch(document.querySelector('[role=dialog]').textContent,/内部认知|事务记录|使用工具|# 回复/);
  }finally{await ui.dispose();}
 });
@@ -140,9 +140,34 @@ test('r23 inbox cards hide leaked chat protocol and clamp summaries to two lines
   const summaries=[...ui.host.querySelectorAll('.replica-notice-main p.replica-notice-summary')];assert.equal(summaries.length,2);
   assert.doesNotMatch(ui.host.textContent,/运行协议|working_persona|interpretation_boundary|portrait_text|persona\.detail|人工智能助手/);
   await ui.click(ui.host.querySelector('.replica-notice-main'));
-  const dialog=document.querySelector('[role=dialog]');const disclosure=button(dialog,'原始通知记录（诊断）');assert.ok(disclosure);await ui.click(disclosure);assert.ok(button(dialog,'下载原始记录'));
+  const dialog=document.querySelector('[role=dialog]');assert.equal(button(dialog,'原始通知记录（诊断）'),undefined);
   assert.doesNotMatch(document.querySelector('[role=dialog]').textContent,/运行协议|working_persona|interpretation_boundary|portrait_text/);
  }finally{await ui.dispose();}
  const css=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/styles/replica-management.css',import.meta.url),'utf8'));
  assert.match(css,/\.replica-notice-main p\.replica-notice-summary\{[^}]*-webkit-line-clamp:2/);
+});
+
+test('business source task stays free of raw controls with developer details enabled',async()=>{
+ const {React}=await import('./helpers/react-dom.mjs'),{DeveloperDetailsContext}=await vite.ssrLoadModule('/src/react-app/shared/JsonDetails.tsx');
+ const {w,calls,api}=fixture();let modelReads=0;
+ api.task=async id=>({task_id:id,workflow_id:id==='task-successor'?undefined:'inbox-source-workflow',fluctlight_id:'A',kind:'goal.plan',status:'failed',correlation_id:'source-task-correlation',steps:[{id:'private-step',name:'started',status:'completed',at:'2026-12-01T00:00:00Z',details:{original:'PRIVATE_LIFECYCLE_RECORD'}}],has_more_steps:true});
+ w.services.diagnosticsClient={page:async()=>{modelReads++;return {items:[],next_cursor:''};},workflow:async()=>({intent:{intent_id:'task-one',status:'failed',revision:1},runtime_state:'available',runtime:{run_id:'source-run',status:'failed'},allowed_actions:['restart','reset'],commands:[{id:'known-restart',status:'sent',result:{status:'sent',operation:'restart',successor_intent_id:'task-successor'}}]})};
+ function Host(){return React.createElement(DeveloperDetailsContext.Provider,{value:{visible:true,enabled:true}},React.createElement(Inbox));}
+ const ui=await mountReact(vite,Host,{workspace:w});
+ try{
+  await ui.click(ui.host.querySelector('.replica-notice-main'));await ui.click(button(document,'查看原始来源'));
+  const dialog=document.querySelector('[role=dialog]');assert.ok(dialog.querySelector('[data-testid=task-detail]'));
+  assert.equal(!!button(dialog,'生命周期原始记录'),false,'业务弹窗不能渲染生命周期原始记录');
+  assert.equal([...dialog.querySelectorAll('[role=tab]')].some(tab=>tab.textContent==='模型调用'),false);
+  for(const tab of [...dialog.querySelectorAll('[role=tab]')]){
+   await (await import('react')).act(async()=>tab.dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await ui.flush();
+   assert.equal(!!dialog.querySelector('pre,a[download],[aria-label^="复制"]'),false);
+   assert.equal([...dialog.querySelectorAll('button')].some(node=>/原始记录|完整任务记录|下载|模型调用|执行历史与检查点|管理命令与技术详情/.test(node.textContent)),false);
+  }
+  assert.equal(modelReads,0);assert.ok(button(dialog,'重试任务'));assert.equal(!!button(dialog,'从检查点重新执行'),false);
+  await ui.click(button(dialog,'查看新任务'));await ui.flush();
+  assert.equal(dialog.querySelector('[data-testid=task-detail]').getAttribute('data-task-surface'),'business');
+  assert.equal(!!button(dialog,'生命周期原始记录'),false);
+  assert.deepEqual(calls.filter(row=>row[0]==='go'),[]);
+ }finally{await ui.dispose();}
 });

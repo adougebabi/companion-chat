@@ -14,7 +14,7 @@ export function ActionCard(a, link) {
     '执行中': `<span class="small typing">执行中 · 碎花裙入库中</span>`,
     '完成': `<a data-domain-ui="button" data-domain-variant="default" data-domain-size="sm" href="#/c/c1/life/wardrobe?item=${a.itemId}">${icon('shirt')} 去衣柜看看</a>`,
     '已撤回': `<span class="small muted">已撤回</span><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" data-act="req">重新请求</button>`,
-    '失败': `<span class="small">${esc(a.reason || '')}</span><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" href="#/diag/task/${a.taskId}?from=chat.thread.view">查看诊断 ${a.taskId}</a>`,
+    '失败': `<span class="small">${esc(a.reason || '')}</span>`,
   }[a.phase] || '';
   return `<div class="actcard" data-action="${a.id}" data-test="actcard-${a.id}"><div class="row">${icon('bag')}<b class="grow">${esc(a.title)}</b>${badge('行动请求')}${badge(a.state)}</div>
    <div class="steps">${PHASES.map((p, k) => `<span class="${fail && k >= 2 ? 'fail' : k <= i ? 'on' : ''}" title="${p}"></span>`).join('')}</div>

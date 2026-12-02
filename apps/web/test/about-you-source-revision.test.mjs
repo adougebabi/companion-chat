@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -45,17 +46,7 @@ test('关于你了解记录隐藏修订版本和缺失时间，诊断下载保�
   );
   assert.doesNotMatch(view.textContent, /修订版本|840731|记录时间|尚未记录|\bid\b|revision|source_ref|idempotency|metrics|private-/i);
 
-  const links = view.querySelectorAll('a[download]');
-  assert.equal(links.length, 1);
-  const [link] = links;
-  assert.equal(link.textContent, '原始了解记录（诊断）');
-  assert.equal(link.download, 'people-source.json');
-  const prefix = 'data:application/json;charset=utf-8,';
-  const href = link.getAttribute('href');
-  assert.ok(href.startsWith(prefix));
-  const downloaded = JSON.parse(decodeURIComponent(href.slice(prefix.length)));
-  assert.equal(downloaded.revision, row.revision);
-  assert.deepEqual(downloaded, row);
+  assertBusinessRecordMoved(view,row);
 });
 
 test('关于你了解记录优先展示生效时间，缺少生效时间时展示创建时间', () => {

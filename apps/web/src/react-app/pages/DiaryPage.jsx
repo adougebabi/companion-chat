@@ -28,7 +28,7 @@ import CharacterAvatar from "../shared/CharacterAvatar";
 import RecordPageHeader from "../shared/RecordPageHeader";
 import WorkspaceCommandDialog from "../shared/WorkspaceCommandDialog";
 import RequestStatus from "../shared/RequestStatus";
-import JsonDetails from "../shared/JsonDetails";
+
 import LoadingState from "../shared/LoadingState";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import { EmptyState, InlineFeedback } from "../shared/Presentation";
@@ -74,16 +74,14 @@ export function DiaryProvenance({ entry, fid }) {
             {attempt.created_at && <> · <time dateTime={attempt.created_at}>{userInstant(attempt.created_at)}</time></>}
           </p>
           {attempt.task_id && (
-            <Button variant="link" asChild>
-              <a href={"#/diag/task/" + encodeURIComponent(attempt.task_id)}>查看原任务</a>
-            </Button>
+            null
           )}
         </div>
       ))}
       {entry.has_more_attempts && (
         <p className="lp-muted">当前显示最近20次尝试，更早记录保留在实际任务诊断。</p>
       )}
-      <JsonDetails value={entry} title="原始日记记录（诊断）" downloadOnly />
+
     </Disclosure>
   );
 }
@@ -119,7 +117,7 @@ function DiaryReplySummary({ row }) {
       {row.status !== "failed" && typeof summary === "string" && summary.trim() && summary !== outcome &&
         <ProfileNote value={summary} label="结果说明" />}
       {resultCount > 0 && <p className="lp-small">关联处理结果 {resultCount} 条</p>}
-      <JsonDetails value={row} title="原始留言处理记录（诊断）" downloadOnly />
+
     </>
   );
 }

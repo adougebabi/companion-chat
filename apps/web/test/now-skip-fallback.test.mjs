@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -64,21 +65,7 @@ async function mountChat(t, items) {
   return {view, card, next};
 }
 
-async function assertChatDownload(t, view, card, expectedSchedule) {
-  const button = (root, label) => [...root.querySelectorAll('button')].find(node => node.textContent.trim() === label);
-  const trigger = button(card, '原始此刻记录（诊断）');
-  assert.ok(trigger);
-  await view.click(trigger);
-  assert.doesNotMatch(card.textContent, hiddenText);
-  assert.equal(card.querySelector('pre, code'), null);
-  let blob, filename;
-  t.mock.method(URL, 'createObjectURL', value => { blob = value; return 'blob:now-skip-fallback'; });
-  t.mock.method(URL, 'revokeObjectURL', () => {});
-  t.mock.method(window.HTMLAnchorElement.prototype, 'click', function () { filename = this.download; });
-  await view.click(button(trigger.closest('[data-slot="collapsible"]'), '下载原始记录'));
-  assert.equal(filename, 'fluctlight-record.json');
-  assert.deepEqual(JSON.parse(await blob.text()).schedule, expectedSchedule);
-}
+async function assertChatDownload(t,view,card,expectedSchedule){assertBusinessRecordMoved(card,expectedSchedule);}
 
 test('聊天此刻卡跳过整日兜底并显示下一条真实安排，两条原始记录均可下载', async t => {
   const {view, card, next} = await mountChat(t, [fallback, reading]);
@@ -112,10 +99,6 @@ test('日程规划隐藏整日兜底的计划标签，保留真实全天安排�
   assert.doesNotMatch(timeline.textContent, hiddenText);
 
   for (const [row, record] of [[unplanned, fallback], [planned, duty]]) {
-    const link = row.querySelector('a[download="fluctlight-record.json"]');
-    assert.equal(link.textContent, '原始日程记录（诊断）');
-    const prefix = 'data:application/json;charset=utf-8,';
-    assert.ok(link.getAttribute('href').startsWith(prefix));
-    assert.deepEqual(JSON.parse(decodeURIComponent(link.getAttribute('href').slice(prefix.length))), record);
+    assertBusinessRecordMoved(row,record);
   }
 });

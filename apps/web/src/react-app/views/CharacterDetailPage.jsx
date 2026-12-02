@@ -33,18 +33,13 @@ import WorkspacePageHeader from "../shared/WorkspacePageHeader";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import LoadingState from "../shared/LoadingState";
-import {
-  ProfileDiagnostic, ProfileExtensionsSummary, ProfileFieldsSummary, ProfileNote, ProfileTime, profileText,
-  profileFieldsForReading, personalityShape, behaviorShape, lifeShape,
-  systemShape, currentStateShape, WorkingPortraitSummary,
-  describeProfileExpression, describeProfileCurrentState,
-} from "../shared/ProfileRecordSummary";
+import { ProfileExtensionsSummary, ProfileFieldsSummary, ProfileNote, ProfileTime, profileText, profileFieldsForReading, personalityShape, behaviorShape, lifeShape, systemShape, currentStateShape, WorkingPortraitSummary, describeProfileExpression, describeProfileCurrentState } from "../shared/ProfileRecordSummary";
 import RequestStatus from "../shared/RequestStatus";
 import WearingSummary from "../shared/WearingSummary";
 import useWorkspaceRead from "../shared/useWorkspaceRead";
 import { EmptyState, InlineFeedback } from "../shared/Presentation";
 import { ActionFeedback } from "../components";
-import { behavioralFields, profileChanges } from "@/approved-ui/profile-fields.mjs";
+import { behavioralFields } from "@/approved-ui/profile-fields.mjs";
 import {
   semanticEntries,
   workingPersonaPresentation,
@@ -201,16 +196,7 @@ export default function CharacterDetailPageView({ model: m }) {
     if (tab === "life" && typeof w.loadWardrobe === "function")
       void w.loadWardrobe().catch(() => {});
   }, [tab, m.fid]);
-  const dirty = (() => {
-    try {
-      return (
-        m.editing.value &&
-        Object.keys(profileChanges(core, m.fields.value)).length > 0
-      );
-    } catch {
-      return true;
-    }
-  })();
+  const dirty=m.editing.value&&m.fields.value.some(field=>JSON.stringify(field.value)!==JSON.stringify(field.initial));
   const personaOptions = m.personas.value.filter(
     (p) =>
       p.id !== snapshot.activeProfileId &&
@@ -249,8 +235,8 @@ export default function CharacterDetailPageView({ model: m }) {
   };
   const cancel = () => {
     if (m.saving.value) return;
-    if (dirty) setCancelOpen(true);
-    else m.editing.value = false;
+    if (dirty||m.draftBlocked?.value) setCancelOpen(true);
+    else m.discardEditDraft();
   };
   const refresh = () =>
     m.last?.value?.readbackPending
@@ -524,7 +510,7 @@ export default function CharacterDetailPageView({ model: m }) {
                   )}
                   <ProfileFieldsSummary value={personality} shape={personalityShape} identity={identity} present={describeProfileExpression} />
                   <ProfileExtensionsSummary value={personality} />
-                  <ProfileDiagnostic value={personality} title="原始性格记录（诊断）" />
+
                 </Section>
                 <Surface className="companion-portrait-note">
                   <div className="companion-row-between">
@@ -533,7 +519,7 @@ export default function CharacterDetailPageView({ model: m }) {
                   </div>
                   <WorkingPortraitSummary value={workingSource} activeProfileId={snapshot.activeProfileId} identity={identity} localizePolicy />
                   <ProfileExtensionsSummary value={workingSource} />
-                  <ProfileDiagnostic value={workingSource} title="原始表达画像记录（诊断）" />
+
                   <span>人格设定与最近生活共同影响此刻的表达</span>
                 </Surface>
               </div>
@@ -586,7 +572,7 @@ export default function CharacterDetailPageView({ model: m }) {
                         </div>
                         <ProfileFieldsSummary value={m.personaValue(p)} identity={identity} present={describeProfileExpression} />
                         <ProfileExtensionsSummary value={p} />
-                        <ProfileDiagnostic value={p} title="原始人格档案（诊断）" />
+
                       </article>
                     ))}
                   </div>
@@ -624,7 +610,7 @@ export default function CharacterDetailPageView({ model: m }) {
                         </h4>
                         <ProfileNote value={item.reason} label="切换原因" />
                         <ProfileExtensionsSummary value={switchSources[index]} />
-                        <ProfileDiagnostic value={switchSources[index]} title="原始人格切换记录（诊断）" />
+
                       </div>
                     ))}
                   </div>
@@ -713,7 +699,7 @@ export default function CharacterDetailPageView({ model: m }) {
                   </div>
                   <ProfileFieldsSummary value={d.current_state} shape={currentStateShape} identity={identity} title="实际外观与状态" present={describeProfileCurrentState} />
                   <ProfileExtensionsSummary value={d.current_state} />
-                  <ProfileDiagnostic value={d.current_state} title="原始当前状态记录（诊断）" />
+
                   <div className="companion-action-row">
                     <Button
                       variant="outline"
@@ -765,7 +751,7 @@ export default function CharacterDetailPageView({ model: m }) {
                   )}
                   <ProfileFieldsSummary value={d.developing_self} shape={{ summary: true, claims: { claim: true, summary: true, description: true } }} identity={identity} title="档案中的发展记录" />
                   <ProfileExtensionsSummary value={d.developing_self} />
-                  <ProfileDiagnostic value={d.developing_self} title="原始发展记录（诊断）" />
+
                   <Button
                     variant="ghost"
                     className="companion-full-link"
@@ -813,7 +799,7 @@ export default function CharacterDetailPageView({ model: m }) {
                       <ProfileNote value={item.reason} label="修订原因" />
                       <ProfileFieldsSummary value={item.changes} identity={identity} title="本次修改" showClears />
                       <ProfileExtensionsSummary value={item} />
-                      <ProfileDiagnostic value={item} title="原始资料修订记录（诊断）" />
+
                     </div>
                   ))}
                 </div>
@@ -940,6 +926,8 @@ export default function CharacterDetailPageView({ model: m }) {
             await m.save();
           }}
         >
+          {m.draftRestored?.value&&<InlineFeedback kind="information">已恢复未保存的编辑，保存资料后才会更新角色设定。</InlineFeedback>}
+          {m.draftError?.value&&<InlineFeedback kind="error">{m.draftError.value}</InlineFeedback>}
           <ProfileForm
             replica
             fields={m.fields.value}
@@ -984,14 +972,17 @@ export default function CharacterDetailPageView({ model: m }) {
       {cancelOpen && (
         <ConfirmationFrame
           title="放下这次修改？"
-          description="尚未保存的修改会被放弃，已保存的资料会保留。"
+          description={m.draftError?.value?<span role="alert">{m.draftError.value}</span>:"关闭前可以保留草稿，或明确放弃本次编辑；已保存资料保持不变。"}
           onClose={() => setCancelOpen(false)}
         >
-          <AlertDialogCancel>继续编辑</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => {
-              m.editing.value = false;
-              setCancelOpen(false);
+          <AlertDialogCancel size="lg">继续编辑</AlertDialogCancel>
+          <AlertDialogAction size="lg" variant="outline" disabled={m.draftBlocked?.value} onClick={event=>{event.preventDefault();if(m.keepEditDraft())setCancelOpen(false);}}>
+            保留草稿并关闭
+          </AlertDialogAction>
+          <AlertDialogAction size="lg"
+            onClick={event => {
+              event.preventDefault();
+              if(m.discardEditDraft())setCancelOpen(false);
             }}
           >
             放弃修改
@@ -1151,7 +1142,7 @@ export default function CharacterDetailPageView({ model: m }) {
         <ProfileNote value={initialization} label="初始来源" />
         <ProfileFieldsSummary value={{ ...core, personality }} identity={identity} present={describeProfileExpression} />
         <ProfileExtensionsSummary value={d} />
-        <ProfileDiagnostic value={d} title="原始角色档案（诊断）" />
+
       </WorkspaceDialog>
       {!m.editing.value && tab !== "persona" && (
         <ActionFeedback labels={["角色详情"]} />

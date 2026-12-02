@@ -5,7 +5,7 @@ import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
 import useWorkspaceRead from "./useWorkspaceRead";
 import WorldField, { WorldForm, WorldReader } from "./WorldFields";
-import JsonDetails from "./JsonDetails";
+
 import SemanticTree from "./SemanticTree";
 import { userInstant } from "@/v3/presentation-time.mjs";
 import { semanticLabel } from "@/v3/proto/components/semantic-fields.js";
@@ -173,10 +173,7 @@ export default function WorldPlaceHistory({ model: m, selection: s, onClose }) {
               </p>
               {current.baseline ? (
                 <>
-                  <JsonDetails
-                    value={current.baseline}
-                    title="实际基准与完整来源"
-                  />
+
                   <div className="r-timeline">
                     {current.diff.map((row) => (
                       <div key={row.field}>
@@ -220,7 +217,7 @@ export default function WorldPlaceHistory({ model: m, selection: s, onClose }) {
                   <b>{labels[row.operation] || row.operation}</b>
                   <small>{userInstant(row.created_at)}</small>
                   {row.reason && <p>{row.reason}</p>}
-                  <JsonDetails value={row} title="这次修改的字段与来源" />
+
                 </span>
               </div>
             ))}

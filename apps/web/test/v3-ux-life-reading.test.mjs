@@ -34,7 +34,7 @@ test('reflection failure, replacement and scheduled retry are visible independen
   assert.match(failed, /反思处理失败/);
   assert.match(failed, /取代/);
   assert.match(failed, /尚未开始执行/);
-  assert.match(failed, /original%2Fone/);
+  assert.doesNotMatch(failed, /#\/diag/);
   assert.doesNotMatch(failed, /状态待确认/);
   const retry = reflectionTaskPresentation({
     status: 'retry_wait',

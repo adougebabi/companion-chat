@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -69,15 +70,7 @@ test('日记留言列表和跟进区显示中文处理结果，并分别下载�
   URL.createObjectURL = blob => { blobs.push(blob); return 'blob:diary-message-fixture'; };
   URL.revokeObjectURL = () => {};
   anchor.click = function() { filenames.push(this.download); };
-  async function download(host, expected) {
-    const toggle = button(host, '原始留言处理记录（诊断）');
-    assert.ok(toggle);
-    await view.click(toggle);
-    assertClean(host);
-    await view.click(button(host, '下载原始记录'));
-    assert.equal(filenames.at(-1), 'fluctlight-record.json');
-    assert.deepEqual(JSON.parse(await blobs.at(-1).text()), expected);
-  }
+  async function download(host, expected) { assertBusinessRecordMoved(host,expected); }
   try {
     const section = view.host.querySelector('[aria-label="留言与实际处理记录"]');
     await view.click(button(section, '留言与处理记录 · 2'));
@@ -97,13 +90,13 @@ test('日记留言列表和跟进区显示中文处理结果，并分别下载�
     const follow = view.host.querySelector('[data-testid="request-status"]');
     assert.ok(follow);
     assert.deepEqual(reads, [[fid, message.id]]);
-    assert.equal(follow.querySelector('a[href="#/diag/request/req_private"]').textContent, '查看原请求与关联任务');
-    assert.equal(follow.querySelector('a[href="#/diag/task/res_task_private"]').textContent, '查看任务 · 处理中');
+    assert.equal(follow.querySelector('a[href*="/diag/"]'),null);
+    assert.match(follow.textContent,/关联任务：处理中/);
     assert.ok(button(follow, '刷新原请求'));
     assert.match(follow.textContent, /留言处理已结束/);
     assertClean(follow);
     await download(follow, current);
-    assert.equal(filenames.length, 3);
+    assert.equal(filenames.length, 0);
   } finally {
     URL.createObjectURL = create;
     URL.revokeObjectURL = revoke;
@@ -202,7 +195,7 @@ test('共同经历保留来源入口与中文统计口径，诊断下载保留�
   assert.match(drawer.textContent, /本页只列出部分来源/);
   assert.match(drawer.textContent, /远程交流不表示双方曾在同一地点/);
   assert.equal(drawer.querySelector('a:not([download])').getAttribute('href'), recordsHref);
-  assert.deepEqual(storyDownload(drawer), overview);
+  assertBusinessRecordMoved(drawer,overview);
 });
 
 test('共同经历省略空时间、缺失统计和仅含内部标识的关系名称', async t => {
@@ -217,5 +210,5 @@ test('共同经历省略空时间、缺失统计和仅含内部标识的关系�
   const drawer = basis(host);
   assert.doesNotMatch(drawer.textContent, /截至|统计范围|回顾范围|完成回复轮次/);
   assert.match(drawer.textContent, /本页回顾记录 0 条，其中远程交流 0 条/);
-  assert.deepEqual(storyDownload(drawer), record);
+  assertBusinessRecordMoved(drawer,record);
 });

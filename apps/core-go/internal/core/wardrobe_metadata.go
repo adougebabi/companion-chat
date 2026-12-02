@@ -25,6 +25,10 @@ func wardrobeSlotKey(slot, id string) string {
 func wardrobeStoredSlot(key string) string { return strings.SplitN(key, "\x1f", 2)[0] }
 
 func wardrobeCoversBody(items []map[string]any) bool {
+	return len(wardrobeMissingBodySlots(items)) == 0
+}
+
+func wardrobeMissingBodySlots(items []map[string]any) []string {
 	upper, lower := false, false
 	for _, item := range items {
 		slot := stringValue(item["slot"])
@@ -38,7 +42,14 @@ func wardrobeCoversBody(items []map[string]any) bool {
 			lower = true
 		}
 	}
-	return upper && lower
+	missing := make([]string, 0, 2)
+	if !upper {
+		missing = append(missing, "upper_body")
+	}
+	if !lower {
+		missing = append(missing, "lower_body")
+	}
+	return missing
 }
 
 func putWornItemTx(ctx context.Context, tx pgx.Tx, fid, slot, id string) error {

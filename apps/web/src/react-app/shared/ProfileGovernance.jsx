@@ -9,10 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Textarea, FieldInput, Disclosure, Badge } from "../controls";
-import {
-  CapabilitySummary, ClaimReadingSummary, GovernanceHistorySummary, ProfileDiagnostic, ProfileExtensionsSummary, ProfileFieldsSummary,
-  ProfileNote, ProfileTime, profileText,
-} from "./ProfileRecordSummary";
+import { CapabilitySummary, ClaimReadingSummary, GovernanceHistorySummary, ProfileExtensionsSummary, ProfileFieldsSummary, ProfileNote, ProfileTime, profileText } from "./ProfileRecordSummary";
 import WorkspaceDialog from "./WorkspaceDialog";
 import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
@@ -456,7 +453,7 @@ export default function ProfileGovernance({
                         </div>
                       </Disclosure>
                       <ProfileExtensionsSummary value={row} />
-                      <ProfileDiagnostic value={row} title="原始身份提议记录（诊断）" />
+
                       {stale && (
                         <WorkspaceInfo>
                           提议基线已经过期，可保留变更并对照当前身份重新提出。
@@ -579,7 +576,7 @@ export default function ProfileGovernance({
                             ),
                           )}
                         </div>
-                        <ProfileDiagnostic value={current} title="原始能力申请记录（诊断）" />
+
                       </div>
                       <Disclosure title="审核历史">
                         <Reader source={history} label="审核历史" />
@@ -651,7 +648,7 @@ export default function ProfileGovernance({
                   {row.expired && <p>已超过有效期限</p>}
                   <ClaimReadingSummary claim={row} />
                   <ProfileExtensionsSummary value={row} />
-                  <ProfileDiagnostic value={row} title="原始认识记录（诊断）" />
+
                 </div>
               ))}
               {claims.ready && !claims.items.length && !claims.error && (

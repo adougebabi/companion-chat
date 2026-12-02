@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Heart, MessageCircle, ChevronRight, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, Disclosure } from "../controls";
-import JsonDetails from './JsonDetails';
+
 import MediaPreview from "./MediaPreview";
 import CharacterAvatar from "./CharacterAvatar";
 import useWorkspaceRead from "./useWorkspaceRead";
@@ -237,12 +237,10 @@ export default function FeedPost({
           {post.viewer_reaction === "like" && <p className="text-sm text-muted-foreground">你已点赞</p>}
           {post.viewer_reaction === null && <p className="text-sm text-muted-foreground">尚无你的回应</p>}
           {post.request_id && (
-            <a href={"#/diag/request/" + encodeURIComponent(post.request_id)}>
-              原发布建议与处理结果
-            </a>
+            null
           )}
           {Object.hasOwn(visibilityLabels, post.visibility) && <p>可见范围：{visibilityLabels[post.visibility]}</p>}
-          <JsonDetails value={momentRecord(post)} title="原始动态记录（诊断）" downloadOnly />
+
           </div>
         </Disclosure>
       ) : (

@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -51,19 +52,7 @@ test('能力插件摘要隐藏技术字段，每个诊断入口下载对应的�
       '插件 · 已停用 · 健康状态未检测',
     ]);
     assertNoTechnicalText();
-    assert.equal(buttons(view.host, title).length, plugins.length);
-    for (const summary of summaries) {
-      const row = summary.parentElement;
-      const [diagnostic] = buttons(row, title);
-      assert.ok(diagnostic);
-      await view.click(diagnostic);
-      assertNoTechnicalText();
-      const [download] = buttons(row, '下载原始记录');
-      assert.ok(download);
-      await view.click(download);
-    }
-    assert.deepEqual(downloads.map(({filename}) => filename), plugins.map(() => 'fluctlight-record.json'));
-    assert.deepEqual(await Promise.all(downloads.map(async ({blob}) => JSON.parse(await blob.text()))), plugins);
+    for(const record of plugins)assertBusinessRecordMoved(view.host,record);
   } finally {
     await view.dispose();
   }

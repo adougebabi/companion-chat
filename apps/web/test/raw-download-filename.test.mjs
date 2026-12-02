@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {createServer} from './support/module-server.mjs';
-import {RawRecordDownload} from '../src/v3/proto/components/records.js';
+import {diagnosticRecordMarkup} from './support/diagnostic-record.mjs';
 import {installDOM, mountReact} from './helpers/react-dom.mjs';
 
 const title = '原始记录（诊断）';
@@ -36,19 +36,14 @@ test('JsonDetails uses the default filename and preserves a custom filename', as
   }
 });
 
-test('RawRecordDownload uses the default filename and escapes a custom filename', () => {
+test('central diagnostic export uses a controlled filename and preserves the exact record', async () => {
   const env = installDOM();
   try {
     const host = document.createElement('div');
-    host.innerHTML = RawRecordDownload(value, title);
-    assert.equal(host.querySelector('a').download, defaultFilename);
-
-    const html = RawRecordDownload(value, title, customFilename);
-    assert.match(html, /download="原始记录 &quot;&amp;&lt;复核&gt;&#39;&quot;\.json"/);
-    host.innerHTML = html;
-    const link = host.querySelector('a');
-    assert.equal(link.download, customFilename);
-    assert.equal(link.textContent, title);
+    host.innerHTML = await diagnosticRecordMarkup(value);
+    const link = host.querySelector('a[download]');
+    assert.equal(link.download, 'diagnostic-record.json');
+    assert.equal(link.textContent, '下载当前记录');
     const prefix = 'data:application/json;charset=utf-8,';
     assert.ok(link.href.startsWith(prefix));
     assert.deepEqual(JSON.parse(decodeURIComponent(link.href.slice(prefix.length))), value);

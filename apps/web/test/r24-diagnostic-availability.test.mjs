@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from './support/module-server.mjs';
@@ -34,17 +35,7 @@ test('three confirmed pending tasks count despite two debug source failures, wit
   assert.match(v.host.textContent,/统计仅包含已读取的任务/);assert.match(v.host.textContent,/任务来源未能读到/);
   assert.doesNotMatch(v.host.textContent,forbidden);
   assert.equal(v.host.querySelectorAll('[data-feedback-kind=warning]').length,1);
-  await v.click([...v.host.querySelectorAll('button')].find(n=>n.textContent.trim()==='原始错误记录（诊断）'));
-  assert.doesNotMatch(v.host.textContent,forbidden);
-  assert.equal(v.host.querySelector('pre'),null);
-  const create=URL.createObjectURL,revoke=URL.revokeObjectURL,anchor=window.HTMLAnchorElement.prototype,click=anchor.click;
-  let blob;URL.createObjectURL=value=>{blob=value;return 'blob:diagnostic-fixture';};URL.revokeObjectURL=()=>{};anchor.click=function(){assert.equal(this.download,'fluctlight-record.json');};
-  try{
-   await v.click([...v.host.querySelectorAll('button')].find(n=>n.textContent==='下载原始记录'));
-   const failures=JSON.parse(await blob.text());
-   assert.equal(failures.length,2);
-   for(const failure of failures){assert.equal(failure.message,raw);assert.match(failure.stack,/FLUCTLIGHT_DIAGNOSTIC_DEBUG_READ/);}
-  }finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;anchor.click=click;}
+  assert.equal(v.host.querySelector('a[download],pre'),null);
  }finally{await v.dispose();}
 });
 test('all unreadable sources never claim zero or empty; grouped retry refreshes every failed source',async()=>{
@@ -77,10 +68,7 @@ test('events route owns one failure; downloads raw service errors and retry clea
   await flush();assert.equal((host.textContent.match(/诊断读取未开启，需要管理员在服务端开启后再查看。/g)||[]).length,1);
   assert.equal(host.querySelector('[data-feedback]').textContent,'');assert.equal(host.querySelectorAll('[role=alert]').length,1);
   assert.doesNotMatch(host.textContent,forbidden);assert.equal(host.querySelector('[data-panel-failure] details, [data-panel-failure] pre'),null);
-  const download=host.querySelector('[data-panel-failure] a[download]');
-  assert.equal(download.textContent,'原始错误记录（诊断）');
-  const record=JSON.parse(decodeURIComponent(download.getAttribute('href').split(',')[1]));
-  assert.equal(record.message,raw);assert.match(record.stack,/FLUCTLIGHT_DIAGNOSTIC_DEBUG_READ/);
+  assert.equal(host.querySelector('[data-panel-failure] a[download]'),null);
   fail=false;host.querySelector('[data-panel-retry]').click();await flush();assert.equal(host.querySelector('[data-panel-failure]'),null);
  }finally{dispose?.();host.remove();}
 });

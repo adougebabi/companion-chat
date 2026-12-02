@@ -28,7 +28,7 @@ test('task dialog keeps original fields out of the DOM through all detail disclo
  const {default:Dialog}=await vite.ssrLoadModule('/src/react-app/shared/TaskRecordDialog.tsx');
  const state=proxy({session:{actorId:'fixture'},characters:[]});let reads=0;
  const w={state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state),navigatePath(){},services:{operationsClient:{task:async()=>task},diagnosticsClient:{workflow:async()=>({intent:{intent_type:'goal.plan',status:'failed'},runtime_state:'unavailable',runtime_error:{message:'workflow_describe_failed'},allowed_actions:[],commands:[]}),history:async()=>{reads++;return {items:[]};}}}};
- const v=await mountReact(vite,Dialog,{workspace:w,props:{taskId:task.task_id,onClose(){}}});
+ const v=await mountReact(vite,Dialog,{workspace:w,props:{surface:'diagnostic',taskId:task.task_id,onClose(){}}});
  try{
   const host=document.querySelector('[role=dialog]');
   assert.match(host.textContent,/独立目标规划/);assert.match(host.textContent,/规划任务没有找到对应资料，已停止/);assert.doesNotMatch(businessText(host),forbidden);
@@ -56,6 +56,6 @@ test('task workflow history translates event headings and keeps exact evidence i
  const state=proxy({session:{actorId:'history-fixture'}});
  const event={resettable:true,id:123456789,type:'lifecycle.workflow.failed',at:task.completed_at,details:{reason_code:'workflow_describe_failed',error:'sql: no rows in result set'}};
  const w={state,services:{diagnosticsClient:{workflow:async()=>({intent:{status:'failed'},runtime_state:'available',runtime:{run_id:'private-run',status:'failed'},allowed_actions:['reset'],commands:[{id:'private-command',action:'internal_action',status:'failed',reason:'sql: no rows in result set'}]}),history:async()=>({items:[event],next_cursor:''})}}};
- const v=await mountReact(vite,Recovery,{workspace:w,props:{workflowId:task.workflow_id,presentation:'task'}});
+ const v=await mountReact(vite,Recovery,{workspace:w,props:{surface:'diagnostic',workflowId:task.workflow_id,presentation:'task'}});
  try{await v.click(button('执行历史与检查点'));await v.click(button('读取执行历史'));assert.match(v.host.textContent,/北京时间/);assert.doesNotMatch(businessText(v.host),forbidden);await v.click(button('事件详情'));assert.equal(v.host.querySelector('pre, code'),null);assert.ok(button('下载原始记录'));assert.doesNotMatch(businessText(v.host),forbidden);await v.click(button('管理命令与技术详情'));assert.doesNotMatch(businessText(v.host),/sql:|internal_action|123456789/);}finally{await v.dispose();}
 });

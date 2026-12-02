@@ -1,3 +1,5 @@
+import OperationIssueEntry from './shared/OperationIssueEntry';
+import {setOperationIssueOwner} from '@/approved-ui/operation-issue-store.mjs';
 import { MobileNavigation, DetailSheet, ResponsiveTabsList } from '@/components/patterns';
 import { Tabs, TabsTrigger } from '@/components/ui/tabs';
 import CharacterAvatar from './shared/CharacterAvatar';
@@ -23,6 +25,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -108,6 +111,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     workspace.getSnapshot,
   );
   const [route, setRoute] = useState<Route>(() => approvedRoute(location.hash));
+  useLayoutEffect(()=>{setOperationIssueOwner(state.session?.actorId);},[state.session?.actorId]);
   const developerKey='fluctlight:developer-details:'+String(state.session?.actorId||'');
   const [developerDetails,setDeveloperDetails]=useState(false);
   useEffect(()=>{try{setDeveloperDetails(sessionStorage.getItem(developerKey)==='true');}catch{setDeveloperDetails(false);}},[developerKey]);
@@ -352,6 +356,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         <div className="replica-topbar-actions"><WorkspaceQuickJump key={state.session?.actorId} characters={state.characters} hasCharacter={!!current.id} onNavigate={navigate} onCharacter={id=>{workspace.select(id);navigate('聊天');}}/><Button type="button" variant="ghost" size="icon" className="replica-topbar-icon" title={state.notificationCountError?"未读计数暂未更新："+state.notificationCountError:state.notificationCount?state.notificationCount.count+" 条未读通知":"未读计数尚未读取"} aria-label="查看通知" onClick={()=>navigate('通知与待处理')}><BellIcon size={16}/>{(state.notificationCount?.alert_count||0)>0&&<span className="replica-notification-dot" aria-label={state.notificationCount.count+' 条未读通知'}/>}</Button></div>
       </header>
       {mobileLifePages.includes(page) && <Tabs className="mobile-life-nav" value={page} onValueChange={navigate}><ResponsiveTabsList value={page} aria-label="生活页面">{mobileLifePages.map(item => <TabsTrigger key={item} value={item}>{item}</TabsTrigger>)}</ResponsiveTabsList></Tabs>}
+      <OperationIssueEntry/>
         <div
           ref={main}
           tabIndex={-1}
@@ -368,7 +373,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
           }}}
           className={"workspace-page replica-page" + (page === "聊天" ? " replica-chat-main" : "") + (page === '管理中心' && (!route.feature || route.path === '/data') ? ' replica-page--managed' : '')}
         >
-          {!(page==='世界'&&!route.feature)&&!(page==='人物关系'&&(!route.feature||route.feature.native==='people'))&&!(page==="管理中心"&&(!route.feature||route.feature.native==="task"||route.path==="/data"))&&!(page==="通知与待处理"&&!route.feature)&&!["角色库","聊天","此刻","日程","目标","衣柜","日记","记忆","角色详情","动态","媒体","创作中心","初始化角色"].includes(page)&&<div className="page-heading">
+          {!(page==='世界'&&!route.feature)&&!(page==='人物关系'&&(!route.feature||route.feature.native==='people'))&&!(page==="管理中心"&&(!route.feature||['task','diagnostic-record','operation-issues','diagnostic-lookup'].includes(route.feature.native)||route.path==="/data"))&&!(page==="通知与待处理"&&!route.feature)&&!["角色库","聊天","此刻","日程","目标","衣柜","日记","记忆","角色详情","动态","媒体","创作中心","初始化角色"].includes(page)&&<div className="page-heading">
             <div>
 
               <h1>

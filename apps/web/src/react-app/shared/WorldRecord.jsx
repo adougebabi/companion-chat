@@ -1,6 +1,3 @@
-import { DeveloperDetails } from './JsonDetails';
-import { Button } from '@/components/ui/button';
-import { Disclosure } from '../controls';
 import { creationPreviewLabel } from './CreationPreviewValue';
 import { enumLabel } from '@/lib/fluctlight-display.ts';
 import {timezoneLabel} from '@/v3/presentation-time.mjs';
@@ -11,8 +8,8 @@ const labels = {
   item_pool: '物品目录', venue_categories: '地点分类', status: '状态',
   category: '分类', items: '物品', quantity: '数量', unit: '单位',
 };
-// Only the reading projection hides technical identity. Downloads and edit
-// commands retain the original world, including unknown extensions.
+// Only the reading projection hides technical identity. Edit commands retain
+// the original world, including unknown extensions.
 const technicalKeys = new Set(['id', 'fluctlight_id', 'world_id', 'place_id', 'npc_id',
   'actor_id', 'owner_actor_id', 'source_resource_id', 'source_version', 'revision',
   'venue_category_id', 'source_ref', 'schema_version']);
@@ -32,11 +29,4 @@ function WorldValue({ value, field = '' }) {
   const label = field === 'status' ? enumLabel(value) : value;
   return <span>{label === '未分类' ? String(value) : String(label)}</span>;
 }
-export default function WorldRecord({ value }) {
-  return <Disclosure title="当前世界完整记录">
-    <WorldValue value={value}/>
-    <DeveloperDetails><Button variant="outline" size="sm" asChild><a
-      href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(value, null, 2))}
-      download="world-source.json">下载原始记录</a></Button></DeveloperDetails>
-  </Disclosure>;
-}
+export default function WorldRecord({value}){return <WorldValue value={value}/>;}

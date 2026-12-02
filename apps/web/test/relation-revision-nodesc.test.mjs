@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {renderNpc, renderRelEdit} from '../src/v3-domain/world-details.js';
@@ -66,13 +67,6 @@ test('关系修正与 NPC 历史显示无说明文案，保留有效时间和完
   const prefix = 'data:application/json;charset=utf-8,';
   for (const [host, record] of [[edit, {relation, history}], [npc, relationshipContext]]) {
     assert.doesNotMatch(host.textContent, hidden);
-    const downloads = host.querySelectorAll('a[download]');
-    assert.equal(downloads.length, 1);
-    const [download] = downloads;
-    assert.equal(download.textContent, '原始关系记录（诊断）');
-    assert.equal(download.download, 'fluctlight-record.json');
-    const href = download.getAttribute('href');
-    assert.ok(href.startsWith(prefix));
-    assert.deepEqual(JSON.parse(decodeURIComponent(href.slice(prefix.length))), record);
+    assertBusinessRecordMoved(host,record);
   }
 });

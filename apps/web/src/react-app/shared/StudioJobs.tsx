@@ -25,7 +25,7 @@ import { useWorkspace } from "../page";
 import { useCursorPage } from "../hooks/use-cursor-page";
 import CursorControls from "./CursorControls";
 import MaterialRetention from "./MaterialRetention";
-import JsonDetails from "./JsonDetails";
+
 import { persistentCommand } from "@/v3/providers/persistent-command.mjs";
 import { studioDraftStorage } from "@/v3/proto/components/studio-draft-storage.js";
 import { studioChanges } from "@/v3/proto/components/studio-comparison.js";

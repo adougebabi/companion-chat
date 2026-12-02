@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved} from './support/diagnostic-record.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -66,16 +67,7 @@ async function mountReflection(t,record){
  const changes=[...host.querySelectorAll('button')].find(n=>n.textContent==='提议与实际改变');await view.click(changes);
  return {host,view};
 }
-async function checkDownload(t,view,host,record){
- const button=text=>[...host.querySelectorAll('button')].find(n=>n.textContent===text);
- await view.click(button('原始反思记录（诊断）'));
- const blobs=[],links=[];
- const create=t.mock.method(URL,'createObjectURL',blob=>{blobs.push(blob);return 'blob:reflection-fixture';});
- const click=t.mock.method(window.HTMLAnchorElement.prototype,'click',function(){links.push(this.download);});
- try{await view.click(button('下载原始记录'));assert.deepEqual(links,['fluctlight-record.json']);assert.deepEqual(JSON.parse(await blobs[0].text()),record);}
- finally{create.mock.restore();click.mock.restore();}
- assert.equal(host.querySelector('pre,code'),null);
-}
+async function checkDownload(t,view,host,record){ assertBusinessRecordMoved(host,record); }
 
 const hidden=/reflection-proposal|\.v2\b|reflection_proposal_hidden|fluctlight_hidden|res_hidden|evolution_candidate_hidden|req_hidden|memory_hidden|ctx_hidden|outcome_hidden|private-(?:replay|trace)|private\.event_key|\b(?:317|329|5791|6791|8791|9791|schema_version|policy_version|candidate_index|revision|revisions|source_refs?|source_window|idempotency_key|metrics|correlation_id|success_criteria|policy_accepted|cross_window_evidence_required)\b|尚未记录|未记录|版本|完整记录与来源|2026-11-20T02:/i;
 

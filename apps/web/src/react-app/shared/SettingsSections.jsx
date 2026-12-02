@@ -5,7 +5,7 @@ import {Button} from '@/components/ui/button';
 import {Surface,Disclosure} from '../controls';
 import {isInternalId} from '@/v3/internal-id.mjs';
 import {autonomyActionChoices} from '@/v3/proto/components/configuration-fields.js';
-import JsonDetails from './JsonDetails';
+
 import {Feedback} from './Presentation';
 
 const snakeCasePluginName = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/i;
@@ -50,7 +50,7 @@ export function PluginStatus({plugin,view}){
   <p className="muted">{pluginDisplayName(plugin)} · {plugin.enabled?'已启用':'已停用'} · {label}{plugin.required_dependencies?.includes('comfyui')?' · 生图需要 ComfyUI':''}{plugin.optional_dependencies?.includes('image')?' · 图片为可选依赖':''}</p>
   {plugin.id==='image'&&<Button className="w-fit" type="button" variant="outline" disabled={current?.busy||plugin.health==='unconfigured'||plugin.health==='configuration_invalid'} onClick={check}>检查图片服务连接</Button>}
   {moment&&<Button className="w-fit" type="button" variant="outline" disabled={current?.busy} onClick={check}>检查动态能力</Button>}
-  <JsonDetails value={plugin} title="原始插件记录（诊断）" downloadOnly />
+
  </div>;
 }
 

@@ -1,3 +1,4 @@
+import useOperationIssue from '../shared/useOperationIssue';
 import {useIsMobile} from '../hooks/use-mobile';
 import {DetailSheet, Feedback, ResponsiveTabsList} from '@/components/patterns';
 import {creationDiagnostic} from '@/v3/creation-feedback.mjs';
@@ -51,9 +52,8 @@ import { InlineFeedback } from "../shared/Presentation";
 import LoadingState from "../shared/LoadingState";
 import ProfileField from "../shared/ProfileField";
 import PreparationSteps from "../shared/PreparationSteps";
-import TaskRecordDialog from "../shared/TaskRecordDialog";
 import SemanticTree from "../shared/SemanticTree";
-import JsonDetails from "../shared/JsonDetails";
+
 import CreationPreviewValue, {creationPreviewLabel, hasCreationPreviewValue} from "../shared/CreationPreviewValue";
 import CreationStructureEditor from "../shared/CreationStructureEditor";
 import CreationScaleHint, { CreationScaleEnds } from "../shared/CreationScaleHint";
@@ -166,7 +166,6 @@ export default function CharacterWizardView({ model: m }) {
     [newWorldSelected, setNewWorldSelected] = useState(false),
     [reviewTab, setReviewTab] = useState(resumedStructure ? (resumedStructure.path[0] === "core_persona" && resumedStructure.path[1] === "life_profile" ? "life" : "relationships") : "identity"),
     [snapshotOpen, setSnapshotOpen] = useState(false),
-    [selectedTask, setSelectedTask] = useState(null),
     [skipStage, setSkipStage] = useState(null),
     [resetOpen, setResetOpen] = useState(false),
     [structured, setStructured] = useState(resumedStructure),
@@ -179,24 +178,8 @@ export default function CharacterWizardView({ model: m }) {
     resetTrigger = useRef(null),
     resetOpeningFromMenu = useRef(false);
   const worldRadioId = useId();
-  const diagnosticText = m.feedback ? JSON.stringify(creationDiagnostic(m.feedback), null, 2) : '';
-  const diagnosticScope = useRef(diagnosticText), diagnosticInput = useRef(null);
-  diagnosticScope.current = diagnosticText;
-  const [diagnosticCopy, setDiagnosticCopy] = useState('');
-  useEffect(() => { diagnosticScope.current = diagnosticText; setDiagnosticCopy(''); return () => { diagnosticScope.current = null; }; }, [diagnosticText]);
-  async function copyDiagnostic() {
-    const text = diagnosticText;
-    try {
-      if (!navigator.clipboard?.writeText) throw Error('clipboard_unavailable');
-      await navigator.clipboard.writeText(text);
-      if (diagnosticScope.current === text) setDiagnosticCopy('排查信息已复制。');
-    } catch {
-      if (diagnosticScope.current !== text) return;
-      diagnosticInput.current?.focus();
-      diagnosticInput.current?.select();
-      setDiagnosticCopy('无法自动复制，可选中下方信息手动复制。');
-    }
-  }
+  useOperationIssue({needed:!!m.error&&!!m.feedback,title:'人物资料整理失败',data:m.feedback?creationDiagnostic(m.feedback):null,persist:true});
+  useOperationIssue({needed:!!(pending||m.recoveryReview),title:'角色创建：待核对',data:{pending,recovery:m.recoveryReview,draft:d.activationSnapshot},persist:true});
   function editAnalysisInput() {
     if (!c.editAnalysisInput()) return;
     const inputId = d.mode === 'json' ? 'create-json' : 'create-bio';
@@ -759,16 +742,7 @@ export default function CharacterWizardView({ model: m }) {
                         导出本次预览
                       </Button>
                     </div>
-                    <JsonDetails
-                      value={
-                        d.analysis && {
-                          analysis_id: d.analysis.analysis_id,
-                          correlation_id: d.analysis.correlation_id,
-                          schema_version: d.analysis.schema_version,
-                        }
-                      }
-                      title="原分析来源"
-                    />
+
                   </div>
                 )}
               </Surface>);
@@ -819,12 +793,12 @@ export default function CharacterWizardView({ model: m }) {
           </Surface>
           <div className="creation-local-note">
             <ShieldCheck size={13} />
-            <span>草稿与原请求按当前账号保留</span>
+            <span>{m.draftSaveError?'本页修改尚未确认保存':'草稿与原请求按当前账号保留'}</span>
           </div>
         </div>);
   return (
     <div ref={m.rootRef} className="replica-creation creation-page">
-      {mobile && <header className="creation-mobile-header"><Button asChild variant="ghost" size="icon"><a href="#/library" aria-label="返回角色库"><ArrowLeft/></a></Button><div><strong>新的相识</strong><small>慢慢来，每一步都会保存</small></div><Button variant="ghost" onClick={() => setSummaryOpen(true)}>摘要</Button></header>}
+      {mobile && <header className="creation-mobile-header"><Button asChild variant="ghost" size="icon"><a href="#/library" aria-label="返回角色库"><ArrowLeft/></a></Button><div><strong>新的相识</strong><small>{m.draftSaveError?'草稿保存待确认，请先保留输入':'慢慢来，每一步都会保存'}</small></div><Button variant="ghost" onClick={() => setSummaryOpen(true)}>摘要</Button></header>}
       <div ref={headingAnchor} className="creation-desktop-heading">
       <WorkspacePageHeader
         eyebrow="新的相识"
@@ -885,7 +859,7 @@ export default function CharacterWizardView({ model: m }) {
           </Button>
         ))}
       </nav>
-      {mobile && <div ref={mobileHeadingAnchor} className="creation-mobile-intro"><h1>{['先选一个生活世界','你想怎样认识这个人？','让轮廓，变得鲜活','可以去说你好了'][index]}</h1><p>{['世界是日常的背景。','可以先留白，也可以带来已有的设定。','按主题确认，返回会保留修改。','准备会继续运行，随时可以回来查看。'][index]}</p></div>}
+      {mobile && <div ref={mobileHeadingAnchor} className="creation-mobile-intro"><h1>{['先选一个生活世界','你想怎样认识这个人？','让轮廓，变得鲜活','可以去说你好了'][index]}</h1><p>{m.draftSaveError?'本页内容仍在，离开前请先保留输入。':['世界是日常的背景。','可以先留白，也可以带来已有的设定。','按主题确认，返回会保留修改。','准备会继续运行，随时可以回来查看。'][index]}</p></div>}
       {m.error && Object.keys(m.fieldErrors).length === 0 && <div ref={errorRef} tabIndex={-1} className="outline-none">
         <Feedback kind="error" title={m.feedback ? '人物资料暂未整理完成' : undefined} actions={<>
           {m.feedback?.type === 'configuration' && <Button variant="outline" asChild><a href={m.configHref('模型用途')}>去配置中心</a></Button>}
@@ -900,13 +874,7 @@ export default function CharacterWizardView({ model: m }) {
           <p>{m.error}</p>
           {m.feedback && <>
             {!m.draftSaveError && <p>本页输入已保留。{d.analysis?.analysis_id ? '上次可用的预览与修改仍保留，可以继续审阅。' : d.mode === 'json' ? '可以返回修改导入的资料，再检查一次。' : '可以重新整理，或返回编辑资料。'}</p>}
-            <Disclosure title="查看问题排查信息">
-              <p>需要协助时，可以复制这份排查信息；其中不包含人物描述和模型原文。</p>
-              <Button type="button" variant="outline" onClick={() => void copyDiagnostic()}>复制排查信息</Button>
-              {diagnosticCopy && <p role="status">{diagnosticCopy}</p>}
-              <Textarea ref={diagnosticInput} aria-label="本次整理的排查信息" readOnly rows={9} value={diagnosticText}/>
-              {m.feedback.correlationId && <Button variant="ghost" asChild><a href={'#/diag?view=calls&correlationId='+encodeURIComponent(m.feedback.correlationId)+'&returnTo='+encodeURIComponent(globalThis.location?.hash||'#/library/create')}>查看本次关联运行记录</a></Button>}
-            </Disclosure>
+
           </>}
         </Feedback>
       </div>}
@@ -917,7 +885,7 @@ export default function CharacterWizardView({ model: m }) {
       {pending && (
         <WorkspaceInfo>
           <p>原激活结果尚未确认，当前资料和请求身份已保留。请先核对原提交。</p>
-          <JsonDetails value={pending.value} title="原激活提交" />
+
           {pending.rejection ? (
             <Button
               variant="outline"
@@ -1098,7 +1066,7 @@ export default function CharacterWizardView({ model: m }) {
               )}
               </RadioGroup>
               {newWorldSelected && canCreateWorld && <WorkspaceInfo>
-                <p>角色草稿会自动保留。先创建并发布底稿，再从「角色库」的「继续创建」返回，选择已发布的世界底稿后继续。</p>
+                <p>{m.draftSaveError?'草稿保存状态尚未确认，离开前请先复制输入或重新保存。':'角色草稿会自动保留。'}先创建并发布底稿，再从「角色库」的「继续创建」返回，选择已发布的世界底稿后继续。</p>
                 <Button asChild disabled={busy || locked}><a href="#/studio/edit/new?kind=world">去创作中心创建<ArrowRight size={14}/></a></Button>
               </WorkspaceInfo>}
               {hasWorldChoice && !(newWorldSelected && canCreateWorld) && (
@@ -1544,10 +1512,7 @@ export default function CharacterWizardView({ model: m }) {
                     <InlineFeedback role="alert">{entry.error}</InlineFeedback>
                   ) : (
                     <>
-                      <JsonDetails
-                        value={entry.original.value}
-                        title="原恢复提交"
-                      />
+
                       <Button
                         variant="outline"
                         disabled={busy}
@@ -1602,10 +1567,7 @@ export default function CharacterWizardView({ model: m }) {
                       setSkipStage(stage);
                     }}
                     replica
-                    onOpenTask={(taskId, trigger) => {
-                      taskTrigger.current = trigger;
-                      setSelectedTask({ taskId, returnTo: globalThis.location?.hash || "#/library/create" });
-                    }}
+
                   />
                 ) : pending && !busy ? (
                   <WorkspaceInfo>
@@ -1751,10 +1713,10 @@ export default function CharacterWizardView({ model: m }) {
           <div>
             <span className="creation-saved-notice">
               <ShieldCheck size={13} />
-              草稿自动保留
+              {m.draftSaveError?'草稿保存待确认':'草稿自动保留'}
             </span>
             <small>
-              {structured ? "分组修改已保留，请先应用或取消。" : index === 2
+              {m.draftSaveError ? "本页内容仍在，离开或刷新前请先复制输入。" : structured ? "分组修改已保留，请先应用或取消。" : index === 2
                 ? "确认后将创建角色，并开始准备生活。"
                 : "返回与切换页面，保留这次输入。"}
             </small>
@@ -1806,13 +1768,6 @@ export default function CharacterWizardView({ model: m }) {
           </div>
         </footer>
       )}
-      {selectedTask && <TaskRecordDialog
-        taskId={selectedTask.taskId}
-        returnTo={selectedTask.returnTo}
-        presentation="sheet"
-        returnFocus={() => taskTrigger.current}
-        onClose={() => setSelectedTask(null)}
-      />}
       <WorkspaceDialog open={!!skipStage} onOpenChange={open => !open && setSkipStage(null)}
         title={skipStage ? `暂时跳过「${skipStage.title}」` : '暂时跳过此环节'}
         description="跳过本次等待，原任务与恢复入口保留。此操作不会将未完成的准备标记为完成，后续依赖仍需在恢复后继续。"
@@ -1853,10 +1808,7 @@ export default function CharacterWizardView({ model: m }) {
         }
       >
         <SemanticTree value={m.recoveryReview?.actual} />
-        <JsonDetails
-          value={m.recoveryReview?.original}
-          title="已拒绝的原恢复提交"
-        />
+
       </WorkspaceDialog>
       <WorkspaceDialog
         open={snapshotOpen}
@@ -1866,29 +1818,12 @@ export default function CharacterWizardView({ model: m }) {
         wide
         className="replica-creation"
         returnFocus={() => snapshotTrigger.current}
-        footer={
-          (d.activationSnapshot || pending?.value) && (
-            <Button
-              variant="outline"
-              onClick={() =>
-                download(
-                  d.activationSnapshot || pending.value,
-                  "creation-snapshot.json",
-                )
-              }
-            >
-              导出原创建资料
-            </Button>
-          )
-        }
+
       >
         {d.activationSnapshot || pending?.value ? (
           <div className="creation-stack">
             <SemanticTree value={d.activationSnapshot || pending.value} />
-            <JsonDetails
-              value={d.activationSnapshot || pending.value}
-              title="原请求完整 JSON"
-            />
+
           </div>
         ) : (
           <WorkspaceInfo>

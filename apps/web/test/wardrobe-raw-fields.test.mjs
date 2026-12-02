@@ -1,3 +1,4 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -177,7 +178,7 @@ test("衣柜主页面展示中文业务摘要并下载完整服装、方案及�
     assert.match(garmentDialog.textContent, /登记时间：2026-11-23 09:34 \(北京时间\)/);
     assert.doesNotMatch(garmentDialog.textContent, /归档时间/);
     assert.ok(button(garmentDialog, "保存衣服"));
-    await assertDownload(button(garmentDialog, "原始服装记录（诊断）"), "wardrobe-item.json", garment);
+    await assertBusinessRecordMoved(garmentDialog,garment);
     await view.click(button(garmentDialog, "登记与修订历史"));
     assert.equal(garmentDialog.querySelectorAll("article").length, 1);
     const garmentHistory = garmentDialog.querySelector("article");
@@ -185,7 +186,7 @@ test("衣柜主页面展示中文业务摘要并下载完整服装、方案及�
     assert.match(garmentHistory.textContent, /修订时间：2026-11-23 09:34 \(北京时间\)/);
     assert.match(garmentHistory.textContent, /变更前.*拥有关系：借用.*可用状态：不可用/);
     assert.match(garmentHistory.textContent, /变更后.*拥有关系：已拥有.*可用状态：可用/);
-    await assertDownload(button(garmentHistory, "原始服装记录（诊断）"), "wardrobe-item-history.json", garmentRevision);
+    await assertBusinessRecordMoved(garmentHistory,garmentRevision);
     assertNoRawFields(garmentDialog);
 
     await view.click(button(garmentDialog, "取消"));
@@ -199,16 +200,16 @@ test("衣柜主页面展示中文业务摘要并下载完整服装、方案及�
     assert.match(outfitDialog.textContent, /保存时间：2026-11-23 09:34 \(北京时间\)/);
     assert.doesNotMatch(outfitDialog.textContent, /最近修改/);
     assert.ok(button(outfitDialog, "编辑方案"));
-    await assertDownload(button(outfitDialog, "原始穿搭方案（诊断）"), "wardrobe-outfit.json", outfit);
+    await assertBusinessRecordMoved(outfitDialog,outfit);
     await view.click(button(outfitDialog, "登记与修订历史"));
     const outfitHistory = outfitDialog.querySelector("article");
     assert.match(outfitHistory.textContent, /修订时间：2026-11-23 09:34 \(北京时间\)/);
     assert.match(outfitHistory.textContent, /修订原因：改为更保暖的组合/);
     assert.match(outfitHistory.textContent, /变更前.*搭配成员：薄外套/);
     assert.match(outfitHistory.textContent, /变更后.*搭配成员：带银扣的深蓝外套、暖灰围巾/);
-    await assertDownload(button(outfitHistory, "原始穿搭方案（诊断）"), "wardrobe-outfit-history.json", outfitRevision);
+    await assertBusinessRecordMoved(outfitHistory,outfitRevision);
     assertNoRawFields(outfitDialog);
-    assert.equal(downloads.length, 4);
+    assert.equal(downloads.length, 0);
   } finally {
     await view.dispose();
   }

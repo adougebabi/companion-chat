@@ -694,7 +694,11 @@ typed task 使用一次性 PostgreSQL 数据库，其余测试无需数据库；
 当前情境版本及独立 `wardrobe.wear` 校验保持原契约。
 
 选衣任务 JSON 按需增加 `selection_feedback`，提供上一候选的具体领域校验
-错误及 `selectable_item_refs`。反馈只读取本次冻结库存和已保存候选，不追加
+错误及 `selectable_item_refs`。主体覆盖不完整时（2026-12-01）还提供已经解析的
+`selected_item_refs` 与 `missing_body_slots`，缺失部位和准入校验复用同一覆盖规则，
+兼容旧 `top` / `bottom` 槽位和既有 `full_body`。选衣协议明确 `wear_item_refs`
+是 `wardrobe.wear(mode=full)` 的最终完整集合，包含继续穿着的衣物；当前穿戴引用
+和理由里提及的名称不会自动补入选择。反馈只读取本次冻结库存和已保存候选，不追加
 历史、运行元数据或重复库存详情；生成阶段不带此字段。输入仍为一条运行
 协议和一份任务 JSON，不新增输入输出 token 上限。
 

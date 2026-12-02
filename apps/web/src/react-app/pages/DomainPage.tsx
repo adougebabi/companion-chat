@@ -15,6 +15,9 @@ const StudioPreviewPage=lazy(()=>import('./StudioPreviewPage'));
 const StudioMaterialPage=lazy(()=>import('./StudioMaterialPage'));
 const GovernancePage=lazy(()=>import('./GovernancePage'));
 const SelfPage=lazy(()=>import('./SelfPage'));
+const OperationIssuesPage=lazy(()=>import('./OperationIssuesPage'));
+const DiagnosticLookupPage=lazy(()=>import('./DiagnosticLookupPage'));
+const DiagnosticRecordPage=lazy(()=>import('./DiagnosticRecordPage'));
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../page';
 import { Button } from '@/components/ui/button';
@@ -59,6 +62,9 @@ function DomainToolHost({route}: {route:any}) {
 }
 
 export default function DomainPage({route}:{route:any}) {
+ if(route.feature.native==='operation-issues')return <OperationIssuesPage route={route}/>;
+ if(route.feature.native==='diagnostic-lookup')return <DiagnosticLookupPage/>;
+ if(route.feature.native==='diagnostic-record')return <DiagnosticRecordPage route={route}/>;
  if(route.feature.native==='governance')return <GovernancePage route={route}/>;
  if(route.feature.native==='self')return <SelfPage route={route}/>;
  if(route.feature.native==='studio-edit')return <StudioEditorPage initialSection={route.query.get('section')==='publish'?'publish':'edit'} resourceId={route.feature.params.resId} kind={route.query.get('kind')||'event_template'} jobId={route.query.get('job')||''}/>;
@@ -67,7 +73,7 @@ export default function DomainPage({route}:{route:any}) {
  if(['memory','reflection'].includes(route.feature.native))return <MemoryPage key={route.fid+':'+(route.feature.params.memId||route.feature.params.refId)} route={route}/>;
  if(route.feature.native==='diary')return <DiaryPage key={route.fid+':'+route.feature.params.entryId} route={route}/>;
  if(route.feature.native==='goal')return <GoalsPage key={route.fid+':'+route.feature.params.goalId} route={route}/>;
- if(route.feature.native==='task')return <TaskDetailPage route={route}/>;
- if(route.feature.native==='workflow')return <WorkflowRecovery workflowId={route.feature.params.workflowId}/>;
+ if(route.feature.native==='task')return <TaskDetailPage surface="diagnostic" route={route}/>;
+ if(route.feature.native==='workflow')return <WorkflowRecovery surface="diagnostic" workflowId={route.feature.params.workflowId}/>;
  return <DomainToolHost route={route}/>;
 }

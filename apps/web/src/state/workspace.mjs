@@ -32,7 +32,7 @@ import {
 } from "../v3/proto/services.js";
 import { persistentCommand } from "../v3/providers/persistent-command.mjs";
 import { randomId } from "../random-id.mjs";
-import { errorMessage } from "../v3/domain-presentation.mjs";
+import { errorMessage, errorRecord } from "../v3/domain-presentation.mjs";
 import { readErrorCause } from "../approved-ui/service-unavailable.mjs";
 import { profileSnapshotFromDetail } from "../v3/proto/data/profile.js";
 import { scheduleProjection } from "../approved-ui/presentation.mjs";
@@ -741,6 +741,7 @@ export function createWorkspace({ observable = proxy } = {}) {
         input: safeText(value),
         status: "pending",
         reason: "",
+        failure: null,
         response: "",
         run: null,
         actionText: "重试",
@@ -751,6 +752,7 @@ export function createWorkspace({ observable = proxy } = {}) {
       viewGeneration = generation;
       record.status = "pending";
       record.reason = "";
+      record.failure = null;
       record.admissionPending=!acknowledged;record.outcomeUnknown=false;record.rejected=false;
       try {
         if (acknowledged) {
@@ -814,6 +816,7 @@ export function createWorkspace({ observable = proxy } = {}) {
           record.status = "error";
           record.admissionPending=false;
           record.reason = errorMessage(error);
+          record.failure = errorRecord(error);
           let original;try{original=channel.pending();}catch{record.outcomeUnknown=true;}
           record.outcomeUnknown=record.outcomeUnknown||!!original&&!original.rejection;
           record.rejected=!!original?.rejection;

@@ -75,6 +75,7 @@ export function createCreationController({
   const live = () => active && ownerCurrent(),
     savedCurrent = (requestId) =>
       live() && recovery.read().requestId === requestId;
+  const unconfirmedDraftMessage="当前草稿的保存状态无法确认，请先重新保存草稿。";
   const persist = () => {
     if (live()) {
       draft.v62Step = step.value;
@@ -87,10 +88,12 @@ export function createCreationController({
               ? 2
               : 3;
       try {
+        const wasUnconfirmed=draftSaveError.value;
         recovery.save(clone(draft));
         if (draft.activatedId)
           storage.setItem(creationHistoryKey(owner, draft.activatedId), JSON.stringify(draft));
         draftSaveError.value = false;
+        if(wasUnconfirmed&&error.value===unconfirmedDraftMessage)error.value="";
       } catch (cause) {
         draftSaveError.value = true;
         throw cause;
@@ -210,7 +213,7 @@ export function createCreationController({
     if (live()) {
       if (draftSaveError.value) {
         feedback.value = null;
-        error.value = "当前草稿的保存状态无法确认，请先重新保存草稿。";
+        error.value = unconfirmedDraftMessage;
         return;
       }
       if (draft.activatedId) {

@@ -91,29 +91,10 @@ test('日程列表和详情保留条目，只展示可用的时间段，完整�
       noTime(dialog);
       assert.doesNotMatch(dialog.textContent, privateFields);
       assert.match(dialog.textContent, index === 0 ? /这一天还没有安排.*地点家中/ : /时间待核对/);
-      assert.ok(button(dialog, '原始日程记录（诊断）'));
+      assert.equal(button(dialog, '原始日程记录（诊断）'),undefined);
       if (index === 1) {
         assert.match(dialog.textContent, /整理书架.*地点书房.*类型家务.*已完成/);
-        await view.click(button(dialog, '原始日程记录（诊断）'));
-        assert.doesNotMatch(dialog.textContent, privateFields);
-        assert.equal(dialog.querySelector('pre'), null);
-        const create = URL.createObjectURL;
-        const revoke = URL.revokeObjectURL;
-        const anchor = window.HTMLAnchorElement.prototype;
-        const click = anchor.click;
-        let blob, filename;
-        URL.createObjectURL = value => { blob = value; return 'blob:schedule-item'; };
-        URL.revokeObjectURL = () => {};
-        anchor.click = function () { filename = this.download; };
-        try {
-          await view.click(button(dialog, '下载原始记录'));
-          assert.equal(filename, 'fluctlight-record.json');
-          assert.deepEqual(JSON.parse(await blob.text()), items[index]);
-        } finally {
-          URL.createObjectURL = create;
-          URL.revokeObjectURL = revoke;
-          anchor.click = click;
-        }
+        assert.equal(button(dialog, '原始日程记录（诊断）'),undefined);
       }
       await view.click(button(dialog, '关闭'));
     }
@@ -144,7 +125,7 @@ test('此刻摘要以中文展示后端整天兜底，下一项保留有效业�
     assert.equal(next.textContent, '时间待核对');
     assert.equal(next.nextElementSibling.textContent, '未定时间的安排');
     assert.doesNotMatch(view.host.textContent, privateFields);
-    assert.ok(button(view.host, '原始此刻记录（诊断）'));
+    assert.equal(button(view.host, '原始此刻记录（诊断）'),undefined);
   } finally {
     await view.dispose();
   }
