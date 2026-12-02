@@ -33,6 +33,27 @@ func chatRepeatedFailedArguments(trace *ADKCapabilityTrace, name string, argumen
 	return repeatedRejectedArguments(trace, name, arguments, true)
 }
 
+// chatToolProgressStalledCode marks the no-effect result returned to a chat
+// model that repeated already failed arguments.
+const chatToolProgressStalledCode = "tool_progress_stalled"
+
+// conversationReplyAfterStall reports whether the latest non-directory result
+// is the stalled side action; the turn then continues only with the reply.
+func conversationReplyAfterStall(trace *ADKCapabilityTrace) bool {
+	if trace == nil {
+		return false
+	}
+	_, results := trace.Snapshot()
+	for index := len(results) - 1; index >= 0; index-- {
+		result := results[index]
+		if result.CapabilityName == capabilityCatalogName {
+			continue
+		}
+		return result.CapabilityName != conversationReplyCapabilityName && result.Status == "handled" && stringValue(mapValue(result.Output)["warning_code"]) == chatToolProgressStalledCode
+	}
+	return false
+}
+
 func repeatedRejectedArguments(trace *ADKCapabilityTrace, name string, arguments json.RawMessage, failedOnly bool) bool {
 	if trace == nil {
 		return false

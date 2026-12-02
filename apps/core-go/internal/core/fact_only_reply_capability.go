@@ -110,10 +110,13 @@ func (c factOnlyReplyCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx,
 			return failedCapabilityResult(invocation, "reply_context_stale", false), newCapabilityError("reply_context_stale", false, err)
 		}
 	}
-	if err := validateExpressionSuggestionsTx(ctx, tx, target.AuthorizationActorID, target.FluctlightID, firstString(invocation.Metadata.SubjectActorID, target.AuthorizationActorID), target.ConversationID, draft.ExpressionSuggestions); err != nil {
+	// A suggestion changed by the owner meanwhile is dropped, not a failure.
+	current, err := validateExpressionSuggestionsTx(ctx, tx, target.AuthorizationActorID, target.FluctlightID, firstString(invocation.Metadata.SubjectActorID, target.AuthorizationActorID), target.ConversationID, draft.ExpressionSuggestions)
+	if err != nil {
 		code, retryable := capabilityErrorInfo(err, "reply_expression_check_failed", true)
 		return failedCapabilityResult(invocation, code, retryable), err
 	}
+	draft.ExpressionSuggestions = current
 	if len(draft.MediaRequests) > 0 {
 		return c.acceptMediaTx(ctx, tx, invocation, target, draft, stringValue(data["draft_ref"]))
 	}
@@ -154,7 +157,7 @@ func (c factOnlyReplyCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx,
 		}
 		committedMetadata = decodeObject(messageMetadata)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE public.conversation_reply_drafts SET status='published',result_message_id=$2,payload=payload||jsonb_build_object('committed_text',$5::text,'committed_metadata',$6::jsonb),updated_at=now() WHERE id=$1 AND fluctlight_id=$3 AND conversation_id=$4`, stringValue(data["draft_ref"]), resource.ID, target.FluctlightID, target.ConversationID, draft.Text, jsonBytes(committedMetadata)); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE public.conversation_reply_drafts SET status='published',result_message_id=$2,payload=(payload-'expression_suggestions')||jsonb_build_object('committed_text',$5::text,'committed_metadata',$6::jsonb)||CASE WHEN jsonb_array_length($7::jsonb)>0 THEN jsonb_build_object('expression_suggestions',$7::jsonb) ELSE '{}'::jsonb END,updated_at=now() WHERE id=$1 AND fluctlight_id=$3 AND conversation_id=$4`, stringValue(data["draft_ref"]), resource.ID, target.FluctlightID, target.ConversationID, draft.Text, jsonBytes(committedMetadata), jsonBytes(nonNilExpressionBindings(draft.ExpressionSuggestions))); err != nil {
 		return failedCapabilityResult(invocation, "reply_draft_commit_failed", true), err
 	}
 	if resumed, _ := ctx.Value(replyContinuationKey{}).(string); resumed != "" {
@@ -216,14 +219,11 @@ func (s *factOnlyReplyService) prepare(ctx context.Context, invocation Capabilit
 			return stored, ref, err
 		}
 		if status != "published" {
-			if err := s.app.validateExpressionSuggestions(ctx, invocation.Metadata.AuthorizationActorID, invocation.Metadata.FluctlightID, firstString(invocation.Metadata.SubjectActorID, invocation.Metadata.AuthorizationActorID), invocation.Metadata.ConversationID, stored.ExpressionSuggestions); err != nil {
-				if code, _ := capabilityErrorInfo(err, "", false); code == "reply_expression_suggestion_stale" {
-					if _, updateErr := s.app.DB.Pool().Exec(ctx, `UPDATE public.conversation_reply_drafts SET status='failed',last_error='reply_expression_suggestion_stale',generation_owner=NULL,generation_until=NULL,updated_at=now() WHERE id=$1 AND status IN ('prepared','needs_action','waiting_media','ready')`, ref); updateErr != nil {
-						return stored, ref, updateErr
-					}
-				}
+			current, err := s.app.validateExpressionSuggestions(ctx, invocation.Metadata.AuthorizationActorID, invocation.Metadata.FluctlightID, firstString(invocation.Metadata.SubjectActorID, invocation.Metadata.AuthorizationActorID), invocation.Metadata.ConversationID, stored.ExpressionSuggestions)
+			if err != nil {
 				return stored, ref, err
 			}
+			stored.ExpressionSuggestions = current
 		}
 		if stored.ExpressionVersion == "" {
 			stored.ExpressionVersion = factOnlyReplyLegacyPromptVersion

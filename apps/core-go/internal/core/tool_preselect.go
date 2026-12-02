@@ -16,15 +16,43 @@ import (
 // new features join the second tier and are found here by their purpose.
 //
 //  1. Embeddings rank every second-tier tool against the recent dialogue.
-//  2. With Kev (System One) on, Kev answers yes/no per top candidate.
-//  3. Kev off, slow or undecided: the top embedding matches are used.
-//  4. No embeddings either: nothing is preselected; the catalog remains.
+//  2. With Kev (System One) on, Kev answers one multiple-choice question over
+//     the top candidates (which tool, or none).
+//  3. Kev off, slow or undecided: the chat's text model answers the same
+//     question.
+//  4. Neither decided: the top embedding matches are used.
+//  5. No embeddings either: nothing is preselected; the catalog remains.
+//
+// All stages share chatToolPreselectTotalBudget; each stage waits at most
+// min(its own budget, what remains). Once it is spent, the remaining model
+// stages are skipped and steps 4/5 decide without another call.
 const (
-	chatToolPreselectCandidates = 8
-	chatToolPreselectFallback   = 3
-	chatToolPreselectEmbedWait  = 4 * time.Second
-	chatToolPreselectNone       = "none"
+	chatToolPreselectCandidates  = 8
+	chatToolPreselectFallback    = 3
+	chatToolPreselectEmbedWait   = 4 * time.Second
+	chatToolPreselectTotalBudget = 10 * time.Second
+	chatToolPreselectNone        = "none"
 )
+
+type chatToolPreselectDeadlineKey struct{}
+
+// chatToolPreselectBudget is how long one preselection stage may wait: its own
+// budget, capped by what remains of the turn's overall preselection deadline.
+// Zero or less means the overall budget is spent.
+func chatToolPreselectBudget(ctx context.Context, stage time.Duration) time.Duration {
+	deadline, ok := ctx.Value(chatToolPreselectDeadlineKey{}).(time.Time)
+	if !ok {
+		return stage
+	}
+	return chatToolPreselectRemaining(stage, deadline, time.Now())
+}
+
+func chatToolPreselectRemaining(stage time.Duration, deadline, now time.Time) time.Duration {
+	if remaining := deadline.Sub(now); remaining < stage {
+		return remaining
+	}
+	return stage
+}
 
 // Kev is a remote System One and can be slow; the chat must not wait for its
 // general 60s stage budget. Past this, the embedding ranking decides.
@@ -141,7 +169,11 @@ func (a *App) rankChatToolsByEmbedding(ctx context.Context, query string, candid
 		}
 		embed = a.RunEmbeddingTask
 	}
-	embedCtx, cancel := context.WithTimeout(ctx, chatToolPreselectEmbedWait)
+	wait := chatToolPreselectBudget(ctx, chatToolPreselectEmbedWait)
+	if wait <= 0 {
+		return nil, false
+	}
+	embedCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	model, queryVector, err := embed(embedCtx, query)
 	if err != nil || len(queryVector) == 0 {
@@ -188,6 +220,9 @@ func (a *App) preselectChatTools(ctx context.Context, projection ContextProjecti
 	if len(candidates) == 0 || query == "" {
 		return nil, trace
 	}
+	if _, bounded := ctx.Value(chatToolPreselectDeadlineKey{}).(time.Time); !bounded {
+		ctx = context.WithValue(ctx, chatToolPreselectDeadlineKey{}, time.Now().Add(chatToolPreselectTotalBudget))
+	}
 	purposes := map[string]string{}
 	for _, definition := range candidates {
 		purposes[definition.Name] = chatToolPurpose(definition)
@@ -208,7 +243,9 @@ func (a *App) preselectChatTools(ctx context.Context, projection ContextProjecti
 	}
 
 	service := a.kevService()
-	if service != nil && service.Enabled(ctx, "tools.select") {
+	if service != nil && chatToolPreselectBudget(ctx, chatToolPreselectKevBudget) <= 0 {
+		trace["budget_exhausted"] = "kev"
+	} else if service != nil && service.Enabled(ctx, "tools.select") {
 		started := time.Now()
 		selected, decided, kevTrace := kevSelectChatTools(ctx, service, scope, query, pool)
 		kevTrace["elapsed_ms"] = time.Since(started).Milliseconds()
@@ -221,7 +258,9 @@ func (a *App) preselectChatTools(ctx context.Context, projection ContextProjecti
 	}
 	// Kev off, slow or without a usable answer: the chat's text model answers
 	// the same multiple-choice question.
-	if a.Provider != nil && a.DB != nil && !a.skipChatToolPreselectLLM {
+	if a.Provider != nil && a.DB != nil && !a.skipChatToolPreselectLLM && chatToolPreselectBudget(ctx, chatToolPreselectLLMBudget) <= 0 {
+		trace["budget_exhausted"] = "llm"
+	} else if a.Provider != nil && a.DB != nil && !a.skipChatToolPreselectLLM {
 		started := time.Now()
 		selected, decided, llmTrace := a.llmSelectChatTools(ctx, query, pool)
 		llmTrace["elapsed_ms"] = time.Since(started).Milliseconds()
@@ -259,7 +298,7 @@ func kevSelectChatTools(ctx context.Context, service *decision.Service, scope de
 		criteria[item.Name], tools[item.Name], known[item.Name] = purpose, purpose, true
 	}
 	question := decision.Question{Type: "choice", Instructions: "根据最近的对话，角色这一轮最需要用哪个工具来行动？只是聊天就选 none。", Criteria: criteria}
-	kevCtx := decision.WithFreshStageBudget(ctx, chatToolPreselectKevBudget)
+	kevCtx := decision.WithFreshStageBudget(ctx, chatToolPreselectBudget(ctx, chatToolPreselectKevBudget))
 	results, err := service.Decide(kevCtx, "tools.select", scope, jsonString(map[string]any{"recent_dialogue": query}), []decision.Candidate{{ID: "chat_tool", Question: question}})
 	trace := map[string]any{"options": len(pool)}
 	if err != nil {
@@ -370,7 +409,7 @@ func (a *App) llmSelectChatTools(ctx context.Context, query string, pool []ranke
 		{"role": "system", "content": "你为聊天中的角色挑选这一轮需要用到的工具。根据最近的对话，从 options 里选出角色为了回应最后一条消息而需要行动的工具（例如记录约定、查看以前的动态、改变所在地点）；只是聊天就返回空数组。最多选 3 个，只返回 JSON。"},
 		{"role": "user", "content": jsonString(map[string]any{"recent_dialogue": query, "options": options})},
 	}
-	llmCtx, cancel := context.WithTimeout(withAgentModelRoute(ctx, FormalAgentReplyActionCheck, chatToolPreselectSchema), chatToolPreselectLLMBudget)
+	llmCtx, cancel := context.WithTimeout(withAgentModelRoute(ctx, FormalAgentReplyActionCheck, chatToolPreselectSchema), chatToolPreselectBudget(ctx, chatToolPreselectLLMBudget))
 	defer cancel()
 	result, err := a.runFormalStructuredTask(llmCtx, FormalAgentReplyActionCheck, messages, nil, chatToolPreselectSchema, schema, false, nil)
 	if err != nil {

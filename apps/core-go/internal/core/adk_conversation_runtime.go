@@ -335,8 +335,22 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 			return "", errors.New("adk_tool_result_missing")
 		}
 	}
-	if i.request.Surface == CapabilitySurfaceWakeUp && wakeUpRepeatedRejectedArguments(i.trace, capabilityName, arguments) || i.request.Surface == CapabilitySurfaceConversation && chatRepeatedFailedArguments(i.trace, capabilityName, arguments) {
+	if i.request.Surface == CapabilitySurfaceWakeUp && wakeUpRepeatedRejectedArguments(i.trace, capabilityName, arguments) {
 		return "", newCapabilityError("tool_progress_stalled", false, errors.New("tool_progress_stalled: identical arguments were rejected with retry_same_arguments=false"))
+	}
+	if i.request.Surface == CapabilitySurfaceConversation && chatRepeatedFailedArguments(i.trace, capabilityName, arguments) {
+		// A chat turn must still answer. The repeated failed side action is
+		// returned to the model as a no-effect result, and the next physical
+		// request is narrowed to the reply Tool (conversationReplyAfterStall).
+		i.trace.AppendInvocation(invocation)
+		result := handledCapabilityResult(invocation, chatToolProgressStalledCode, "stop", map[string]any{
+			"retry_same_arguments": false,
+			"detail":               "This action already failed with these exact arguments and changed nothing. Stop calling this tool; reply to the user now with " + conversationReplyCapabilityName + " and do not claim the action happened.",
+		})
+		i.trace.AppendResult(result)
+		i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, result.Status, chatToolProgressStalledCode, argumentsJSON)
+		i.recordADKToolDiagnostic(ctx, "adk.tool.result", callID, capabilityName, result.Status, chatToolProgressStalledCode, argumentsJSON)
+		return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
 	}
 	if selection := kevSelection(ctx); selection != nil && selection.permits(ctx, capabilityName) {
 		selection.mu.Lock()

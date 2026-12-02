@@ -152,12 +152,11 @@ func TestDirectConversationUsesAndRechecksApprovedExpression(t *testing.T) {
 			if scenario == "unchanged" {
 				requireTaskSourceSlots(t, ctx, repo, "cognitive_assessment", "expression_suggestions")
 			}
-			wantPublished := scenario == "unchanged" || scenario == "unmatched" || scenario == "prior_action" || scenario == "replay_after_disable"
+			// An owner edit while the reply is generated drops the suggestion
+			// reference; only a cancelled turn leaves no reply.
+			wantPublished := scenario != "cancel"
 			if (err == nil) != wantPublished {
 				t.Fatalf("scenario=%s result=%#v err=%v", scenario, result, err)
-			}
-			if !wantPublished && scenario != "cancel" && !strings.Contains(err.Error(), "reply_expression_suggestion_stale") {
-				t.Fatalf("scenario=%s did not preserve the stale expression reason: %v", scenario, err)
 			}
 			if scenario == "cancel" && !strings.Contains(err.Error(), "context canceled") {
 				t.Fatalf("cancel did not stop the current turn: %v", err)
@@ -185,13 +184,9 @@ func TestDirectConversationUsesAndRechecksApprovedExpression(t *testing.T) {
 				(SELECT count(*) FROM public.tool_executions WHERE fluctlight_id=$2 AND capability_name='conversation.reply' AND result->>'status'='handled' AND result->'output'->>'warning_code'='reply_expression_suggestion_stale')`, conversation, fid).Scan(&messages, &assessments, &receipts, &handled); queryErr != nil {
 				t.Fatal(queryErr)
 			}
-			wantCount := 0
-			wantHandled := 1
+			wantCount, wantHandled := 0, 0
 			if wantPublished {
 				wantCount = 1
-				wantHandled = 0
-			} else if scenario == "cancel" {
-				wantHandled = 0
 			}
 			if messages != wantCount || assessments != wantCount || receipts != wantCount || handled != wantHandled {
 				t.Fatalf("scenario=%s messages=%d assessments=%d receipts=%d handled=%d", scenario, messages, assessments, receipts, handled)
@@ -203,23 +198,6 @@ func TestDirectConversationUsesAndRechecksApprovedExpression(t *testing.T) {
 					(SELECT count(*) FROM public.tool_executions WHERE fluctlight_id=$1 AND capability_name='affect_event' AND result->>'status'='completed'),
 					(SELECT count(*) FROM public.conversation_messages WHERE conversation_id=$2 AND kind='user' AND turn_id=$3)`, fid, conversation, turn).Scan(&events, &actionReceipts, &userMessages); queryErr != nil || events != 1 || actionReceipts != 1 || userMessages != 1 {
 					t.Fatalf("scenario=%s events=%d action_receipts=%d user_messages=%d err=%v", scenario, events, actionReceipts, userMessages, queryErr)
-				}
-				if scenario == "prior_action_then_disable" {
-					var status string
-					var partial []byte
-					if queryErr := repo.Pool().QueryRow(ctx, `SELECT status,payload->'agent_partial' FROM public.cognition_inbox WHERE fluctlight_id=$1 AND payload->>'turn_id'=$2`, fid, turn).Scan(&status, &partial); queryErr != nil || status != "failed" {
-						t.Fatalf("prior action failure status=%s err=%v", status, queryErr)
-					}
-					found := false
-					for _, raw := range arrayValue(decodeObject(partial)["capability_results"]) {
-						item := mapValue(raw)
-						if stringValue(item["capability_name"]) == "affect_event" && stringValue(item["status"]) == "completed" {
-							found = true
-						}
-					}
-					if !found {
-						t.Fatalf("prior action receipt was not preserved in failed turn: %s", partial)
-					}
 				}
 			}
 		})

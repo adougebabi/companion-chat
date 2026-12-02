@@ -273,7 +273,7 @@ func (c replyImageCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx, in
 			return CapabilityResult{}, err
 		}
 	}
-	if err := validateExpressionSuggestionsTx(ctx, tx, target.AuthorizationActorID, target.FluctlightID, firstString(inv.Metadata.SubjectActorID, target.AuthorizationActorID), target.ConversationID, saved.ExpressionSuggestions); err != nil {
+	if _, err := validateExpressionSuggestionsTx(ctx, tx, target.AuthorizationActorID, target.FluctlightID, firstString(inv.Metadata.SubjectActorID, target.AuthorizationActorID), target.ConversationID, saved.ExpressionSuggestions); err != nil {
 		return CapabilityResult{}, err
 	}
 	result, err := c.imageGenerateCapability.ExecuteDirectTx(ctx, tx, inv, resolved, target)
@@ -298,9 +298,11 @@ func (c replyImageCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx, in
 // Resume only terminal real components. The original generated prose stays
 // private; one result-aware Writer adjustment is cached before publication.
 func (s *factOnlyReplyService) resumeMedia(ctx context.Context, inv CapabilityInvocation, run *privateReplyRun, stored ReplyDraft, ref string, refs []string) (ReplyDraft, error) {
-	if err := s.app.validateExpressionSuggestions(ctx, inv.Metadata.AuthorizationActorID, inv.Metadata.FluctlightID, firstString(inv.Metadata.SubjectActorID, inv.Metadata.AuthorizationActorID), inv.Metadata.ConversationID, stored.ExpressionSuggestions); err != nil {
+	current, err := s.app.validateExpressionSuggestions(ctx, inv.Metadata.AuthorizationActorID, inv.Metadata.FluctlightID, firstString(inv.Metadata.SubjectActorID, inv.Metadata.AuthorizationActorID), inv.Metadata.ConversationID, stored.ExpressionSuggestions)
+	if err != nil {
 		return stored, err
 	}
+	stored.ExpressionSuggestions = current
 	run.mu.Lock()
 	run.ExpressionSuggestions = append([]expressionSuggestionBinding(nil), stored.ExpressionSuggestions...)
 	run.ExpressionSuggestionsFrozen = true

@@ -182,7 +182,8 @@ func (c directMainReplyCapability) ExecuteDirectTx(ctx context.Context, tx pgx.T
 			return CapabilityResult{}, errors.New("direct_expression_context_invalid")
 		}
 	}
-	if err := validateExpressionSuggestionsTx(ctx, tx, target.AuthorizationActorID, target.FluctlightID,
+	// Stale suggestions are dropped there; only lock/read failures stop the reply.
+	if _, err := validateExpressionSuggestionsTx(ctx, tx, target.AuthorizationActorID, target.FluctlightID,
 		firstString(invocation.Metadata.SubjectActorID, target.AuthorizationActorID), target.ConversationID, suggestions); err != nil {
 		return CapabilityResult{}, err
 	}

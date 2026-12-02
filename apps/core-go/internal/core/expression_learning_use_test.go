@@ -95,7 +95,8 @@ func TestExpressionSuggestionPublicationRechecksOwnerControls(t *testing.T) {
 				_, err := capability.ExecuteDirectTx(ctx, tx, prepared, CapabilityContext{}, target)
 				return err
 			})
-			if (err == nil) != (scenario == "unchanged") {
+			// A suggestion changed meanwhile is dropped; the reply still publishes.
+			if err != nil {
 				t.Fatalf("scenario=%s publication error=%v", scenario, err)
 			}
 			var messages int
@@ -103,10 +104,7 @@ func TestExpressionSuggestionPublicationRechecksOwnerControls(t *testing.T) {
 			if err := repo.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM public.conversation_messages WHERE conversation_id=$1 AND kind='assistant'),(SELECT core_persona::text FROM public.fluctlights WHERE id=$2)`, conversation, fid).Scan(&messages, &personaAfter); err != nil {
 				t.Fatal(err)
 			}
-			wantMessages := 0
-			if scenario == "unchanged" {
-				wantMessages = 1
-			}
+			wantMessages := 1
 			if messages != wantMessages || personaAfter != personaBefore {
 				t.Fatalf("messages=%d want=%d persona changed=%v", messages, wantMessages, personaAfter != personaBefore)
 			}
@@ -115,7 +113,7 @@ func TestExpressionSuggestionPublicationRechecksOwnerControls(t *testing.T) {
 }
 
 func TestExpressionSuggestionLegacyDraftWithoutBindingsIsAllowed(t *testing.T) {
-	if err := (&App{}).validateExpressionSuggestions(context.Background(), "", "", "", "", nil); err != nil {
+	if _, err := (&App{}).validateExpressionSuggestions(context.Background(), "", "", "", "", nil); err != nil {
 		t.Fatalf("old draft without suggestions no longer recovers: %v", err)
 	}
 }

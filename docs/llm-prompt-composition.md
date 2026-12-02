@@ -835,6 +835,7 @@ Goal 自动评估保留真实新活动后的 30 分钟静默；日程接受、�
   2. Kev 开启 `tools.select` 时：一道选择题（候选工具 + none），一次请求；最高选项未过置信门槛时读取概率分布，保留 ≥0.25 的工具（至多 3 个），none 最可能则不带工具。实测远端 Kev 约 7–10 秒，预算 20 秒。
   3. Kev 关闭、超时或无可用回答：聊天文本模型回答同一道题（reply_action_check / chat_tool_preselect_v1，预算 15 秒）。
   4. 都不可用：向量前 3 个；向量也不可用：不预选，只剩 capability_catalog。
+  - 以上各步共用每轮 10 秒总预算（chatToolPreselectTotalBudget）：每步等待 min(本步预算, 剩余总预算)；总预算用尽时跳过剩余模型步骤，直接走第 4 步，首个聊天模型请求前最多等待约 10 秒。
 - 被选工具从首轮直接提供；模型通过 capability_catalog 点名的工具直接加载，Kev 不再事后否决。
 - 诊断事件 `chat.tools.preselected` 记录候选、Kev/LLM 的回答与耗时、最终带上的工具。
 
@@ -845,4 +846,8 @@ Goal 自动评估保留真实新活动后的 30 分钟静默；日程接受、�
 - worker 的 EnsureAcceptedChatPromiseSchedules 把已接受的聊天约定排进对应日期；约定排程时条目带上记录的 place_id 与活动名，到点由 EnsureScheduledArrivals 让角色出现在该地点。同一天一次只处理一个排程请求，后来的约定在下一轮排；失败或冲突的请求 20 分钟后重试，同一时间窗口最多 3 次；改期后的新窗口重新计数。
 - 聊天时间视图「你这边」一行显示年份、星期与 UTC 偏移（如 2026年12月6日 周日 14:05（UTC+08:00）），便于模型写出带偏移的 RFC3339 约定时间。
 - 修正（2026-11-30）：聊天里副作用工具失败交还模型时，人格接管/切换（persona.takeover、persona.switch）仍按原规则失败即停；同一工具以相同参数在本轮已失败（retry_same_arguments=false）后再次调用，聊天与 WakeUp 一样以 tool_progress_stalled 结束，不再无限重试。
+- 修正（2026-12-01）：聊天里同参重复调用已失败的工具不再让整轮失败：该调用得到无副作用结果（warning_code=tool_progress_stalled，提示停止调用并用 conversation.reply 回复），下一次物理请求只允许 conversation.reply；WakeUp 仍以 tool_progress_stalled 结束。
+- 修正（2026-12-01）：约定时间窗已开始但未结束时，从当前时间 + 5 分钟（取整到分钟）排程，剩余不足 10 分钟则不排；promise.propose 的 detail 如实说明。同一窗口的排程请求按 start_at 落在窗口内计数。单个约定排程失败（时区、读取日程、派发 5xx）只记日志并继续处理后续约定。
+- 修正（2026-12-01）：角色按日程到达约定条目的地点（窗口内）时，记录履约：承诺置为 completed，写一条引用到达事件（life_event:<id>）的承诺评估与约定历史 fulfilled，约定显示为已履行；期限修复不再将其记为逾期。
+- 修正（2026-12-01）：回复生成期间主人停用/修改表达参考时，发布时丢弃失效的参考引用（不记为已用），回复照常发布，不再以 reply_expression_suggestion_stale 失败。
 - 测试说明：每轮聊天文本模型选工具在 newTestApp 中默认关闭（夹具按顺序脚本化模型请求），由 TestChatToolPreselectLLMAnswersThroughTheProvider 单独覆盖。

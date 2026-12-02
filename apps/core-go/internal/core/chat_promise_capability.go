@@ -17,7 +17,30 @@ const chatPromiseCapabilityName = "promise.propose"
 const (
 	chatPromiseScheduleAttempts   = 3
 	chatPromiseScheduleRetryAfter = "20 minutes"
+	// A window that has already opened is scheduled from now plus this lead,
+	// leaving the planner time before its slot starts.
+	chatPromiseScheduleLead = 5 * time.Minute
+	// The remaining window must still hold an appointment of this length.
+	chatPromiseScheduleMinimumSlot = 10 * time.Minute
 )
+
+// chatPromiseScheduleWindowSQL matches schedule requests made for the current
+// promise window: an already open window is requested from a later start.
+const chatPromiseScheduleWindowSQL = `(s.payload->>'start_at')::timestamptz>=p.window_start AND (s.payload->>'start_at')::timestamptz<p.window_end`
+
+// chatPromiseScheduleStart returns where the appointment slot starts: the
+// window start, or for an already open window the next minute after the lead.
+// It reports false when the rest of the window is too short to schedule.
+func chatPromiseScheduleStart(windowStart, windowEnd, now time.Time) (time.Time, bool) {
+	start := windowStart
+	if earliest := now.Add(chatPromiseScheduleLead); start.Before(earliest) {
+		start = earliest.Truncate(time.Minute)
+		if start.Before(earliest) {
+			start = start.Add(time.Minute)
+		}
+	}
+	return start, windowEnd.Sub(start) >= chatPromiseScheduleMinimumSlot
+}
 
 type chatPromiseService struct {
 	record func(context.Context, string, string, string, string, map[string]any) (string, error)
@@ -144,7 +167,7 @@ func (c chatPromiseCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, inv Cap
 	if _, err := acceptPromiseTx(ctx, tx, scope, goal, stringValue(link["title"]), expected, "chat:"+source, "角色在聊天里答应了这个约定", at, false); err != nil {
 		return failedCapabilityResult(inv, "promise_accept_failed", false), err
 	}
-	output := map[string]any{"promise_request_id": id, "promise_status": "accepted", "accepted_by_character": true, "scheduled": false, "window_start": args["starts_at"], "window_end": args["due_at"], "detail": "Recorded and agreed. It will be placed on that day's schedule automatically; it has not happened yet."}
+	output := map[string]any{"promise_request_id": id, "promise_status": "accepted", "accepted_by_character": true, "scheduled": false, "window_start": args["starts_at"], "window_end": args["due_at"], "detail": chatPromiseScheduleDetail(start, end, at)}
 	if placeText != "" {
 		output["place"], output["place_matched"] = firstString(placeName, placeText), placeID != ""
 	}
@@ -152,6 +175,17 @@ func (c chatPromiseCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, inv Cap
 		return failedCapabilityResult(inv, "promise_receipt_failed", true), err
 	}
 	return CapabilityResult{CallID: inv.CallID, CapabilityName: inv.CapabilityName, Status: "accepted", Output: output}, nil
+}
+
+// chatPromiseScheduleDetail tells the model what scheduling will actually do.
+func chatPromiseScheduleDetail(start, end, now time.Time) string {
+	if _, ok := chatPromiseScheduleStart(start, end, now); !ok {
+		return "Recorded and agreed, but too little of the time window remains to place it on the schedule; it has not happened yet."
+	}
+	if start.Before(now.Add(chatPromiseScheduleLead)) {
+		return "Recorded and agreed. The window has already started, so it will be placed on today's schedule within a few minutes; it has not happened yet."
+	}
+	return "Recorded and agreed. It will be placed on that day's schedule automatically; it has not happened yet."
 }
 
 // Only accepted, genuinely linked chat proposals may enter a date plan.
@@ -164,7 +198,7 @@ func (a *App) EnsureAcceptedChatPromiseSchedules(ctx context.Context, limit int)
 	// has a valid appointment or a live/completed request for that window. Failed
 	// attempts are retried after a cooldown, at most chatPromiseScheduleAttempts
 	// times per window, so a reschedule naturally starts a fresh round.
-	rows, err := a.DB.Pool().Query(ctx, `SELECT p.owner_actor_id,p.fluctlight_id,p.request_id,p.window_start,p.window_end,p.timezone,p.revision,(SELECT count(*) FROM public.owner_schedule_requests s WHERE s.fluctlight_id=p.fluctlight_id AND s.payload->>'promise_id'=p.request_id AND (s.payload->>'start_at')::timestamptz=p.window_start AND s.status IN ('failed','conflict')) FROM public.owner_promise_links p JOIN public.owner_surface_records r ON r.id=p.request_id AND r.owner_actor_id=p.owner_actor_id JOIN public.fluctlights f ON f.id=p.fluctlight_id AND f.status='active' WHERE r.payload->>'originating_message_id' IS NOT NULL AND p.accepted_at IS NOT NULL AND p.cancelled_at IS NULL AND p.commitment_id IS NOT NULL AND p.intention_id IS NOT NULL AND p.window_start>now()+interval '30 seconds' AND NOT EXISTS(SELECT 1 FROM public.life_schedule_items si JOIN public.life_schedules ls ON ls.id=si.schedule_id WHERE ls.fluctlight_id=p.fluctlight_id AND ls.status='accepted' AND si.promise_request_id=p.request_id AND si.start_at>=p.window_start AND si.end_at<=p.window_end) AND NOT EXISTS(SELECT 1 FROM public.owner_schedule_requests s WHERE s.fluctlight_id=p.fluctlight_id AND s.payload->>'promise_id'=p.request_id AND (s.status IN ('queued','running') OR ((s.payload->>'start_at')::timestamptz=p.window_start AND (s.status='completed' OR s.updated_at>now()-$2::interval)))) AND (SELECT count(*) FROM public.owner_schedule_requests s WHERE s.fluctlight_id=p.fluctlight_id AND s.payload->>'promise_id'=p.request_id AND (s.payload->>'start_at')::timestamptz=p.window_start AND s.status IN ('failed','conflict'))<$3 ORDER BY p.window_start,p.request_id LIMIT $1`, limit, chatPromiseScheduleRetryAfter, chatPromiseScheduleAttempts)
+	rows, err := a.DB.Pool().Query(ctx, `SELECT p.owner_actor_id,p.fluctlight_id,p.request_id,p.window_start,p.window_end,p.timezone,p.revision,(SELECT count(*) FROM public.owner_schedule_requests s WHERE s.fluctlight_id=p.fluctlight_id AND s.payload->>'promise_id'=p.request_id AND (`+chatPromiseScheduleWindowSQL+`) AND s.status IN ('failed','conflict')) FROM public.owner_promise_links p JOIN public.owner_surface_records r ON r.id=p.request_id AND r.owner_actor_id=p.owner_actor_id JOIN public.fluctlights f ON f.id=p.fluctlight_id AND f.status='active' WHERE r.payload->>'originating_message_id' IS NOT NULL AND p.accepted_at IS NOT NULL AND p.cancelled_at IS NULL AND p.commitment_id IS NOT NULL AND p.intention_id IS NOT NULL AND p.window_end>now()+$4::interval AND NOT EXISTS(SELECT 1 FROM public.life_schedule_items si JOIN public.life_schedules ls ON ls.id=si.schedule_id WHERE ls.fluctlight_id=p.fluctlight_id AND ls.status='accepted' AND si.promise_request_id=p.request_id AND si.start_at>=p.window_start AND si.end_at<=p.window_end) AND NOT EXISTS(SELECT 1 FROM public.owner_schedule_requests s WHERE s.fluctlight_id=p.fluctlight_id AND s.payload->>'promise_id'=p.request_id AND (s.status IN ('queued','running') OR ((`+chatPromiseScheduleWindowSQL+`) AND (s.status='completed' OR s.updated_at>now()-$2::interval)))) AND (SELECT count(*) FROM public.owner_schedule_requests s WHERE s.fluctlight_id=p.fluctlight_id AND s.payload->>'promise_id'=p.request_id AND (`+chatPromiseScheduleWindowSQL+`) AND s.status IN ('failed','conflict'))<$3 ORDER BY p.window_start,p.request_id LIMIT $1`, limit, chatPromiseScheduleRetryAfter, chatPromiseScheduleAttempts, fmt.Sprintf("%d seconds", int((chatPromiseScheduleLead+chatPromiseScheduleMinimumSlot)/time.Second)))
 	if err != nil {
 		return 0, err
 	}
@@ -188,36 +222,50 @@ func (a *App) EnsureAcceptedChatPromiseSchedules(ctx context.Context, limit int)
 		return 0, err
 	}
 	count := 0
+	// One failing promise must not block the rest of the batch: rows are
+	// ordered by window, so aborting would retry the same row first forever.
+	failures := []error{}
+	fail := func(r row, e error) {
+		slog.Warn("chat_promise_schedule_failed", "promise_id", r.id, "fluctlight_id", r.fid, "error", e)
+		failures = append(failures, fmt.Errorf("chat promise schedule %s: %w", r.id, e))
+	}
 	for _, r := range values {
 		zone, e := time.LoadLocation(r.zone)
 		if e != nil {
-			return count, e
+			fail(r, e)
+			continue
 		}
-		date := r.start.In(zone).Format("2006-01-02")
-		if r.start.After(a.now().AddDate(0, 0, 30)) {
+		start, schedulable := chatPromiseScheduleStart(r.start, r.end, a.now())
+		if !schedulable {
+			continue
+		}
+		date := start.In(zone).Format("2006-01-02")
+		if start.After(a.now().AddDate(0, 0, 30)) {
 			continue
 		}
 		calendar, e := a.OwnerSchedules(ctx, r.owner, r.fid, url.Values{"from": []string{date}, "to": []string{date}})
 		if e != nil {
-			return count, e
+			fail(r, e)
+			continue
 		}
 		days := arrayValue(calendar["days"])
 		if len(days) == 0 {
 			continue
 		}
 		revision := intValue(mapValue(mapValue(days[0])["schedule"])["revision"])
-		body := map[string]any{"local_date": date, "expected_revision": revision, "expected_life_context_revision": calendar["context_revision"], "promise_id": r.id, "expected_promise_revision": r.revision, "start_at": r.start.Format(instantLayout), "end_at": r.end.Format(instantLayout), "reason": "将角色已接受的聊天约定安排到对应日期", "idempotency_key": fmt.Sprintf("chat-promise-schedule:%s:%d:%d:%s", r.id, r.start.Unix(), r.attempts, stableDigest(fmt.Sprint(revision, ":", calendar["context_revision"])))}
+		body := map[string]any{"local_date": date, "expected_revision": revision, "expected_life_context_revision": calendar["context_revision"], "promise_id": r.id, "expected_promise_revision": r.revision, "start_at": start.Format(instantLayout), "end_at": r.end.Format(instantLayout), "reason": "将角色已接受的聊天约定安排到对应日期", "idempotency_key": fmt.Sprintf("chat-promise-schedule:%s:%d:%d:%s", r.id, start.Unix(), r.attempts, stableDigest(fmt.Sprint(revision, ":", calendar["context_revision"])))}
 		if _, e := a.DispatchOwnerSurface(ctx, "POST", "/internal/fluctlights/"+r.fid+"/schedules/requests", nil, r.owner, body); e != nil {
 			var domain *SurfaceError
 			if errors.As(e, &domain) && domain.Status >= 400 && domain.Status < 500 || errors.Is(e, ErrConflict) || errors.Is(e, ErrInvalidArguments) || errors.Is(e, ErrNotFound) || errors.Is(e, ErrUnauthorized) {
 				slog.Warn("chat_promise_schedule_deferred", "promise_id", r.id, "error", e)
 				continue
 			}
-			return count, e
+			fail(r, e)
+			continue
 		}
 		count++
 	}
-	return count, nil
+	return count, errors.Join(failures...)
 }
 
 func truncateRunes(text string, limit int) string {

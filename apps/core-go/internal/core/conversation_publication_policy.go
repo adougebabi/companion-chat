@@ -44,17 +44,12 @@ func (p conversationPublicationPhysicalRequestPolicy) DecidePhysicalModelRequest
 			conversationReplyCapabilityName: (directMainReplyCapability{replyOnly: true}).Definition().InputSchema,
 		}
 	}
-	if direct {
-		for _, result := range results {
-			if result.CapabilityName == conversationReplyCapabilityName && result.Status == "handled" && stringValue(mapValue(result.Output)["warning_code"]) == "reply_expression_suggestion_stale" {
-				// The model saw a frozen suggestion that is no longer valid.
-				// Repeating this run cannot make its old context publishable.
-				return physicalModelRequestDecision{}, newCapabilityError("reply_expression_suggestion_stale", false, ErrConflict)
-			}
-		}
-	}
 	if direct && directMainInvalidReplyAttempts(adkContext.Trace) >= 3 {
 		return physicalModelRequestDecision{}, newCapabilityError("direct_reply_arguments_unresolved", false, errors.New("direct_reply_arguments_unresolved"))
+	}
+	if conversationReplyAfterStall(adkContext.Trace) {
+		replyRequest.DisableThinking = true
+		return replyRequest, nil
 	}
 	if conversationLoopNeedsReply(ctx) {
 		if conversationClosedActionAttempts(adkContext.Trace, adkContext.Refresh) >= 2 || conversationNoProgressAttempts(ctx, 0, true) >= 5 {

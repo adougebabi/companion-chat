@@ -277,6 +277,11 @@ func (a *App) arriveAtScheduledPlaceTx(ctx context.Context, tx pgx.Tx, fid strin
 	if err != nil || tag.RowsAffected() != 1 {
 		return false, err
 	}
+	// Showing up at a promise's scheduled place is its fulfillment evidence. It
+	// is written before the receipt so the resulting revision includes it.
+	if _, err := recordPromiseArrivalFulfillmentTx(ctx, tx, fid, stringValue(item["promise_request_id"]), id, at); err != nil {
+		return false, err
+	}
 	// Life authority rows must carry a replayable receipt (checked at commit).
 	_, resulting, err := resolveLifeContextSnapshotWith(ctx, tx, fid, at)
 	if err != nil {

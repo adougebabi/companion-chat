@@ -146,6 +146,59 @@ func TestR9ChatPromiseIsAcceptedAndScheduledAtItsPlace(t *testing.T) {
 	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 1 {
 		t.Fatal("rescheduled promise was not placed again", count, err)
 	}
+	// Showing up at the agreed place inside the window fulfills the promise,
+	// and the later deadline pass no longer reports it as missed.
+	f.app.Clock = func() time.Time { return start.Add(10 * time.Minute) }
+	if _, err := f.app.EnsureScheduledArrivals(f.ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	p, err = f.app.OwnerPromise(f.ctx, f.ownerID, f.fluctlightID, id)
+	if err != nil || p["lifecycle"] != "fulfilled" || len(arrayValue(p["evaluations"])) == 0 {
+		t.Fatal("arrival at the promise place was not recorded as fulfillment", p["lifecycle"], p["evaluations"], err)
+	}
+	f.app.Clock = func() time.Time { return end.Add(time.Minute) }
+	if _, err := f.app.RepairOwnerPromiseDeadlines(f.ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = f.app.OwnerPromise(f.ctx, f.ownerID, f.fluctlightID, id); err != nil || p["lifecycle"] != "fulfilled" {
+		t.Fatal("deadline repair overrode the arrival fulfillment", p["lifecycle"], err)
+	}
+}
+
+// A promise whose window already opened is scheduled from now, not skipped.
+func TestR9ChatPromiseWithOpenWindowIsScheduledFromNow(t *testing.T) {
+	f := seedWardrobeToolFixture(t)
+	zone, err := readLifeContextTimezoneWith(f.ctx, f.repository.Pool(), f.fluctlightID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation(zone)
+	local := f.app.now().In(loc)
+	if local.Hour() >= 22 {
+		t.Skip("the open window must end on the same local day")
+	}
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.conversation_messages(id,conversation_id,sequence,author_actor_id,kind,text,attachment_refs,idempotency_key) VALUES('r9-open',$1,1,$2,'user','现在就来见我吧','[]','r9-open')`, f.conversationID, f.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	start := local.Add(-10 * time.Minute)
+	end := time.Date(local.Year(), local.Month(), local.Day(), 23, 30, 0, 0, loc)
+	request := f.request(chatPromiseCapabilityName, "r9-open-proposal", map[string]any{"starts_at": start.Format(time.RFC3339Nano), "due_at": end.Format(time.RFC3339Nano), "reason": "答应了现在见面"})
+	request.Surface = CapabilitySurfaceConversation
+	request.EvidenceID = "r9-open"
+	admitted, err := f.app.ExecuteTool(f.ctx, request)
+	if err != nil || admitted.Result.Status != "accepted" || !strings.Contains(stringValue(mapValue(admitted.Result.Output)["detail"]), "already started") {
+		t.Fatal(admitted, err)
+	}
+	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 1 {
+		t.Fatal("an open promise window was never scheduled", count, err)
+	}
+	var requested time.Time
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT (payload->>'start_at')::timestamptz FROM public.owner_schedule_requests WHERE fluctlight_id=$1 AND payload->>'promise_id'=$2`, f.fluctlightID, mapValue(admitted.Result.Output)["promise_request_id"]).Scan(&requested); err != nil || !requested.After(f.app.now()) {
+		t.Fatal("open window was not requested from now", requested, err)
+	}
+	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 0 {
+		t.Fatal("open-window request duplicated", count, err)
+	}
 }
 
 func TestChatTimeViewShowsYearWeekdayAndOffset(t *testing.T) {

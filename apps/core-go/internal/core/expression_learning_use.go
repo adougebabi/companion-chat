@@ -100,57 +100,60 @@ func expressionSuggestionPromptData(bindings []expressionSuggestionBinding) []ma
 	return result
 }
 
-// Lock settings, candidates and source messages through publication. A draft
-// affected by a disabled/revoked/changed suggestion cannot be silently reused.
-func validateExpressionSuggestionsTx(ctx context.Context, tx pgx.Tx, owner, fid, subject, conversation string, bindings []expressionSuggestionBinding) error {
+// Lock settings, candidates and source messages through publication and
+// return the bindings that are still current. A suggestion the owner disabled,
+// revoked or changed while the reply was generated is only an optional example:
+// its reference is dropped (never recorded as used) and the reply publishes.
+func validateExpressionSuggestionsTx(ctx context.Context, tx pgx.Tx, owner, fid, subject, conversation string, bindings []expressionSuggestionBinding) ([]expressionSuggestionBinding, error) {
 	if len(bindings) == 0 {
-		return nil
+		return nil, nil
 	}
 	if subject != owner || owner == "" || fid == "" || conversation == "" {
-		return newCapabilityError("reply_expression_suggestion_stale", false, ErrUnauthorized)
+		return nil, nil
 	}
 	if err := lockExpressionSourceGenerationTx(ctx, tx, fid); err != nil {
-		return err
+		return nil, err
 	}
 	var enabled bool
 	var generation int64
 	if err := tx.QueryRow(ctx, `SELECT use_enabled,use_generation FROM public.expression_learning_settings WHERE fluctlight_id=$1 FOR SHARE`, fid).Scan(&enabled, &generation); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return newCapabilityError("reply_expression_suggestion_stale", false, ErrConflict)
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
 	if !enabled {
-		return newCapabilityError("reply_expression_suggestion_stale", false, ErrConflict)
+		return nil, nil
 	}
 	ordered := append([]expressionSuggestionBinding(nil), bindings...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
 	seen := map[string]bool{}
+	current := map[string]bool{}
 	for _, item := range ordered {
-		if item.ID == "" || seen[item.ID] || item.UseGeneration != generation || item.SourceActor != subject || item.SourceConversation != conversation || !expressionExcerptEligible(item.Excerpt) || !expressionExcerptEligible(item.Situation) {
-			return newCapabilityError("reply_expression_suggestion_stale", false, ErrConflict)
+		if item.ID == "" || seen[item.ID] {
+			continue
 		}
 		seen[item.ID] = true
 		var actual expressionSuggestionBinding
 		var status string
 		err := tx.QueryRow(ctx, `SELECT id,revision,source_message_id,source_conversation_id,source_actor_id,source_fingerprint,source_revision,excerpt,situation,trigger_text,status FROM public.expression_learning_candidates WHERE id=$1 AND fluctlight_id=$2 AND owner_actor_id=$3 FOR SHARE`, item.ID, fid, owner).Scan(&actual.ID, &actual.Revision, &actual.SourceMessageID, &actual.SourceConversation, &actual.SourceActor, &actual.SourceFingerprint, &actual.SourceRevision, &actual.Excerpt, &actual.Situation, &actual.TriggerText, &status)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return newCapabilityError("reply_expression_suggestion_stale", false, ErrConflict)
+			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		actual.UseGeneration = generation
-		if status != "enabled" || actual != item {
-			return newCapabilityError("reply_expression_suggestion_stale", false, ErrConflict)
-		}
+		current[item.ID] = expressionBindingCurrent(item, actual, status, generation, subject, conversation)
 	}
 	// Source-message mutations advance the locked generation in their own
 	// transaction. Read the rows without source locks to avoid the inverse
 	// message-row -> generation lock order of those mutations.
 	sources := make(map[string][]expressionSuggestionBinding, len(ordered))
 	for _, item := range ordered {
-		sources[item.SourceMessageID] = append(sources[item.SourceMessageID], item)
+		if current[item.ID] {
+			sources[item.SourceMessageID] = append(sources[item.SourceMessageID], item)
+		}
 	}
 	ids := make([]string, 0, len(sources))
 	for id := range sources {
@@ -161,18 +164,44 @@ func validateExpressionSuggestionsTx(ctx context.Context, tx pgx.Tx, owner, fid,
 		source, err := readExpressionLearningSource(ctx, tx, owner, fid, id, false)
 		if err != nil {
 			var unavailable *SurfaceError
-			if errors.As(err, &unavailable) {
-				return newCapabilityError("reply_expression_suggestion_stale", false, ErrConflict)
+			if !errors.As(err, &unavailable) {
+				return nil, err
 			}
-			return err
 		}
 		for _, item := range sources[id] {
-			if source.Fingerprint != item.SourceFingerprint || source.Revision != item.SourceRevision || source.ConversationID != conversation {
-				return newCapabilityError("reply_expression_suggestion_stale", false, ErrConflict)
+			if err != nil || source.Fingerprint != item.SourceFingerprint || source.Revision != item.SourceRevision || source.ConversationID != conversation {
+				current[item.ID] = false
 			}
 		}
 	}
-	return nil
+	return currentExpressionBindings(bindings, current), nil
+}
+
+// expressionBindingCurrent reports whether a frozen binding still matches the
+// locked candidate row and the current use generation.
+func expressionBindingCurrent(item, actual expressionSuggestionBinding, status string, generation int64, subject, conversation string) bool {
+	return item.UseGeneration == generation && item.SourceActor == subject && item.SourceConversation == conversation &&
+		expressionExcerptEligible(item.Excerpt) && expressionExcerptEligible(item.Situation) && status == "enabled" && actual == item
+}
+
+func nonNilExpressionBindings(bindings []expressionSuggestionBinding) []expressionSuggestionBinding {
+	if bindings == nil {
+		return []expressionSuggestionBinding{}
+	}
+	return bindings
+}
+
+// currentExpressionBindings keeps the still-current bindings in their order.
+func currentExpressionBindings(bindings []expressionSuggestionBinding, current map[string]bool) []expressionSuggestionBinding {
+	var kept []expressionSuggestionBinding
+	seen := map[string]bool{}
+	for _, item := range bindings {
+		if current[item.ID] && !seen[item.ID] {
+			seen[item.ID] = true
+			kept = append(kept, item)
+		}
+	}
+	return kept
 }
 
 func lockExpressionSourceGenerationTx(ctx context.Context, tx pgx.Tx, fid string) error {
@@ -180,11 +209,15 @@ func lockExpressionSourceGenerationTx(ctx context.Context, tx pgx.Tx, fid string
 	return tx.QueryRow(ctx, `SELECT generation FROM public.fluctlight_context_generations WHERE fluctlight_id=$1 FOR UPDATE`, fid).Scan(&generation)
 }
 
-func (a *App) validateExpressionSuggestions(ctx context.Context, owner, fid, subject, conversation string, bindings []expressionSuggestionBinding) error {
+func (a *App) validateExpressionSuggestions(ctx context.Context, owner, fid, subject, conversation string, bindings []expressionSuggestionBinding) ([]expressionSuggestionBinding, error) {
 	if len(bindings) == 0 {
-		return nil
+		return nil, nil
 	}
-	return withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
-		return validateExpressionSuggestionsTx(ctx, tx, owner, fid, subject, conversation, bindings)
+	var kept []expressionSuggestionBinding
+	err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
+		var err error
+		kept, err = validateExpressionSuggestionsTx(ctx, tx, owner, fid, subject, conversation, bindings)
+		return err
 	})
+	return kept, err
 }
