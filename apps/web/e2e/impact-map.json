@@ -283,6 +283,10 @@
       "src/react-app/shared/OperationIssueEntry.tsx",
       "src/react-app/pages/OperationIssuesPage.tsx",
       "e2e/ui19-record-selection.spec.ts"
+    ],
+    "@history-footer": [
+      "src/react-app/shared/ConversationHistory.tsx",
+      "e2e/history-footer.spec.ts"
     ]
   },
   "nonUi": [

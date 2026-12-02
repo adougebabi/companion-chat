@@ -235,7 +235,7 @@
     },
     {
       "path": "docs/frontend-ui-quality.md",
-      "hash": "c384cec6b14eb08b3dcff4504ac09bf44adaea9d69f53c48c749d3acff8ff7d4",
+      "hash": "3ae8a785eb42bf7df914bf831376bc5df9050d3081582e57aa9ea9ad04e1ed06",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -249,7 +249,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/frontend-ui-quality.md",
-        "hash": "c384cec6b14eb08b3dcff4504ac09bf44adaea9d69f53c48c749d3acff8ff7d4",
+        "hash": "3ae8a785eb42bf7df914bf831376bc5df9050d3081582e57aa9ea9ad04e1ed06",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -271,6 +271,27 @@
         "critical": false,
         "path": "docs/frontend-unit-tests.md",
         "hash": "74782e9e050aad35b2c3d793507b5fd25d962d49f523c74a0b174e98d673cef5",
+        "body": "",
+        "reason": "inherited baseline; implementation compliance has not been verified"
+      }
+    },
+    {
+      "path": "docs/history-reading-footer.md",
+      "hash": "011fe5cd9df63b57702e754c010c244f4259d24f121e10d248a07f5320043cad",
+      "action": "historical",
+      "reason": "original file remains the sole authoritative source",
+      "record": {
+        "id": "source:docs/history-reading-footer.md",
+        "title": "history-reading-footer.md",
+        "kind": "reference",
+        "status": "historical",
+        "paths": null,
+        "source": "docs/history-reading-footer.md",
+        "superseded_by": "",
+        "tasks": null,
+        "critical": false,
+        "path": "docs/history-reading-footer.md",
+        "hash": "011fe5cd9df63b57702e754c010c244f4259d24f121e10d248a07f5320043cad",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -1076,7 +1097,7 @@
   ],
   "counts": {
     "connected": 1,
-    "historical": 49,
+    "historical": 50,
     "retired": 1
   }
 }

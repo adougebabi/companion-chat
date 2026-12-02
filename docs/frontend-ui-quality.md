@@ -131,6 +131,12 @@ Core、模型或图片服务，不持久化生产数据。`UI_MOBILE_PORT` 与
 
 ### 聊天浮层的生产构建回归
 
+只读抽屉包含计数、阅读导航及继续动作时，使用共享 `ResponsiveSheet` / `DetailSheet`
+的 `footerLayout="reading"`，让嵌套阅读控件保持内容宽度；默认 `actions` 保留表单动作布局。
+页脚几何仍由 `overlay.css` 管理，不在业务 CSS 中覆盖。UI Lab 的 `reading-footer` 覆盖
+正常、长文本、空态、加载、失败和禁用；`e2e/history-footer.spec.ts` 检查三视口及
+1280×800 的 100 条历史、首条正文可见性、导航与继续会话。
+
 `chat-mobile-overlays.spec.ts` 在隔离 HTTP fixture 提供的 **dist 产物**上检查手机会话菜单、
 菜单到历史的切换、历史全屏几何、长内容滚动、固定底部操作、关闭焦点与输入草稿。
 `e2e/support/build-product.mjs` 在每轮浏览器检查前构建一次生产产物，避免仅用 Vite

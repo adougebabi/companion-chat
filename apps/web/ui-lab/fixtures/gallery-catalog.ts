@@ -12,6 +12,7 @@ export const GALLERY_CATALOG = {
   'operation-issue-entry': {title:'条件操作排查入口',overlay:false,states:['normal','long','empty']},
   'diagnostic-record': { title: '集中诊断记录阅读与导出', overlay: false, states: ['normal','long','empty','loading','error'] },
   'detail-sheet': { title: '详情抽屉', overlay: true, states: ['normal', 'long', 'empty', 'loading', 'error'] },
+  'reading-footer': { title: '阅读抽屉页脚', overlay: true, states: ['normal','long','empty','loading','error','disabled'] },
   'edit-sheet': { title: '编辑抽屉', overlay: true, states: ['normal', 'long', 'disabled', 'busy', 'error'] },
   tabs: { title: '响应式标签导航', overlay: false, states: ['normal', 'long', 'disabled'] },
   'tabs-actions': { title: '标签导航与独立操作', overlay: false, states: ['normal', 'diagnostic', 'long', 'disabled'] },

@@ -37,6 +37,8 @@ export type ResponsiveSheetProps = {
   /** Keep title + description for assistive technology only (content renders its own heading). */
   hideHeader?: boolean;
   footer?: React.ReactNode;
+  /** Reading navigation keeps intrinsic control widths on small screens. */
+  footerLayout?: "actions" | "reading";
   size?: ResponsiveSheetSize;
   /** Phone presentation; larger screens retain the side sheet. */
   mobileMode?: "page" | "sheet" | "dialog";
@@ -64,6 +66,7 @@ export function ResponsiveSheet({
   hideDescription = false,
   hideHeader = false,
   footer,
+  footerLayout = "actions",
   size = "default",
   mobileMode = "page",
   portalContainer,
@@ -118,7 +121,7 @@ export function ResponsiveSheet({
           {children}
         </div>
         {footer && (
-          <SheetFooter data-responsive-sheet-part="footer">{footer}</SheetFooter>
+          <SheetFooter data-responsive-sheet-part="footer" data-footer-layout={footerLayout}>{footer}</SheetFooter>
         )}
       </SheetContent>
     </Sheet>
