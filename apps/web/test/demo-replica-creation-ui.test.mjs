@@ -76,6 +76,29 @@ async function selectTab(f, name) {
   );
   await f.v.flush();
 }
+test('creation save notices remain unconfirmed until the actual draft write recovers',async()=>{
+ const f=await preview(),setItem=f.saved.setItem;
+ try{
+  f.c.draft.bio='保存失败时仍在本页的原输入';f.c.step.value='person';
+  f.saved.setItem=()=>{throw Error('quota exceeded');};
+  await f.c.analyze();
+  Object.assign(f.m,{step:f.c.step.value,currentStep:1,error:f.c.error.value,feedback:f.c.feedback.value,draftSaveError:f.c.draftSaveError.value});
+  await f.v.update({model:f.m});
+  assert.equal(f.c.draftSaveError.value,true);
+  assert.match(f.v.host.textContent,/草稿保存状态暂未确认/);
+  assert.doesNotMatch(f.v.host.textContent,/草稿自动保留|每一步都会保存|草稿与原请求按当前账号保留|返回与切换页面，保留这次输入/);
+  assert.equal(f.c.draft.bio,'保存失败时仍在本页的原输入');
+  assert.equal(f.calls.length,0);
+  f.saved.setItem=setItem;f.c.persist();
+  assert.equal(f.c.draftSaveError.value,false);
+  assert.equal(f.c.error.value,'','成功重新保存后清理同一份已解决的保存错误');
+  Object.assign(f.m,{error:f.c.error.value,draftSaveError:false});await f.v.update({model:f.m});
+  assert.match(f.v.host.textContent,/草稿自动保留/);
+  f.c.error.value='另一项仍需核对的资料错误';f.saved.setItem=()=>{throw Error('quota exceeded');};
+  assert.throws(()=>f.c.persist());f.saved.setItem=setItem;f.c.persist();
+  assert.equal(f.c.error.value,'另一项仍需核对的资料错误','恢复草稿保存不能抹去其他未解决的反馈');
+ }finally{f.saved.setItem=setItem;await f.v.dispose();f.c.dispose();}
+});
 test('creation timezone fields show a Chinese alias label and emit the original IANA choice',async()=>{
   const {default:ProfileField}=await vite.ssrLoadModule('/src/react-app/shared/ProfileField.tsx');
   const field={path:['identity','timezone'],label:'生活时区',kind:'text',value:'US/Eastern'},changes=[];

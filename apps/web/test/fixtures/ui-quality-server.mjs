@@ -107,6 +107,45 @@ const profileReplay=process.env.FLUCTLIGHT_UI_FIXTURE_PROFILE?profileFixture({ow
 const peopleReplay=process.env.FLUCTLIGHT_UI_FIXTURE_PEOPLE?peopleFixture({owner,foundationRevisions:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'&&profileReplay?fid=>profileReplay.state(fid).foundations:undefined,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1',scenario:process.env.FLUCTLIGHT_UI_FIXTURE_PEOPLE,baseDetail:id=>profileReplay?profileReplay.state(id).detail:detail(id),worldState:worldReplay?fid=>worldReplay.state(fid):undefined,externalMemories:!!growthReplay}):null;
 const mediaReplay=process.env.FLUCTLIGHT_UI_FIXTURE_MEDIA?mediaFixture({owner,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1',defaultFid:instance,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_MEDIA,externalWorld:!!worldReplay,externalInventory:!!wardrobeWorld,readPlace:worldReplay?(fid,id)=>worldReplay.state(fid).places.find(row=>row.id===id):undefined,readInventoryItem:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'&&wardrobeWorld?(fid,id)=>fid===instance?wardrobeWorld.state().items.find(row=>row.id===id):null:undefined,onAvatar:(fid,value)=>{const row=instances.find(c=>c.id===fid);if(row)row.avatar=value.avatar;if(profileReplay)profileReplay.state(fid).detail.avatar=value.avatar;}}):null;
 const creationReplay=process.env.FLUCTLIGHT_UI_FIXTURE_CREATION?creationHttpFixture({owner,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_CREATION,instances,groups,baseDetail:detail,worldById:id=>{if(worldReplay)for(const instance of instances){const world=worldReplay.state(instance.id).worlds.find(row=>row.id===id);if(world)return world;}return null;}}):null;
+// Keep Owner worlds after a member is removed, and never initialize a World
+// replay scene for a character owned by the Initialization replay.
+const ownerWorldContexts=new Map(worldReplay?instances.map(row=>[row.id,worldReplay.state(row.id)]):[]);
+async function ownerWorldRead({path,method,url,json,res}){
+  if(!worldReplay||method!=='GET'||!/^\/api\/worlds(?:\/[^/]+)?$/.test(path))return false;
+  for(const row of instances)if(!creationReplay?.records.has(row.id))ownerWorldContexts.set(row.id,worldReplay.state(row.id));
+  const scopedRead=async(replay,fid,tail)=>{
+    const scopedPath='/api/fluctlights/'+encodeURIComponent(fid)+'/'+tail;let response;
+    const handled=await replay.handler({path:scopedPath,method:'GET',body:{},url:new URL(scopedPath,url.origin),res,json:(_res,value,status=200)=>{response={value,status};}});
+    return handled&&response?response:{status:501,value:{code:'fixture_route_missing',message:'World replay did not handle '+scopedPath}};
+  };
+  // Reuse the replay's actual read failures/delays rather than returning an
+  // empty successful directory when a scoped read cannot be completed.
+  if(path==='/api/worlds')for(const [fid]of ownerWorldContexts){
+    const read=await scopedRead(worldReplay,fid,'world/catalog');
+    if(read.status>=400){json(res,read.value,read.status);return true;}
+  }
+  const rows=new Map(),places=new Map(),npcs=new Map();
+  for(const context of ownerWorldContexts.values()){
+    for(const world of context.worlds)rows.set(world.id,world);
+    for(const place of context.places)places.set(place.id,place);
+    for(const npc of context.npcs)npcs.set(npc.id,npc);
+  }
+  for(const [fid,world]of creationReplay?.worlds||[]){
+    if(!rows.has(world.id))rows.set(world.id,world);
+    const read=await scopedRead(creationReplay,fid,'world');
+    if(read.status>=400){json(res,read.value,read.status);return true;}
+    for(const place of read.value.places||[])places.set(place.id,place);
+    for(const npc of read.value.npcs||[])npcs.set(npc.id,npc);
+  }
+  const members=worldId=>instances.filter(row=>(creationReplay?.records.has(row.id)?creationReplay.records.get(row.id).selectedWorld:ownerWorldContexts.get(row.id)?.binding?.world_id)===worldId).map(row=>({fluctlight_id:row.id,name:row.identity?.name||'未命名角色'}));
+  if(path==='/api/worlds')json(res,{items:[...rows.values()].map(world=>({...world,creator_fluctlight_id:world.creator_fluctlight_id||world.fluctlight_id,members:members(world.id),place_count:[...places.values()].filter(place=>place.world_id===world.id).length,npc_count:[...npcs.values()].filter(npc=>npc.world_id===world.id).length})),next_cursor:null});
+  else{
+    const id=decodeURIComponent(path.slice('/api/worlds/'.length)),world=rows.get(id);
+    if(!world)json(res,{code:'not_found',message:'当前所有者没有这个世界'},404);
+    else json(res,{available:true,world,places:[...places.values()].filter(place=>place.world_id===id)});
+  }
+  return true;
+}
 const feedReplay=process.env.FLUCTLIGHT_UI_FIXTURE_FEED?feedFixture({owner,fid:instance,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_FEED,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'}):null;
 const studioRuntime=process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'&&process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO_RUNTIME==='1'?studioJourneyRuntime({owner,date,world:worldReplay,people:peopleReplay,profile:profileReplay,media:mediaReplay,wardrobe:wardrobeWorld,readPublication:(id,version)=>studioReplay.publications.get(id+':'+version)}):null;
 const studioReplay=process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO?studioFixture({owner,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1',fid:instance,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO,autoJobs:true,externalWorld:!!worldReplay,resourceRuntime:studioRuntime,onImageResult:mediaReplay?(job,id)=>{const source=mediaReplay.assets.get('replica-forest');if(source)mediaReplay.assets.set(id,{...source,id,title:'创作图片预览',version:'version-'+id,url:'/api/media/'+id,source_snapshot:{studio_job_id:job.id,resource_id:job.resource_id,factual:false}});}:undefined,worldRuntime:process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO_RUNTIME==='1'?worldReplay?.studioWorld:undefined}):null;
@@ -146,6 +185,7 @@ const server=http.createServer(async(req,res)=>{
   if(journeyChat&&await journeyChat.handler({path,method,body,url,json,res}))return;
   // In the composed workspace, the World fixture owns existing characters.
   // Initialization keeps its own newly-created character scenes and receipts.
+  if(await ownerWorldRead({path,method,url,json,res}))return;
   const existingWorld=path.match(/^\/api\/fluctlights\/([^/]+)\/world(?:\/|$)/);
   const delegateWorld=worldReplay&&existingWorld&&!creationReplay?.records.has(decodeURIComponent(existingWorld[1]));
   if(creationReplay&&!delegateWorld&&!(studioRuntime&&path.startsWith('/api/studio/resources'))&&await creationReplay.handler({path,method,body,url,json,res})){

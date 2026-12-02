@@ -793,12 +793,12 @@ export default function CharacterWizardView({ model: m }) {
           </Surface>
           <div className="creation-local-note">
             <ShieldCheck size={13} />
-            <span>草稿与原请求按当前账号保留</span>
+            <span>{m.draftSaveError?'本页修改尚未确认保存':'草稿与原请求按当前账号保留'}</span>
           </div>
         </div>);
   return (
     <div ref={m.rootRef} className="replica-creation creation-page">
-      {mobile && <header className="creation-mobile-header"><Button asChild variant="ghost" size="icon"><a href="#/library" aria-label="返回角色库"><ArrowLeft/></a></Button><div><strong>新的相识</strong><small>慢慢来，每一步都会保存</small></div><Button variant="ghost" onClick={() => setSummaryOpen(true)}>摘要</Button></header>}
+      {mobile && <header className="creation-mobile-header"><Button asChild variant="ghost" size="icon"><a href="#/library" aria-label="返回角色库"><ArrowLeft/></a></Button><div><strong>新的相识</strong><small>{m.draftSaveError?'草稿保存待确认，请先保留输入':'慢慢来，每一步都会保存'}</small></div><Button variant="ghost" onClick={() => setSummaryOpen(true)}>摘要</Button></header>}
       <div ref={headingAnchor} className="creation-desktop-heading">
       <WorkspacePageHeader
         eyebrow="新的相识"
@@ -859,7 +859,7 @@ export default function CharacterWizardView({ model: m }) {
           </Button>
         ))}
       </nav>
-      {mobile && <div ref={mobileHeadingAnchor} className="creation-mobile-intro"><h1>{['先选一个生活世界','你想怎样认识这个人？','让轮廓，变得鲜活','可以去说你好了'][index]}</h1><p>{['世界是日常的背景。','可以先留白，也可以带来已有的设定。','按主题确认，返回会保留修改。','准备会继续运行，随时可以回来查看。'][index]}</p></div>}
+      {mobile && <div ref={mobileHeadingAnchor} className="creation-mobile-intro"><h1>{['先选一个生活世界','你想怎样认识这个人？','让轮廓，变得鲜活','可以去说你好了'][index]}</h1><p>{m.draftSaveError?'本页内容仍在，离开前请先保留输入。':['世界是日常的背景。','可以先留白，也可以带来已有的设定。','按主题确认，返回会保留修改。','准备会继续运行，随时可以回来查看。'][index]}</p></div>}
       {m.error && Object.keys(m.fieldErrors).length === 0 && <div ref={errorRef} tabIndex={-1} className="outline-none">
         <Feedback kind="error" title={m.feedback ? '人物资料暂未整理完成' : undefined} actions={<>
           {m.feedback?.type === 'configuration' && <Button variant="outline" asChild><a href={m.configHref('模型用途')}>去配置中心</a></Button>}
@@ -1066,7 +1066,7 @@ export default function CharacterWizardView({ model: m }) {
               )}
               </RadioGroup>
               {newWorldSelected && canCreateWorld && <WorkspaceInfo>
-                <p>角色草稿会自动保留。先创建并发布底稿，再从「角色库」的「继续创建」返回，选择已发布的世界底稿后继续。</p>
+                <p>{m.draftSaveError?'草稿保存状态尚未确认，离开前请先复制输入或重新保存。':'角色草稿会自动保留。'}先创建并发布底稿，再从「角色库」的「继续创建」返回，选择已发布的世界底稿后继续。</p>
                 <Button asChild disabled={busy || locked}><a href="#/studio/edit/new?kind=world">去创作中心创建<ArrowRight size={14}/></a></Button>
               </WorkspaceInfo>}
               {hasWorldChoice && !(newWorldSelected && canCreateWorld) && (
@@ -1713,10 +1713,10 @@ export default function CharacterWizardView({ model: m }) {
           <div>
             <span className="creation-saved-notice">
               <ShieldCheck size={13} />
-              草稿自动保留
+              {m.draftSaveError?'草稿保存待确认':'草稿自动保留'}
             </span>
             <small>
-              {structured ? "分组修改已保留，请先应用或取消。" : index === 2
+              {m.draftSaveError ? "本页内容仍在，离开或刷新前请先复制输入。" : structured ? "分组修改已保留，请先应用或取消。" : index === 2
                 ? "确认后将创建角色，并开始准备生活。"
                 : "返回与切换页面，保留这次输入。"}
             </small>

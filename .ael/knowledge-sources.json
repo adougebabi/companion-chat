@@ -108,6 +108,27 @@
       }
     },
     {
+      "path": "docs/creation-error-recovery.md",
+      "hash": "2dab283748fe14e67bc9cc45219d89025868339cde9b05a0fff85a8df2fa4571",
+      "action": "historical",
+      "reason": "original file remains the sole authoritative source",
+      "record": {
+        "id": "source:docs/creation-error-recovery.md",
+        "title": "creation-error-recovery.md",
+        "kind": "reference",
+        "status": "historical",
+        "paths": null,
+        "source": "docs/creation-error-recovery.md",
+        "superseded_by": "",
+        "tasks": null,
+        "critical": false,
+        "path": "docs/creation-error-recovery.md",
+        "hash": "2dab283748fe14e67bc9cc45219d89025868339cde9b05a0fff85a8df2fa4571",
+        "body": "",
+        "reason": "inherited baseline; implementation compliance has not been verified"
+      }
+    },
+    {
       "path": "docs/decisions/agent-trace-recovery/DESIGN.md",
       "hash": "6709eee732d80e61974488a4b880e11348f274ac076119c62f48a22d4fc0e373",
       "action": "historical",
@@ -1055,7 +1076,7 @@
   ],
   "counts": {
     "connected": 1,
-    "historical": 48,
+    "historical": 49,
     "retired": 1
   }
 }
