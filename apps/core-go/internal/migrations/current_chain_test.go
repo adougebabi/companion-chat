@@ -40,6 +40,8 @@ func assertCurrentAdditiveChain(t *testing.T) {
 	want = append([]string{"0118_claim_evidence_versions"}, want...)
 	got = append(got[:1], append([]string{MediaPublicationTimePreviousHead}, got[1:]...)...)
 	want = append([]string{"0119_media_publication_time"}, want...)
+	got = append(got[:1], append([]string{MemoryRecallPreviousHead}, got[1:]...)...)
+	want = append([]string{"0120_memory_recall_repair"}, want...)
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("additive chain[%d]=%q, want %q", i, got[i], want[i])

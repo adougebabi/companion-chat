@@ -1058,7 +1058,7 @@ func refreshMemorySearchDocumentTx(ctx context.Context, tx pgx.Tx, memoryID stri
 	if generated == "ALWAYS" {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `UPDATE public.memories SET search_document=to_tsvector('simple',content) WHERE id=$1`, memoryID)
+	_, err := tx.Exec(ctx, `UPDATE public.memories SET search_document=to_tsvector('simple',public.cjk_search_text(content)) WHERE id=$1`, memoryID)
 	return err
 }
 

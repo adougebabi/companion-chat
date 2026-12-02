@@ -48,8 +48,37 @@ const (
 	minWakeUpIntervalSeconds      = 10 * 60
 	maxWakeUpIntervalSeconds      = 10 * 60
 	dispatcherIntentOrder         = "CASE WHEN intent_type = 'persona.compile' THEN 0 WHEN intent_type LIKE 'cognition.%' THEN 0 WHEN intent_type LIKE 'media.%' THEN 1 WHEN intent_type LIKE 'schedule.%' THEN 2 WHEN intent_type LIKE 'wake_up.%' THEN 3 WHEN intent_type LIKE 'daily_review.%' THEN 4 WHEN intent_type LIKE 'autonomy.%' THEN 5 WHEN intent_type LIKE 'capability.%' THEN 6 WHEN intent_type LIKE 'reflection.%' THEN 7 WHEN intent_type LIKE 'visual_identity.%' THEN 8 ELSE 9 END"
-	reconcileIntentQuery          = `SELECT intent_id,workflow_id,intent_type,payload,COALESCE(status,'pending'),COALESCE(attempt_count,0) FROM public.platform_workflow_intents WHERE intent_id > $2 AND ((status='pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR status IN ('started','cancel_requested') OR (status='retry' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR (status='failed' AND intent_type IN ('wake_up.current','schedule.current_day','wardrobe.initialize','cognition.processing','intention.trigger','autonomy.action','capability.action','reflection.run','goal.evaluate','goal.plan','visual_identity.initialize','persona.compile','conversation.segment','conversation.daily_memory'))) ORDER BY intent_id LIMIT $1`
+	reconcileIntentQuery          = `SELECT intent_id,workflow_id,intent_type,payload,COALESCE(status,'pending'),COALESCE(attempt_count,0) FROM public.platform_workflow_intents WHERE intent_id > $2 AND ((status='pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR status IN ('started','cancel_requested') OR (status='retry' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR (status='failed' AND intent_type IN ('wake_up.current','schedule.current_day','wardrobe.initialize','cognition.processing','intention.trigger','autonomy.action','capability.action','reflection.run','goal.evaluate','goal.plan','visual_identity.initialize','persona.compile','conversation.segment','conversation.daily_memory')) OR (status='failed' AND intent_type='memory.embedding' AND (next_attempt_at IS NULL OR next_attempt_at <= now()) AND ` + memoryEmbeddingProviderAvailableSQL + `)) ORDER BY intent_id LIMIT $1`
 )
+
+// memoryEmbeddingProviderAvailableSQL gates the failed-embedding backfill.
+// An intent pinned to an endpoint needs that endpoint; an unpinned one needs a
+// configured embedding role. Without a provider, failed embeddings are not
+// selected at all, so reconciliation neither churns Temporal nor dead-letters
+// work that becomes runnable once an embedding model is configured.
+const memoryEmbeddingProviderAvailableSQL = `(CASE WHEN COALESCE(platform_workflow_intents.payload->>'provider_endpoint_id','')='' THEN EXISTS(SELECT 1 FROM public.model_roles r JOIN public.provider_endpoints e ON e.id=r.provider_endpoint_id WHERE r.role='embedding' AND e.capability_status<>'failed') ELSE EXISTS(SELECT 1 FROM public.provider_endpoints e WHERE e.id=platform_workflow_intents.payload->>'provider_endpoint_id' AND e.capability_status<>'failed') END)`
+
+const (
+	memoryEmbeddingRetryBaseDelay = 5 * time.Minute
+	memoryEmbeddingRetryMaxDelay  = 6 * time.Hour
+)
+
+// memoryEmbeddingRetryDelay backs off failed embedding backfills
+// exponentially (5m, 10m, 20m ... capped at 6h). Embeddings are derived data,
+// so retries never dead-letter; the cap bounds cost during a long outage.
+func memoryEmbeddingRetryDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	delay := memoryEmbeddingRetryBaseDelay
+	for step := 1; step < attempt; step++ {
+		delay *= 2
+		if delay >= memoryEmbeddingRetryMaxDelay {
+			return memoryEmbeddingRetryMaxDelay
+		}
+	}
+	return delay
+}
 
 func workflowIntentMaximumAttempts(intentType string) int {
 	switch strings.TrimSpace(intentType) {
@@ -70,6 +99,11 @@ func workflowIntentMaximumAttempts(intentType string) int {
 	case "intention.trigger":
 		// An active scheduled activity may outlast a Provider outage. Its
 		// domain state, rather than an attempt count, decides when retry ends.
+		return 0
+	case "memory.embedding":
+		// Derived and idempotent: backfill after a provider outage is bounded by
+		// memoryEmbeddingRetryDelay and the configured-provider gate, not by a
+		// dead-letter count.
 		return 0
 	case "wake_up.current":
 		return wakeUpMaximumAttempts
@@ -1851,6 +1885,24 @@ func (d *Dispatcher) ReconcileOnce(ctx context.Context, limit int) (int, error) 
 			}
 			continue
 		}
+		if intentType == "memory.embedding" && intentStatus == "failed" {
+			retryDelay := memoryEmbeddingRetryDelay(attemptCount)
+			command, err := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents
+				SET status='retry',next_attempt_at=now()+($2 * interval '1 second'),
+				started_at=NULL,completed_at=NULL,last_error=COALESCE(NULLIF($3,''),last_error,'memory_embedding_workflow_terminal')
+				WHERE intent_id=$1 AND status IN ('started','failed') AND attempt_count=$4`, intentID, int64(retryDelay/time.Second), terminalFailure, attemptCount)
+			if err != nil {
+				return count, err
+			}
+			if command.RowsAffected() == 1 {
+				d.recordIntentLifecycle(ctx, input, intentType, workflowID, runID, core.LifecycleTransitionRetryScheduled, "workflow_reconcile", "retry", "memory_embedding_retry_scheduled", attemptCount, errors.New(firstString(terminalFailure, "memory_embedding_workflow_terminal")))
+				if d.Started != nil {
+					delete(d.Started, intentID)
+				}
+				count++
+			}
+			continue
+		}
 		if intentType == "wake_up.current" {
 			var fluctlightStatus string
 			lookupErr := d.App.DB.Pool().QueryRow(ctx, `SELECT status FROM public.fluctlights WHERE id=(SELECT payload->>'fluctlight_id' FROM public.platform_workflow_intents WHERE intent_id=$1)`, intentID).Scan(&fluctlightStatus)
@@ -2397,6 +2449,11 @@ func workflowIDReusePolicy(intentType string) enumspb.WorkflowIdReusePolicy {
 		return enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY
 	}
 	if intentType == "reflection.run" || intentType == "goal.evaluate" {
+		return enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY
+	}
+	if intentType == "memory.embedding" {
+		// Failed embedding backfills are requeued by reconciliation; a completed
+		// (ready or stale) embedding for the same Memory revision stays closed.
 		return enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY
 	}
 	if intentType == "cognition.processing" || intentType == "intention.trigger" || intentType == "life.activity.resolve" || intentType == "autonomy.action" || intentType == "capability.action" {

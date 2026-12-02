@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
+	"sort"
 	"strings"
 	"time"
 )
@@ -16,15 +17,181 @@ type runtimeSummaryState struct {
 	Revision, Covered       int
 	Summary, Digest, Status string
 	LastBusiness            *time.Time
+	// Excluded holds raw message refs ("message:<id>") that this summary
+	// lineage deliberately skipped because a later Memory correction used them
+	// as a source. They are never summarized again, which lets a rebuilt
+	// summary pass the correction fence instead of being dropped forever.
+	Excluded map[string]struct{}
 }
 
 func readRuntimeSummaryState(ctx context.Context, q lifeContextQuerier, owner, conversation string) (runtimeSummaryState, error) {
 	var state runtimeSummaryState
-	err := q.QueryRow(ctx, `SELECT revision,covered_through,summary,source_digest,status,last_business_at FROM public.conversation_runtime_summaries WHERE owner_fluctlight_id=$1 AND conversation_id=$2`, owner, conversation).Scan(&state.Revision, &state.Covered, &state.Summary, &state.Digest, &state.Status, &state.LastBusiness)
+	var excluded []byte
+	err := q.QueryRow(ctx, `SELECT revision,covered_through,summary,source_digest,status,last_business_at,excluded_message_refs FROM public.conversation_runtime_summaries WHERE owner_fluctlight_id=$1 AND conversation_id=$2`, owner, conversation).Scan(&state.Revision, &state.Covered, &state.Summary, &state.Digest, &state.Status, &state.LastBusiness, &excluded)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return runtimeSummaryState{Status: "active"}, nil
+		return runtimeSummaryState{Status: "active", Excluded: map[string]struct{}{}}, nil
+	}
+	state.Excluded = make(map[string]struct{})
+	for _, ref := range conversationSummarySourceRefValues(decodeArray(excluded)) {
+		state.Excluded[ref] = struct{}{}
 	}
 	return state, err
+}
+
+type correctedSummaryMessage struct {
+	ID       string
+	Sequence int
+}
+
+// readCorrectedSummaryMessages lists raw messages in [from,to] that the
+// correction fence treats as sources of a corrected/forgotten/rolled back
+// Memory.
+func readCorrectedSummaryMessages(ctx context.Context, q lifeContextQuerier, owner, conversation string, from, to int) ([]correctedSummaryMessage, error) {
+	if to < from || to < 1 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `SELECT message_id,message_sequence FROM public.summary_corrected_memory_source_messages($1,$2,$3,$4) ORDER BY message_sequence,message_id`, owner, conversation, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]correctedSummaryMessage, 0)
+	for rows.Next() {
+		var item correctedSummaryMessage
+		if err := rows.Scan(&item.ID, &item.Sequence); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+// runtimeSummaryFreshCorrections returns corrected sources this lineage has not
+// excluded yet, in sequence order.
+func runtimeSummaryFreshCorrections(corrected []correctedSummaryMessage, excluded map[string]struct{}) []correctedSummaryMessage {
+	fresh := make([]correctedSummaryMessage, 0, len(corrected))
+	for _, item := range corrected {
+		if _, skipped := excluded["message:"+item.ID]; !skipped {
+			fresh = append(fresh, item)
+		}
+	}
+	return fresh
+}
+
+func excludeRuntimeSummaryMessages(messages []ConversationSummarySourceMessage, excluded map[string]struct{}) []ConversationSummarySourceMessage {
+	if len(excluded) == 0 {
+		return messages
+	}
+	result := make([]ConversationSummarySourceMessage, 0, len(messages))
+	for _, message := range messages {
+		if _, skipped := excluded["message:"+message.ID]; !skipped {
+			result = append(result, message)
+		}
+	}
+	return result
+}
+
+func readRuntimeSummaryWindow(ctx context.Context, q conversationSummaryRows, conversation string, from, to int, excluded map[string]struct{}) ([]ConversationSummarySourceMessage, error) {
+	messages, err := readConversationSummaryMessages(ctx, q, conversation, from, to, conversationSummaryMaxMessages)
+	if err != nil {
+		return nil, err
+	}
+	return excludeRuntimeSummaryMessages(messages, excluded), nil
+}
+
+type runtimeSummaryCheckpoint struct {
+	Revision, PreviousRevision, ToSequence int
+	Summary                                string
+}
+
+// selectRuntimeSummaryCheckpoint walks the unbroken revision lineage that ends
+// at current and returns its newest cumulative summary ending before the first
+// newly corrected message. Invalidations and restores bump the revision without
+// a revision row, so the walk never crosses into an older lineage built from
+// stale actor facts or a different exclusion set.
+func selectRuntimeSummaryCheckpoint(revisions map[int]runtimeSummaryCheckpoint, current, before int) (runtimeSummaryCheckpoint, bool) {
+	seen := map[int]struct{}{}
+	for revision := current; ; {
+		row, exists := revisions[revision]
+		if !exists {
+			return runtimeSummaryCheckpoint{}, false
+		}
+		if _, loop := seen[revision]; loop {
+			return runtimeSummaryCheckpoint{}, false
+		}
+		seen[revision] = struct{}{}
+		if row.ToSequence < before && strings.TrimSpace(row.Summary) != "" {
+			return row, true
+		}
+		revision = row.PreviousRevision
+	}
+}
+
+// rebuildRuntimeSummaryForCorrectionsTx records fresh corrected sources as
+// excluded. When one is already covered, it rewinds the cumulative summary to
+// the last valid checkpoint (or to empty) so the normal enqueue path
+// regenerates the remainder from valid sources only.
+func rebuildRuntimeSummaryForCorrectionsTx(ctx context.Context, tx pgx.Tx, owner, conversation string, state runtimeSummaryState, fresh []correctedSummaryMessage) (runtimeSummaryState, error) {
+	excluded := make(map[string]struct{}, len(state.Excluded)+len(fresh))
+	for ref := range state.Excluded {
+		excluded[ref] = struct{}{}
+	}
+	firstCovered := 0
+	for _, item := range fresh {
+		excluded["message:"+item.ID] = struct{}{}
+		if state.Status == "active" && item.Sequence <= state.Covered && (firstCovered == 0 || item.Sequence < firstCovered) {
+			firstCovered = item.Sequence
+		}
+	}
+	refs := make([]string, 0, len(excluded))
+	for ref := range excluded {
+		refs = append(refs, ref)
+	}
+	sort.Strings(refs)
+	// Queued windows were cut before these exclusions; enqueue replaces them.
+	if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET status='superseded',last_error='runtime_summary_source_corrected' WHERE intent_type='conversation.summary' AND payload->>'fluctlight_id'=$1 AND payload->>'conversation_id'=$2 AND status IN ('pending','retry')`, owner, conversation); err != nil {
+		return state, err
+	}
+	if firstCovered == 0 {
+		if _, err := tx.Exec(ctx, `UPDATE public.conversation_runtime_summaries SET excluded_message_refs=$3,updated_at=now() WHERE owner_fluctlight_id=$1 AND conversation_id=$2 AND revision=$4`, owner, conversation, jsonBytes(refs), state.Revision); err != nil {
+			return state, err
+		}
+		state.Excluded = excluded
+		return state, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT revision,previous_revision,to_sequence,summary FROM public.conversation_runtime_summary_revisions WHERE owner_fluctlight_id=$1 AND conversation_id=$2 AND revision<=$3`, owner, conversation, state.Revision)
+	if err != nil {
+		return state, err
+	}
+	revisions := map[int]runtimeSummaryCheckpoint{}
+	for rows.Next() {
+		var row runtimeSummaryCheckpoint
+		if err := rows.Scan(&row.Revision, &row.PreviousRevision, &row.ToSequence, &row.Summary); err != nil {
+			rows.Close()
+			return state, err
+		}
+		revisions[row.Revision] = row
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return state, err
+	}
+	checkpoint, _ := selectRuntimeSummaryCheckpoint(revisions, state.Revision, firstCovered)
+	next := state.Revision + 1
+	digest := ""
+	if checkpoint.ToSequence > 0 {
+		digest = stableDigest(fmt.Sprintf("runtime-summary-restore:%s:%d:%d", state.Digest, checkpoint.Revision, next))
+	}
+	command, err := tx.Exec(ctx, `UPDATE public.conversation_runtime_summaries SET revision=$3,covered_through=$4,summary=$5,source_digest=$6,status='active',excluded_message_refs=$7,updated_at=now() WHERE owner_fluctlight_id=$1 AND conversation_id=$2 AND revision=$8`, owner, conversation, next, checkpoint.ToSequence, checkpoint.Summary, digest, jsonBytes(refs), state.Revision)
+	if err != nil {
+		return state, err
+	}
+	if command.RowsAffected() != 1 {
+		return state, errors.New("runtime_summary_revision_stale")
+	}
+	state.Revision, state.Covered, state.Summary, state.Digest, state.Status, state.Excluded = next, checkpoint.ToSequence, checkpoint.Summary, digest, "active", excluded
+	return state, nil
 }
 func (a *App) enqueueRuntimeSummaryTx(ctx context.Context, tx pgx.Tx, owner, conversation, sourceID string) error {
 	var sourceSeq int
@@ -44,10 +211,26 @@ func (a *App) enqueueRuntimeSummaryTx(ctx context.Context, tx pgx.Tx, owner, con
 		state.Summary = ""
 	}
 	eligible := sourceSeq - runtimeSummaryTail
+	// A Memory correction fences every summary covering its raw sources. Exclude
+	// those sources and rewind to a valid checkpoint instead of paying for new
+	// windows on top of a summary that retrieval will never use again.
+	corrected, err := readCorrectedSummaryMessages(ctx, tx, owner, conversation, 1, max(eligible, state.Covered))
+	if err != nil {
+		return err
+	}
+	if fresh := runtimeSummaryFreshCorrections(corrected, state.Excluded); len(fresh) > 0 {
+		if state, err = rebuildRuntimeSummaryForCorrectionsTx(ctx, tx, owner, conversation, state, fresh); err != nil {
+			return err
+		}
+		if state.Status == "invalidated" {
+			state.Covered = 0
+			state.Summary = ""
+		}
+	}
 	if eligible <= state.Covered {
 		return nil
 	}
-	messages, err := readConversationSummaryMessages(ctx, tx, conversation, state.Covered+1, eligible, conversationSummaryMaxMessages)
+	messages, err := readRuntimeSummaryWindow(ctx, tx, conversation, state.Covered+1, eligible, state.Excluded)
 	if err != nil {
 		return err
 	}
@@ -110,16 +293,15 @@ func (a *App) processRuntimeSummary(ctx context.Context, work conversationSummar
 		return nil, err
 	}
 	payload := decodeObject(payloadRaw)
-	var err error
-	work.Messages, err = readConversationSummaryMessages(ctx, a.DB.Pool(), work.ConversationID, work.FromSequence, work.ToSequence, conversationSummaryMaxMessages)
+	state, err := readRuntimeSummaryState(ctx, a.DB.Pool(), work.FluctlightID, work.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	work.Messages, err = readRuntimeSummaryWindow(ctx, a.DB.Pool(), work.ConversationID, work.FromSequence, work.ToSequence, state.Excluded)
 	if err != nil {
 		return nil, err
 	}
 	if err := validateRuntimeSummarySources(work); err != nil {
-		return nil, err
-	}
-	state, err := readRuntimeSummaryState(ctx, a.DB.Pool(), work.FluctlightID, work.ConversationID)
-	if err != nil {
 		return nil, err
 	}
 	if state.Status == "invalidated" {
@@ -138,7 +320,7 @@ func (a *App) processRuntimeSummary(ctx context.Context, work conversationSummar
 	if due != nil && a.now().Before(*due) {
 		return map[string]any{"status": "pending", "next_due_at": formatInstant(*due)}, nil
 	}
-	work.Messages, err = readConversationSummaryMessages(ctx, a.DB.Pool(), work.ConversationID, work.FromSequence, work.ToSequence, conversationSummaryMaxMessages)
+	work.Messages, err = readRuntimeSummaryWindow(ctx, a.DB.Pool(), work.ConversationID, work.FromSequence, work.ToSequence, state.Excluded)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +376,7 @@ func (a *App) processRuntimeSummary(ctx context.Context, work conversationSummar
 		if live.Revision != state.Revision || live.Status != state.Status {
 			return errors.New("runtime_summary_revision_stale")
 		}
-		currentMessages, err := readConversationSummaryMessages(ctx, tx, work.ConversationID, work.FromSequence, work.ToSequence, conversationSummaryMaxMessages)
+		currentMessages, err := readRuntimeSummaryWindow(ctx, tx, work.ConversationID, work.FromSequence, work.ToSequence, live.Excluded)
 		if err != nil {
 			return err
 		}
@@ -265,19 +447,23 @@ func (a *App) retrieveRuntimeSummary(ctx context.Context, q ConversationSummaryQ
 	if state.Status != "active" || state.Covered == 0 || strings.TrimSpace(state.Summary) == "" {
 		return result, nil
 	}
-	blocked, err := summaryContainsCorrectedMemorySource(ctx, a.DB.Pool(), q.FluctlightID, q.ConversationID, 1, state.Covered)
+	// Sources the summary lineage already excluded are not in its text; only a
+	// correction it has not rebuilt around blocks it. The next assistant
+	// publication rewinds and regenerates the summary (enqueueRuntimeSummaryTx).
+	corrected, err := readCorrectedSummaryMessages(ctx, a.DB.Pool(), q.FluctlightID, q.ConversationID, 1, state.Covered)
 	if err != nil {
 		return result, err
 	}
-	if blocked {
+	if len(runtimeSummaryFreshCorrections(corrected, state.Excluded)) > 0 {
 		result.Trace.CandidateCount = 1
 		result.Trace.Selections = []ConversationSummarySelectionTrace{{SummaryID: "runtime_summary_" + stableDigest(q.FluctlightID+":"+q.ConversationID), Disposition: "dropped", Reason: "source_memory_corrected", Runes: len([]rune(state.Summary))}}
 		return result, nil
 	}
 	refs := make([]string, 0)
 	for _, message := range recent {
-		if intValue(message["sequence"]) <= state.Covered {
-			refs = append(refs, "message:"+stringValue(message["id"]))
+		ref := "message:" + stringValue(message["id"])
+		if _, skipped := state.Excluded[ref]; !skipped && intValue(message["sequence"]) <= state.Covered {
+			refs = append(refs, ref)
 		}
 	}
 	result.Items = []map[string]any{{"summary_id": "runtime_summary_" + stableDigest(q.FluctlightID+":"+q.ConversationID), "summary": state.Summary, "from_sequence": 1, "to_sequence": state.Covered, "revision": state.Revision, "source_message_refs": refs, "required": true, "summary_semantics": "bounded cumulative summary; original history retained"}}

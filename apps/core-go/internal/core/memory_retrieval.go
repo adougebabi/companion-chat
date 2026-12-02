@@ -2,10 +2,10 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -125,9 +125,13 @@ func projectionMemoryResultLimit(operation MemoryRetrievalOperation) int {
 	}
 }
 
-// buildProjectionMemoryCues only constructs local FTS/lexical cues. These
-// private state values never set AllowEmbedding and therefore cannot enter the
-// external embedding request boundary.
+// buildProjectionMemoryCues constructs local FTS/lexical cues. Only the
+// current user-visible conversation text may set AllowEmbedding: it is already
+// sent to model providers as the turn input, so embedding it adds no new data
+// class. Caller-supplied base cues and private state values (life, mood/drives,
+// goals, intentions, outcomes, hypotheses, active memories, recent history)
+// never set AllowEmbedding and therefore cannot enter the external embedding
+// request boundary.
 func buildProjectionMemoryCues(operation MemoryRetrievalOperation, base []MemoryQueryCue, currentText string, life, state map[string]any, recent, active, goals, intentions, outcomes, hypotheses []map[string]any) []MemoryQueryCue {
 	result := append([]MemoryQueryCue(nil), base...)
 	for index := range result {
@@ -140,7 +144,9 @@ func buildProjectionMemoryCues(operation MemoryRetrievalOperation, base []Memory
 		}
 	}
 	if operation == MemoryForConversation {
-		addLocal("current_message", currentText)
+		if text := strings.TrimSpace(currentText); text != "" {
+			result = append(result, MemoryQueryCue{Kind: "current_message", Text: text, AllowEmbedding: true})
+		}
 		// Interactive retrieval is driven by the turn and its immediate
 		// conversation topic. Foundation/state cues remain visible in the
 		// prompt, but using them as long-term search terms makes an unrelated
@@ -337,8 +343,8 @@ func (a *App) retrieveMemoryWithPlan(ctx context.Context, authorizationActorID, 
 		       CASE WHEN query_terms.query IS NULL THEN 0 ELSE COALESCE(ts_rank_cd(search_document,query_terms.query),0) END
 		FROM public.memories
 		CROSS JOIN LATERAL (
-		  SELECT CASE WHEN cardinality(tsvector_to_array(to_tsvector('simple',$2::text)))=0 THEN NULL::tsquery
-		              ELSE to_tsquery('simple',array_to_string(tsvector_to_array(to_tsvector('simple',$2::text)),' | ')) END AS query
+		  SELECT CASE WHEN cardinality(tsvector_to_array(to_tsvector('simple',public.cjk_search_text($2::text))))=0 THEN NULL::tsquery
+		              ELSE to_tsquery('simple',array_to_string(tsvector_to_array(to_tsvector('simple',public.cjk_search_text($2::text))),' | ')) END AS query
 		) query_terms
 		CROSS JOIN LATERAL (
 		  SELECT count(*) FILTER (WHERE link.live) AS live_count,
@@ -374,7 +380,7 @@ func (a *App) retrieveMemoryWithPlan(ctx context.Context, authorizationActorID, 
 		return MemoryRetrievalResult{}, err
 	}
 	defer rows.Close()
-	queryTokens := uniqueMemoryQueryTokens(tokenize(plan.Query))
+	queryTokens := uniqueMemoryQueryTokens(memorySearchTokens(plan.Query))
 	type scoredMemory struct {
 		value      map[string]any
 		score      float64
@@ -434,56 +440,20 @@ func (a *App) retrieveMemoryWithPlan(ctx context.Context, authorizationActorID, 
 		return MemoryRetrievalResult{}, err
 	}
 	trace.AuthorizedCandidateCount = len(scored)
-	if plan.Mode == "semantic_hybrid" && a.Provider != nil && strings.TrimSpace(plan.EmbeddingQuery) != "" {
+	if plan.Mode == "semantic_hybrid" && strings.TrimSpace(plan.EmbeddingQuery) != "" {
 		trace.EmbeddingDisposition = "fallback"
-		modelID, queryVector, embedErr := a.RunEmbeddingTask(ctx, plan.EmbeddingQuery)
-		if embedErr != nil {
-			trace.FallbackReason = "embedding_unavailable"
-		} else {
-			candidateIDs := make([]string, 0, len(scored))
-			for _, candidate := range scored {
-				candidateIDs = append(candidateIDs, stringValue(candidate.value["id"]))
-			}
-			if len(candidateIDs) == 0 {
-				trace.FallbackReason = "no_authorized_candidates"
-			} else if vectorRows, vectorErr := a.DB.Pool().Query(ctx, `SELECT e.memory_id,e.embedding FROM public.memory_embeddings e JOIN public.memories m ON m.id=e.memory_id WHERE e.memory_id=ANY($1::text[]) AND e.status='ready' AND e.model_id=$2 AND e.memory_revision=m.revision AND m.status='active' ORDER BY e.created_at DESC`, candidateIDs, modelID); vectorErr != nil {
-				trace.FallbackReason = "vector_query_failed"
-			} else {
-				vectors := make(map[string][]float64)
-				invalidVectors := 0
-				for vectorRows.Next() {
-					var memoryID string
-					var raw []byte
-					if scanErr := vectorRows.Scan(&memoryID, &raw); scanErr != nil {
-						invalidVectors++
-						trace.FallbackReason = "vector_scan_failed"
-						break
-					}
-					var vector []float64
-					if json.Unmarshal(raw, &vector) == nil && len(vector) == len(queryVector) && len(vector) > 0 {
-						vectors[memoryID] = vector
-					} else {
-						invalidVectors++
-					}
-				}
-				if rowsErr := vectorRows.Err(); rowsErr != nil {
-					trace.FallbackReason = "vector_rows_failed"
-				}
-				vectorRows.Close()
-				trace.VectorCandidateCount = len(vectors)
-				if len(vectors) > 0 {
-					trace.EmbeddingDisposition = "applied"
-					for index := range scored {
-						if vector := vectors[stringValue(scored[index].value["id"])]; len(vector) > 0 {
-							scored[index].components["vector_similarity"] = cosineSimilarity(queryVector, vector)
-							scored[index].score += scored[index].components["vector_similarity"]
-						}
-					}
-				} else if trace.FallbackReason == "" {
-					trace.FallbackReason = "vector_incompatible_or_missing"
-				}
-				if invalidVectors > 0 && len(vectors) > 0 {
-					trace.FallbackReason = "partial_vector_incompatible"
+		candidateIDs := make([]string, 0, len(scored))
+		for _, candidate := range scored {
+			candidateIDs = append(candidateIDs, stringValue(candidate.value["id"]))
+		}
+		similarities := a.memoryVectorSimilarities(ctx, plan.EmbeddingQuery, candidateIDs, &trace)
+		trace.VectorCandidateCount = len(similarities)
+		if len(similarities) > 0 {
+			trace.EmbeddingDisposition = "applied"
+			for index := range scored {
+				if similarity, exists := similarities[stringValue(scored[index].value["id"])]; exists {
+					scored[index].components["vector_similarity"] = similarity
+					scored[index].score += similarity
 				}
 			}
 		}
@@ -516,6 +486,161 @@ func (a *App) retrieveMemoryWithPlan(ctx context.Context, authorizationActorID, 
 	trace.ResultCount = len(items)
 	trace.BudgetUsed = used
 	return MemoryRetrievalResult{Items: items, Trace: trace}, nil
+}
+
+// memoryVectorSimilarities scores authorized candidates against the
+// user-visible embedding query using the persisted pgvector column. Every
+// failure leaves the lexical/FTS ranking in place and records why. The external
+// embedding call is skipped when no candidate has a ready vector, so an
+// unconfigured or not-yet-backfilled embedding pipeline adds no per-turn cost.
+func (a *App) memoryVectorSimilarities(ctx context.Context, embeddingQuery string, candidateIDs []string, trace *MemoryRetrievalTrace) map[string]float64 {
+	if a.Provider == nil {
+		trace.FallbackReason = "embedding_provider_unavailable"
+		return nil
+	}
+	if len(candidateIDs) == 0 {
+		trace.FallbackReason = "no_authorized_candidates"
+		return nil
+	}
+	readyModels := map[string]struct{}{}
+	modelRows, err := a.DB.Pool().Query(ctx, `SELECT DISTINCT e.model_id FROM public.memory_embeddings e JOIN public.memories m ON m.id=e.memory_id AND e.memory_revision=m.revision WHERE e.memory_id=ANY($1::text[]) AND e.status='ready' AND e.embedding_vector IS NOT NULL AND m.status='active'`, candidateIDs)
+	if err != nil {
+		trace.FallbackReason = "vector_query_failed"
+		return nil
+	}
+	for modelRows.Next() {
+		var model string
+		if modelRows.Scan(&model) == nil {
+			readyModels[model] = struct{}{}
+		}
+	}
+	modelErr := modelRows.Err()
+	modelRows.Close()
+	if modelErr != nil {
+		trace.FallbackReason = "vector_rows_failed"
+		return nil
+	}
+	if len(readyModels) == 0 {
+		trace.FallbackReason = "vector_missing"
+		return nil
+	}
+	modelID, queryVector, embedErr := a.RunEmbeddingTask(ctx, embeddingQuery)
+	if embedErr != nil {
+		trace.FallbackReason = "embedding_unavailable"
+		return nil
+	}
+	literal, ok := memoryQueryVectorLiteral(queryVector)
+	if !ok {
+		trace.FallbackReason = "embedding_vector_invalid"
+		return nil
+	}
+	if _, exists := readyModels[modelID]; !exists {
+		trace.FallbackReason = "vector_model_mismatch"
+		return nil
+	}
+	// Only the current revision's ready vector from the same model and with the
+	// query's dimensions is comparable; <=> is pgvector cosine distance.
+	vectorRows, err := a.DB.Pool().Query(ctx, `
+		SELECT DISTINCT ON (e.memory_id) e.memory_id,
+		       CASE WHEN vector_dims(e.embedding_vector)=$3 THEN 1-(e.embedding_vector <=> $4::vector) END
+		FROM public.memory_embeddings e
+		JOIN public.memories m ON m.id=e.memory_id AND e.memory_revision=m.revision
+		WHERE e.memory_id=ANY($1::text[]) AND e.status='ready' AND e.model_id=$2 AND m.status='active' AND e.embedding_vector IS NOT NULL
+		ORDER BY e.memory_id,e.created_at DESC`, candidateIDs, modelID, len(queryVector), literal)
+	if err != nil {
+		trace.FallbackReason = "vector_query_failed"
+		return nil
+	}
+	defer vectorRows.Close()
+	similarities := make(map[string]float64)
+	invalid := 0
+	for vectorRows.Next() {
+		var memoryID string
+		var similarity *float64
+		if err := vectorRows.Scan(&memoryID, &similarity); err != nil {
+			trace.FallbackReason = "vector_scan_failed"
+			return nil
+		}
+		if similarity == nil || math.IsNaN(*similarity) || math.IsInf(*similarity, 0) {
+			invalid++
+			continue
+		}
+		similarities[memoryID] = *similarity
+	}
+	if err := vectorRows.Err(); err != nil {
+		trace.FallbackReason = "vector_rows_failed"
+		return nil
+	}
+	if len(similarities) == 0 {
+		trace.FallbackReason = "vector_incompatible_or_missing"
+	} else if invalid > 0 {
+		trace.FallbackReason = "partial_vector_incompatible"
+	}
+	return similarities
+}
+
+func memoryQueryVectorLiteral(vector []float64) (string, bool) {
+	if len(vector) == 0 {
+		return "", false
+	}
+	parts := make([]string, len(vector))
+	nonZero := false
+	for index, value := range vector {
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return "", false
+		}
+		nonZero = nonZero || value != 0
+		parts[index] = strconv.FormatFloat(value, 'g', -1, 64)
+	}
+	if !nonZero {
+		return "", false
+	}
+	return "[" + strings.Join(parts, ",") + "]", true
+}
+
+// memorySearchTokens adds CJK-aware terms to the whitespace/punctuation tokens
+// used for in-process lexical overlap. An unspaced Chinese sentence is one
+// whitespace token, so it also yields its CJK bigrams; a single CJK character
+// run (for example "猫") is kept as its own term. Single characters inside
+// longer runs are not added here because common characters (我/的/了) would
+// otherwise inflate every score. The stored FTS document uses the matching
+// database function public.cjk_search_text.
+func memorySearchTokens(value string) []string {
+	result := tokenize(value)
+	for _, run := range cjkRuns(strings.ToLower(value)) {
+		if len(run) == 1 {
+			result = append(result, string(run))
+			continue
+		}
+		for index := 0; index+1 < len(run); index++ {
+			result = append(result, string(run[index:index+2]))
+		}
+	}
+	return result
+}
+
+func cjkRuns(value string) [][]rune {
+	runs := make([][]rune, 0)
+	current := make([]rune, 0)
+	for _, r := range value {
+		if isCJKSearchRune(r) {
+			current = append(current, r)
+			continue
+		}
+		if len(current) > 0 {
+			runs = append(runs, current)
+			current = make([]rune, 0)
+		}
+	}
+	if len(current) > 0 {
+		runs = append(runs, current)
+	}
+	return runs
+}
+
+// isCJKSearchRune mirrors the ranges in public.cjk_search_text.
+func isCJKSearchRune(r rune) bool {
+	return (r >= 0x3040 && r <= 0x30ff) || (r >= 0x3400 && r <= 0x4dbf) || (r >= 0x4e00 && r <= 0x9fff) || (r >= 0xf900 && r <= 0xfaff) || (r >= 0xac00 && r <= 0xd7af)
 }
 
 func uniqueMemoryQueryTokens(tokens []string) []string {
