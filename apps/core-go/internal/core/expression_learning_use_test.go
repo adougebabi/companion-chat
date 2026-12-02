@@ -95,8 +95,16 @@ func TestExpressionSuggestionPublicationRechecksOwnerControls(t *testing.T) {
 				_, err := capability.ExecuteDirectTx(ctx, tx, prepared, CapabilityContext{}, target)
 				return err
 			})
-			// A suggestion changed meanwhile is dropped; the reply still publishes.
-			if err != nil {
+			// An owner control changed meanwhile drops the suggestion and the
+			// reply still publishes. Editing the conversation message the
+			// suggestion came from changes the turn's current facts, so the
+			// conversation fence rejects publication instead.
+			sourceEdited := scenario == "source_changed" || scenario == "source_aba"
+			if sourceEdited {
+				if err == nil || !strings.Contains(err.Error(), ErrCurrentFactsStale.Error()) {
+					t.Fatalf("scenario=%s publication error=%v, want current facts stale", scenario, err)
+				}
+			} else if err != nil {
 				t.Fatalf("scenario=%s publication error=%v", scenario, err)
 			}
 			var messages int
@@ -105,6 +113,9 @@ func TestExpressionSuggestionPublicationRechecksOwnerControls(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantMessages := 1
+			if sourceEdited {
+				wantMessages = 0
+			}
 			if messages != wantMessages || personaAfter != personaBefore {
 				t.Fatalf("messages=%d want=%d persona changed=%v", messages, wantMessages, personaAfter != personaBefore)
 			}

@@ -153,10 +153,15 @@ func TestDirectConversationUsesAndRechecksApprovedExpression(t *testing.T) {
 				requireTaskSourceSlots(t, ctx, repo, "cognitive_assessment", "expression_suggestions")
 			}
 			// An owner edit while the reply is generated drops the suggestion
-			// reference; only a cancelled turn leaves no reply.
-			wantPublished := scenario != "cancel"
+			// reference. A cancelled turn leaves no reply, and editing the
+			// source conversation message changes the turn's current facts,
+			// which the conversation fence rejects.
+			wantPublished := scenario != "cancel" && scenario != "source_aba"
 			if (err == nil) != wantPublished {
 				t.Fatalf("scenario=%s result=%#v err=%v", scenario, result, err)
+			}
+			if scenario == "source_aba" && !strings.Contains(err.Error(), ErrCurrentFactsStale.Error()) {
+				t.Fatalf("source edit did not stop on the conversation fence: %v", err)
 			}
 			if scenario == "cancel" && !strings.Contains(err.Error(), "context canceled") {
 				t.Fatalf("cancel did not stop the current turn: %v", err)
