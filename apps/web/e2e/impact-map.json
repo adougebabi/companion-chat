@@ -273,6 +273,10 @@
       "src/react-app/pages/CharacterDetailPage.jsx",
       "src/react-app/views/CharacterDetailPage.jsx",
       "e2e/profile-draft-recovery.spec.ts"
+    ],
+    "@world-event-recovery": [
+      "src/v3/proto/components/world-event-runtime.js",
+      "e2e/world-event-recovery.spec.ts"
     ]
   },
   "nonUi": [

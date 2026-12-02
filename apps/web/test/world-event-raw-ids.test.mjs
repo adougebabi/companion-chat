@@ -5,6 +5,7 @@ import {approvedRoute} from '../src/approved-ui/routing.mjs';
 import {configureDomainService} from '../src/v3/proto/services.js';
 import {get,replaceSnapshot} from '../src/v3/proto/store.js';
 import {installDOM} from './helpers/react-dom.mjs';
+import {operationIssues,setOperationIssueOwner} from '../src/approved-ui/operation-issue-store.mjs';
 
 const fid = 'fluctlight_xiaoman';
 const worldId = 'world_xiaoman';
@@ -44,19 +45,23 @@ const filtered = {
 const path = `#/c/${fid}/world/settings`;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function mount(t, {query = '', pending} = {}) {
+async function mount(t, {query = '', pending, failures = {active: false}} = {}) {
   const env = installDOM();
   const previous = get();
   const host = document.body.appendChild(document.createElement('main'));
   let dispose;
   t.after(() => {
     dispose?.();
+    setOperationIssueOwner(null);
     replaceSnapshot(previous);
     env.restore();
   });
   replaceSnapshot({
     ...previous, session: {actorId}, characters: {[fid]: {id: fid, worldId}}, worlds: {[worldId]: {id: worldId}},
   });
+  setOperationIssueOwner(actorId);
+  const currentTemplate=()=>({...template,...(failures.active?{error_code:'template_check_fixture_failure'}:{})});
+  const currentRun=()=>({...run,...(failures.active?{error_code:'execution_fixture_failure',recovery_result:{...run.recovery_result,error_code:'recovery_fixture_failure'}}:{})});
   if (pending) sessionStorage.setItem(`fluctlight-world-event:${actorId}:${fid}:${worldId}:${template.id}`, JSON.stringify(pending));
   configureDomainService('world', {
     refresh: async charId => assert.equal(charId, fid),
@@ -67,17 +72,17 @@ async function mount(t, {query = '', pending} = {}) {
     template: async (charId, templateId) => {
       assert.equal(charId, fid);
       assert.ok([template.id, disabled.id].includes(templateId));
-      return templateId === template.id ? template : disabled;
+      return templateId === template.id ? currentTemplate() : disabled;
     },
     eventRuns: async (charId, templateId, cursor) => {
       assert.equal(charId, fid);
       assert.equal(cursor, '');
-      return {items: templateId === template.id ? [run, filtered] : [], next_cursor: ''};
+      return {items: templateId === template.id ? [currentRun(), filtered] : [], next_cursor: ''};
     },
     eventRun: async (charId, templateId, runId) => {
       assert.deepEqual([charId, templateId], [fid, template.id]);
       assert.ok([run.id, filtered.id].includes(runId));
-      return runId === run.id ? run : filtered;
+      return runId === run.id ? currentRun() : filtered;
     },
   });
   const route = approvedRoute(path + query);
@@ -164,4 +169,20 @@ test('空业务字段省略，待重试提交保留业务摘要及完整诊断�
   assert.match(retry.textContent, /受控触发 · 计划触发 2026-11-23 11:05 \(北京时间\) · 原因 核对阵雨效果/);
   assertCleanBody(host);
   assertDownloads(retry, [pending]);
+});
+
+test('world event failures publish scoped diagnostics and successful rereads clear active issues',async t=>{
+ const failures={active:true};
+ const host=await mount(t,{query:`?template=${template.id}&run=${run.id}`,failures});
+ assert.doesNotMatch(host.textContent,/可下载原始记录/);
+ assert.match(host.textContent,/查看操作排查记录/);
+ const issues=operationIssues(actorId);
+ assert.equal(issues.length,3);
+ assert.deepEqual(new Set(issues.map(issue=>issue.data.failure.code)),new Set(['template_check_fixture_failure','execution_fixture_failure','recovery_fixture_failure']));
+ assert.equal(issues.every(issue=>issue.data.fluctlight_id===fid&&issue.data.world_id===worldId&&issue.data.template_id===template.id),true);
+ assert.equal(issues.every(issue=>issue.returnTo.includes('template='+template.id)),true);
+ assert.equal(operationIssues('another-owner').length,0);
+ failures.active=false;host.querySelector('[data-refresh-template]').click();await tick();
+ assert.equal(operationIssues(actorId).length,0);
+ assert.doesNotMatch(host.textContent,/查看操作排查记录|可下载原始记录/);
 });

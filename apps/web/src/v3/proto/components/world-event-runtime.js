@@ -1,5 +1,6 @@
 import { ReadingFields } from './reading-fields.js';
 import { readingFields } from '../../../approved-ui/reading-fields.mjs';
+import {publishOperationIssue,releaseOperationIssue} from '../../../approved-ui/operation-issue-store.mjs';
 import {errorMessage} from '../../domain-presentation.mjs';
 import {isInternalId} from '../../internal-id.mjs';
 import {userInstant} from '../../presentation-time.mjs';
@@ -82,7 +83,7 @@ function runOutcome(r){
  const filter=Object.hasOwn(filterReasons,reason)?filterReasons[reason]
   :typeof reason==='string'&&!/^[a-z0-9]+(?:[_.:-][a-z0-9_-]+)+$/i.test(reason.trim())?readableText(reason):'';
  return `${r.status==='filtered'?line(fact('拦截原因',filter)):''}
-  ${r.error_code?`<p data-domain-ui="alert" class="banner err">${esc(errorMessage({message:r.error_code},'事件执行未完成，可下载原始记录核对原因。'))}</p>`:''}
+  ${r.error_code?`<p data-domain-ui="alert" class="banner err">${esc(errorMessage({message:r.error_code},'事件执行未完成。'))} 请重新查询原执行，或从工作区的“查看操作排查记录”核对原因。</p>`:''}
   ${['not_required','pending','completed','failed','recovered','scheduled'].includes(r.recovery_status)
    ?line(fact('恢复状态',r.recovery_status==='completed'?'已恢复':worldRecordLabel(r.recovery_status))):''}`;
 }
@@ -94,6 +95,7 @@ function pendingSummary(pending){
 }
 export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
  const fid=ctx.charId,actor=store.get('session')?.actorId,world=store.get('characters',fid)?.worldId;
+ const issueKeys=new Set();
  let disposed=false,epoch=0,detailsEpoch=0,records=null,selected=ctx.query.template||'',runId=ctx.query.run||'',template=null,busy=false,errorText='',conflict=false;
  const alive=()=>!disposed&&parentAlive()&&el.isConnected&&store.get('session')?.actorId===actor&&store.get('characters',fid)?.worldId===world;
  if(!world){el.innerHTML=MissingWorld(fid);return()=>{disposed=true;};}
@@ -105,8 +107,21 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
   return mockWorld.eventCommand(fid,value.template,value.operation,{...value.body,idempotencyKey:key},value.run);
  }});
  const link=(tid,rid='')=>`#/c/${encodeURIComponent(fid)}/world/settings?template=${encodeURIComponent(tid)}${rid?`&run=${encodeURIComponent(rid)}`:''}`;
+ function reportFailure(kind,title,record,code,tid=selected){
+  if(!alive())return;
+  const key='world-event-runtime:'+JSON.stringify([fid,world,tid,kind,record.id]);
+  if(code){
+   issueKeys.add(key);
+   publishOperationIssue({owner:actor,key,title,data:{fluctlight_id:fid,world_id:world,template_id:tid,failure:{code},record},returnTo:link(tid,kind==='template'?'':record.id)});
+  }else{releaseOperationIssue(actor,key);issueKeys.delete(key);}
+ }
+ function reportRun(r,tid=selected){
+  reportFailure('execution','事件执行未完成',r,r.error_code,tid);
+  reportFailure('recovery','事件恢复尝试失败',r,r.recovery_result?.error_code,tid);
+ }
  const updateURL=()=>window.history.replaceState(null,'',link(selected,runId));
  function runRecord(r){
+  reportRun(r);
   const due=displayTime(r.due_at);
   return `<div data-domain-ui="card" class="card">
    <a href="${link(selected,r.id)}" data-open-run="${esc(r.id)}"><b>${esc(runStatus(r.status))}</b>${due?' · '+esc(due):''}</a>
@@ -116,6 +131,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
  function paintTemplate(){
   if(!alive()||!template)return;
   records?.dispose();const draft=triggerDraft(),t=template,root=el.querySelector('[data-template-detail]');let pending=null;try{pending=command().pending();}catch(e){errorText=e.message;}
+  reportFailure('template','模板检查未完成',t,t.error_code);
   conflict=!!pending?.rejection;
   const source=t.source_resource_id?`<a href="#/studio/edit/${encodeURIComponent(t.source_resource_id)}">查看创作来源</a>`:'';
   root.innerHTML=`<div data-domain-ui="card" class="card stack">
@@ -124,8 +140,8 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    ${source}
    ${EventDefinitionSummary(t.definition)}
    ${line(timeFact('下次检查',t.next_check_at),timeFact('最近检查',t.last_checked_at),timeFact('最近触发',t.last_triggered_at))}
-   ${t.error_code?`<p data-domain-ui="alert" class="banner err">${esc(errorMessage({message:t.error_code},'模板检查未完成，可下载原始记录核对原因。'))}</p>`:''}
-   <label class="toggle"><input data-domain-ui="field" type="checkbox" data-enabled ${t.enabled?'checked':''} ${busy||!writable()?'disabled':''}> 启用运行模板</label>
+   ${t.error_code?`<p data-domain-ui="alert" class="banner err">${esc(errorMessage({message:t.error_code},'模板检查未完成。'))} 请重读模板与执行，或从工作区的“查看操作排查记录”核对原因。</p>`:''}
+   ${Field({label:'启用运行模板',name:'enabled',type:'checkbox',attrs:{'data-enabled':true,checked:t.enabled,disabled:busy||!writable()}})}
    <p class="small muted">开关只修改运行设置。关闭页面不会取消已受理执行；排队收据不能代表效果已应用。</p>
    <form data-trigger class="stack">
     ${Field({label:'计划触发时刻（可留空）',name:'scheduledAt',type:'datetime-local',value:zonedInput(draft.scheduledAt,'Asia/Shanghai'),hint:'按北京时间填写；留空时按当前时刻触发'})}
@@ -176,6 +192,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
   const version=++detailsEpoch,tid=selected,id=runId,box=el.querySelector('[data-run-detail]');if(!box||!id)return;
   box.innerHTML='<p role="status">正在查询原执行…</p>';
   try{const r=await mockWorld.eventRun(fid,tid,id);if(!alive()||version!==detailsEpoch||tid!==selected)return;
+   reportRun(r,tid);
    const recovery=r.recovery_result;
    box.innerHTML=`<div data-domain-ui="card" class="card stack">
     <h3>${esc(runStatus(r.status))}</h3>
@@ -187,7 +204,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
     ${effectSummary(r.result?.effects)}
     ${line(recovery?.status==='already_resolved'&&'原效果已解除',
      timeFact('恢复时间',recovery?.start_at),timeFact('最近恢复尝试',recovery?.last_attempt_at))}
-    ${recovery?.error_code?'<p data-domain-ui="alert" class="banner err">上次恢复尝试失败，可下载原始记录核对原因。</p>':''}
+    ${recovery?.error_code?'<p data-domain-ui="alert" class="banner err">上次恢复尝试失败。请重新查询原执行，或从工作区的“查看操作排查记录”核对原因。</p>':''}
     ${r.life_event_id?`<a href="#/c/${encodeURIComponent(fid)}/world/event/${encodeURIComponent(r.life_event_id)}">查看实际生活事件</a>`:''}
     <div class="row">
      <button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-query>重新查询原执行</button>
@@ -219,5 +236,5 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    el.querySelectorAll('[data-select-template]').forEach(a=>a.onclick=e=>{e.preventDefault();if(busy)return;void select(a.dataset.selectTemplate);});if(selected)void select(selected,runId);
   }catch(error){if(alive()&&version===epoch){el.innerHTML=`<div data-domain-ui="empty" class="statebox"><p role="alert">${esc(errorMessage(error))}</p><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-load-retry>重新读取</button></div>`;el.querySelector('[data-load-retry]').onclick=()=>void load();}}
  }
- void load();return()=>{disposed=true;epoch++;detailsEpoch++;records?.dispose();};
+ void load();return()=>{disposed=true;epoch++;detailsEpoch++;records?.dispose();for(const key of issueKeys)releaseOperationIssue(actor,key,{unmount:true});};
 }
