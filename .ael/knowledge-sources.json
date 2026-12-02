@@ -214,7 +214,7 @@
     },
     {
       "path": "docs/frontend-ui-quality.md",
-      "hash": "61011d763fad2177e336a0e66d2b0c2d3ae972ddf7e6d258e3f81eacde47b580",
+      "hash": "34df69909819d1153105843146020d873006b23e79241fe97bc442ba79a1f8db",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -228,7 +228,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/frontend-ui-quality.md",
-        "hash": "61011d763fad2177e336a0e66d2b0c2d3ae972ddf7e6d258e3f81eacde47b580",
+        "hash": "34df69909819d1153105843146020d873006b23e79241fe97bc442ba79a1f8db",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
@@ -256,7 +256,7 @@
     },
     {
       "path": "docs/llm-prompt-composition.md",
-      "hash": "eb7145d468606e1cff887570d5448b28f69a24ce34081e8ebf9d30069703388a",
+      "hash": "fe8420979a6cdae02d589b7b06b5eeee1cd51680c8b628ef2337c800ad702646",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -270,14 +270,14 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-prompt-composition.md",
-        "hash": "eb7145d468606e1cff887570d5448b28f69a24ce34081e8ebf9d30069703388a",
+        "hash": "fe8420979a6cdae02d589b7b06b5eeee1cd51680c8b628ef2337c800ad702646",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
     },
     {
       "path": "docs/llm-task-input-contracts.md",
-      "hash": "18608b6b0aebe562595d0052d0b029bf1ac5c258d15f81f869bc3313f2d0b278",
+      "hash": "4bbd85e646ab8d4b0b9e74022a508af2197da4e93b56dea4bd4db9ad8ea6c82f",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -291,7 +291,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/llm-task-input-contracts.md",
-        "hash": "18608b6b0aebe562595d0052d0b029bf1ac5c258d15f81f869bc3313f2d0b278",
+        "hash": "4bbd85e646ab8d4b0b9e74022a508af2197da4e93b56dea4bd4db9ad8ea6c82f",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }
