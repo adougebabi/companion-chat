@@ -289,12 +289,22 @@ func (a *App) acceptScheduleWithTx(ctx context.Context, callerTx pgx.Tx, actorID
 						return lookupErr
 					}
 				}
-				var active bool
-				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.fluctlight_intentions WHERE id=$1 AND fluctlight_id=$2 AND status IN ('candidate','qualified','due','in_progress','completed'))`, intentionID, fluctlightID).Scan(&active); err != nil {
-					return err
+				// Completed history is carried over unchanged (validated against
+				// the accepted schedule), so its intention may already have
+				// ended, e.g. expired after a missed window. Only items that can
+				// still happen must point at a live intention.
+				completedHistory := false
+				if boundary, err := time.Parse(time.RFC3339Nano, stringValue(payload["completed_before"])); err == nil && found && !end.After(boundary) {
+					completedHistory = true
 				}
-				if !active {
-					return errors.New("schedule_intention_not_active")
+				if !completedHistory {
+					var active bool
+					if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.fluctlight_intentions WHERE id=$1 AND fluctlight_id=$2 AND status IN ('candidate','qualified','due','in_progress','completed'))`, intentionID, fluctlightID).Scan(&active); err != nil {
+						return err
+					}
+					if !active {
+						return errors.New("schedule_intention_not_active")
+					}
 				}
 			}
 			if promiseID := stringValue(item["promise_request_id"]); promiseID != "" {

@@ -42,16 +42,34 @@ func TestMissedScheduledShoppingExpiresAndCanBeRescheduled(t *testing.T) {
 				}
 				start := time.Now().In(location).Add(5 * time.Minute).Truncate(time.Minute)
 				end := start.Add(15 * time.Minute)
-				return map[string]any{"reschedule_policy": map[string]any{}, "items": []any{
-					item(dayStart, boundary, "阅读", "书房", false), item(boundary, start, "阅读", "书房", false),
-					item(start, end, "去商场买衣服", "商场", true), item(end, dayEnd, "休息", "家", false),
-				}}, nil
+				// Like the real planner, keep the accepted history before the
+				// boundary unchanged (truncating an item that crosses it) and
+				// only plan the rest of the day.
+				var items []any
+				for _, raw := range arrayValue(input.Schedule["items"]) {
+					old := cloneMap(mapValue(raw))
+					oldStart, startErr := parseScheduleTime(stringValue(old["start_at"]))
+					oldEnd, endErr := parseScheduleTime(stringValue(old["end_at"]))
+					if startErr != nil || endErr != nil || !oldStart.Before(boundary) {
+						continue
+					}
+					if oldEnd.After(boundary) {
+						old["end_at"] = boundary.Format(time.RFC3339Nano)
+					}
+					items = append(items, old)
+				}
+				if len(items) == 0 {
+					items = append(items, item(dayStart, boundary, "阅读", "书房", false))
+				}
+				items = append(items, item(boundary, start, "阅读", "书房", false),
+					item(start, end, "去商场买衣服", "商场", true), item(end, dayEnd, "休息", "家", false))
+				return map[string]any{"reschedule_policy": map[string]any{}, "items": items}, nil
 			})
 			fixture.app.Capabilities = nil
 			fixture.app.Runtime = nil
 			args := map[string]any{
 				"goal": "买一件新外套", "action": "安排去商场买衣服", "expected_outcome": "衣柜里多一件外套", "reason": "用户提议去买衣服",
-				"action_plan": map[string]any{"kind": "virtual_shopping", "duration_minutes": 15},
+				"action_plan": map[string]any{"kind": "virtual_shopping", "duration_minutes": 15, "category": "coat", "slot": "outerwear", "description": "一件新外套"},
 			}
 			first, err := fixture.app.ExecuteTool(fixture.ctx, fixture.request(scheduleActivityCapabilityName, "plan-shopping-first", args))
 			if err != nil || first.Result.Status != "completed" {
@@ -61,7 +79,28 @@ func TestMissedScheduledShoppingExpiresAndCanBeRescheduled(t *testing.T) {
 			intentionID, itemID := stringValue(firstOutput["intention_id"]), stringValue(firstOutput["schedule_item_id"])
 			// The window passes without the trip starting.
 			missedStart := time.Now().UTC().Add(-40 * time.Minute)
-			if _, err := fixture.repository.Pool().Exec(fixture.ctx, `UPDATE public.life_schedule_items SET start_at=$2,end_at=$3 WHERE id=$1`, itemID, missedStart, missedStart.Add(15*time.Minute)); err != nil {
+			missedEnd := missedStart.Add(15 * time.Minute)
+			if !missedStart.After(dayStart) {
+				t.Skip("not enough of the local day has passed to place a missed appointment")
+			}
+			// Move the trip into the past while keeping the accepted day
+			// contiguous: reading | missed trip | reading (to the old trip end) | rest.
+			if _, err := fixture.repository.Pool().Exec(fixture.ctx, `
+				WITH target AS (SELECT schedule_id,start_at AS old_start,end_at AS old_end FROM public.life_schedule_items WHERE id=$1),
+				ordered AS (
+					SELECT i.id,row_number() OVER (ORDER BY i.start_at) AS n FROM public.life_schedule_items i, target t
+					WHERE i.schedule_id=t.schedule_id AND i.start_at<t.old_start
+				)
+				UPDATE public.life_schedule_items i SET start_at=CASE
+						WHEN i.id=$1 THEN $2::timestamptz
+						WHEN o.n=1 THEN i.start_at
+						ELSE $3::timestamptz END,
+					end_at=CASE
+						WHEN i.id=$1 THEN $3::timestamptz
+						WHEN o.n=1 THEN $2::timestamptz
+						ELSE t.old_end END
+				FROM target t LEFT JOIN ordered o ON true
+				WHERE i.schedule_id=t.schedule_id AND (i.id=$1 OR i.id=o.id)`, itemID, missedStart, missedEnd); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := fixture.repository.Pool().Exec(fixture.ctx, `UPDATE public.fluctlight_intentions SET trigger=jsonb_set(trigger,'{due_at}',to_jsonb($2::text),true),preferred_time=$3 WHERE id=$1`, intentionID, missedStart.Format(time.RFC3339Nano), missedStart); err != nil {
