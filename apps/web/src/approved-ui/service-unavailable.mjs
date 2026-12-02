@@ -17,11 +17,19 @@ const networkPattern = /Failed to fetch|NetworkError|fetch failed|ECONNREFUSED|�
 /**
  * @param {{code?:string,status?:number,text?:string}|undefined|null} cause
  * @param {string} [message] already localized message
- * @returns {{kind:'model'|'media'|'service'|'network'|'unknown',service:string,reason:string,configSection:string}}
+ * @returns {{kind:'model'|'media'|'service'|'network'|'session'|'forbidden'|'not_found'|'unknown',service:string,reason:string,configSection:string}}
  */
 export function serviceUnavailableNotice(cause, message = '') {
   const source = [cause?.code, cause?.text, message].filter(Boolean).join(' ');
   const status = Number(cause?.status) || 0;
+  // A definite HTTP outcome wins over wording: a 404 whose route text says
+  // "unavailable" is a missing record, not a backend outage.
+  if (status === 401)
+    return { kind: 'session', service: '登录状态', reason: '登录状态已失效，请重新登录后再读取。', configSection: '服务地址' };
+  if (status === 403)
+    return { kind: 'forbidden', service: '访问权限', reason: '当前账户没有读取此内容的权限。', configSection: '服务地址' };
+  if (status === 404)
+    return { kind: 'not_found', service: '记录', reason: '没有找到这条记录，可能已被移除或不属于当前账户。请返回列表核对。', configSection: '服务地址' };
   // Image providers often mention both “provider” and “model”; prefer the
   // more specific service before classifying general model failures.
   if (mediaPattern.test(source))

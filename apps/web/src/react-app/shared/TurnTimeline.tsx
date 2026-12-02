@@ -26,7 +26,7 @@ export type TurnRecordReader=(kind:'model-runs'|'agent-runs',options:Record<stri
 export type TurnRecordsState=
  |{status:'loading'}
  |{status:'error';error:string}
- |{status:'ready';modelRuns:TurnRecord[];agentRuns:TurnRecord[];truncated:boolean};
+ |{status:'ready';modelRuns:TurnRecord[];agentRuns:TurnRecord[];truncated:boolean;modelRunsError?:string;agentRunsError?:string};
 
 const LIMIT=100;
 export const turnCorrelationId=(turnId:string)=>'turn:'+turnId;
@@ -55,21 +55,33 @@ function agentFailureReason(run:Record<string,any>){
  return errorMessage({code:run.failure_code||'',message:''},'这次 Agent 运行没有完成，原因已保留在原始记录中。');
 }
 
-export function turnSummary(modelRuns:TurnRecord[],agentRuns:TurnRecord[]):{kind:FeedbackKind;title:string;text:string}{
+/** `unread` marks a record kind that could not be read, so its absence is not reported as zero. */
+export function turnSummary(modelRuns:TurnRecord[],agentRuns:TurnRecord[],unread:{modelRuns?:boolean;agentRuns?:boolean}={}):{kind:FeedbackKind;title:string;text:string}{
  const calls=modelRuns.map(record=>record.data||{}),agents=agentRuns.map(record=>record.data||{});
  const failedIndex=calls.findIndex(call=>FAILED.includes(call.status)),failedAgents=agents.filter(run=>FAILED.includes(run.status));
  const pending=[...calls,...agents].some(row=>!FAILED.includes(row.status)&&!DONE.includes(row.status));
- let text=`共 ${calls.length} 次模型调用`;
- if(failedIndex>=0)text+=`，第 ${failedIndex+1} 次失败：${taskModelFailureReason(calls[failedIndex])}`;
- else if(calls.length&&!pending)text+='，全部成功。';
- else text+='。';
- if(agents.length)text+=` 记录了 ${agents.length} 次 Agent 运行${failedAgents.length?`，其中 ${failedAgents.length} 次失败`:''}。`;
+ let text;
+ if(unread.modelRuns)text='模型调用记录未读取。';
+ else{
+  text=`共 ${calls.length} 次模型调用`;
+  if(failedIndex>=0)text+=`，第 ${failedIndex+1} 次失败：${taskModelFailureReason(calls[failedIndex])}`;
+  else if(calls.length&&!pending)text+='，全部成功。';
+  else text+='。';
+ }
+ if(unread.agentRuns)text+=' Agent 运行记录未读取。';
+ else if(agents.length)text+=` 记录了 ${agents.length} 次 Agent 运行${failedAgents.length?`，其中 ${failedAgents.length} 次失败`:''}。`;
+ else if(unread.modelRuns)text+=' 这一轮没有记录到 Agent 运行。';
  if(failedIndex>=0||failedAgents.length)return {kind:'error',title:'这一轮有失败的步骤',text};
  if(pending)return {kind:'progress',title:'这一轮还有步骤未结束',text};
  return {kind:'success',title:'这一轮已完成',text};
 }
 
-/** Reads both record kinds for one turn through the existing owner diagnostics client. */
+/**
+ * Reads both record kinds for one turn through the existing owner diagnostics client.
+ * The kinds are read independently: model-runs also need the server debug-read
+ * switch while agent-runs only need owner access, so one refusal must not hide
+ * the other kind. Only when both reads fail does the whole view show an error.
+ */
 export function useTurnRecords(turnId:string,read?:TurnRecordReader){
  const workspace=useWorkspace();
  const reader:TurnRecordReader|undefined=read||((kind,options)=>workspace?.services?.diagnosticsClient?.page(kind,options));
@@ -80,11 +92,16 @@ export function useTurnRecords(turnId:string,read?:TurnRecordReader){
   let alive=true;setState({status:'loading'});
   const options={correlationId:turnCorrelationId(turnId),limit:LIMIT};
   (async()=>{
-   try{
-    const current=readerRef.current;if(!current)throw new Error('诊断读取服务尚未连接。');
-    const [models,agents]=await Promise.all([current('model-runs',options),current('agent-runs',options)]);
-    if(alive)setState({status:'ready',modelRuns:sortTurnRecords(models?.items||[]),agentRuns:sortTurnRecords(agents?.items||[]),truncated:!!(models?.next_cursor||agents?.next_cursor)});
-   }catch(cause){if(alive)setState({status:'error',error:errorMessage(cause,'本轮记录暂时无法读取，请稍后重试。')});}
+   const fallback='本轮记录暂时无法读取，请稍后重试。';
+   const current=readerRef.current;
+   if(!current){if(alive)setState({status:'error',error:errorMessage(new Error('诊断读取服务尚未连接。'),fallback)});return;}
+   const [models,agents]=await Promise.allSettled([current('model-runs',options),current('agent-runs',options)]);
+   if(!alive)return;
+   if(models.status==='rejected'&&agents.status==='rejected'){setState({status:'error',error:errorMessage(agents.reason,fallback)});return;}
+   const modelPage=models.status==='fulfilled'?models.value:undefined,agentPage=agents.status==='fulfilled'?agents.value:undefined;
+   setState({status:'ready',modelRuns:sortTurnRecords(modelPage?.items||[]),agentRuns:sortTurnRecords(agentPage?.items||[]),truncated:!!(modelPage?.next_cursor||agentPage?.next_cursor),
+    ...(models.status==='rejected'?{modelRunsError:errorMessage(models.reason,'模型调用记录暂时无法读取，请稍后重试。')}:{}),
+    ...(agents.status==='rejected'?{agentRunsError:errorMessage(agents.reason,'Agent 运行记录暂时无法读取，请稍后重试。')}:{})});
   })();
   return()=>{alive=false;};
  },[turnId,attempt]);
@@ -110,7 +127,11 @@ function CallRow({record,index}:{record:TurnRecord;index:number}){
  </li>;
 }
 
-function AgentRuns({runs}:{runs:TurnRecord[]}){
+function AgentRuns({runs,error}:{runs:TurnRecord[];error?:string}){
+ if(error)return <section className="grid min-w-0 gap-3" aria-label="Agent 运行">
+  <div className="replica-task-section-head"><h3>Agent 运行</h3></div>
+  <Feedback kind="warning" title="Agent 运行记录未读取" data-turn-agent-runs-unread>{error}</Feedback>
+ </section>;
  if(!runs.length)return null;
  return <section className="grid min-w-0 gap-3" aria-label="Agent 运行">
   <div className="replica-task-section-head"><h3>Agent 运行</h3><span>{runs.length} 次</span></div>
@@ -133,8 +154,9 @@ function technicalInfo(turnId:string,modelRuns:TurnRecord[],agentRuns:TurnRecord
 export function TurnTimelineView({turnId,state,onRetry,technical}:{turnId:string;state:TurnRecordsState;onRetry:()=>void;technical?:Record<string,unknown>}){
  const ready=state.status==='ready'?state:null;
  const modelRuns=ready?.modelRuns||[],agentRuns=ready?.agentRuns||[];
- const empty=!!ready&&!modelRuns.length&&!agentRuns.length;
- const summary=ready&&!empty?turnSummary(modelRuns,agentRuns):null;
+ const modelRunsError=ready?.modelRunsError,agentRunsError=ready?.agentRunsError;
+ const empty=!!ready&&!modelRuns.length&&!agentRuns.length&&!modelRunsError&&!agentRunsError;
+ const summary=ready&&!empty?turnSummary(modelRuns,agentRuns,{modelRuns:!!modelRunsError,agentRuns:!!agentRunsError}):null;
  return <div className="grid min-w-0 gap-5" data-turn-timeline data-state={state.status}>
   <DataState label="本轮记录" loading={state.status==='loading'} error={state.status==='error'?state.error:undefined} hasData={!!ready} empty={empty}
    emptyTitle="这一轮没有记录到模型调用" emptyDescription="可能还在排队，或在调用模型之前就已停止。" onRetry={onRetry}>
@@ -143,9 +165,9 @@ export function TurnTimelineView({turnId,state,onRetry,technical}:{turnId:string
     {ready?.truncated&&<Feedback kind="information">只显示了前 {LIMIT} 条记录，其余记录请在诊断中心查看。</Feedback>}
     <section className="grid min-w-0 gap-3" aria-label="模型调用">
      <div className="replica-task-section-head"><h3>模型调用</h3><span>按发生时间排列</span></div>
-     {modelRuns.length?<ol className="replica-task-result-list">{modelRuns.map((record,index)=><CallRow key={record.ref} record={record} index={index}/>)}</ol>:<p className="m-0 text-sm text-muted-foreground">这一轮没有记录到模型调用。</p>}
+     {modelRunsError?<Feedback kind="information" title="模型调用记录未读取" data-turn-model-runs-unread>{modelRunsError}</Feedback>:modelRuns.length?<ol className="replica-task-result-list">{modelRuns.map((record,index)=><CallRow key={record.ref} record={record} index={index}/>)}</ol>:<p className="m-0 text-sm text-muted-foreground">这一轮没有记录到模型调用。</p>}
     </section>
-    <AgentRuns runs={agentRuns}/>
+    <AgentRuns runs={agentRuns} error={agentRunsError}/>
    </div>}
   </DataState>
   <Disclosure title="技术信息"><DetailFields items={[{label:'回合标识',value:<span className="break-all font-mono">{turnId}</span>},{label:'关联标识',value:<span className="break-all font-mono">{turnCorrelationId(turnId)}</span>}]}/>{(ready||technical)&&<pre className="replica-model-call-wire">{JSON.stringify({...technical,...(ready?technicalInfo(turnId,modelRuns,agentRuns):{})},null,2)}</pre>}</Disclosure>

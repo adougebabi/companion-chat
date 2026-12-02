@@ -645,7 +645,7 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if fluctlightID, ok := match(path, "/api/fluctlights/:fluctlightId/developing-self"); ok && methodName == http.MethodGet {
-		s.callMap(response, request, "/internal/fluctlights/"+escape(fluctlightID)+"/developing-self", http.MethodGet, nil, s.readOnlyError(http.StatusUnprocessableEntity, "developing_self_read_failed", "Developing Self could not be loaded"), nil)
+		s.callMap(response, request, "/internal/fluctlights/"+escape(fluctlightID)+"/developing-self", http.MethodGet, nil, s.readError(http.StatusUnprocessableEntity, "developing_self_read_failed", "Developing Self could not be loaded", ""), nil)
 		return
 	}
 	if fluctlightID, claimID, action, ok := developingSelfAction(path); ok && methodName == http.MethodPost {
@@ -1071,7 +1071,10 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		}
 		value, err := s.backend.DoJSON(request.Context(), http.MethodGet, "/internal/conversations/"+escape(conversationID)+"/history?"+query.Encode(), session, nil)
 		if err != nil {
-			writeError(response, 404, "conversation_not_found", "Conversation is unavailable")
+			if s.publicUnauthorized(response, err) {
+				return
+			}
+			s.readError(http.StatusNotFound, "conversation_not_found", "Conversation is unavailable", "history_temporarily_unavailable")(response, err)
 			return
 		}
 		writeJSON(response, http.StatusOK, browserPage(value))
@@ -1093,7 +1096,7 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 	// Workflow diagnostics.
 	if workflowID, action, ok := workflowRoute(path); ok {
 		if methodName == http.MethodGet && (action == "status" || action == "history") {
-			s.callMap(response, request, "/internal/diagnostics/workflows/"+escape(workflowID)+"/"+action, http.MethodGet, nil, s.readOnlyError(422, "workflow_"+action+"_failed", "Workflow "+action+" is unavailable"), nil)
+			s.callMap(response, request, "/internal/diagnostics/workflows/"+escape(workflowID)+"/"+action, http.MethodGet, nil, s.readError(422, "workflow_"+action+"_failed", "Workflow "+action+" is unavailable", ""), nil)
 			return
 		}
 		if methodName == http.MethodPost && (action == "pause" || action == "resume" || action == "cancel") {
@@ -1269,10 +1272,6 @@ func (s *Server) mutationBody(response http.ResponseWriter, request *http.Reques
 		return nil, false
 	}
 	return body, true
-}
-
-func (s *Server) readOnlyError(status int, code, message string) routeError {
-	return func(response http.ResponseWriter, _ error) { writeError(response, status, code, message) }
 }
 
 // surfaceStatusError keeps a Core 4xx status, including a stale foundation
