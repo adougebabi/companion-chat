@@ -29,7 +29,12 @@ for(const mode of ['description','json'] as const)test(`readable initialization 
   await expect(alert).toContainText('人物关系的第 1 条');
   await expect(alert).toContainText(mode==='description'?'模型整理':'导入的人物资料');
   await expect(alert).not.toContainText('relationship_seeds');
-  await expect(page.getByTestId('creation-analysis-retry')).toBeEnabled();
+  // Re-checking identical imported JSON cannot succeed; a fresh model run can.
+  if(mode==='description')await expect(page.getByTestId('creation-analysis-retry')).toBeEnabled();
+  else await expect(page.getByTestId('creation-analysis-retry')).toHaveCount(0);
+  const editLabel=mode==='description'?'返回编辑描述':'返回编辑 JSON';
+  await expect(page.getByTestId('creation-analysis-edit')).toHaveText(editLabel);
+  await expect(alert).toContainText(mode==='description'?'可以重新整理，或返回编辑描述后再整理。':'请返回编辑 JSON，修改后再检查。');
   await expect(input).toHaveValue(original);
   await app.checkpoint('readable-failure');
 

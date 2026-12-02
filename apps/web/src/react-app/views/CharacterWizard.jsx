@@ -1,7 +1,7 @@
 import useOperationIssue from '../shared/useOperationIssue';
 import {useIsMobile} from '../hooks/use-mobile';
 import {DetailSheet, Feedback, ResponsiveTabsList} from '@/components/patterns';
-import {creationDiagnostic} from '@/v3/creation-feedback.mjs';
+import {creationDiagnostic,creationEditLabel} from '@/v3/creation-feedback.mjs';
 import {timezoneLabel,timezoneOptions} from '@/v3/presentation-time.mjs';
 import { useEffect,useId,useRef, useState } from "react";
 import {
@@ -182,8 +182,11 @@ export default function CharacterWizardView({ model: m }) {
   useOperationIssue({needed:!!(pending||m.recoveryReview),title:'角色创建：待核对',data:{pending,recovery:m.recoveryReview,draft:d.activationSnapshot},persist:true});
   function editAnalysisInput() {
     if (!c.editAnalysisInput()) return;
-    const inputId = d.mode === 'json' ? 'create-json' : 'create-bio';
-    queueMicrotask(() => document.getElementById(inputId)?.focus());
+    const inputId = d.mode === 'json' ? 'create-json' : d.mode === 'description' ? 'create-bio' : null;
+    queueMicrotask(() => {
+      const input = inputId ? document.getElementById(inputId) : document.querySelector('.creation-template-list [aria-pressed="true"]');
+      input?.scrollIntoView?.({block:'center',behavior:'instant'});input?.focus({preventScroll:true});
+    });
   }
   const showExistingWorlds = !!d.worldSource || !m.worldsConfirmed ||
     !!m.existingWorldLoading || !!m.existingWorldError || m.existingWorlds.length > 0;
@@ -214,8 +217,20 @@ export default function CharacterWizardView({ model: m }) {
     // eyebrow and the step navigation above the previous reading position.
     root.closest('.workspace-page')?.scrollTo({top:0, behavior:'instant'});
   }, [index, mobile]);
-  const errorRef=useRef(null);
-  useEffect(()=>{if(!m.error)return;const key=Object.keys(m.fieldErrors)[0],id=({name:'create-name',timezone:'create-timezone',bio:'create-bio'})[key],input=id?document.getElementById(id):null;const node=input?.closest('label')||errorRef.current;node?.scrollIntoView({block:'center',behavior:'instant'});(input||errorRef.current)?.focus({preventScroll:true});},[m.error]);
+  const errorRef=useRef(null),fieldErrorRef=useRef(null);
+  // Field-bound local errors render next to their input; the rest (world,
+  // template) render in one block above the step content.
+  const fieldInputs={name:'create-name',timezone:'create-timezone',bio:'create-bio',json:'create-json'};
+  const blockFieldErrors=Object.entries(m.fieldErrors).filter(([key])=>!Object.hasOwn(fieldInputs,key));
+  const editLabel=creationEditLabel(d.mode),retryLabel=d.mode==='json'?'重新检查资料':'重新整理',rerunVerb=d.mode==='json'?'检查':'整理';
+  const recoveryHint=!m.feedback?'':[
+    m.draftSaveError?'':'本页输入已保留。',
+    d.analysis?.analysis_id&&!m.draftSaveError?'上次可用的预览与修改仍保留，可以继续审阅。':'',
+    m.feedback.recovery==='configure'?`请先到模型设置处理，再回来${retryLabel}。`
+      :m.feedback.recovery==='edit'?`请${editLabel}，修改后再${rerunVerb}。`
+      :`可以${retryLabel}，或${editLabel}后再${rerunVerb}。`,
+  ].join('');
+  useEffect(()=>{if(!m.error)return;const key=Object.keys(m.fieldErrors)[0],id=fieldInputs[key],input=id?document.getElementById(id):null;const node=input?.closest('label')||input||errorRef.current||fieldErrorRef.current;node?.scrollIntoView({block:'center',behavior:'instant'});(input||errorRef.current||fieldErrorRef.current)?.focus({preventScroll:true});},[m.error]);
   const jsonFileInput=useRef(null);
   const exampleScope=useRef(null);exampleScope.current={c,busy,locked,mode:d.mode};
   useEffect(()=>()=>{exampleScope.current=null;},[]);
@@ -861,19 +876,19 @@ export default function CharacterWizardView({ model: m }) {
       </nav>
       {mobile && <div ref={mobileHeadingAnchor} className="creation-mobile-intro"><h1>{['先选一个生活世界','你想怎样认识这个人？','让轮廓，变得鲜活','可以去说你好了'][index]}</h1><p>{m.draftSaveError?'本页内容仍在，离开前请先保留输入。':['世界是日常的背景。','可以先留白，也可以带来已有的设定。','按主题确认，返回会保留修改。','准备会继续运行，随时可以回来查看。'][index]}</p></div>}
       {m.error && Object.keys(m.fieldErrors).length === 0 && <div ref={errorRef} tabIndex={-1} className="outline-none">
-        <Feedback kind="error" title={m.feedback ? '人物资料暂未整理完成' : undefined} actions={<>
-          {m.feedback?.type === 'configuration' && <Button variant="outline" asChild><a href={m.configHref('模型用途')}>去配置中心</a></Button>}
+        <Feedback kind="error" title={m.feedback?.title} actions={<>
+          {m.feedback?.settings && <Button variant={m.feedback.recovery === 'configure' ? 'default' : 'outline'} asChild><a href={m.configHref('模型用途')} data-testid="creation-analysis-settings">去模型设置</a></Button>}
           {m.feedback && !locked && <>
-            {d.mode !== 'blank' && <Button type="button" data-testid="creation-analysis-retry" disabled={busy || !m.canContinue || m.draftSaveError} onClick={() => void c.analyze()}>
-              {d.mode === 'json' ? '重新检查资料' : '重新整理'}
+            {d.mode !== 'blank' && m.feedback.recovery === 'retry' && <Button type="button" data-testid="creation-analysis-retry" disabled={busy || !m.canContinue || m.draftSaveError} onClick={() => void c.analyze()}>
+              {retryLabel}
             </Button>}
-            <Button type="button" variant="outline" data-testid="creation-analysis-edit" disabled={busy} onClick={editAnalysisInput}>返回编辑{d.mode === 'description' ? '描述' : '资料'}</Button>
+            <Button type="button" variant={m.feedback.recovery === 'edit' ? 'default' : 'outline'} data-testid="creation-analysis-edit" disabled={busy} onClick={editAnalysisInput}>{editLabel}</Button>
             {d.analysis?.analysis_id && <Button type="button" variant="outline" data-testid="creation-analysis-review" disabled={busy || m.draftSaveError} onClick={() => c.reviewAnalysis()}>继续审阅上次预览</Button>}
           </>}
         </>}>
           <p>{m.error}</p>
           {m.feedback && <>
-            {!m.draftSaveError && <p>本页输入已保留。{d.analysis?.analysis_id ? '上次可用的预览与修改仍保留，可以继续审阅。' : d.mode === 'json' ? '可以返回修改导入的资料，再检查一次。' : '可以重新整理，或返回编辑资料。'}</p>}
+            <p>{recoveryHint}</p>
 
           </>}
         </Feedback>
@@ -881,7 +896,9 @@ export default function CharacterWizardView({ model: m }) {
       {m.draftSaveError && <Feedback kind="error" title="草稿保存状态暂未确认" actions={<Button type="button" variant="outline" disabled={busy} onClick={() => { try { c.persist(); } catch { /* The save error stays visible. */ } }}>重新保存草稿</Button>}>
         本页内容仍在，请先复制需要保留的输入。保存恢复前，离开或刷新页面可能无法找回这次修改。
       </Feedback>}
-      {Object.entries(m.fieldErrors).filter(([key])=>!['name','timezone','bio'].includes(key)).map(([key,text])=><InlineFeedback key={key}>{text}</InlineFeedback>)}
+      {blockFieldErrors.length > 0 && <div ref={fieldErrorRef} tabIndex={-1} className="outline-none">
+        {blockFieldErrors.map(([key,text])=><Feedback key={key} kind="error" data-testid={'creation-field-error-'+key} actions={key==='world'&&index>0?<Button type="button" variant="outline" disabled={busy||locked} onClick={()=>m.goStep(0)}>返回选择世界</Button>:undefined}>{text}</Feedback>)}
+      </div>}
       {pending && (
         <WorkspaceInfo>
           <p>原激活结果尚未确认，当前资料和请求身份已保留。请先核对原提交。</p>
@@ -1123,11 +1140,7 @@ export default function CharacterWizardView({ model: m }) {
                     <Button
                       variant="outline"
                       disabled={busy || locked}
-                      onClick={() => {
-                        c.changeMode("json");
-                        d.json = d.rejectedPreviewText;
-                        c.persist();
-                      }}
+                      onClick={() => c.useRejectedPreview()}
                     >
                       使用副本作为 JSON 输入
                     </Button>
@@ -1348,12 +1361,15 @@ export default function CharacterWizardView({ model: m }) {
                         id="create-json"
                         className="creation-json"
                         aria-label="创建 JSON"
+                        aria-invalid={!!m.fieldErrors.json}
+                        aria-describedby={m.fieldErrors.json?'create-json-error':undefined}
                         data-testid="wizard-json"
                         rows={12}
                         spellCheck={false}
                         value={d.json}
                         onChange={(e) => edit("json", e.target.value)}
                       />
+                      {m.fieldErrors.json&&<span id="create-json-error" className="creation-field-error" role="alert">{m.fieldErrors.json}</span>}
                       <div className="creation-field-foot">
                         <span>{d.fileName || "也可以直接粘贴并修正 JSON"}</span>
                         <span>

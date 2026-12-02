@@ -253,7 +253,9 @@ test('model output errors do not blame user input and missing embedding explains
     }
   });
   assert.doesNotMatch(feedback.message, /修正原输入|问题字段/);
-  assert.match(feedback.message, /原描述已保留/);
+  assert.match(feedback.message, /格式不完整/);
+  assert.doesNotMatch(feedback.message, /已保留|已保存/);
+  assert.equal(feedback.recovery, 'retry');
   const semantic = creationFeedback({
     code: 'initialization_persona_invalid',
     details: {

@@ -261,9 +261,28 @@ export function createCreationController({
     if (draft.mode !== "blank" && draft.analysis)
       draft.rejectedPreviewText = draft.previewJsonText ?? JSON.stringify(previewDefinition(), null, 2);
   }
+  function useRejectedPreview() {
+    if (!live() || busy.value || pending.value || draft.activatedId) return false;
+    const copy = draft.rejectedPreviewText;
+    if (typeof copy !== "string") return false;
+    // Switching mode archives the current preview into the copy; the Owner's
+    // edited copy is the input they asked for and must win.
+    changeMode("json");
+    draft.json = copy;
+    draft.rejectedPreviewText = copy;
+    persist();
+    return true;
+  }
+  function clearWorldFieldError() {
+    if (!fieldErrors.value.world) return;
+    const { world: _resolved, ...rest } = fieldErrors.value;
+    fieldErrors.value = rest;
+    error.value = Object.values(rest)[0] || "";
+  }
   function selectWorld(world) {
     if (draft.activatedId || pending.value) return;
     preserveRejectedPreview();
+    clearWorldFieldError();
     const hadSource = !!draft.worldSource;
     draft.worldSource = null;
     if (!world) {
@@ -367,11 +386,21 @@ export function createCreationController({
     } catch (cause) {
       if (live()&&attempt===fileReadEpoch&&!busy.value&&!pending.value&&!draft.activatedId&&draft.mode===mode&&draft.requestId===expectedRequest) {
         draft.jsonValid = false;
-        fail(cause);
+        // A file that cannot be read or parsed is a local input problem,
+        // never a model failure.
+        fieldErrors.value = { json: errorMessage(cause, "这个 JSON 文件暂时无法读取，请检查后重新选择。") };
+        feedback.value = null;
+        error.value = draftSaveError.value ? unconfirmedDraftMessage : fieldErrors.value.json;
         persist();
       }
     }
   }
+  // Local input problems belong to their field; they are not model failures,
+  // never send a request and never offer a model re-run as the remedy.
+  const inputField = (key, message) =>
+    Object.assign(new Error(message), { creationField: key });
+  const sourceField = () =>
+    draft.mode === "json" ? "json" : draft.mode === "template" ? "template" : "bio";
   async function analyze() {
     if (!live() || busy.value || pending.value || draft.activatedId) return;
     const attempt = ++analysisEpoch;
@@ -406,9 +435,13 @@ export function createCreationController({
         !draft.worldSource &&
         (!draft.worldResourceId || !draft.worldResourceVersion)
       )
-        throw Error("请先选择生活世界。");
-      if (draft.mode === "description" && !draft.bio.trim())
-        throw Error("请写一段想认识的人的描述。");
+        throw inputField("world", "还没有选择生活世界。请先回到第一步选择世界，再整理人物资料。");
+      let request;
+      try {
+        request = creationAnalysisRequest(draft);
+      } catch (cause) {
+        throw inputField(sourceField(), errorMessage(cause, "当前输入还不能用于整理，请检查后再试。"));
+      }
       busy.value = true;
       analysisStartedAt.value = Date.now();
       analysisAbort = new AbortController();
@@ -420,7 +453,6 @@ export function createCreationController({
       requestId = draft.requestId = randomId();
       step.value = "analysis";
       persist();
-      const request = creationAnalysisRequest(draft);
       if (request.description) {
         if (draft.speakingStyle?.trim())
           request.description +=
@@ -466,8 +498,9 @@ export function createCreationController({
             JSON.stringify({ name: world.name, body: world.body });
         }
         if (new TextEncoder().encode(request.description).length > 60000)
-          throw Error(
-            "描述与所选世界设定合计超过 60000 UTF-8 字节，请缩短本次输入。",
+          throw inputField(
+            "bio",
+            "描述与所选世界设定合计超过 60000 UTF-8 字节，请缩短描述后再整理。",
           );
       }
       const result = await directory.analyze(request, {
@@ -498,7 +531,14 @@ export function createCreationController({
       step.value = "preview";
       persist();
     } catch (cause) {
-      if (live() && attempt === analysisEpoch) {
+      if (live() && attempt === analysisEpoch && !draftSaveError.value && (cause?.creationField || Object.keys(fieldErrors.value).length)) {
+        if (cause?.creationField)
+          fieldErrors.value = { ...fieldErrors.value, [cause.creationField]: cause.message };
+        feedback.value = null;
+        error.value = Object.values(fieldErrors.value)[0];
+        step.value = "person";
+        try { persist(); } catch { /* draftSaveError keeps the failed save visible. */ }
+      } else if (live() && attempt === analysisEpoch) {
         let current = !requestId;
         try { current ||= savedCurrent(requestId); }
         catch {
@@ -1149,6 +1189,7 @@ export function createCreationController({
     editAnalysisInput,
     reviewAnalysis,
     cancelAnalysis,
+    useRejectedPreview,
     analysisStartedAt,
     activate,
     refreshProgress,

@@ -31,3 +31,14 @@ UI_GATE_WORKERS=3 node apps/web/scripts/ui-gate.mjs --files apps/web/e2e/creatio
 保留了前两轮真实失败记录：第一轮由夹具缺少 `/api/worlds` 读取阻断，分析 POST 尚未到达，不能当作初始化错误恢复已验证；补齐夹具后，旧预览用例错误期待恢复审阅又发送一次分析，已依据当前只读恢复协议改为在恢复前后和刷新后均断言请求数为 2。未删除字段、原件、布局、只读性或缺失路由断言，未调整视觉阈值或重录基准。
 
 截图和 trace 仅保存在 Git 忽略目录或仓库外，不提交图片。本轮只承担前端实施与预检；正式完整 UI 门禁、scenario、UI、UX 及任务声明的 Go 专项仍需独立 Bot 在对应最终候选上验收，不能用本记录替代。
+
+## 后续返修：恢复动作与本地输入（2026-12-02）
+
+从被丢弃的 `1edbd76b` 中只移植与 `b2f6f056` 不重叠的部分，草稿保存措辞与集中诊断入口保持现状，不恢复本地技术展开。
+
+- **副本作为 JSON 输入**：控制器新增 `useRejectedPreview()`。切换方式会把当前预览归档进副本，之后再写回 Owner 编辑过的副本，避免编辑被覆盖。
+- **不做虚假承诺**：失败文案只陈述发生了什么；“本页输入已保留”由页面依据 `draftSaveError` 决定是否显示。删除超时文案中“已保存的分析来源可恢复使用”——不存在读取已保存分析的接口。
+- **恢复动作跟随可重试语义**（`creationFeedback().recovery`）：`initialization_role_unconfigured`、`initialization_input_budget_exceeded`、`initialization_prompt_budget_invalid` 为 `configure`，不提供“重新整理”，主操作为“去模型设置”；`initialization_description_too_large` / `description_invalid`、导入 JSON 的校验错误及 `retryable:false` 的未知错误为 `edit`；描述 / 模板方式下模型产出的人物资料无效仍为 `retry`，因为新的模型运行可能成功，即使后端把该次响应标为不可重试。
+- **本地校验落在字段上**：未选择世界、JSON 格式错误（含导入文件）、描述超长不发送请求，也不包装成 `initialization_unavailable` 或模型失败；JSON 与描述错误显示在对应输入框，世界错误提供“返回选择世界”，选择世界后清除。
+- **错误码覆盖**：后端实际产生的初始化 / 激活错误码（含 `description_invalid`、`initialization_source_persistence_failed`、`initialization_mode_invalid`、`activation_request_id_required`）都有中文文案；后端从不产生的 `initialization_input_invalid` 分支已删除。按钮与正文统一使用“返回编辑描述 / 返回编辑 JSON / 返回编辑资料”，未知错误的标题与正文不再重复。
+- 单元测试见 `creation-analysis-feedback.test.mjs`、`demo-replica-creation-ui.test.mjs`、`r4-recovery.test.mjs`、`r18-ux-regression.test.mjs`。浏览器门禁未在本轮运行，需由独立验收执行。

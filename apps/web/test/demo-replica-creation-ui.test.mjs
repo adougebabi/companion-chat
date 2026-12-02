@@ -187,6 +187,58 @@ test('analysis failures offer real recovery and copyable diagnostics without dev
     await f.v.dispose();f.c.dispose();
   }
 });
+test('configuration failures lead to model settings without a futile re-run and use matching edit wording', async () => {
+  const f=await preview();
+  const sync=async()=>{Object.assign(f.m,{step:f.c.step.value,currentStep:1,error:f.c.error.value,fieldErrors:f.c.fieldErrors.value,
+    feedback:f.c.feedback.value,busy:f.c.busy.value,draftSaveError:f.c.draftSaveError.value});await f.v.update({model:f.m});};
+  try {
+    f.directory.analyze=async()=>{throw Object.assign(Error('PRIVATE'),{status:422,code:'initialization_prompt_budget_invalid',
+      details:{retryable:false,validation_error:{type:'configuration',path:'provider_prompt_budget'}}});};
+    f.c.step.value='person';f.c.persist();await f.c.analyze();await sync();
+    const alert=f.v.host.querySelector('[role=alert]');
+    assert.match(alert.textContent,/模型窗口设置需要核对/);
+    assert.equal(button(alert,'重新整理'),undefined);
+    assert.ok(alert.querySelector('[data-testid=creation-analysis-settings]'));
+    assert.ok(button(alert,'返回编辑描述'));assert.match(alert.textContent,/请先到模型设置处理/);
+    f.directory.analyze=async()=>{throw Object.assign(Error('too large'),{status:413,code:'initialization_description_too_large'});};
+    f.c.changeMode('json');f.c.draft.json='{"core_persona":{"identity":{"name":"林"}}}';await f.c.analyze();await sync();
+    const edit=f.v.host.querySelector('[role=alert]');
+    assert.equal(button(edit,'重新检查资料'),undefined);assert.ok(button(edit,'返回编辑 JSON'));
+    assert.match(edit.textContent,/请返回编辑 JSON/);assert.doesNotMatch(edit.textContent,/返回编辑资料/);
+  } finally {await f.v.dispose();f.c.dispose();}
+});
+test('local input errors stay on their field and offer the matching step instead of a model failure', async () => {
+  const f=await preview();
+  let calls=0;f.directory.analyze=async()=>{calls++;throw Error('must not run');};
+  const steps=[];f.m.goStep=i=>steps.push(i);
+  const sync=async()=>{Object.assign(f.m,{step:f.c.step.value,currentStep:1,error:f.c.error.value,fieldErrors:f.c.fieldErrors.value,
+    feedback:f.c.feedback.value,busy:f.c.busy.value});await f.v.update({model:f.m});};
+  try {
+    f.c.step.value='person';f.c.draft.useDefaultWorld=false;f.c.draft.worldResourceId='';f.c.persist();
+    await f.c.analyze();await sync();
+    const world=f.v.host.querySelector('[data-testid=creation-field-error-world]');
+    assert.match(world.textContent,/生活世界/);assert.doesNotMatch(f.v.host.textContent,/人物资料暂未整理完成|模型/);
+    await f.v.click(button(world,'返回选择世界'));assert.deepEqual(steps,[0]);
+    f.c.selectWorld(null);f.c.changeMode('json');f.c.draft.json='{broken';await f.c.analyze();await sync();
+    const input=f.v.host.querySelector('#create-json');
+    assert.equal(input.getAttribute('aria-invalid'),'true');
+    assert.match(f.v.host.querySelector('#create-json-error').textContent,/JSON 格式不正确/);
+    assert.equal(f.v.host.querySelector('[data-testid=creation-analysis-retry]'),null);
+    assert.equal(calls,0);
+  } finally {await f.v.dispose();f.c.dispose();}
+});
+test('using the kept copy as JSON input submits the Owner edits to that copy', async () => {
+  const f=await preview();
+  try {
+    // The current preview is still present: switching mode would archive it
+    // over the copy unless the Owner's edited copy wins.
+    f.c.step.value='person';assert.ok(f.c.draft.analysis);
+    const edited='{"core_persona":{"identity":{"name":"副本改名"}}}';f.c.draft.rejectedPreviewText=edited;f.c.persist();
+    Object.assign(f.m,{step:'person',currentStep:1});await f.v.update({model:f.m});
+    await f.v.click(button(f.v.host,'使用副本作为 JSON 输入'));
+    assert.equal(f.c.draft.mode,'json');assert.equal(f.c.draft.json,edited);assert.equal(f.c.draft.rejectedPreviewText,edited);
+  } finally {await f.v.dispose();f.c.dispose();}
+});
 test("policy fields follow their actual types without rewriting legacy analysis", () => {
   const core = {identity:{}, behavioral_policy:{punctuation_style:2, humor_style:3, response_delay:"随当前活动自然回复", emoji_frequency:0.35}, life_profile:{}};
   const fields = profileFields(core), find = key => fields.find(field => field.path.at(-1) === key);

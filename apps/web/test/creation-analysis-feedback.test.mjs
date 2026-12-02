@@ -184,3 +184,91 @@ test('storage access lost during analysis leaves its old preview and a usable sa
   assert.deepEqual(c.draft.analysis,original);assert.match(c.error.value,/保存状态无法确认/);
   saved.getItem=read;c.persist();assert.equal(c.draftSaveError.value,false);assert.equal(c.reviewAnalysis(),true);
 });
+
+// Codes the Core analysis/activation routes emit (core/app.go, httpapi/server.go,
+// httpapi/browser/routes.go). initialization_input_invalid is never emitted.
+const emittedCodes=['initialization_response_truncated','initialization_response_invalid_json','initialization_response_semantic_empty',
+  'initialization_provider_timeout','initialization_provider_cancelled','initialization_provider_unavailable','initialization_role_unconfigured',
+  'initialization_input_budget_exceeded','initialization_prompt_budget_invalid','initialization_source_persistence_failed',
+  'initialization_description_too_large','description_invalid','initialization_template_analysis_failed','initialization_mode_invalid',
+  'activation_request_id_required','activation_request_conflict','activation_analysis_stale','activation_analysis_required',
+  'activation_analysis_invalid','activation_analysis_conflict','activation_persistence_failed','browser_request_timeout'];
+
+test('every initialization and activation code Core emits has its own copy without false restore promises', () => {
+  const unknown = creationFeedback({code:'unknown_provider_failure'}).message;
+  for (const code of emittedCodes) for (const mode of ['description','json']) {
+    const feedback = creationFeedback({code}, {mode});
+    assert.notEqual(feedback.message, unknown, code);
+    assert.doesNotMatch(feedback.message, /已保留|已保存的分析|可恢复使用|[a-z]_[a-z]/, code);
+    assert.notEqual(feedback.title, feedback.message, code);
+  }
+  assert.doesNotMatch(creationFeedback({code:'browser_request_timeout'}).message, /可恢复|已保存/);
+  assert.match(creationFeedback({code:'description_invalid'}, {mode:'json'}).message, /导入的 JSON/);
+  assert.match(creationFeedback({code:'initialization_description_too_large'}, {mode:'description'}).title, /描述/);
+  // A code the backend never produces gets no special field-blaming branch.
+  const legacy = creationFeedback({code:'initialization_input_invalid', details:{validation_error:{type:'input', path:'core_persona.identity.name'}}});
+  assert.equal(legacy.message, unknown);
+});
+
+test('recovery follows retryable semantics instead of always offering a futile re-run', () => {
+  for (const code of ['initialization_input_budget_exceeded','initialization_prompt_budget_invalid','initialization_role_unconfigured']) {
+    const feedback = creationFeedback({code, details:{retryable:code!=='initialization_role_unconfigured'?false:true, validation_error:{type:'configuration', path:'provider_prompt_budget'}}}, {mode:'description'});
+    assert.equal(feedback.recovery, 'configure', code);assert.equal(feedback.settings, true, code);
+  }
+  for (const code of ['initialization_description_too_large','description_invalid'])
+    for (const mode of ['description','json']) assert.equal(creationFeedback({code}, {mode}).recovery, 'edit', code+mode);
+  assert.equal(creationFeedback({code:'initialization_provider_timeout', details:{retryable:true}}, {mode:'description'}).recovery, 'retry');
+  assert.equal(creationFeedback({code:'initialization_provider_unavailable', details:{retryable:true}}, {mode:'description'}).settings, true);
+  assert.equal(creationFeedback({code:'some_future_code', details:{retryable:false}}, {mode:'description'}).recovery, 'edit');
+  // A fresh model run can fix model-produced data; re-checking identical imported JSON cannot.
+  assert.equal(creationFeedback(invalidRelationship(), {mode:'description'}).recovery, 'retry');
+  assert.equal(creationFeedback(invalidRelationship(), {mode:'json'}).recovery, 'edit');
+  assert.equal(creationFeedback({code:'initialization_response_invalid_json'}, {mode:'json'}).recovery, 'edit');
+});
+
+test('an unknown code has a title and body that do not repeat each other', () => {
+  const feedback = creationFeedback({code:'unknown_provider_failure', message:'PRIVATE'});
+  assert.doesNotMatch(feedback.message, new RegExp(feedback.title));
+  assert.doesNotMatch(feedback.message, /PRIVATE|暂未整理完成/);
+  assert.equal(feedback.recovery, 'retry');
+});
+
+test('local input problems point to their field and never become a model failure', async () => {
+  let calls = 0;
+  const {c} = creationFixture(async () => { calls++; return validAnalysis(); });
+  c.draft.useDefaultWorld = false;c.draft.worldResourceId = '';c.draft.bio = '有描述';c.step.value = 'person';
+  await c.analyze();
+  assert.equal(calls, 0);assert.equal(c.feedback.value, null);
+  assert.match(c.fieldErrors.value.world, /生活世界/);assert.equal(c.error.value, c.fieldErrors.value.world);
+  c.selectWorld(null);assert.deepEqual(c.fieldErrors.value, {});assert.equal(c.error.value, '');
+  c.changeMode('json');c.draft.json = '{broken';
+  await c.analyze();
+  assert.equal(calls, 0);assert.equal(c.feedback.value, null);assert.match(c.fieldErrors.value.json, /JSON 格式不正确/);
+  assert.equal(c.step.value, 'person');assert.equal(c.busy.value, false);
+  c.changeMode('description');c.draft.bio = '长'.repeat(20001);
+  await c.analyze();
+  assert.equal(calls, 0);assert.equal(c.feedback.value, null);assert.match(c.fieldErrors.value.bio, /60000/);
+  c.draft.bio = '';await c.analyze();
+  assert.equal(calls, 0);assert.equal(c.feedback.value, null);assert.ok(c.fieldErrors.value.bio);
+});
+
+test('an unreadable imported JSON file is a field error, not a model failure', async () => {
+  let calls = 0;
+  const {c} = creationFixture(async () => { calls++; return validAnalysis(); });
+  c.changeMode('json');c.step.value = 'person';
+  await c.importFile({name:'broken.json', size:8, text:async () => '{broken'});
+  assert.equal(calls, 0);assert.equal(c.feedback.value, null);
+  assert.match(c.fieldErrors.value.json, /JSON 格式不正确/);assert.equal(c.error.value, c.fieldErrors.value.json);
+  assert.equal(c.draft.json, '{broken');
+});
+
+test('using the kept preview copy as JSON keeps the Owner edits to that copy', async () => {
+  const {c} = creationFixture();
+  c.draft.bio = '原描述';await c.analyze();
+  c.step.value = 'person';c.draft.rejectedPreviewText = '{"core_persona":{"identity":{"name":"副本中改过的名字"}}}';c.persist();
+  assert.ok(c.draft.analysis);
+  assert.equal(c.useRejectedPreview(), true);
+  assert.equal(c.draft.mode, 'json');assert.equal(c.draft.analysis, null);
+  assert.equal(c.draft.json, '{"core_persona":{"identity":{"name":"副本中改过的名字"}}}');
+  assert.equal(c.draft.rejectedPreviewText, c.draft.json);
+});
