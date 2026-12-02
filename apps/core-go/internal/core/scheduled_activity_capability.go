@@ -267,9 +267,20 @@ func (c scheduleActivityCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, in
 	if err != nil {
 		return failedCapabilityResult(invocation, "intention_profile_unavailable", true), err
 	}
-	created, err := c.intents.createIntentionTx(ctx, tx, invocation, profileID, args, stringValue(args["reason"]), []string{"tool-operation:" + stableDigest(fluctlightID+"\x1f"+capabilityOperationID(invocation))}, c.intents.now())
+	evidence := []string{"tool-operation:" + stableDigest(fluctlightID+"\x1f"+capabilityOperationID(invocation))}
+	created, err := c.intents.createIntentionTx(ctx, tx, invocation, profileID, args, stringValue(args["reason"]), evidence, c.intents.now())
 	if err != nil {
 		return failedCapabilityResult(invocation, "intention_create_failed", false), err
+	}
+	if retired, retireErr := c.retireStalePausedScheduledIntentionTx(ctx, tx, fluctlightID, profileID, created); retireErr != nil {
+		return failedCapabilityResult(invocation, "scheduled_intention_lookup_failed", true), retireErr
+	} else if retired {
+		// The old intention no longer blocks this action: create a fresh one
+		// (under the same still-open goal) for the new window.
+		created, err = c.intents.createIntentionTx(ctx, tx, invocation, profileID, args, stringValue(args["reason"]), evidence, c.intents.now())
+		if err != nil {
+			return failedCapabilityResult(invocation, "intention_create_failed", false), err
+		}
 	}
 	intentionID, goalID := stringValue(mapValue(created.Output)["intention_id"]), stringValue(mapValue(created.Output)["goal_id"])
 	if intentionID == "" || goalID == "" {
@@ -324,4 +335,30 @@ func (c scheduleActivityCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, in
 		"goal_id": goalID, "intention_id": intentionID, "schedule_id": result["id"], "schedule_item_id": itemID,
 		"start_at": item["start_at"], "status": "scheduled",
 	}, ProviderRequestID: invocation.ProviderRequestID, CorrelationID: fmt.Sprintf("schedule:%s", stringValue(result["id"]))}, nil
+}
+
+// retireStalePausedScheduledIntentionTx expires a reused intention that is
+// paused and no longer has any live schedule item. Such an intention can never
+// run again (its trigger workflow was cancelled when it paused, e.g. by an
+// older runtime after a missed window), so it must not block scheduling the
+// same action in a new window.
+func (c scheduleActivityCapability) retireStalePausedScheduledIntentionTx(ctx context.Context, tx pgx.Tx, fluctlightID, profileID string, created CapabilityResult) (bool, error) {
+	output := mapValue(created.Output)
+	if reused, _ := output["reused"].(bool); !reused || stringValue(output["status"]) != string(IntentionPaused) {
+		return false, nil
+	}
+	intentionID := stringValue(output["intention_id"])
+	var lastItemID string
+	var live bool
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT item.id FROM public.life_schedule_items item JOIN public.life_schedules s ON s.id=item.schedule_id WHERE item.intention_id=$1 AND s.fluctlight_id=$2 ORDER BY item.start_at DESC LIMIT 1),''),EXISTS(SELECT 1 FROM public.life_schedule_items item JOIN public.life_schedules s ON s.id=item.schedule_id WHERE item.intention_id=$1 AND s.fluctlight_id=$2 AND s.status='accepted' AND item.end_at>$3)`, intentionID, fluctlightID, c.intents.now()).Scan(&lastItemID, &live)
+	if err != nil {
+		return false, err
+	}
+	if live || lastItemID == "" {
+		return false, nil
+	}
+	if err := expireMissedScheduledIntentionTx(ctx, tx, fluctlightID, profileID, intentionID, lastItemID, c.intents.now()); err != nil {
+		return false, err
+	}
+	return true, nil
 }
