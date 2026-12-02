@@ -361,7 +361,7 @@
     },
     {
       "path": "docs/technical-entry-cleanup.md",
-      "hash": "b6b26a4828bed963b71ab7376e7bd9df70ea68650754c92bf48fd0bd2c8ed4f0",
+      "hash": "502524bff8620efa1146dca1491bdb2f52ead9158718ba846a79c110a443bc36",
       "action": "historical",
       "reason": "original file remains the sole authoritative source",
       "record": {
@@ -375,7 +375,7 @@
         "tasks": null,
         "critical": false,
         "path": "docs/technical-entry-cleanup.md",
-        "hash": "b6b26a4828bed963b71ab7376e7bd9df70ea68650754c92bf48fd0bd2c8ed4f0",
+        "hash": "502524bff8620efa1146dca1491bdb2f52ead9158718ba846a79c110a443bc36",
         "body": "",
         "reason": "inherited baseline; implementation compliance has not been verified"
       }

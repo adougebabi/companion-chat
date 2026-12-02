@@ -36,6 +36,7 @@ async function checkRecovery(page:Page,app:JourneyApp){
   ['事件恢复尝试失败','fixture_recovery_failure',failedRun()],
  ] as const){
   await choose(page,'操作排查记录',new RegExp('^'+title));
+  await expect(page.getByRole('combobox',{name:'操作排查记录',exact:true})).toContainText(title);
   await expect(main).toContainText(code);
   const href=await page.getByRole('link',{name:'下载当前记录',exact:true}).getAttribute('href');
   const snapshot=JSON.parse(decodeURIComponent(href!.slice(href!.indexOf(',')+1)));

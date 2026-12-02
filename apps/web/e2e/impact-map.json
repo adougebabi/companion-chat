@@ -277,6 +277,12 @@
     "@world-event-recovery": [
       "src/v3/proto/components/world-event-runtime.js",
       "e2e/world-event-recovery.spec.ts"
+    ],
+    "@operation-issue-context": [
+      "src/approved-ui/operation-issue-store.mjs",
+      "src/react-app/shared/OperationIssueEntry.tsx",
+      "src/react-app/pages/OperationIssuesPage.tsx",
+      "e2e/ui19-record-selection.spec.ts"
     ]
   },
   "nonUi": [

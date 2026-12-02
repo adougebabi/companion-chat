@@ -60,3 +60,68 @@ test('legacy readers publish the complete error to the same owner snapshot witho
   assert.equal(host.querySelector('a[download],pre'),null);const [problem]=snapshots.operationIssues('legacy-problem-owner');assert.equal(problem.data.message,error.message);assert.equal(problem.data.stack,error.stack);assert.deepEqual(problem.data.details,error.details);
  }finally{panel?.dispose();await vite.close();env.restore();}
 });
+
+for(const sameSource of [false,true])test('global diagnosis targets the current source after A to B to A: '+sameSource,async()=>{
+ const env=installDOM(),vite=await createServer();let view;
+ try{
+  const store=await vite.ssrLoadModule('/src/approved-ui/operation-issue-store.mjs'),{default:Entry}=await vite.ssrLoadModule('/src/react-app/shared/OperationIssueEntry.tsx');
+  const actor='source-owner',sourceA='#/c/A/profile',sourceB=sameSource?sourceA:'#/inbox?mode=unread',navigations=[];
+  store.setOperationIssueOwner(actor);
+  view=await mountReact(vite,Entry,{workspace:{state:{session:{actorId:actor}},navigatePath:path=>navigations.push(path)}});
+  let a;
+  await act(()=>{
+   history.replaceState(null,'',sourceA);
+   a=store.publishOperationIssue({owner:actor,key:'A',title:'记录A',data:{task_id:'A'},returnTo:sourceA,persist:true});
+   history.replaceState(null,'',sourceB);
+   store.publishOperationIssue({owner:actor,key:'B',title:'记录B',data:{task_id:'B'},returnTo:sourceB,persist:true});
+   history.replaceState(null,'',sourceA);
+   if(sameSource)store.publishOperationIssue({owner:actor,key:'A',title:'记录A',data:{task_id:'A'},returnTo:sourceA,persist:true});
+  });
+  await view.click(view.host.querySelector('[data-technical-entry]'));
+  const query=new URL(navigations.at(-1),'http://react.test').searchParams;
+  assert.equal(query.get('record'),a,'入口必须携带当前问题身份，而非只带返回地址');
+  assert.equal(query.get('returnTo'),sourceA);
+  assert.equal(store.operationIssues(actor).length,2,'重新打开已有问题不新增快照');
+ }finally{if(view)await view.dispose();await vite.close();env.restore();}
+});
+
+for(const record of ['', 'missing-record'])test('diagnostic page does not substitute an unrelated record: '+(record||'no match'),async()=>{
+ const env=installDOM(),vite=await createServer();let view;
+ try{
+  const store=await vite.ssrLoadModule('/src/approved-ui/operation-issue-store.mjs'),{default:Page}=await vite.ssrLoadModule('/src/react-app/pages/OperationIssuesPage.tsx');
+  store.setOperationIssueOwner('page-owner');store.publishOperationIssue({owner:'page-owner',key:'other',data:{marker:'unrelated'},returnTo:'#/inbox',persist:true});
+  const query=new URLSearchParams({returnTo:'#/settings',...(record?{record}:{})});
+  view=await mountReact(vite,Page,{workspace:{state:{session:{actorId:'page-owner'}},navigatePath(){}},props:{route:{query}}});
+  assert.equal(!!view.host.querySelector('a[download]'),false,'无匹配记录时不能展示其他页面的原件');
+  assert.match(view.host.textContent,/选择|未找到|没有/);
+ }finally{if(view)await view.dispose();await vite.close();env.restore();}
+});
+
+test('explicit diagnostic identity stays selected when newer records arrive and is isolated by Owner',async()=>{
+ const env=installDOM(),vite=await createServer();let view;
+ try{
+  const store=await vite.ssrLoadModule('/src/approved-ui/operation-issue-store.mjs'),{default:Page}=await vite.ssrLoadModule('/src/react-app/pages/OperationIssuesPage.tsx');
+  const actor='explicit-owner';store.setOperationIssueOwner(actor);
+  const a=store.publishOperationIssue({owner:actor,key:'A',data:{marker:'original-A'},returnTo:'#/c/A/profile',persist:true});
+  store.publishOperationIssue({owner:actor,key:'B',data:{marker:'later-B'},returnTo:'#/inbox',persist:true});
+  const query=new URLSearchParams({returnTo:'#/c/A/profile',record:a}),workspace={state:{session:{actorId:actor}},navigatePath(){}};
+  view=await mountReact(vite,Page,{workspace,props:{route:{query}}});
+  const selected=()=>JSON.parse(decodeURIComponent(view.host.querySelector('a[download]').getAttribute('href').split(',')[1]));
+  assert.equal(selected().marker,'original-A');
+  await act(()=>store.publishOperationIssue({owner:actor,key:'C',data:{marker:'latest-C'},returnTo:'#/settings',persist:true}));
+  await view.flush();assert.equal(selected().marker,'original-A');
+  await act(()=>{store.setOperationIssueOwner('other-owner');workspace.state.session={actorId:'other-owner'};});
+  await view.update({route:{query}});assert.equal(!!view.host.querySelector('a[download]'),false);
+ }finally{if(view)await view.dispose();await vite.close();env.restore();}
+});
+
+test('source selection preserves query scope, ignores parameter ordering and rejects foreign or resolved context',()=>{
+ const actor='query-owner';issue.setOperationIssueOwner(actor);
+ const id=issue.publishOperationIssue({owner:actor,key:'unread',data:{original:true},returnTo:'#/inbox?mode=unread&scope=A'});
+ assert.equal(issue.operationIssueForSource(actor,'/inbox?scope=A&mode=unread')?.id,id);
+ for(const source of ['#/inbox?mode=all&scope=A','https://external.test/inbox?mode=unread&scope=A','//external.test/inbox','/\\external.test/inbox'])assert.equal(issue.operationIssueForSource(actor,source),null);
+ assert.equal(issue.operationIssueForSource('another-owner','#/inbox?mode=unread&scope=A'),null);
+ issue.pinOperationIssues(actor);issue.releaseOperationIssue(actor,'unread');
+ assert.equal(issue.operationIssues(actor)[0].active,false);
+ assert.equal(issue.operationIssueForSource(actor,'#/inbox?mode=unread&scope=A'),null);
+});
