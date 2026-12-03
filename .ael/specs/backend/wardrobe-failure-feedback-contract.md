@@ -1,100 +1,88 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/internal/core/wardrobe_preparation_failure.go
+    - apps/core-go/internal/core/wardrobe_preparation.go
+    - apps/core-go/internal/core/owner_inventory_requests.go
+    - apps/core-go/internal/workflow/wardrobe.go
+    - apps/core-go/internal/httpapi/browser/wardrobe_errors.go
 ---
 
-# Wardrobe preparation failure feedback
+# Wardrobe Failure Feedback Contract
 
-## 1. Scope / trigger
+Wardrobe preparation and Owner outfit failures must name the boundary that
+actually failed. Task/attempt/command identity, committed inventory, recovery
+and diagnostic ownership are unchanged by classification.
 
-Preparation failure must explain the actual failed boundary without converting
-all database failures into model setup failures. Existing task/attempt/command,
-committed inventory, recovery and diagnostic ownership remain unchanged.
+## Preparation failure classification
 
-## 2. Signatures
+Signatures:
 
-- `providerAssignmentLookupError(role, err)` wraps the actual assignment query.
-- `providerRoleUnassignedError` identifies only that query's `pgx.ErrNoRows`.
-- `providerRoleLookupReadError` retains other assignment-query read failures.
-- `wardrobeContextReadFailure(stage, err)` wraps fixed pre-model read boundaries.
-- `wardrobePreparationFailure(err) (code, reason)` supplies the existing persisted
-  preparation `error_code` / `result.failure_reason` fields; no DTO shape change.
+- `providerAssignmentLookupError(role, err)` (`provider.go`) wraps the
+  assignment query; `providerRoleUnassignedError` marks only that query's
+  `pgx.ErrNoRows`; `providerRoleLookupReadError` keeps other read failures.
+- `wardrobeContextReadFailure(stage, err)` wraps fixed pre-model reads. Stages
+  are code-owned labels: `resource`, `effective_profile`, `persona_detail`,
+  `life_snapshot`, `wardrobe_items`, `wardrobe_revision`, `wardrobe_plans`.
+- `wardrobePreparationFailure(err) (code, reason)` fills the persisted
+  preparation `error_code` / `result.failure_reason`.
 
-## 3. Contracts
+Rules:
 
-Typed wrappers preserve `Unwrap`, `errors.Is/As`, role and the original bounded
-diagnostic cause. Role lookup's prior diagnostic string is compatible. Context
-stages are code-owned labels: resource, effective_profile, persona_detail,
-life_snapshot, wardrobe_items, wardrobe_revision, wardrobe_plans. They never copy
-raw SQL, arbitrary IDs or secret values into ordinary failure prose.
-
-Use `wardrobe_provider_unconfigured` only for the exact missing role binding;
-`wardrobe_provider_assignment_unavailable` means the configuration read failed;
-`wardrobe_preparation_context_failed` names the actual pre-model read step.
-Cancellation remains cancellation. Storage/read deadlines do not establish a
-model-response timeout. True model timeout, truncated response, missing plan,
-invalid schema and invalid JSON retain their owning classifications. Unknown
-causes use neutral wardrobe guidance, without guessing model setup. Keep deferred
-failure persistence, recovery identities and original committed effects unchanged.
-
-Recovery clears only the previous attempt's `result.failure_reason` from the
-current preparation. The terminal workflow/model history retains the original
-failure. Committed inventory resumes with selection only; successful completion
-must not retain a stale failure banner or regenerate already committed items.
-
-Preparation outcomes keep user/model prose in `reason` and code-owned machine
-identifiers in `reason_code`. The wardrobe Activity projects only `reason_code`
-to `LifecycleDiagnostic.ReasonCode`; historical results without it use
-`wardrobe_preparation_settled`. Human prose must never enter the machine-token
-reason field or be rewritten to satisfy diagnostic validation.
-
-## 4. Validation / error matrix
+- Wrappers preserve `Unwrap`, `errors.Is/As`, role and the bounded original
+  cause. They never copy raw SQL, arbitrary IDs or secrets into failure prose.
+- `wardrobe_provider_unconfigured` only for the exact missing role binding;
+  `wardrobe_provider_assignment_unavailable` when the configuration read
+  failed; `wardrobe_preparation_context_failed` names the actual read stage.
+- Cancellation stays cancellation. Storage/read deadlines are not model
+  timeouts. Real model timeout, truncation, missing plan, invalid schema and
+  invalid JSON keep their own codes. Unknown causes (including bare historical
+  `no rows`) get neutral guidance; never guess model setup.
+- Recovery clears only the previous attempt's `result.failure_reason` on the
+  current preparation; workflow/model history keeps the original failure.
+  Committed inventory resumes with selection only; success must not keep a
+  stale failure banner or regenerate committed items.
+- Outcomes keep human/model prose in `reason` and machine identifiers in
+  `reason_code`. The wardrobe Activity projects only `reason_code` to
+  `LifecycleDiagnostic.ReasonCode` (historical results without it use
+  `wardrobe_preparation_settled`). Prose never enters the machine field.
 
 | Evidence | Product result |
 | --- | --- |
-| Role query's typed missing binding | Configure the actual required model purpose |
-| Role query connection/deadline error | Configuration read unavailable; no model timeout claim |
-| Typed current-persona/life/wardrobe read error | Actual read step failed before model invocation |
-| Plain or historical bare SQL/no-rows error | Unknown preparation failure; no inferred binding absence |
-| Model timeout/schema/plan/JSON failure | Preserve the specific owning code |
+| Typed missing role binding | configure that model purpose |
+| Role query connection/deadline error | configuration read unavailable; no timeout claim |
+| Typed persona/Life/wardrobe read error | that read step failed before the model |
+| Plain/historical bare SQL or no-rows error | unknown preparation failure |
+| Model timeout/schema/plan/JSON failure | specific owning code kept |
 
-## 5. Good / base / bad
-
-Good: a life snapshot deadline stays a context-read failure with the original
-cause retained. Base: an exact unassigned generic binding offers its configuration
-entry. Bad: any `no rows` becomes generic_llm missing, or a frontend raw-string
-heuristic replaces a stable persisted reason.
-
-## 6. Required tests
-
-`r20_wardrobe_failure_test.go` covers exact typed assignment vs ordinary DB errors,
-fixed context stages, `Is/As`, deadlines, historical bare errors and existing
-terminal classifications. Run focused race tests and retain real PG/model gaps;
-skipped database cases are not persistence acceptance. Frontend consumers use
-`r20-failure-presentation.test.mjs` to keep stable codes and task identity first.
-
-## 7. Wrong versus correct
-
-Wrong: match `sql: no rows in result set` globally and instruct model setup.
-Correct: classify at the actual typed read boundary, retain the original cause,
-and expose only the matching actionable product reason.
-
-## Owner outfit conflict feedback
+## Owner outfit conflicts
 
 Owner outfit admission and execution revalidation report the actual failed
-precondition. Keep `outfit_profile_not_found` (404) separate from
-`outfit_profile_mismatch` (409). An outfit belonging to another profile uses
-`outfit_scope_mismatch`; stale outfit and wardrobe versions use
-`outfit_revision_conflict` and `wardrobe_revision_conflict` respectively.
-Member checks distinguish archived, non-wearable, saved-slot mismatch,
-unavailable, not-held and unverified-source causes. Execution receipts retain
-the exact code; failure feedback preserves the code-owned message rather than
-guessing a model failure. Shared outfits, borrowed items and already-worn items
-with unknown ownership remain eligible. Admission rejection creates no
-request/fact; rejection changes neither the saved outfit nor current wearing.
+precondition with stable codes:
 
-`owner_outfit_conflict_test.go` covers each cause, admission/execution feedback,
-unchanged state and the eligible cases using disposable PostgreSQL databases.
+- `outfit_profile_not_found` (404) vs `outfit_profile_mismatch` (409);
+  another profile's outfit → `outfit_scope_mismatch`; stale versions →
+  `outfit_revision_conflict` / `wardrobe_revision_conflict`.
+- Member checks distinguish archived, non-wearable, saved-slot mismatch,
+  unavailable, not-held and unverified-source causes.
+- Execution receipts keep the exact code and code-owned message; never
+  relabel as a model failure.
+- Shared outfits, borrowed items and already-worn items with unknown ownership
+  remain eligible.
+- Admission rejection creates no request or fact and changes neither the saved
+  outfit nor current wearing.
+
+## Tests
+
+`r20_wardrobe_failure_test.go` (typed assignment vs ordinary DB errors, stages,
+`Is/As`, deadlines, historical errors, terminal codes),
+`owner_outfit_conflict_test.go` (each cause, unchanged state, eligible cases;
+disposable PostgreSQL), browser `wardrobe_errors_test.go`, and web
+`r20-failure-presentation.test.mjs` (stable codes and task identity first).
+Skipped DB cases are not persistence acceptance
+([Quality guidelines](quality-guidelines.md)).
+
+## Related
+
+- [Life & world](fluctlight-life-world-contract.md) (wardrobe domain)
+- [Provider](fluctlight-provider-contract.md) (role assignment)
+- [Diagnostics](fluctlight-diagnostics-contract.md)

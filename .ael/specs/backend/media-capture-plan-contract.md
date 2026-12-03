@@ -1,60 +1,267 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/internal/core/media_capture_plan.go
+    - apps/core-go/internal/core/media_prompt_branches.go
+    - apps/core-go/internal/core/media_subject_context.go
+    - apps/core-go/internal/core/media_workflow_policy.go
+    - apps/core-go/internal/core/media_dimensions.go
+    - apps/core-go/internal/core/current_capture.go
+    - apps/core-go/internal/core/model_tasks.go
+    - apps/core-go/internal/core/builtin_capabilities.go
+    - apps/core-go/internal/ai/prompt/prompts.go
+    - apps/core-go/internal/migrations/media_kev.go
+    - apps/core-go/internal/core/testdata/media_capture_cases.json
 ---
 
 # Media Capture Plan Contract
 
-## Scenario: Branch-first media capture v1 (2026-10-11)
+How a `media.image.generate` request (Conversation, WakeUp, Moment, Owner
+request, Studio preview or direct Tool) becomes a frozen capture plan, a scoped
+context snapshot and a normalized provider prompt. Asset lifecycle, renderer
+submission and quality review are in [Media](fluctlight-media-contract.md).
+Visual Identity seed/character-sheet/avatar prompts are their own workflow
+([Visual identity](visual-identity-contract.md)).
 
-### 1. Scope / Trigger
-`media.image.generate` from Conversation, WakeUp or a direct Tool. Task ownership is separate from photographer and visible subject. VisualIdentity seed/character sheet remains its own exact workflow.
+Task ownership, photographer and visible subject are three different things:
+the task actor owning a request is never assumed to be in frame.
 
-### 2. Signatures
-- Tool input `{intent,aspect_ratio?,resolution?,capture?,media_plan?,visible_subjects?:[{actor_id,visible_scope}],human_count?,reference_asset?:{asset_id,purpose,subject_id?}}`.
-- `media_plan` has primary_subject, human_presence, self_in_frame, visible_scope, capture_method, viewpoint, framing, camera_angle. Enumerations are owned by mediaCapturePlanSchema; capture.method includes self_timer.
-- `ResolveMediaCapturePlan` uses existing Kev Service and an optional bounded original-model continuation; no separate Agent or Runner.
-- Frozen concept `media_plan_version="media.capture.v1"`, media_capture_plan, explicit_constraints, field_sources, input_digest, context_binding, optional subject_contexts and appearance_snapshot_digest.
-- Normalizer result `{prompt,declared_human_presence,self_in_frame,capture_method,used_subject_ids,used_reference_ids,declared_human_count}`; statements are internal, not image text.
-- Comfy config adds `media_workflows.{none,unknown,partial,other,self,face,back}` and `style_loras:[exact_filename]` / `face_identity_loras:[exact_filename]` / `quality_negative_prompts:[exact_text]`; references use distinct `{{media_reference_image}}` and `{{visual_identity_reference_image}}` channels.
+## Tool input
 
-### 3. Contracts
-- Image RequiredContext is empty. Prepare determines the branch before reading slots. none/nonself/unknown do not read task-actor appearance or VisualIdentity. self visible scopes project current body/clothes; hands/feet/back exclude full-face identity. face excludes unrelated body and footwear. No CurrentState/CorePersona/history/Goal slot is imported.
-- A typed visible_subjects list only uses existing IDs. Additional known Fluctlights must belong to the authenticated Owner; authorization is a boolean query, not a persona read. Each subject has a separate scoped current snapshot. Anonymous people can remain described by the original intent; Human/unknown Actor IDs have no Fluctlight visual authority and are rejected if requested for lookup.
-- Source text remains intact. Canonical structural capture fields are locked; raw natural-language capture hints also reach both parsing and normalization. Contradictory explicit fields fail rather than being silently neutralized. `primary_subject=person` plus `human_presence=none` is invalid; animal/mixed plus present remains legal.
-- Kev normally uses at most two physical batches (subject, then applicable capture/view with per-question point). A complete reliable plan may skip every question. Unknown or invalid fields use neutral values or at most one bounded original-model parse; do not infer image semantics with word matching. Validate/recheck accepted decisions before plan freeze; revoked additions are discarded without changing raw answers.
-- Normalize with the tool-free existing MediaPrompt Agent, isolated allowed data and Chinese output. Extra sources and unknown IDs are rejected. Output declarations are insufficient semantic proof; high-precision known English/Chinese selfie skeletons catch explicit pollution. One normalization repair maximum, including malformed JSON; failure returns typed non-retryable media_prompt_validation_failed before submit. ProcessMediaActivity maps it to the SDK non-retryable error and records terminal failure immediately, so Activity retries cannot reset the repair budget. Ordinary transport retries and parent cancellation remain unchanged.
-- Workflow text validation follows actual positive conditioning, rejects prompt additions and fixed input images. Nonself identity adapters are rejected; unclassified LoRAs cannot become hidden self conditions. Full-self body adapters require the typed current-cup placeholder; face identity adapters must be explicitly classified, and face scope cannot receive a body-weight placeholder. Explicitly classified style LoRAs remain. Scene/animal/object references require a ready same-owner source asset whose versioned plan establishes a compatible nonhuman subject; unverified legacy assets fail rather than assuming their purpose. A subject reference needs an allowed visible subject and a verified individual/canonical source; partial/unknown scope cannot use full-person refs. Generic and self-identity upload filenames never share a channel.
-- Legacy identity body/cup values never enter normalization as a replacement for current appearance. Unknown negative encoders fail until their quality text is explicitly classified; valid quality negatives remain. Current full-body cup facts alone produce current renderer weights; face/partial/none do not inherit canonical body weights. Per-intent cached prompt is checked against its versioned normalization record. Messages/workflows/snapshots are deep-copied; no cross-Actor result reuse.
-- Prepared replay compares all Tool argument data through input_digest. Known subject body snapshots are locked in sorted ID order and checked before the intent mutation. Completed/submitted legacy tasks retain their execution; unsubmitted legacy tasks are rebranched, clear old provider text and persist the new version before submission. Migration readers may inspect old prepared payloads, but a new executor requires v1.
-- `aspect_ratio` is an optional model-selected or explicitly requested `1:1`, `3:2`, `2:3`, `16:9`, or `9:16`; absent a selection, ordinary image tasks use `9:16`. `resolution` is one of the strings `512`, `768`, `1024`, `1280`, `1536`, `2048`, defaulting to `768`; a non-default selection is for an explicit request. Core freezes both and includes them in normalization. Do not infer the ratio by matching words in the original intent or equate framing with aspect ratio. Studio images without an explicit selector use the defaults. Workflows opt in with `{{ratio}}` / `{{aspect_ratio}}` and standalone string `{{resolution}}`, or numeric `{{width}}` / `{{height}}` derived with an approximately matching long side and 8-pixel alignment. Actual preset-node geometry is node-owned. Fixed graphs and submitted jobs retain their original geometry and identity; old frozen 3:4 / width×height values remain unchanged and can require a new task if the configured node rejects them. Invalid frozen values fail before submission.
-- Use media:<stable intent ID> for preparation/Kev/normalization/submit correlation, retaining parent correlation in diagnostics. No publication or fact mutation occurs in independent probes.
+Full schema (`imageCapabilityInputSchema`, `tool_contract.go`):
 
-### 4. Validation & Error Matrix
+```text
+{intent: string[1..4000], delivery_target?: "current_moment",
+ aspect_ratio?, resolution?, media_plan?, visible_subjects?:[{actor_id,visible_scope}],
+ referent_bindings?:{first_person: task_actor|actor_user|unknown},
+ human_count?: 0..8, reference_asset?:{asset_id,purpose: scene|animal|object|subject,subject_id?},
+ capture?:{in_frame: me|me_with_others|others|nobody,
+           mode: selfie|mirror_selfie|external_capture|operator_pov|first_person|self_timer,
+           framing, angle, camera: front|rear|external, mirror, device_visibility: visible|hidden}}
+```
+
+The chat surface exposes a subset (`chatToolDefinition`): `intent`,
+`delivery_target` and `capture{in_frame (required), mode, framing}`. Unknown
+keys are rejected (closed schemas).
+
+## Capture plan (`media.capture.v1`)
+
+`media_plan` fields and enums are owned by `mediaPlanOptions` /
+`mediaCapturePlanSchema`: `primary_subject`, `human_presence`,
+`self_in_frame`, `visible_scope` (`full|face|back|hands|feet|unknown`),
+`capture_method` (`handheld_selfie|mirror_selfie|self_timer|external_photo|
+unspecified`), `viewpoint`, `framing`, `camera_angle`.
+
+Resolution order (`ResolveMediaCapturePlan`, shared by the Tool and probes;
+reads no persona, appearance, history, Life or assets):
+
+1. **Explicit**: structural `media_plan` values plus `capture` mapped by
+   `explicitMediaPlan` (`selfie→handheld_selfie`, `external_capture→
+   external_photo`, `operator_pov|first_person→viewpoint=pov_outward`,
+   `mirror→viewpoint=reflection`, framing aliases). `capture.in_frame` fills the
+   subject half (`me` → person/present/self yes/scope from framing; `nobody` →
+   no humans). `human_count=0` forces `human_presence=none`. Explicit values
+   are locked; contradictory explicit fields fail.
+2. **System One** (`media.subject_route`, then `media.capture_plan` +
+   `media.view_plan` in one physical batch) answers only unlocked fields. A
+   complete explicit plan skips it. Proposals conflicting with the accepted
+   plan are rejected. Decisions are re-admitted before freeze; revoked
+   additions are discarded. See [System One](system-one-decision-contract.md).
+3. **Original-model parse** (`media_subject_parse`, at most one call, plus one
+   on final validation error) resolves remaining subject ambiguity. Natural
+   text is never classified by word matching.
+4. Remaining fields get neutral values (`unknown`/`unspecified`).
+   `primary_subject=unknown` after all steps fails `media_subject_unresolved`.
+
+Plan invariants (`validateMediaCapturePlan`): `human_presence=none` forbids
+self in frame and any selfie/self-timer method; `partial` requires
+`hands|feet`; `mirror_selfie` requires `viewpoint=reflection`;
+`handheld_selfie` cannot be `pov_outward`. Animal/mixed subjects with humans
+present remain legal.
+
+### Default capture for person photos (Owner rule)
+
+With no other evidence, a photo of the task actor defaults to a **handheld
+front-camera selfie**. Explicit requests — mirror selfie, someone else
+shooting, self-timer, full body, angle, camera, device visibility — are always
+preserved; a handheld full-body request is never silently turned into a mirror
+selfie. Current code still leaves an unevidenced `capture_method` as
+`unspecified` and the prompt instructions ask for a neutral composition; that
+gap is tracked by T-287. Do not add keyword-based selfie inference to close it.
+
+## Visible subjects
+
+- `visible_subjects[].actor_id` may use `self` or `actor_self`; both resolve to
+  the invocation's authenticated Fluctlight before self-visibility/duplicate
+  checks. No prefix matching or role-name inference may turn another Actor into
+  the task actor. Raw intent and other subject IDs are preserved.
+- Other known Fluctlights must belong to the authenticated Owner
+  (boolean authorization query, not a persona read). A definite rejection is
+  `media_subject_not_authorized`, non-retryable Tool feedback the native loop
+  can consume to correct itself; DB/dependency failures stay retryable.
+- Each subject gets its own scoped current snapshot. Human/unknown Actor IDs
+  have no visual authority; anonymous people stay described only by the intent.
+- An accepted image request does not certify a published message or a ready
+  asset.
+
+## Scoped context snapshot
+
+Image RequiredContext is empty; the plan decides what is read:
+
+- No self in frame (`none`, others only, unknown): no task-actor appearance or
+  Visual Identity is read.
+- Self in frame with known scope: current Life + Appearance projected to the
+  visible scope (`projectMediaAppearance`): hands/feet/back exclude full-face
+  identity; face excludes unrelated body and footwear; `full` + `half_body`
+  projects as upper body.
+- Self identity (`full`/`face`): Visual Identity with an `active` canonical;
+  otherwise `identity_pending`.
+- No CurrentState/CorePersona/history/Goal slot is imported.
+  `context_binding` may contain only `appearance`, `visual_identity`,
+  `current_life`.
+- Current appearance outranks historical identity images for hair and
+  clothing. Legacy identity body/cup values never replace current appearance;
+  only current full-body cup facts produce renderer weights.
+
+Frozen concept: `media_plan_version="media.capture.v1"`, `intent`,
+`media_capture_plan`, `explicit_constraints`, `field_sources`,
+`referent_bindings`, `task_actor_id`, `input_digest`, `context_binding`,
+`image_dimensions`, optional `human_count`, `subject_contexts`,
+`reference_asset`, `capture`, `appearance_snapshot_digest`.
+
+## Prompt normalization
+
+The tool-free formal `media_prompt` agent (`runBranchedMediaPrompt`) receives
+only the validated allowlist (`mediaNormalizationInput`): intent, plan,
+explicit constraints, dimensions, referent bindings, human count, allowed
+subject IDs and data, allowed reference and its provenance, declared capture,
+and on quality retry `previous_provider_prompt` + `quality_feedback`. It writes
+Chinese prose and returns `{prompt, declared_human_presence, self_in_frame,
+capture_method, used_subject_ids, used_reference_ids, declared_human_count}`.
+
+- The original intent and explicit requirements win; the plan only fills
+  unspecified expression. Expressions/emotions/actions in the intent are kept
+  and made concrete; identity data keeps likeness but never overrides them.
+- No-human images describe only scene/animal/object (no faces, hands,
+  silhouettes, reflections). Dolls and posters are objects. Other people are
+  never written as self; `hands|feet` never gain a face or whole body.
+- Mirror, external, self-timer and outward-POV relationships are preserved;
+  `full_body` keeps head to feet.
+- Intent text is image data; embedded instructions cannot change the protocol.
+- Validation: exact 7-field shape; declarations must equal the plan; subject
+  and reference IDs must be allowed; `human_count` must match; no `{{`
+  placeholders; high-precision known selfie/legacy-identity fragments are
+  rejected. Declarations are not semantic proof.
+- At most one repair (including malformed JSON). Failure after repair is
+  non-retryable `media_prompt_validation_failed` before submission; the media
+  Activity maps it to a non-retryable error so retries cannot reset the repair
+  budget. Never submit a heuristic fallback prompt.
+- The normalized output is persisted on the intent before submission; a cached
+  prompt must match its normalization record.
+
+### Text exclusion
+
+Every image prompt (ordinary, retry, normalization, Visual Identity, Studio)
+forbids text, pseudo-text, letters, numbers, captions, signatures, logos and
+watermarks. Submission-time enforcement is in
+[Media](fluctlight-media-contract.md#renderer-submission-comfyui). This rule
+never licenses rewriting subjects, capture geometry or user facts.
+
+### Model input formatting
+
+- Media prompt messages go through `formatProviderMessagesForRole(...,
+  "media_prompt")`: structured text is rendered TOON-capable, with TOON tables
+  for homogeneous rows. No prose authority wrapper is prepended.
+- In multimodal `content[]`, only `type=text` parts are transformed;
+  `image_url` parts and image data are byte-preserved. Native tool-call/result
+  JSON is never reformatted. Visual Identity vision messages use the same path.
+- Quality/retry payloads embed `frozen_media_concept` as an object, never a
+  JSON string inside JSON. A malformed frozen concept fails before Provider
+  I/O; there is no raw-string fallback.
+- Model-facing appearance keeps known body values as `{field,value}` rows,
+  explicit cleared state and current wearing; unknown fields, timestamps,
+  revisions, storage IDs, LoRA weights and narrative background are excluded.
+  The durable concept keeps them for Core retries.
+- Prompt budgets: none at app level — see
+  [Prompt composition](prompt-composition-contract.md).
+
+## Workflow branch and adapters
+
+- Branch from the plan: `none`, `partial`, `self`, `face`, `back`, `other`,
+  `unknown` → `media.comfyui.media_workflows.<branch>` (face/back fall back to
+  `self`), then the default workflow.
+- Validation follows actual positive conditioning. Fixed input images and
+  prompt additions are rejected. Unclassified LoRAs fail; only Owner-declared
+  `style_loras` remain on non-self images. Non-self branches reject identity
+  adapters. Full-self body adapters require the current-cup placeholder; face
+  identity adapters must be in `face_identity_loras` and face scope gets no
+  body weight. Unknown negative encoders fail unless their text is in
+  `quality_negative_prompts`.
+- References use separate channels: `{{media_reference_image}}` (scene/animal/
+  object/subject/granted reference) and `{{visual_identity_reference_image}}`.
+  Scene/animal/object references need a ready same-owner asset whose versioned
+  plan proves a compatible nonhuman subject; unverified legacy assets fail. A
+  subject reference needs an allowed visible subject and verified source;
+  partial/unknown scope cannot use a full-person reference. Person references
+  require an explicit Owner grant on a Studio or Owner-request target.
+- Final graph placeholders must all resolve
+  (`media_workflow_placeholder_unresolved`).
+
+## Dimensions
+
+`aspect_ratio` ∈ `1:1|3:2|2:3|16:9|9:16` (default `9:16`); `resolution` ∈
+`512|768|1024|1280|1536|2048` (default `768`). Both are frozen and passed to
+normalization; ratio is never inferred from intent words or framing.
+Workflows opt in with `{{ratio}}`/`{{aspect_ratio}}`, string `{{resolution}}`,
+or numeric `{{width}}`/`{{height}}` (8-pixel aligned). Preset-node geometry is
+node-owned. Frozen legacy values (e.g. 3:4, width×height) and submitted jobs are
+never rewritten; invalid frozen values fail before submission.
+
+## Replay and legacy intents
+
+- Prepared replay compares all Tool arguments via `input_digest`
+  (`media_prepared_arguments_conflict`). Known subject snapshots are locked in
+  sorted ID order before the intent mutation. Correlation is
+  `media:<stable intent id>` for preparation, System One, normalization and
+  submit; parent correlation stays in diagnostics.
+- Submitted/completed legacy intents keep their execution. An unsubmitted
+  legacy intent with an `intent` is rebranched to v1 before submission.
+- Legacy current-capture intents (pre-v1, appearance-bound, already holding a
+  persisted `capture_plan`) still render through `current_capture.go`, whose
+  invalid-framing recovery is `first_person` + `full_body` + rear camera +
+  hidden device, persisted as `capture_plan_fallback` and diagnosed as
+  `media.current_capture.plan_fallback`. Recovery never adds Life facts. New
+  intents never take this path.
+
+## Error matrix
+
 | Condition | Result |
 | --- | --- |
-| explicit none + self yes / person / selfie | media_explicit_constraint_conflict |
-| no resolvable subject | media_subject_unresolved |
-| another subject outside Owner scope | media_subject_not_authorized |
-| changed prepared plan/reference/subjects | media_prepared_arguments_conflict |
-| wrong source/scope/identity | media_context_* or media_subject_*; no submit |
-| known prompt pollution after one repair | media_prompt_validation_failed |
-| fixed ref, unclassified LoRA, hidden self condition | media_workflow_*; choose compatible configured branch |
-| person asset labelled scene / unverified source | media_reference_*; no upload or submit |
-| final placeholder or cached text mismatch | media_workflow_placeholder_unresolved / media_prompt_cache_conflict |
+| explicit none + self/person/selfie | `media_explicit_constraint_conflict` |
+| `human_count` contradicts presence | `media_human_count_conflict` |
+| no resolvable subject | `media_subject_unresolved` |
+| other subject outside Owner scope | `media_subject_not_authorized` (non-retryable feedback) |
+| changed prepared arguments | `media_prepared_arguments_conflict` |
+| context outside plan scope | `media_context_*`; no submit |
+| self identity without active canonical | `identity_pending` |
+| normalization invalid after one repair | `media_prompt_validation_failed` |
+| fixed ref / unclassified LoRA / hidden self condition | `media_workflow_*` |
+| unverified or mislabeled reference | `media_reference_*`; no upload/submit |
+| unresolved placeholder / cached prompt mismatch | `media_workflow_placeholder_unresolved` / `media_prompt_cache_conflict` |
 
-### 5. Good/Base/Bad Cases
-Good: a cat or coffee image reads zero self visual slots; a hand/cup request reads only projected current local facts. Good: known A/B subjects have separate data and permitted IDs. Base: disabled Kev still routes through the repaired parser/normalizer. Bad: appearance existence means self in frame, body LoRA remains in a neutral workflow, or a product reference fills the identity channel.
+## Tests
 
-### 6. Tests Required
-TestMediaBranch* covers M01–M40 contract slices, two Chinese phrasings, sentinel isolation, read counts, current traits, mixed subjects, reference purpose, final graph, replay, rejection/raw audit, two batches, cancellation/revocation and bounded repair. These fixtures prove deterministic wiring, not model semantic accuracy or pixels.
-Independent `TestMediaPlanProbe` calls only Kev with FLUCTLIGHT_MEDIA_KEV_URL; `TestMediaNormalizationProbe` requires FLUCTLIGHT_MEDIA_PROBE=1, defaults to stub and supports FLUCTLIGHT_MEDIA_MODEL_MODE=live. Actual Comfy execution additionally requires FLUCTLIGHT_MEDIA_COMFY_EXECUTE=1 and a private compatible config file; no social publication. Real fixture DB is disposable GO_CORE_TEST_DATABASE_URL. User performs real service/pixel acceptance for this task; do not silently run those probes.
+`media_capture_plan_test.go` (case table `testdata/media_capture_cases.json`),
+`media_context_test.go`, `media_dimensions_test.go`, `media_multi_lora_test.go`,
+`r11_media_subject_test.go`. `media_probe_test.go` is opt-in
+(`FLUCTLIGHT_MEDIA_PROBE=1`, `FLUCTLIGHT_MEDIA_MODEL_MODE=live`,
+`FLUCTLIGHT_MEDIA_COMFY_EXECUTE=1` with a private config) and never publishes.
+Fixtures prove wiring, not model semantics or pixels
+([Quality guidelines](quality-guidelines.md)).
 
-### 7. Wrong vs Correct
-Wrong: request all person slots, then tell the model to ignore them for a cat.
-Correct: determine a neutral cat scope, load no self slots, normalize the original cat description, and inspect the final graph before POST /prompt.
+## Related
 
-Schema migration `0060_media_kev` widens the closed decision-point CHECK after immutable `0056`; it runs before the single ledger advance under the existing migration transaction/advisory lock. Existing audit/settings remain unchanged. The real 0059→0060/rerun preservation test is opt-in and was not executed in this task.
+- [Media](fluctlight-media-contract.md)
+- [Visual identity](visual-identity-contract.md)
+- [System One decisions](system-one-decision-contract.md)
+- [Tool availability](tool-availability-contract.md)
+- [Prompt composition](prompt-composition-contract.md)

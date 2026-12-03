@@ -3,110 +3,82 @@ paths:
     - apps/core-go
     - packages/core-client
     - packages/browser-client
-    - infra
 ---
 
 # Backend Quality Guidelines
 
-## Required Patterns
+Cross-cutting rules for every backend change. Topic rules live in their own
+specs; this file says once what applies everywhere.
 
-- Apply [Tool Availability](legacy-07362c9912e0162f959cf673.md) to internal Tool
-  calls. Recover ordinary domain preconditions with truthful handled receipts,
-  refresh stale projections, and settle preclaimed attempts as suppressed. Keep
-  real transaction/Provider/cancel/ownership failures distinct; explain any
-  retained gate by Tool, condition, effect prerequisite and alternative receipt.
+## Before you change code
 
-- Validate IDs, required text, cursor/query shape, and JSON body types at the
-  Go browser boundary route boundary before calling Core.
-- Keep browser camelCase↔Core snake_case mappings explicit per route. Do not
-  recursively guess field names or proxy arbitrary `/internal/*` paths.
-- Forward the Core service identity and opaque human session independently;
-  never authorize from a browser-supplied Actor ID.
-- Stream NDJSON incrementally across arbitrary byte boundaries, enforce one
-  monotonic sequence and one terminal event, and suppress writes after
-  cancellation.
-- Proxy media bodies directly with bounded allow-listed headers; never expose
-  bucket/object keys, credentials, or provider details.
-- Sanitize Core error details recursively with bounded depth/collections/text
-  before returning browser errors.
-- Keep Go Core as the only domain writer; domain repositories and workflow
-  clients do not cross into the Go browser boundary.
-- Treat internal reference/frozen-context optimization thresholds as advisories:
-  preserve complete valid data through both capability runtimes and emit safe
-  pre-model metadata. Verify every downstream copy/codec/settlement path; removing
-  a front-door check alone can leave silent nil/truncation or another count gate.
-  Keep authorization, integrity and external argument/schema validation separate.
-  See the internal-capacity scenarios in the structured-turn and diagnostics contracts.
-- For Goal Agent recovery, test actual Agent admission and native-loop progress:
-  a timer/prompt-only change is insufficient. Deterministic representation errors
-  use truthful handled receipts; accepted targets replay without writes. A stalled
-  cycle must close even if the Provider ignores an empty Tool catalog, while actual
-  Provider/DB/cancel errors remain errors and unresolved evidence stays pending.
-  Test cadence/episode persistence with a disposable PostgreSQL; compile/SKIP
-  evidence cannot certify SQL, upgrade or concurrent atomicity.
+- Decide whether the change touches persisted state, an API/stream contract,
+  a background workflow, or model input — then read that spec
+  ([Persistence](fluctlight-persistence-contract.md),
+  [API](fluctlight-api-contract.md) / [Browser boundary](browser-boundary-contract.md),
+  [Workflow](fluctlight-workflow-contract.md),
+  [Prompt composition](prompt-composition-contract.md)).
+- Read the route and its web consumer before changing a payload.
+- Keep the env defaults in `infra/compose/fluctlight.env.example` and
+  `internal/config` in step ([Configuration](fluctlight-configuration-contract.md)).
+- Design the failure path as carefully as the success path.
 
-## Forbidden Patterns
+## Required
 
-- Restoring `apps/browser`, a Node browser boundary runtime, or a second public gateway.
-- Adding a second database, external queue, or storage client to the Go browser boundary.
-- Making model, ComfyUI, PostgreSQL, Redis, MinIO, or Temporal calls from
-  browser code or browser boundary route handlers.
-- Completing a job/event with an expired or different lease owner.
-- Changing browser event names or resource JSON fields without updating the
-  Browser OpenAPI artifact, generated client, and Go route tests together.
-- Logging bearer tokens, passwords, setup tokens, provider secrets, or
+- Validate input at the boundary; map fields explicitly; authorize from the
+  resolved session Actor, never a browser-supplied ID.
+- Go Core is the only domain writer; no external I/O inside a transaction.
+- Internal Tool calls follow [Tool availability](tool-availability-contract.md):
+  ordinary domain preconditions become truthful handled receipts; real
+  transaction/Provider/cancel/ownership failures stay errors.
+- Capacity thresholds on internal reference/frozen context are advisories:
+  keep complete valid data through every copy/codec/settlement path. Removing a
+  front-door check alone can leave a silent truncation elsewhere. Keep
+  authorization, integrity and schema validation separate.
+- No app-level token caps on model input
+  ([Prompt composition](prompt-composition-contract.md)).
+- Diagnostics are best-effort and outside business transactions
+  ([Diagnostics](fluctlight-diagnostics-contract.md)).
+
+## Forbidden
+
+- Restoring a Node browser gateway, a second public entry, a second database,
+  queue or workflow runtime.
+- Model, ComfyUI, PostgreSQL, Redis, MinIO or Temporal calls from browser code
+  or browser route handlers.
+- Completing a job/event with an expired or foreign lease owner.
+- Changing browser event names or JSON fields without the OpenAPI artifact,
+  generated client and Go route tests in the same change.
+- Logging passwords, setup/session tokens, service keys or Provider secrets;
   committing private deployment data.
+- **Committing images** of any kind (screenshots, fixtures, baselines), including
+  edits to existing ones. Screenshots, logs, runtime libraries and backups stay
+  outside the repository; never bypass `scripts/check-no-images-in-commit.mjs`.
 
-## Testing And Review
-
-Run the owning Go checks and full browser workspace checks before committing:
+## Verification
 
 ```bash
-gofmt -l apps/core-go/internal/httpapi/browser
-GOCACHE=/tmp/fluctlight-go-cache go -C apps/core-go/internal/httpapi/browser test -race ./...
-GOCACHE=/tmp/fluctlight-go-cache go -C apps/core-go/internal/httpapi/browser vet ./...
-GOCACHE=/tmp/fluctlight-go-cache go -C apps/core-go/internal/httpapi/browser build ./...
-pnpm generate
-pnpm typecheck
-pnpm test
-pnpm build
+gofmt -l apps/core-go
+go -C apps/core-go vet ./...
+go -C apps/core-go test -race ./internal/httpapi/browser/... ./<changed packages>/...
+pnpm generate && pnpm typecheck && pnpm test   # when a browser contract changed
 ```
 
-Run Go Core tests and the disposable Compose/public-boundary smoke when the
-environment is available. Do not test against a checked-in or shared
-production database unless the task explicitly authorizes a real regression
-run and the scope of created records is recorded.
+- PostgreSQL-backed tests run only against an isolated disposable database;
+  never a shared or production one unless a task explicitly authorizes a real
+  regression run and records the records it created. A skipped DB test is not
+  evidence.
+- **Fixture, unit and mocked-Provider tests do not prove live model or live
+  Core behaviour.** Do not claim real-model, real-Temporal or deployed
+  acceptance from them; say what was and was not run.
+- Review the whole browser → boundary → Core path for API changes: normal and
+  failure responses, stable codes, cookie/CSRF, stream terminal errors, media
+  Range, cancellation.
+- For Goal Agent recovery, test actual Agent admission and native-loop
+  progress, not only timers or prompts; a stalled cycle must close even if the
+  Provider ignores an empty Tool catalog.
 
-Review the full browser→browser boundary→Core path for every API change. Verify normal and
-failure responses, stable error codes, cookie/CSRF behavior, stream terminal
-errors, media Range behavior, and cancellation. Keep the Browser OpenAPI
-artifact and generated clients drift-free.
+## Related
 
-## Scenario: Isolated fact-only image publication
-
-### 1. Scope / Trigger
-Push or dispatch of `codex/fact-only-reply-vision` or
-`codex/fluctlight-functional-recovery` publishes the two existing Docker Hub app
-images; PRs only run the formatting job. Per the user's 2026-10-20 instruction,
-the sole CI validation job is Go formatting; unit/integration tests, type checks,
-client regeneration and historical acceptance gates are not CI prerequisites.
-Workflow branch filters must include each supported branch. Local and user-run
-business acceptance remain separate from image packaging success.
-
-### 2. Signatures
-`python3 infra/release/fact_only_release.py record|promote --output <json>`; promote also requires `--directory` with core.json/web.json. `switch_images.py --env-file <private> --manifest <published-json>` previews, and `--apply` performs an explicit switch.
-
-### 3. Contracts
-Immutable tags include full source SHA/run/attempt. All image records must share that identity. Promotion checks remote branch HEAD before each alias, copies by digest and verifies the resulting registry digest. The exact source-ref allowlist maps to `fact-only` or `functional-recovery`; immutable tags, artifacts, manifests and mutable `<channel>-latest` aliases use that same channel. Cross-channel sets, ref/channel mismatches and unlisted refs fail before publication. Promotion concurrency is scoped to the source branch. Two repositories are not atomic; only status=published is a complete release. Compose switches the actual CORE_GO_IMAGE and WEB_IMAGE variables; worker build ID identifies the artifact and its channel.
-
-### 4. Validation & Error Matrix
-Missing/mixed records or stale HEAD reject promotion. A partial failure retains promotion_failed plus already promoted component evidence. A changed alias digest fails. No PR release credentials or pull_request_target execution. On rollback, explicitly choose stable refs and restore compatible settings/drain new tasks; skip the old migration command.
-
-### 5. Good/Base/Bad Cases
-Good: both immutable images → verified complete manifest → aliases. Base: preview selects refs without deployment. Bad: each matrix member overwrites latest, or rebuild master while deployment still uses fact-only-latest.
-
-### 6. Tests Required
-Local release tests assert missing/mixed sets, stale head before/after one component, exact digest verification, both channels' isolated tags and deployable digest selections, cross-channel rejection and absence of stable alias writes. User-owned real-environment regression remains not run by the agent; YAML parsing and mocked registry tests do not prove CI publication/deployment.
-
-### 7. Wrong vs Correct
-Wrong: mutable tags are the release identity. Correct: deploy Core/Web digests from the same complete source/build manifest and check the running containers.
+- [Directory structure](directory-structure.md), [Release](release-contract.md)
+- [Frontend quality](../frontend/quality-guidelines.md)

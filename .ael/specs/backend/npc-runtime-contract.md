@@ -1,114 +1,105 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/internal/core/world_npc.go
+    - apps/core-go/internal/core/world_npc_records.go
+    - apps/core-go/internal/core/npc_schedule.go
+    - apps/core-go/internal/core/world_presence.go
+    - apps/core-go/internal/core/world_character_presence.go
+    - apps/core-go/internal/core/world_opportunity.go
+    - apps/core-go/internal/core/world_opportunity_cognition.go
+    - apps/core-go/internal/core/world_encounter_capability.go
+    - apps/core-go/internal/core/world_encounter_response.go
+    - apps/core-go/internal/core/world_encounter_runtime_test.go
+    - apps/core-go/internal/core/world_encounter_service.go
+    - apps/core-go/internal/core/world_encounter_writer.go
+    - apps/core-go/internal/core/moment_npc_interactions.go
 ---
 
 # NPC Presence, Opportunities And Encounters
 
-## 1. Scope / Trigger
+NPCs are shared world identities executed in world time, independent of any
+observing character ([decision 0001](../../decisions/0001-shared-world-independent-actors.md),
+[Shared world](shared-world-contract.md)). NPC definitions, NPC Actors,
+Fluctlights, the Owner and acquaintances are distinct things.
 
-The 2026-10-30 [shared world contract](legacy-798b28c9a1eb2ddd90e0fa2d.md) supersedes
-character ownership: several members share one NPC identity and world-time
-execution. Actor-specific relationship/memory/opportunity reads remain private.
+## Signatures
 
-An enabled runtime NPC's current routine interval is executed; actual shared
-presence may produce an encounter opportunity. Schema: `0076_world_encounter_runtime`.
-NPC definitions, NPC Actors, Fluctlights, Owner identity and acquaintances differ.
+- `RepairWorldNPCPresence(ctx, limit)`, `RepairNPCOpportunities(ctx, limit)`.
+- Tables: `world_npc_presence_runs`, operational `world_npc_runtime_clocks`,
+  durable `world_npc_opportunities`; final events in `world_encounters`.
+- `world.npc.encounter({opportunity_id, expected_revision, decision: contact|pass, reason})`.
+  `npc_response` is not a model argument; the independent formal Agent
+  `npc_response` produces it with its own structured contract.
+- `GET /api/fluctlights/{fid}/npcs/{npcId}/{encounters|presences|opportunities}`,
+  GET one opportunity and `POST .../retry`. Reads are paged and Owner scoped.
 
-## 2. Signatures
+## Presence
 
-- `RepairWorldNPCPresence(ctx,limit)` and `RepairNPCOpportunities(ctx,limit)`.
-- `world_npc_presence_runs`, operational `world_npc_runtime_clocks`, durable
-  `world_npc_opportunities`; existing `world_encounters` retains final events.
-- `world.npc.encounter({opportunity_id,expected_revision,decision:contact|pass,reason})`.
-  `npc_response` is not a model argument. Independent FormalAgent `npc_response`
-  uses the configured cognitive model and its own structured result contract.
-- GET `/api/fluctlights/{fid}/npcs/{npcId}/{encounters|presences|opportunities}`;
-  GET a specific opportunity and POST its `/retry`. Reads are paged and Owner scoped.
+- `planned_position` is a prediction. Actual NPC presence requires a committed
+  run matching NPC revision, place, status and time; it starts at the
+  executor's current time and missed offline intervals are never backfilled.
+  One NPC presence is executed once per world, whoever created the NPC.
+- Each NPC tick runs in its own short transaction with an operational polling
+  clock. A failing tick rolls back, records error/backoff separately, lets other
+  NPCs progress and is reported in the aggregated error.
+- Character presence requires a current confirmed Event or a genuinely started,
+  still-effective activity whose authority and linked Intention are active. A
+  Schedule, membership or inferred scene is never enough.
 
-## 3. Contracts
+## Opportunities
 
-`planned_position` is prediction. Actual presence requires a committed run matching
-NPC revision, place, status and time. Its start is the executor's current time;
-missed offline intervals are never backfilled as executed. Each NPC has a short
-transaction and operational polling clock. A failure rolls back its tick, records
-error/backoff separately, continues other targets and returns aggregated errors.
+- Actual shared presence creates a durable opportunity per eligible member,
+  capturing exact event/activity, world, profile and NPC presence versions.
+  A 30-minute cooldown per (Fluctlight, NPC) pair applies on top of normal
+  autonomy budgets. Joining or browsing a world never creates acquaintance.
+- Current environment context carries only relevant, bounded public
+  presence/opportunity facts, never the whole NPC catalogue or private NPC
+  definitions.
 
-Character presence requires a current confirmed event or genuinely started,
-still-effective activity with its authority and linked Intention active. A
-schedule or inferred scene alone is insufficient. Capture exact event/activity,
-world, profile and NPC presence versions. Profile-scoped opportunity identities
-remain subject to a shared 30-minute pair cooldown and normal autonomy budgets.
+## Encounters
 
-NativeCognition chooses the character's contact/pass/defer. Contact Prepare runs
-the independent NPC response outside the effect transaction, using only that
-NPC's private definition and real relevant interaction history. Freeze its first
-prepared result for the source/definition key. Every Preparer path, including
-pass, must emit nonempty frozen payload; pass uses `state:not_required` without
-a model call. Private NPC definition/reason never enters character Tool output
-or episodic memory content. Current environment context carries only relevant,
-bounded public presence/opportunity facts, not the whole NPC catalogue.
+- NativeCognition chooses contact / pass / defer. For `contact` the Preparer
+  runs the independent NPC response outside the effect transaction, using only
+  that NPC's private definition and its real relevant interaction history, and
+  freezes the first prepared result for the source/definition key. Every
+  Preparer path emits a non-empty frozen payload; `pass` freezes
+  `state: not_required` without a model call.
+- Final execution shares the Life lock with NPC/definition writers and rechecks
+  sources, profile, world, versions, current policy and the frozen response.
+  Accepted contact may create acquaintance; decline records a sourced attempt
+  and memory with no new relationship; pass records no encounter. Event,
+  optional relationship, memory, opportunity terminal state, outbox and Tool
+  receipt commit together.
+- Encounters write the interacting actor's directed relationship and private
+  memory. The private NPC definition/reason never enters character Tool output
+  or episodic memory. The NPC model keeps its shared interaction experience,
+  labelled with participant names.
+- `virtual_world_encounter` attribution is the Fluctlight plus the actual
+  opportunity — never Owner confirmation or implied human co-presence. Permanent
+  harm is unavailable.
+- Without a world binding, NPC reads return `422 world_not_configured`; reads
+  never initialize a world.
 
-Final Tool execution shares the Life lock with NPC/definition writers and rechecks
-all sources, profile, world, versions, current policy and frozen response. Accepted
-contact may create acquaintance. Decline records a sourced attempt and memory
-without new relationship; pass records no encounter. Event, optional relationship,
-Memory, opportunity terminal result, outbox and Tool receipt commit together.
-Automatic `virtual_world_encounter` attribution is the Fluctlight and actual
-opportunity, never Owner confirmation or automatic Human co-presence. Existing
-Owner-confirmed history uses the shared writer with its original explicit evidence.
-Permanent harm remains unavailable.
+## Error matrix
 
-Blank-slate activation does not create or select a runtime world. Catalogue
-creation and active selection are separate explicit writes. NPC reads must not
-initialize a world: no binding remains `422 world_not_configured`. Cross-world
-isolation acceptance first creates/selects and reads back two distinct owned
-worlds, then applies the same exact published definition to each and checks
-independent NPC/Actor identities, interaction history and bidirectional rejection.
-An unconfigured second character cannot certify this boundary. L04 and L13 share
-`scripts/e2e/v3-regression/npc-isolation.mjs` for this prerequisite and proof;
-`TestWorldNPCPersistenceIsolationEncounterAndSource` pins both the unconfigured
-negative path and the configured scope path.
-
-## 4. Validation & Error Matrix
-
-| Condition | Behavior |
+| Condition | Behaviour |
 | --- | --- |
 | Pure GET or catalogue application | No movement, opportunity, acquaintance or memory |
-| No effective routine/place | No executed presence; explicit prediction/unknown read state |
-| One bad NPC tick | Persist error/backoff; other targets advance; error remains visible |
+| No effective routine/place | No executed presence; explicit prediction/unknown |
+| One bad NPC tick | Error/backoff persisted; others advance; error visible |
 | Old opportunity revision | Handled no-effect state conflict |
-| Cancelled/expired event/activity; world/profile/NPC changed | No interaction side effects |
-| Character supplies NPC response | Input schema rejects it |
-| NPC model failure | Real failed task, no default acceptance |
-| Pass | Frozen `not_required` preparation; no NPC model or encounter |
-| Receipt already committed | Recover original result; do not restart model/effects |
-| Source expired when retry requested | Reject; retry cannot revive old presence |
+| Event/activity cancelled or expired; world/profile/NPC changed | No interaction side effects |
+| Character supplies `npc_response` | Input schema rejects it |
+| NPC model failure | Real failed task; no default acceptance |
+| Receipt already committed | Original result; no new model call or effect |
+| Retry after source expired | Rejected; old presence not revived |
 
-## 5. Good / Base / Bad Cases
+## Tests
 
-Good: actual activity + executed NPC presence → durable opportunity → character
-approach → independent NPC acceptance → Tool event/acquaintance/memory. Base:
-decline, pass, policy deferral or legal absence. Bad: treating routine prediction
-as confirmed presence, making acquaintance on application, or importing biography
-into character memory before any sourced interaction.
+`world_encounter_runtime_test.go`, `npc_cross_process_recovery_test.go`,
+`shared_worlds_test.go`. Cross-world isolation is proven only with two
+distinct configured worlds. See [Quality guidelines](quality-guidelines.md).
 
-## 6. Tests Required
+## Related
 
-`world_encounter_runtime_test.go` covers GET purity, execution timing/replay,
-overnight boundaries, active-activity cancellation, isolated polling failure,
-contact/decline/pass, private-input separation, source cancellation during the
-model stage, failure and committed recovery. Controlled Provider tests do not
-prove real-model behavior. Test execution is deferred to the final batch; user
-real-model procedure is `docs/v3-llm-acceptance.md` L13. Preserve the explicit
-50-Tool inventory including Reply; Conversation remains 38.
-
-## 7. Wrong vs Correct
-
-Wrong: a pass Preparer returns its original empty invocation, or a failed oldest
-target ends every repair batch. Correct: emit a frozen not-required preparation;
-isolate each failed tick with persisted error/backoff while returning real errors
-and allowing unrelated NPCs to progress.
+- [Shared world](shared-world-contract.md) · [Autonomy](fluctlight-autonomy-contract.md) · [Memory](fluctlight-memory-contract.md)

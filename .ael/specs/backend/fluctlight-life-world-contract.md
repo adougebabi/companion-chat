@@ -1,313 +1,241 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/internal/core/schedule_capability.go
+    - apps/core-go/internal/core/schedule_edit_capability.go
+    - apps/core-go/internal/core/schedule_edit_scene_align_test.go
+    - apps/core-go/internal/core/schedule_generation.go
+    - apps/core-go/internal/core/schedule_generation_live_test.go
+    - apps/core-go/internal/core/schedule_generation_test.go
+    - apps/core-go/internal/core/schedule_inspect_capability.go
+    - apps/core-go/internal/core/schedule_places.go
+    - apps/core-go/internal/core/schedule_recovery.go
+    - apps/core-go/internal/core/schedule_repair_feedback_test.go
+    - apps/core-go/internal/core/schedule_replan_test.go
+    - apps/core-go/internal/core/schedule_service.go
+    - apps/core-go/internal/core/schedule_service_test.go
+    - apps/core-go/internal/core/schedule_tool_regression_test.go
+    - apps/core-go/internal/core/schedule_validation_regression_test.go
+    - apps/core-go/internal/core/scheduled_activity_capability.go
+    - apps/core-go/internal/core/scheduled_activity_closure_test.go
+    - apps/core-go/internal/core/scheduled_intention_missed_test.go
+    - apps/core-go/internal/core/scheduled_intention_runtime.go
+    - apps/core-go/internal/core/scheduled_life_action.go
+    - apps/core-go/internal/core/scheduled_life_action_concrete_test.go
+    - apps/core-go/internal/core/scheduled_resolution_recovery.go
+    - apps/core-go/internal/core/scheduled_resolution_recovery_test.go
+    - apps/core-go/internal/core/life_context.go
+    - apps/core-go/internal/core/life_context_authority_test.go
+    - apps/core-go/internal/core/life_context_commands.go
+    - apps/core-go/internal/core/life_context_e2e_test.go
+    - apps/core-go/internal/core/life_context_service.go
+    - apps/core-go/internal/core/life_context_service_test.go
+    - apps/core-go/internal/core/life_context_surface_test.go
+    - apps/core-go/internal/core/life_context_test.go
+    - apps/core-go/internal/core/life_place.go
+    - apps/core-go/internal/core/life_behavior.go
+    - apps/core-go/internal/core/place_defaults.go
+    - apps/core-go/internal/core/shopping_catalogue.go
+    - apps/core-go/internal/core/shopping_items.go
+    - apps/core-go/internal/core/world_items.go
+    - apps/core-go/internal/core/world_catalog.go
+    - apps/core-go/internal/core/world_framework.go
+    - apps/core-go/internal/core/studio_outfits.go
+    - apps/core-go/internal/core/inventory_outfit_management.go
+    - apps/core-go/internal/workflow/schedule_ledger.go
 ---
 
 # Fluctlight Life World Contract
 
-## Scenario: LLM-Planned Local Day With Explicit Context Authority
+A Schedule is a versioned domain life plan for one local day, not cron.
+Semantic planning and replanning belong to the model (`cognitive_assessment`
+role); Go Core owns validation, versions, context authority, time math,
+transactions and workflow. Temporal provides durable timing only.
 
-### 1. Scope / Trigger
+Identity, occupation, weekday and clock are prompt inputs, never code rules:
+`occupation == student && hour < 16 -> studying` and "clone yesterday" are
+forbidden.
 
-- Trigger: a Fluctlight instance is created, a local day approaches, Schedule is generated/replanned, an Event changes life state, Context is read, or timezone changes.
-- Schedule is a domain life plan, not cron. Temporal provides durable timing only.
-- Semantic planning/replanning is LLM-owned through the `cognitive_assessment` role; Go Core owns validation, versions, authority, time math, transactions, and workflow.
+## Foundation life profile
 
-### 2. Signatures
+Foundation `life_profile` holds `appearance`, `social_background`,
+`preferences`, `life_habits`, `recurring_commitments`, `relationship_seeds`,
+`character_constraints`. Provenance is `user_explicit`, `user_inferred` or
+`model_generated`; empty placeholders and `notes` as a semantic fallback are
+invalid. Habits and commitments are Schedule inputs, never direct triggers.
 
-```python
-propose_schedule(command: SchedulePlanningInput) -> ScheduleProposal
-accept_schedule(command: AcceptSchedule, tx: UnitOfWork) -> ScheduleVersion
-propose_replan(command: ReplanInput) -> ScheduleProposal
-resolve_context(query: ResolveContextAt) -> ContextSnapshot
-change_timezone(command: ChangeTimezone, tx: UnitOfWork) -> TimezoneChange
-register_schedule_lifecycle(fluctlight_id: str, tx: UnitOfWork) -> CommittedWorkflowIntent
-ensure_current_day_schedule(payload: {fluctlight_id, intent_id}) -> {timezone, status}
-```
+## Schedule versions
 
-Schedule version includes local date/timezone, generated-at/from, immutable items, reschedule policy, previous version, trigger/evidence/reason, model/prompt/policy versions, diff, status, and revision.
+- One local date has immutable versions and exactly one active accepted
+  version. A version records local date/timezone, generation source, items,
+  reschedule policy, previous version, trigger/evidence/reason,
+  model/prompt/policy versions, diff, status and revision.
+- Accepted items cover the full local day without gaps or overlaps; free time,
+  rest and sleep are explicit items. Each item names exactly one activity and
+  one scene; if the Provider combines alternatives Core splits them into
+  contiguous segments. Finer segments when activity/scene changes; a
+  continuous activity (e.g. a film) may stay one block.
+- Provider enum hints (`very_high | high | medium | low | very_low`) normalize
+  to bounded numbers. `UTC+8` canonicalizes to `Asia/Shanghai`.
+- Replan replaces only current/future segments through a new version; completed
+  history stays. An executable future item stores `intention_id` and a
+  validated closed `action_plan` (ordinary text stays descriptive). Replans
+  preserve each open link and its plan or fail acceptance; the planner gets the
+  `completed_before` boundary and schemas whose link enums contain only
+  existing future items of the frozen schedule.
+- A replacement is rejected while an executable activity from the current
+  version is `in_progress`, or `deferred` with an `in_progress` Intention.
+  Cancelling an accepted Schedule cancels its open linked Intentions and their
+  trigger intents in the same transaction (also when the item window has
+  ended); a Goal with no other open Intention is cancelled.
+- User commitments are explicit high-authority facts. Affect, drives, Goals or
+  interaction may lead the model to propose a replan; code thresholds never
+  invent schedule changes.
 
-### Foundation V2 Life Profile
+### Places in the Schedule
 
-- Foundation remains one versioned aggregate with `identity`, `personality`,
-  `behavioral_policy`, and `life_profile`. `life_profile` contains `appearance`,
-  `social_background`, `preferences`, `life_habits`, `recurring_commitments`,
-  `relationship_seeds`, and `character_constraints`.
-- Initialization extracts user-described facts with `user_explicit` provenance;
-  directly constrained values use `user_inferred`; every omitted semantic field
-  is generated by the initialization model and marked `model_generated`. Empty
-  life-profile placeholders and `notes` as a semantic fallback are invalid.
-- `recurring_commitments` and `life_habits` are Schedule inputs, not direct code
-  triggers. The Schedule/Temporal fact gives the cognition model an opportunity
-  to decide effects; Go Core never infers a publication or message from a title,
-  occupation, or habit string.
+Generation/replanning receives the declared residence, the bound world's
+settings/timezone and active places. Items select an existing
+`place_ref`/`place_id` or propose `new_places` local keys, which Core
+validates and registers during acceptance after replay/CAS. No text-to-ID or
+same-name matching. `location_kind=transit` has no venue ID; unknown stays
+unknown. A plan never proves travel or arrival. World-specific replan rules are
+in [Shared world](shared-world-contract.md).
 
-### 3. Contracts
+### Tools
 
-- One local date has immutable versions and exactly one active accepted version.
-- Accepted items cover the full local day. Gaps are explicit free-time/rest/sleep items, not implicit code defaults.
-- Accepted items should use finer segments when an activity or scene changes,
-  while continuous activities such as a film may remain a two-to-three-hour
-  block. Each item must name exactly one concrete activity and one concrete
-  scene; if a Provider combines alternatives, Core splits that item into
-  contiguous paired segments while preserving its other fields.
-- Description creation may persist only model-owned Foundation, Goal and Intention
-  semantics. The same creation transaction also commits exactly one stable
-  `schedule.current_day` intent for the Fluctlight; it never calls an LLM or
-  starts Temporal directly.
-- The schedule workflow is the first lifecycle Provider call. Its accepted
-  current-day version transaction releases `wake_up.current` and
-  `daily_review.current_day`; neither wake-up nor reflection may run before
-  the Schedule exists.
-- The sole Worker intent dispatcher starts one long-lived workflow with
-  `intent_id=schedule_intent:{fluctlight_id}`, `workflow_id=schedule:{fluctlight_id}`
-  and queue `lifecycle`. Replays commit or start the same identity, not another
-  per-day workflow.
-- Its activity reloads the current Fluctlight, canonicalizes its IANA timezone,
-  and generates only a missing Schedule for the current local date. It must not
-  derive, persist, or request a missed historical date.
-- If that activity leaves the current date missing because the Provider is
-  unavailable or invalid, it reports `pending`, sleeps a bounded durable retry
-  interval, and continues as new. It does not misclassify failure as an
-  accepted Schedule or wait until the following day.
-- The workflow uses deterministic `workflow.now()`, an aware local-midnight
-  duration, `workflow.sleep()`, and `continue_as_new(payload)`. Each cycle
-  reloads the timezone through the activity before scheduling the next boundary.
-- Replan preserves completed history and replaces only current/future segments through a new version.
-- An executable future item stores both `intention_id` and a validated, closed
-  `action_plan`; ordinary item text remains descriptive. Migration `0038`
-  adds nullable link fields, so older accepted items keep their meaning.
-  Replanning preserves each open future link and its action plan or fails the
-  acceptance transaction. The planning Tool supplies the current
-  `completed_before` boundary to the planner and commits the Goal, qualified
-  Intention, linked item and timed trigger together.
-- Cancelling an accepted schedule cancels its still-open linked intentions and
-  their trigger intents in the same transaction. A Goal with no other open
-  intentions is cancelled; a shared Goal stays open for its remaining work.
-- A replacement Schedule is rejected while an executable activity from its
-  current accepted version remains `in_progress` or `deferred` with a still
-  `in_progress` Intention. Cancellation
-  covers open links even when the item's time window has ended, because a
-  deferred result may still be pending after that window.
-- User commitments are explicit high-authority facts with provenance; affect/drives/goals/interaction may cause the LLM to propose replan but code thresholds cannot invent semantic schedule changes.
-- Context authority: confirmed active Event > accepted active Schedule item > explicit `unplanned/schedule_pending`.
-- Conversation Presence may overlay user presence/current task but cannot fabricate scene, activity, location, or Event.
-- The resolved `life_context.scene/activity/location` is the Fluctlight (`actor_self`) current fact. `scene_event` can change only that subject. A Human's attributed self-location is separate conversation/memory evidence, never a Presence scene overlay or an implicit Fluctlight move.
-- Identity/occupation/weekday/clock are prompt inputs, not code rules for “working,” “studying,” “sleeping,” or other semantic state.
-- Provider outage retries. Existing accepted Schedule remains through its day; missing plan yields `schedule_pending` and no fabricated past activity.
-- Timezone change preserves historical versions, supersedes future versions, and regenerates future plans/timers in the new timezone.
-- `schedule.inspect` queries today's accepted schedule on demand (`list` with pagination or `detail` by `item_id`). Items expose selection identity and status while stripping executable `action_plan` data.
-- `schedule.edit` applies targeted `move`, `revise`, or `cancel` operations to a future item under CAS (`expected_revision`). It validates concrete parameter changes, rejects mutations to running activities (`schedule_active_activity_replan_blocked`), cancels linked intentions atomically on cancel, and preserves all immutable schedule history.
-- Schedule planners only receive schemas with enum constraints matching existing future items in the frozen current schedule. Unknown model links fail with `schedule_replan_intention_link_unknown`, and corrupt stored plans yield `schedule_replan_action_plan_missing`.
+- `schedule.inspect` — today's accepted schedule (`list` with paging, or
+  `detail` by `item_id`); executable `action_plan` data is stripped.
+- `schedule.edit` — targeted `move | revise | cancel` of a future item with
+  `expected_revision`; cancel also cancels linked Intentions.
+- `schedule.replan` — model replan of remaining segments.
+- `intention.schedule` — links a future virtual action to an item; see
+  [Autonomy](fluctlight-autonomy-contract.md).
 
-### 4. Validation & Error Matrix
+## Current-day lifecycle
 
-| Condition | Result |
-| --- | --- |
-| Proposal has gaps/overlaps/out-of-day times/invalid timezone | Reject proposal; retain prior accepted version or pending state. |
-| Proposal references unauthorized Actor/Event/Goal | Reject before acceptance. |
-| Replan attempts to rewrite completed history | Reject; future-only replacement required. |
-| Replan drops or changes an open executable item | Reject the new version; keep the existing plan and timed Intention. |
-| Replan races with a started or deferred linked activity | Lock the accepted version and reject replacement until the run settles or is cancelled. |
-| Schedule edit targets past or non-existent item | Reject with `schedule_edit_history_immutable` or `schedule_item_not_found`. |
-| Schedule edit CAS revision mismatch | Reject with `schedule_edit_revision_stale`. |
-| Schedule edit targets activity currently `in_progress` | Reject with `schedule_active_activity_replan_blocked`. |
-| Planner invents ungrounded `intention_id` | Schema gate/validation rejects with `schedule_replan_intention_link_unknown`. |
-| Accepted schedule is cancelled | Cancel future/ongoing linked intentions and their trigger intents atomically; do not execute the old item. |
-| Accepted version/revision changed during planning | CAS fails; re-read and replan explicitly. |
-| Reflection Provider unavailable/invalid | Retry workflow; no code-generated default routine. |
-| New day has no accepted Schedule | Return `schedule_pending/unplanned`; deterministic commitments only. |
-| Event and Schedule overlap | Confirmed active Event is Context authority; Schedule remains historical plan unless replan is accepted. |
-| Timezone changes | Preserve past, supersede future, cancel/recreate future timers, generate new proposal. |
-| DST creates ambiguous/nonexistent local time | Resolve through explicit timezone policy and store offsets; never compare naive local strings. |
-| Activation replay, Worker restart, or duplicate dispatcher delivery | Reuse the stable schedule intent/workflow ID; Activity checks accepted current local day and is a no-op when present. |
-| Worker or NAS was offline across a local-day boundary | Activity observes the date at execution and creates only that current local day; no historical Schedule is fabricated. |
+- Creation commits exactly one stable `schedule.current_day` intent
+  (`intent_id=schedule_intent:{fid}`, `workflow_id=schedule:{fid}`, queue
+  `lifecycle`) with the Foundation; it never calls a model or starts Temporal.
+  Initial ordering (world/persona -> wardrobe -> schedule -> visual identity) is
+  in [Initialization preparation](initialization-preparation-contract.md).
+- `CurrentDayScheduleWorkflow` is long-lived: its Activity
+  (`EnsureCurrentDaySchedule`) reloads the Fluctlight, canonicalizes the IANA
+  zone and generates only a missing Schedule for the **current** local date —
+  never a missed historical date. It then sleeps to the zone-aware local
+  midnight (`workflow.Now`, `workflow.Sleep`) and continues as new. A missing
+  or invalid zone fails new histories explicitly.
+- Real generation errors use the Activity retry policy and then fail visibly.
+  Owner rule: two attempts. The Activity already retries twice, but the outer
+  intent budget (`scheduleMaximumAttempts`) is still three executions before
+  dead-letter — task T-288. Only CAS / life-context staleness returns `pending`
+  (5-minute sleep, continue as new, fresh snapshot). Owner recovery
+  (`POST .../schedules/recover`) re-arms the original intent; see
+  [Owner schedules](owner-schedule-story-contract.md).
+- A `reflection`-role response without `items` is never an accepted plan.
+  Schedule and daily review share the timezone default (`Asia/Shanghai` when the
+  identity field is absent).
+- WakeUp needs one accepted (or superseded) Schedule to exist before its first
+  release; later pending days do not block it.
 
-### 5. Good / Base / Bad Cases
+## Context authority
 
-- Good: a confirmed interruption triggers an LLM replan; completed items remain, future items form one validated replacement version.
-- Good: a chat overlays user presence while Context still reports the accepted physical scene/activity.
-- Base: Provider outage at midnight yields `schedule_pending` plus fixed commitments and later recovers without inventing past activity.
-- Good: a Fluctlight created at 23:59 commits its lifecycle intent with the
-  Foundation. The activity runs after midnight and plans that current date,
-  rather than writing a stale date captured at activation.
-- Bad: `occupation == student && hour < 16` means studying, clone yesterday as fallback, leave gaps for a resolver to guess, or update schedule rows in place.
+- Order: confirmed active Event > accepted current Schedule item > explicit
+  `unplanned / schedule_pending`. No accepted plan means pending, never a
+  fabricated past activity.
+- Conversation Presence (`life_presence_overlays`, authenticated actor) only
+  overlays user presence/current task; it never fabricates scene, activity,
+  location or Event. Legacy `life_presence` is not authority.
+- `life_context.scene/activity/location` is the Fluctlight's (`actor_self`)
+  fact; `scene_event` changes only that subject. A human's self-reported
+  location is conversation evidence, never a Fluctlight move.
+- Timezone change preserves history, supersedes future versions and regenerates
+  future plans/timers in the new zone. DST: gaps reject, folds take the earlier
+  instant; offsets are stored, naive local strings never compared.
+- Activation zone priority: explicit/model-recognized
+  `core_persona.identity.timezone`, then the validated device zone
+  (`initializationTimezone`), then `Asia/Shanghai`. An invalid explicit zone
+  rejects activation. Browser `datetime-local` values are wall clock in the
+  Fluctlight zone.
 
-### 6. Tests Required
+### Activity boundary and publication freshness
 
-- Schedule proposal/acceptance tests for full-day coverage, overlap/gap, enum/reference validation, immutable versions, diff, and rollback.
-- Replan tests for completed-history preservation, current/future replacement, CAS conflict, trigger/evidence/model provenance, and idempotency.
-- Context tests for Event > Schedule > pending authority and Conversation Presence overlay.
-- Time tests for multiple zones, DST gap/fold, local-date boundaries, timezone change, future timer replacement, and historical offsets.
-- Provider failure tests assert retry/pending and no identity/occupation/clock/default-routine heuristic path.
-- End-to-end lifecycle workflow test creates only the current local-day plan,
-  survives restart and a local-day boundary, handles Event/replan, and resolves
-  Context consistently for prompt/API/media.
-- Lifecycle registration test asserts Fluctlight creation, inner-state baseline,
-  and the stable `platform_workflow_intents` row share one transaction.
-- Activity tests assert active/current-day-only behavior, `UTC+8` canonicalizes
-  to `Asia/Shanghai`, inactive Fluctlights are not planned, and an existing
-  current-day Schedule yields no semantic Provider call.
-- Workflow sandbox/timer tests assert local-midnight timing (including DST),
-  stable payload preservation through `continue_as_new`, and no wall-clock call
-  inside the workflow body.
-- Scheduled-action tests assert migration `0037→0038` and repeat apply,
-  nullable legacy links, complete-day first plan, versioned replan preservation,
-  active-run replacement rejection and cancellation after the slot ends.
+- `life.activity.start` creates one authority Event linked by
+  `authority_event_id`; `active_until` is bounded by the current item/Event and
+  a finite result window. A run projects as current only while both boundaries
+  hold. Scene end/switch, Owner cancellation and expiry close linked runs; a
+  late result writes no wardrobe/body effect. `source_event_id` is the result
+  Event, distinct from the authority Event. Activity details are in
+  [Effective Life](effective-life-contract.md).
+- A model-authored reply carries the Life Context revision frozen for that
+  decision into the publication transaction; a changed revision rejects the
+  message with `ErrLifeContextStale` (user message kept). An Event sourced by
+  the same turn's frozen source fact may advance the revision without blocking
+  its own reply. Committed replies replay unchanged.
 
-### 7. Wrong vs Correct
+## World catalogue, shopping and outfits
 
-#### Wrong
+- **Framework.** World definitions use `world-framework.v1`:
+  `venues[{key,name,places:[{key,name,alias,floor,description,atmosphere,
+  furniture,layout}]}]` with definition-local keys. Applying an exact
+  publication materializes the venue directory and places in one CAS/
+  idempotent command; each place has a stable `[category_key, place_key]`
+  framework key. Reapply appends missing keys and preserves existing IDs,
+  names and local edits. Canonical place names are fixed; alias/floor/
+  description/atmosphere/furniture/layout stay editable. Browsing or
+  materialization never moves anyone.
+- **Venue categories.** `PUT .../world/catalog/{wid}` accepts
+  `venueCategories[{id,name}]` (at most 32, unique non-empty IDs/names, all
+  existing entries retained, IDs and names fixed after creation). A category
+  may exist without places; it is metadata, not an enterable store.
+- **World items.** `item-definition.v1` is a bounded
+  `item_kind/category/slot/description` with no ownership, wearing or
+  credentials, applied to a `world_items` catalogue entry. Catalogue IDs are
+  `world_item_id`, distinct from inventory IDs. Text `item_pool` or a
+  definition never grants inventory.
+- **Shopping.** `life.activity.start` takes single item fields or a bundle
+  array, never both. Under the Life/registry lock it validates exact item
+  fields, current world, availability and the bound place, and freezes
+  `catalogue_source` in the request; the model never supplies source authority.
+  A text location never establishes place identity. Precondition failures are
+  handled no-effect feedback: `shopping_catalogue_place_required`
+  (`required_place_id`) or `shopping_catalogue_definition_mismatch` (`field`,
+  `expected_value`). Only a due successful result grants inventory; the insert
+  records the `purchase_result` Event plus exact resource/version/world entry
+  atomically (legacy free-description shopping keeps null provenance).
+  Different activities may buy copies; one activity never duplicates its
+  acquisition. Wearing is separate.
+- **Outfit definitions.** `outfit-definition.v1` references 1–16 exact
+  wearable item publications with no repeated slot. Applying it maps each
+  reference to an actual inventory ID chosen by the Owner (same-slot
+  substitute only as an explicit recorded override) and calls the existing
+  profile-scoped outfit writer (`saveOutfitTx`). It neither acquires nor
+  dresses. Archive guards protect referenced sources, worlds, places and saved
+  combinations.
 
-```python
-if identity.occupation == "student" and 8 <= now.hour < 16:
-    return Context(activity="studying", scene="school")
-return yesterday_schedule.clone_for(today)
-```
-
-#### Correct
-
-```python
-context = life_world.resolve_context(
-    ResolveContextAt(fluctlight_id=fluctlight_id, instant=now)
-)
-# Result is a confirmed Event, accepted Schedule item, or explicit pending state.
-```
-
-#### Wrong
-
-```python
-await schedule_initializer.ensure_for(created)  # API request waits for the model
-await temporal_client.start_workflow(...)       # bypasses committed-intent dispatch
-```
-
-#### Correct
-
-```python
-await schedule_lifecycle.register(created.id, tx=tx)
-# Worker dispatcher owns Temporal start. The Activity later ensures only the
-# local day in which it actually runs.
-```
-
-## Scenario: Go Additive Schedule/Presence Compatibility
-
-### 1. Scope / Trigger
-
-- Trigger: Go Core starts against a released database or a Provider emits
-  enum-valued schedule priority/flexibility hints.
-
-### 2. Signatures
-
-- The migration runner applies additive compatibility columns before API/
-  Worker readiness.
-- `AcceptSchedule` validates full-day contiguous items and `SetPresence`
-  writes the authenticated owner to `life_presence_overlays`.
-
-### 3. Contracts
-
-- Existing rows are preserved; legacy `life_presence` is not Context authority.
-- `high/medium/low` and `very_high/very_low` hints normalize deterministically
-  to bounded numeric values.
-- Context is Event, current-day Schedule, then explicit pending; Presence only
-  overlays user/current-task metadata.
-
-### 4. Validation & Error Matrix
+## Error matrix
 
 | Condition | Result |
 | --- | --- |
-| old overlay lacks newer columns | additive migration adds nullable columns |
-| schedule gap/overlap/out-of-day item | reject and retain prior version |
-| `UTC+8` timezone alias | canonicalize to `Asia/Shanghai` |
-| no current-day accepted schedule | return pending; do not clone another date |
+| Gaps/overlaps/out-of-day times/invalid zone | Reject; keep prior version or pending |
+| Unauthorized Actor/Event/Goal reference | Reject before acceptance |
+| Replan rewrites history or drops an open link | Reject; keep existing plan |
+| Edit targets past / unknown item | `schedule_edit_history_immutable` / `schedule_item_not_found` |
+| Edit CAS mismatch | `schedule_edit_revision_stale` |
+| Edit/replan while activity running | `schedule_active_activity_replan_blocked` |
+| Invented `intention_id` / corrupt stored plan | `schedule_replan_intention_link_unknown` / `schedule_replan_action_plan_missing` |
+| Duplicate dispatch / restart | Same intent/workflow ID; existing current day is a no-op |
+| Offline across midnight | Only the current day is generated |
+| Category remove/rename, stale world revision | Reject; prior authority kept |
+| Catalogue item needs another place | Handled needs_input, no start |
+| Completed shopping without item | Activity ends; wardrobe and acquisition Goal unchanged |
 
-### 5. Good/Base/Bad Cases
+## Tests
 
-- Good: an old database migrates in place and current-day Context resolves to
-  an accepted item with a human-actor Presence overlay.
-- Base: a Provider enum hint is normalized without inventing scene/activity.
-- Bad: querying a missing overlay column or using yesterday's plan today.
+`schedule_*_test.go`, `life_context*_test.go`, `r8_recovery_test.go`,
+`workflow/workflow_test.go` (local midnight, DST, continue-as-new). See
+[Quality guidelines](quality-guidelines.md).
 
-### 6. Tests Required
+## Related
 
-- Released-schema migration, full-day/CAS/replan, alias timezone and
-  Event-over-Schedule-over-pending Context tests.
-
-### 7. Wrong vs Correct
-
-#### Wrong
-
-```go
-INSERT INTO life_presence(fluctlight_id, actor_id) VALUES ($1, $1)
-```
-
-#### Correct
-
-```go
-INSERT INTO life_presence_overlays(fluctlight_id, actor_id, ...) VALUES ($1, $2, ...)
-```
-
-### Implementation gotchas
-
-- Schedule generation must call the `cognitive_assessment` Provider role. The
-  `reflection` role owns post-window reflection proposals and may return a
-  valid reflection object without `items`; that result remains an explicit
-  `schedule_pending` retry rather than an accepted plan.
-- Schedule and daily-review activities must share the same explicit timezone
-  default (`Asia/Shanghai` when the optional identity field is absent). A
-  pending review that carries an activation date must clear that date before
-  `continue_as_new`, so the next activity recalculates the current local day.
-
-## Scenario: Activation Timezone and Bounded Activity Event (0040)
-
-### 1. Scope / Trigger
-
-- Trigger: activation lacks an explicit/model-recognized timezone, a `datetime-local` Event is submitted, or a virtual activity starts, extends, settles or reaches its boundary.
-
-### 2. Signatures
-
-```text
-activate.initializationTimezone?: IANA string
-life.activity.start: kind, reason, duration_minutes?, scene?, activity?, location?
-life.activity.advance: activity_id?, extend_minutes?, reason?
-fluctlight_life_activity_runs: authority_event_id?, active_until?
-```
-
-### 3. Contracts
-
-- Activation priority is explicit/model-recognized `core_persona.identity.timezone`, then the validated device IANA zone captured at activation, then the visible stable `Asia/Shanghai` default. Accepted Schedule, Context current time and local-midnight workflow all use the resulting identity zone. `EnsureCurrentDaySchedule` returns `timezone` even when the current day is already ready; a new workflow history fails explicitly on a missing/invalid zone while pre-change histories retain deterministic replay.
-- A browser `datetime-local` value is a wall clock in that Fluctlight zone. DST gaps are rejected; folds choose the earlier instant; the API receives an RFC3339 instant.
-- `life.activity.start` creates one authority Event and links the run to it in the same transaction. Its `active_until` is bounded by the current Schedule item/Event and a finite result window. The Event carries the chosen scene, activity and location; the run cannot project as current unless both boundaries are still valid.
-- A deliberate `life.activity.advance` extension updates the Event and run boundary together. `deferred` alone is not consent to extend. Scene end/switch, Owner cancellation and natural expiry close linked runs; a delayed result cannot write wardrobe/body effects after the boundary. `source_event_id` remains the historical *result* Event, distinct from `authority_event_id`.
-- A model-authored `conversation.reply` or natural final reply carries the Life Context revision frozen for that model decision into the publication transaction. Publication compares it under the Life Context lock before inserting an assistant message; an intervening external Event/Schedule change rejects stale prose rather than committing a message about the old scene. A current `scene_inferred`/`life_activity` Event sourced by the **same turn's frozen source fact** may advance that revision and still permit its own reply. Idempotent replay of an already committed message remains readable.
-- An activity can complete with no business effect. `virtual_shopping` may return `completed` without `acquired_item`; only a confirmed item grants wardrobe ownership or completes an acquisition Intention/Goal. The historical result Event ends at settlement and is never current scene authority.
-
-### 4. Validation & Error Matrix
-
-| Condition | Result |
-| --- | --- |
-| Invalid activation zone | Reject activation; do not silently substitute a default. |
-| Activity run/Event expired or cancelled | Exclude from current projection; reconcile to cancelled, settle pending Outcome and skip the result Provider/effect. |
-| Life Context changed after the model decision | Reject a new assistant publication with `ErrLifeContextStale`; keep the user message and failure status for retry. |
-| Explicit extension after expiry | Reject; no Event or run revival. |
-| Completed shopping without item | End activity, preserve wardrobe and acquisition goal. |
-| Confirmed acquired item | Validate category/slot and add exactly one sourced item; wearing remains a separate action. |
-
-### 5. Good/Base/Bad Cases
-
-- Good: shopping at a mall shows mall/selection while its Event is active; when the next Schedule item begins, Context and active activities both return to that item unless the activity was explicitly extended.
-- Base: a completed browse records that it ended without claiming a purchase.
-- Bad: letting `in_progress` status alone override an expired Event, or equating `completed` with `acquired_item`.
-
-### 6. Tests Required
-
-- PostgreSQL: start freezes matching Event/run boundary; completed shopping with and without item; expiry with Worker paused; delayed result does not call Provider or grant item; explicit extension advances both boundaries; old unlinked active runs receive bounded migration state.
-- Conversation: an intervening Owner Event between model input and Tool/natural reply prevents stale assistant publication; a scene switch and reply sourced by the same turn succeed; replay of an earlier committed reply is unchanged.
-- Workflow: existing-day timezone and DST local-midnight behavior. Browser: activation fallback and target-zone `datetime-local` including gap/fold cases.
-
-### 7. Wrong vs Correct
-
-Wrong: query active activities only by `status IN ('in_progress','deferred')` while Context independently expires Events.
-Correct: require valid `authority_event_id` and `active_until`, and settle the run/Outcome when the shared Event ends.
+- [Effective Life](effective-life-contract.md) · [Shared world](shared-world-contract.md) · [Autonomy](fluctlight-autonomy-contract.md)
+- [Owner schedules and story](owner-schedule-story-contract.md) · [Workflow](fluctlight-workflow-contract.md) · [Studio](studio-contract.md)
