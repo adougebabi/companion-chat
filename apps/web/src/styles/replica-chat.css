@@ -83,6 +83,7 @@
   max-width: 115px;
 }
 .companion-message-list {
+  overflow-anchor: none;
   height: clamp(260px, calc(100dvh - 500px), 470px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -784,6 +785,11 @@
 .companion-reply-action{margin:0;padding-left:10px;border-left:2px solid var(--primary);font-size:12px;line-height:1.7;color:var(--muted-foreground);overflow-wrap:anywhere;white-space:pre-wrap}
 .companion-reply-inline-action{color:var(--muted-foreground);margin:0 2px}
 .companion-reply-thought{width:100%;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--secondary);overflow:hidden}
+/* Size the disclosure from the visible reply, independently of its hidden prose. */
+.companion-reply:has(> .companion-reply-thought){width:fit-content}
+.companion-reply-thought{container-type:inline-size}
+.companion-reply:has(> .companion-reply-thought):has(> [data-slot="bubble"]) > .companion-reply-action{contain:inline-size;width:100%}
+.companion-reply:has(> .companion-reply-thought):not(:has(> [data-slot="bubble"])){min-width:min(12rem,100%)}
 .companion-reply-thought-trigger{display:flex;align-items:center;gap:8px;width:100%;min-height:var(--touch-target);padding:0 14px;background:transparent;border:0;font-size:12px;color:var(--foreground);cursor:pointer;text-align:left}
 .companion-reply-thought-trigger>span{flex:1}
 .companion-reply-thought-trigger:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
@@ -793,3 +799,10 @@
 .companion-reply-thought-content p{margin:0;font-size:12px;line-height:1.9;color:var(--foreground);overflow-wrap:anywhere;white-space:pre-wrap}
 .companion-reply-thought-content p+p{margin-top:6px}
 .replica-chat .companion-reply .replica-message-bubble{max-width:100%}
+
+@container (width < 96px) {
+  .companion-reply-thought-trigger {padding-inline:4px;justify-content:center;gap:0;}
+  .companion-reply-thought-trigger > svg {display:none;}
+  .companion-reply-thought-trigger > span {flex:none;}
+  .companion-reply-thought-content {margin-inline:4px;padding-left:4px;}
+}

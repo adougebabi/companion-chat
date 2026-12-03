@@ -32,6 +32,7 @@ import PersonaPreparationFeedback from '../shared/PersonaPreparationFeedback';
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -59,6 +60,7 @@ import {approvedRoute} from "@/approved-ui/routing.mjs";
 import DomainPage from "./DomainPage";
 import type { ConversationController } from "@/state/conversation";
 import {chatMessageText} from '@/lib/reply-body.mjs';
+const chatEndThreshold=80;
 function messageDay(value:string|undefined){const at=Date.parse(value||'');return Number.isFinite(at)?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'long'}).format(new Date(at)):'日期未记录';}
 export default function ChatPage({
   preview,
@@ -256,6 +258,24 @@ export default function ChatPage({
     now,
     character.name,
   );
+  const viewportRef=useRef<HTMLDivElement>(null);
+  const followingLatest=useRef(true);
+  const conversationId=snapshot.conversation?.id;
+  const lastConversation=useRef(conversationId);
+  const lastMessage=messages.at(-1);
+  const candidateText=showCandidate?visibleCandidate?.text:undefined;
+  const waitingVisible=(snapshot.sending||store.hasPendingTurn)&&!hasVisibleReply&&!showCandidate&&!retryFeedbackVisible;
+  const waitingLabel=waitingVisible?waiting.label:undefined;
+  const waitingDetail=waitingVisible?waiting.detail:undefined;
+  // Follow changes to the conversation. Opening a disclosure only changes the reader's layout.
+  useLayoutEffect(()=>{
+    const viewport=viewportRef.current;
+    if(viewport&&(followingLatest.current||lastConversation.current!==conversationId)){
+      viewport.scrollTop=viewport.scrollHeight;
+      followingLatest.current=true;
+    }
+    lastConversation.current=conversationId;
+  },[conversationId,lastMessage?.id,lastMessage?.text,lastMessage?.turnStatus,candidateText,waitingLabel,waitingDetail]);
   const error =
     snapshot.fluctlightId === character.id && snapshot.error&&snapshot.error!==snapshot.recoveryStorageError
       ? chatFailureText(
@@ -358,9 +378,13 @@ export default function ChatPage({
           <Button asChild variant="outline"><a href="#/library">返回角色库</a></Button>
         </Alert></div>}
         {!archived&&<PersonaPreparationFeedback key={scope} character={character}/>}
-        <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={80}>
+        <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={chatEndThreshold}>
           <MessageScroller className="replica-chat-scroller">
-            <MessageScrollerViewport aria-label="聊天消息" className="companion-message-list">
+            <MessageScrollerViewport aria-label="聊天消息" className="companion-message-list" ref={viewportRef}
+              onScroll={event=>{
+                const el=event.currentTarget;
+                followingLatest.current=el.scrollHeight-el.clientHeight-el.scrollTop<=chatEndThreshold;
+              }}>
               <MessageScrollerContent className="replica-chat-messages">
 
                 {snapshot.fluctlightId===character.id&&(snapshot.nextBeforeSequence||snapshot.historyLoading||snapshot.historyError)&&<MessageScrollerItem messageId="older-history">
@@ -426,7 +450,7 @@ export default function ChatPage({
               <p className="whitespace-pre-wrap break-words">{visibleCandidate.text}</p>
             </section>
           </MessageScrollerItem>}
-          {(snapshot.sending || store.hasPendingTurn) && !hasVisibleReply && !showCandidate && !retryFeedbackVisible && (
+          {waitingVisible && (
             <MessageScrollerItem messageId="waiting"><Message><MessageContent role="status" className="companion-typing"><div className="replica-typing-dots" aria-hidden="true"><i/><i/><i/></div><div>
               {waiting.label}</div>
               {waiting.detail && <small>{waiting.detail}</small>}

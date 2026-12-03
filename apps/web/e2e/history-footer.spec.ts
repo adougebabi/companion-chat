@@ -66,3 +66,56 @@ test('prefixed character speech and action render in the chat and saved history'
   if(await surface.getAttribute('role')!=='dialog')await press(page,page.getByRole('button',{name:'会话历史',exact:true}).first());
  }
 });
+
+test('toggling a thought holds the reading position and the width of its reply bubbles',{tag:['@history-footer','@chat-turn']},async({page,app},info)=>{
+ let total=30;
+ const thought='其实我有很多想说的话，慢慢说就好。'.repeat(10);
+ await page.route(/\/api\/conversations\/conversation-fixture\/messages(?:\?|$)/,async route=>{
+  const response=await route.fetch(),data=await response.json(),sample=data.messages[0]||{};
+  const messages=Array.from({length:total},(_,i)=>({...sample,id:'thought-'+i,conversationId:data.conversation.id,sequence:i+1,kind:'assistant',authorActorId:fid,attachmentRefs:[],
+   text:i===29?'嗯。\n傍晚我在书店等你。\n（心声：'+thought+'）':'之前聊到的日常 '+i}));
+  await route.fulfill({response,json:{...data,messages,nextBeforeSequence:null}});
+ });
+ await app.open('/c/'+fid+'/chat');
+ const view=page.locator('.companion-message-list'),reply=view.locator('[data-chat-reply]').last(),toggle=reply.getByRole('button',{name:'心声',exact:true});
+ await expect(toggle).toBeVisible();
+ await view.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+ const frame=()=>page.evaluate(async()=>{
+  for(let i=0;i<3;i++)await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+ });
+ await frame();
+ const dimensions=()=>reply.evaluate(el=>{
+  const boxes=[...el.querySelectorAll('[data-slot="bubble-content"]')].map(b=>b.getBoundingClientRect());
+  const card=el.querySelector('.companion-reply-thought')!.getBoundingClientRect(),view=el.closest('.companion-message-list')!;
+  return {top:boxes[0].top,short:boxes[0].width,left:Math.min(...boxes.map(b=>b.left)),right:Math.max(...boxes.map(b=>b.right)),cardLeft:card.left,cardRight:card.right,scroll:view.scrollTop};
+ });
+ const before=await dimensions();expect(before.scroll).toBeGreaterThan(0);
+ expect(before.short).toBeLessThan(before.right-before.left);
+ await expect(toggle).toBeInViewport({ratio:1});
+ for(const open of [true,false]){
+  await press(page,toggle);await expect(toggle).toHaveAttribute('aria-expanded',String(open));await frame();
+  const current=await dimensions();
+  expect(Math.abs(current.scroll-before.scroll),'scroll position').toBeLessThanOrEqual(1);
+  expect(Math.abs(current.top-before.top),'first bubble position').toBeLessThanOrEqual(1);
+  expect(Math.abs(current.cardLeft-before.left),'left bubble edge').toBeLessThanOrEqual(1);
+  expect(Math.abs(current.cardRight-before.right),'right bubble edge').toBeLessThanOrEqual(1);
+  expect(Math.abs(current.cardRight-before.cardRight),'stable thought width').toBeLessThanOrEqual(1);
+  if(open){
+   await expect(reply.locator('.companion-reply-thought-content')).toHaveText(thought);
+   await page.screenshot({path:info.outputPath('thought-expanded.png'),animations:'disabled'});
+  }
+ }
+ // A real polling read appends the next message. Readers at the end keep following;
+ // readers who scrolled back keep the earlier text in place.
+ const endDistance=()=>view.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop);
+ await view.evaluate(el=>{el.scrollTop=el.scrollHeight;});await frame();
+ total++;
+ await expect(view.getByText('之前聊到的日常 30',{exact:true})).toHaveCount(1,{timeout:18000});
+ await expect.poll(endDistance).toBeLessThanOrEqual(2);
+ await view.evaluate(el=>{el.scrollTop-=2*el.clientHeight;});await frame();
+ const readingTop=await view.evaluate(el=>el.scrollTop);expect(await endDistance()).toBeGreaterThan(80);
+ total++;
+ await expect(view.getByText('之前聊到的日常 31',{exact:true})).toHaveCount(1,{timeout:18000});
+ await frame();expect(Math.abs(await view.evaluate(el=>el.scrollTop)-readingTop)).toBeLessThanOrEqual(1);
+
+});
