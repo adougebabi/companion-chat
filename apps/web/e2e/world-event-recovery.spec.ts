@@ -1,3 +1,4 @@
+import {openOperationRecords} from './support/operation-records';
 import type {Page} from '@playwright/test';
 import {test,expect,press,choose,fid,type JourneyApp} from './support/journey';
 
@@ -26,9 +27,8 @@ async function checkRecovery(page:Page,app:JourneyApp){
  await expect(main).toContainText('上次恢复尝试失败。');
  await expect(main).not.toContainText('可下载原始记录');
  await expect(page.getByRole('button',{name:'下载原始记录',exact:true})).toHaveCount(0);
- await expect(entry).toContainText('（3）');
+ await expect(entry).toHaveCount(0);
  await app.checkpoint('world-event-failures');
- await expect(entry).toBeInViewport();
  await press(page,main.getByRole('link',{name:'事件执行未完成',exact:true}));
  await expect(page).toHaveURL(/#\/diag\/recovery/);
  await expect(page.getByRole('combobox',{name:'操作排查记录',exact:true})).toContainText('事件执行未完成');
@@ -84,7 +84,7 @@ for(const operation of ['trigger','retry'] as const)test('failed world command r
  await press(page,page.getByRole('button',{name:operation==='retry'?'重试原窗口失败执行':'提交受控触发',exact:true}));
  await expect.poll(()=>writes).toBe(1);
  await expect(page.locator('[data-command-error]')).toBeVisible();
- await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+ await openOperationRecords(page,operation==='retry'?/^重试原执行失败/:/^受控触发失败/);
  await expect(page.locator('main')).toContainText('fixture_command_error');
  await expect(page.locator('main')).toContainText('world-command-500');
 });
@@ -98,17 +98,11 @@ for(const single of ['template','recovery'] as const)test('first screen identifi
   return route.fulfill({json:path.endsWith('/templates')?{items:[selectedTemplate]}:path.endsWith('/runs')?{items:[selectedRun],next_cursor:''}:path.endsWith('/runs/'+runId)?selectedRun:selectedTemplate});
  });
  await app.open('/c/'+fid+'/world/settings?template='+templateId+'&run='+runId);
- const entry=page.locator('[data-technical-entry="global-workspace"]');
- await expect(entry).toContainText(title);
- await expect(entry).toBeInViewport();
- if(page.viewportSize()!.width<640){
-  await expect(page.locator('.mobile-app-bar').getByRole('button',{name:/操作排查记录/})).toBeVisible();
- }else{
-  const content=await page.locator('.workspace-page > .page-content').last().boundingBox();
-  const button=await entry.boundingBox();
-  expect(Math.abs(button!.x-content!.x)).toBeLessThanOrEqual(1);
- }
- await press(page,entry);
+ const summary=page.locator('[data-world-failure-summary]');
+ await expect(summary).toContainText(title);
+ await expect(summary).toBeInViewport();
+ await expect(page.locator('[data-technical-entry="global-workspace"]')).toHaveCount(0);
+ await press(page,page.getByRole('link',{name:single==='template'? '模板检查未完成':'上次恢复尝试失败',exact:true}));
  await expect(page.getByRole('combobox',{name:'操作排查记录'})).toContainText(title);
  if(single==='recovery')await expect(page.getByText('fixture-recovery-trace',{exact:true}).first()).toBeVisible();
 });

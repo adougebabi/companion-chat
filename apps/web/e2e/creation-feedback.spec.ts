@@ -1,3 +1,4 @@
+import {openOperationRecords} from './support/operation-records';
 import {test,expect,press,type JourneyApp} from './support/journey';
 import type {Page} from '@playwright/test';
 
@@ -39,8 +40,7 @@ for(const mode of ['description','json'] as const)test(`readable initialization 
   await app.checkpoint('readable-failure');
 
   await expect(page.getByRole('button',{name:'查看问题排查信息',exact:true})).toHaveCount(0);
-  const entry=page.locator('[data-technical-entry="global-workspace"]');await expect(entry).toHaveCount(1);
-  await press(page,entry);await expect(page).toHaveURL(/#\/diag\/recovery/);
+  await openOperationRecords(page,/^人物资料整理失败/);await expect(page).toHaveURL(/#\/diag\/recovery/);
   await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(1);
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw new DOMException('clipboard unavailable','NotAllowedError');}}}));
   await press(page,page.getByRole('button',{name:'复制当前记录',exact:true}));
@@ -51,7 +51,7 @@ for(const mode of ['description','json'] as const)test(`readable initialization 
   await raw.evaluate(element=>{const range=document.createRange();range.selectNodeContents(element);const selection=getSelection();selection?.removeAllRanges();selection?.addRange(range);});
   expect(await page.evaluate(()=>getSelection()?.toString())).toContain(failure.details.correlation_id);
   await app.checkpoint('central-diagnostic-record');
-  await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));
+  await press(page,page.getByRole('link',{name:'返回这项操作',exact:true}));
   await expect(input).toHaveValue(original);expect(requests).toBe(1);
   await press(page,input);await expect(input).toBeFocused();
   await press(page,page.getByTestId('wizard-analyze'));
@@ -131,7 +131,7 @@ test('uncoded response identifies the browser fallback and actual HTTP status @c
   await page.route('**/api/fluctlight-creations/analysis',route=>route.fulfill({status:503,json:{message:'unavailable'}}));
   await source(page,app);
   await press(page,page.getByTestId('wizard-analyze'));
-  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  await openOperationRecords(page,/^人物资料整理失败/);
   const facts=page.locator('main dl').filter({has:page.getByText('错误码来源',{exact:true})}).first();
   await expect(facts).toContainText('浏览器生成');
   await expect(facts).toContainText('503');

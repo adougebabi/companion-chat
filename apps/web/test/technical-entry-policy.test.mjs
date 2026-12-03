@@ -33,12 +33,14 @@ test('both policy modes resolve real JSX and React factories across module bound
  fixture('lazy',`import {lazy} from 'react';const Delayed=lazy(()=>import('@/react-app/shared/JsonDetails'));export const Bad=()=> <Delayed/>;`);
  fixture('lazy-named',`import React from 'react';const Delayed=React.lazy(()=>import('./exports').then(m=>({default:m.Raw})));export const Bad=()=> <Delayed/>;`);
  fixture('factory',`import {createElement as h} from 'react';import * as UI from './exports';export const Bad=()=>h(UI.Raw,{});`);
+ fixture('global-business-entry',`import Entry from '@/react-app/shared/OperationIssueEntry';export const Bad=()=> <Entry/>;`);
+ fixture('unscoped-recovery-link',`export const Bad=()=> <a href="#/diag/recovery">排查记录</a>;`);
  fixture('legacy-jsx',`declare const RawRecordDownload: any; export const Bad=()=> <RawRecordDownload/>;`);
  appendFileSync(join(root,'src/react-app/shared/JsonDetails.tsx'),'\nexport function UnregisteredWrapper(){return <JsonDetails value={{}}/>;}\n');
  fixture('via-wrapper',`import {UnregisteredWrapper} from '@/react-app/shared/JsonDetails';export const Bad=()=> <UnregisteredWrapper/>;`);
  for(const mode of [[],['--legacy-only']]){
   const result=run(mode);assert.equal(result.status,1,result.stderr);
-  for(const name of ['barrel','namespace','task-embed','lazy','lazy-named','factory','legacy-jsx']){
+  for(const name of ['barrel','namespace','task-embed','lazy','lazy-named','factory','legacy-jsx','global-business-entry','unscoped-recovery-link']){
    assert.ok(result.stderr.includes('policy-probe/'+name+'.tsx:'),name+' '+result.stderr);
   }
   assert.match(result.stderr,/未登记的原件阅读组件：UnregisteredWrapper/);

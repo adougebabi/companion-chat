@@ -60,7 +60,7 @@
 .react-workspace.replica-workspace .replica-page { --replica-page-inline:34px;--replica-page-top:32px;--replica-page-bottom:48px;padding:var(--replica-page-top) var(--replica-page-inline) var(--replica-page-bottom);background:#f7f8f4;scrollbar-gutter:auto; }
 :where(.replica-workspace) .avatar { width:43px;height:43px;border:2px solid white;font-family:inherit;font-size:16px;font-weight:500;color:#6a7c63; }
 .replica-workspace .companion-self-avatar { border:0; }
-.replica-page > :is(.page-content, .workspace-issue-bar) { max-width:calc(1560px - 2 * var(--replica-page-inline));width:100%;margin:0 auto;padding:0; }
+.replica-page > .page-content { max-width:calc(1560px - 2 * var(--replica-page-inline));width:100%;margin:0 auto;padding:0; }
 .replica-page > .page-content > div { min-width:0; }
 /* Management keeps its directory and heading in view while its content scrolls. */
 .react-workspace.replica-workspace .replica-page.replica-page--managed{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}

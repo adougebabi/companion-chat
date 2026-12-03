@@ -1,6 +1,6 @@
 import { ReadingFields } from './reading-fields.js';
 import { readingFields } from '../../../approved-ui/reading-fields.mjs';
-import {publishOperationIssue,releaseOperationIssue,pinOperationIssues} from '../../../approved-ui/operation-issue-store.mjs';
+import {operationIssues,publishOperationIssue,releaseOperationIssue,pinOperationIssues} from '../../../approved-ui/operation-issue-store.mjs';
 import {errorMessage,errorRecord} from '../../domain-presentation.mjs';
 import {isInternalId} from '../../internal-id.mjs';
 import {userInstant} from '../../presentation-time.mjs';
@@ -107,13 +107,22 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
   return mockWorld.eventCommand(fid,value.template,value.operation,{...value.body,idempotencyKey:key},value.run);
  }});
  const link=(tid,rid='')=>`#/c/${encodeURIComponent(fid)}/world/settings?template=${encodeURIComponent(tid)}${rid?`&run=${encodeURIComponent(rid)}`:''}`;
+ function updateFailureSummary(){
+  const summary=el.querySelector('[data-world-failure-summary]');
+  if(!summary)return;
+  const titles=new Set(operationIssues(actor).filter(item=>item.active&&issueKeys.has(item.key)&&item.data?.template_id===selected).map(item=>item.title));
+  const text=[...titles].join('、');
+  if(summary.textContent!==text)summary.textContent=text;
+  summary.hidden=titles.size===0;
+ }
  function reportFailure(kind,title,record,code,tid=selected,details=record){
   if(!alive())return;
   const key='world-event-runtime:'+JSON.stringify([fid,world,tid,kind,record.id]);
   if(code){
    issueKeys.add(key);
-   return publishOperationIssue({owner:actor,key,title,kind:'world-event',data:{fluctlight_id:fid,world_id:world,template_id:tid,failure:{code,correlation_id:details?.correlation_id||record.correlation_id,trace_id:details?.trace_id||record.trace_id,request_id:details?.request_id||record.request_id},record},returnTo:link(tid,kind==='template'?'':record.id)});
-  }else{releaseOperationIssue(actor,key);issueKeys.delete(key);}
+   const id=publishOperationIssue({owner:actor,key,title,kind:'world-event',data:{fluctlight_id:fid,world_id:world,template_id:tid,failure:{code,correlation_id:details?.correlation_id||record.correlation_id,trace_id:details?.trace_id||record.trace_id,request_id:details?.request_id||record.request_id},record},returnTo:link(tid,kind==='template'?'':record.id)});
+   updateFailureSummary();return id;
+  }else{releaseOperationIssue(actor,key);issueKeys.delete(key);updateFailureSummary();}
  }
  function reportRun(r,tid=selected){
   return {
@@ -197,7 +206,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    if(!accepted){
     const title=value.operation==='retry'?'重试原执行失败':value.operation==='trigger'?'受控触发失败':'运行开关保存失败';
     issueKeys.add(key);
-    publishOperationIssue({owner:actor,key,title,kind:'world-event',data:{failure:errorRecord(error)},returnTo:link(tid,runId)});
+    publishOperationIssue({owner:actor,key,title,kind:'world-event',data:{template_id:tid,failure:errorRecord(error)},returnTo:link(tid,runId)});
    }
    conflict=!!command().pending()?.rejection;
   }}
@@ -231,7 +240,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
   }catch(error){if(!alive()||version!==detailsEpoch)return;box.innerHTML=`<p data-domain-ui="alert" role="alert" class="banner err">${esc(errorMessage(error))}</p><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-query>重新查询</button>`;box.querySelector('[data-query]').onclick=()=>void readRun();}
  }
  async function select(id,run=''){
-  const version=++epoch;detailsEpoch++;selected=id;runId=run;errorText='';conflict=false;records?.dispose();updateURL();
+  const version=++epoch;detailsEpoch++;selected=id;runId=run;updateFailureSummary();errorText='';conflict=false;records?.dispose();updateURL();
   el.querySelector('[data-template-detail]').innerHTML='<p role="status" data-domain-ui="skeleton">正在读取运行模板…</p>';
   try{const t=await mockWorld.template(fid,id);if(!alive()||version!==epoch)return;template=t;paintTemplate();}catch(error){if(alive()&&version===epoch){el.querySelector('[data-template-detail]').innerHTML=`<p data-domain-ui="alert" class="banner err" role="alert">${esc(errorMessage(error))}</p><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-retry-detail>重新读取</button>`;el.querySelector('[data-retry-detail]').onclick=()=>void select(id,run);}}
  }
@@ -241,7 +250,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    const templates=page.items.map(t=>`<a data-domain-ui="item" class="lrow" href="${link(t.id)}" data-select-template="${esc(t.id)}">
     <span class="grow">${esc(eventName(t))}</span><span>${templateStatus(t.enabled)}</span>
    </a>`).join('');
-   el.innerHTML=`<div class="grid g2"><div data-domain-ui="card" class="card stack">
+   el.innerHTML=`<p role="status" class="small" data-world-failure-summary hidden></p><div class="grid g2"><div data-domain-ui="card" class="card stack">
     <h3>世界事件模板</h3>
     <p class="small muted">应用来源、启用状态和实际执行分别记录。环境变化不等于角色已经移动或结识人物。</p>
     ${templates||'<p class="small muted">尚无已应用模板。请在创作中心保存、发布并应用到当前世界。</p>'}

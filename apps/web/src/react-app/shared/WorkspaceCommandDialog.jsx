@@ -211,7 +211,7 @@ export default function WorkspaceCommandDialog({
               {action.fields(state.draft, editDraft)}
             </form>
           )}
-          {recovering&&<p className="text-sm text-muted-foreground">原提交、草稿与最新资料已保留。需要完整核对时，可先返回页面，再打开顶部的操作排查记录；返回后仍可继续原操作。</p>}
+          {recovering&&<p className="text-sm text-muted-foreground">原提交、草稿与最新资料已保留。需要完整核对时，可先返回页面，再到管理中心的「诊断与任务 → 操作排查记录」查看；返回后仍可继续原操作。</p>}
           {state.pending&&action.pendingSummary?.(state.pending.value)}
           {state.review && (
             <section className="lp-stack">

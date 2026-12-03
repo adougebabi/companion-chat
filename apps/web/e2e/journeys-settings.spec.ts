@@ -1,3 +1,4 @@
+import {openOperationRecords} from './support/operation-records';
 import {journey,test,expect,press,choose,type JourneyApp} from './support/journey';
 import type {Page,Locator} from '@playwright/test';
 
@@ -101,16 +102,15 @@ test('hung notification settings write keeps the original receipt and publishes 
     await press(page,page.getByTestId('config-save'));
     await expect(page.getByTestId('config-save-status')).toContainText('正在保存设置');
     await expect(page.getByText('原设置提交结果待核对',{exact:true})).toBeVisible({timeout:20000});
-    const entry=page.locator('[data-technical-entry="global-workspace"]');
     const checkFailure=async()=>{
-      await press(page,entry);
+      await openOperationRecords(page,/原设置提交结果待核对/);
       await expect(page.getByText('browser_request_timeout',{exact:true}).first()).toBeVisible();
       await expect(page.getByText('/api/settings',{exact:true}).first()).toBeVisible();
       await expect(page.getByText('PUT',{exact:true}).first()).toBeVisible();
       await expect(page.getByRole('note').filter({hasText:'本机等待回执超时，没有收到服务端响应'})).toBeVisible();
     };
     await checkFailure();
-    await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));
+    await press(page,page.getByRole('link',{name:'返回这项操作',exact:true}));
     await page.reload();
     await expect(page.getByText('原设置提交结果待核对',{exact:true})).toBeVisible();
     await checkFailure();
@@ -163,7 +163,8 @@ for(const status of [409,503])test('configuration recovery distinguishes HTTP '+
  await press(page,page.getByTestId('config-save'));
  const title=status===409?'设置版本已变化':'原设置提交结果待核对';
  await expect(page.getByText(title,{exact:true})).toBeVisible();
- await expect(page.locator('[data-technical-entry="global-workspace"]')).toBeVisible();
+ await openOperationRecords(page,new RegExp(title));
+ await press(page,page.getByRole('link',{name:'返回这项操作'}));
  await page.reload();
  await expect(page.getByText(title,{exact:true})).toBeVisible();
 });

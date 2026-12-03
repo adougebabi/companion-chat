@@ -74,7 +74,7 @@ export default function CommandDialog({action, onClose}: any) {
  const latest = state.review?.object;
  const recovering=!!(state.pending||state.review||state.readbackPending);
  useOperationIssue({needed:recovering||!!state.error,title:action.title+'：待核对',identity:'command:'+owner+':'+action.identity,persist:true,data:{pending:state.pending,snapshot,latest,draft:state.draft,error:state.error}});
- const recordHelp=<p className="text-sm text-muted-foreground">完整核对记录可从页面顶部的操作排查记录查看，关闭窗口会保留草稿与原提交。</p>;
+ const recordHelp=<p className="text-sm text-muted-foreground">完整核对记录可在管理中心的「诊断与任务 → 操作排查记录」查看，关闭窗口会保留草稿与原提交。</p>;
  return <WorkspaceDialog open onOpenChange={open=>!open&&onClose()} busy={state.busy} title={action.title}
   description={action.description || '核对当前输入后提交。原提交结果未知时，会保留原内容与身份。'}
   footer={state.draft&&<>

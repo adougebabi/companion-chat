@@ -37,19 +37,22 @@ test('lookup rejects missing scope, invalid revision and unknown adapters before
  await assert.rejects(readDiagnosticObject({},'memory-sources',{fid:'role',ref:'record',revision:'-1'}),/实际修订序号/);
  await assert.rejects(readDiagnosticObject({},'delete',{fid:'role',ref:'record'}),/未支持/);
 });
-test('one shell action appears only for an active problem; inspection pins context without a business call',async()=>{
+test('business feedback only publishes data; the diagnostics link works with zero or more records',async()=>{
  const env=installDOM(),vite=await createServer();let view;
  try{
   const store=await vite.ssrLoadModule('/src/approved-ui/operation-issue-store.mjs'),{default:Entry}=await vite.ssrLoadModule('/src/react-app/shared/OperationIssueEntry.tsx'),{default:useIssue}=await vite.ssrLoadModule('/src/react-app/shared/useOperationIssue.ts');
-  store.setOperationIssueOwner('hook-A');const navigations=[],workspace={state:{session:{actorId:'hook-A'}},navigatePath:path=>navigations.push(path)};
-  function Probe({needed}){useIssue({needed,title:'原提交待核对',data:original,identity:'same-original',persist:true});return React.createElement(Entry);}
-  view=await mountReact(vite,Probe,{workspace,props:{needed:false}});assert.equal(view.host.querySelector('[data-technical-entry]'),null);
-  await view.update({needed:true});assert.equal(view.host.querySelectorAll('[data-technical-entry]').length,1);
-  await view.click(view.host.querySelector('button'));assert.match(navigations[0],/^\/diag\/recovery\?returnTo=/);assert.deepEqual(store.operationIssues('hook-A')[0].data,original);
-  await view.update({needed:false});assert.equal(view.host.querySelector('[data-technical-entry]'),null);assert.equal(store.operationIssues('hook-A')[0].active,false);
-  await act(()=>{store.setOperationIssueOwner('hook-B');workspace.state.session={actorId:'hook-B'};});await view.update({needed:true});assert.equal(store.operationIssues('hook-B').length,0);assert.equal(view.host.querySelector('[data-technical-entry]'),null);
+  store.setOperationIssueOwner('hook-A');const workspace={state:{session:{actorId:'hook-A'}}};
+  function Probe({needed}){useIssue({needed,title:'原提交待核对',data:original,identity:'same-original',persist:true});return React.createElement('main');}
+  view=await mountReact(vite,Probe,{workspace,props:{needed:false}});
+  await view.update({needed:true});assert.equal(view.host.querySelector('[data-technical-entry]'),null);
+  assert.deepEqual(store.operationIssues('hook-A')[0].data,original);
+  await act(()=>{store.setOperationIssueOwner('hook-B');workspace.state.session={actorId:'hook-B'};});
+  await view.update({needed:true});assert.equal(store.operationIssues('hook-B').length,0);
+  await view.dispose();view=await mountReact(vite,Entry,{workspace});
+  assert.equal(view.host.querySelector('a').getAttribute('href'),'#/diag/recovery');
  }finally{if(view)await view.dispose();await vite.close();env.restore();}
 });
+
 test('legacy readers publish the complete error to the same owner snapshot without a local raw outlet',async()=>{
  const env=installDOM(),vite=await createServer();let panel;
  try{
@@ -61,36 +64,20 @@ test('legacy readers publish the complete error to the same owner snapshot witho
  }finally{panel?.dispose();await vite.close();env.restore();}
 });
 
-for(const sameSource of [false,true])test('global diagnosis targets the current source after A to B to A: '+sameSource,async()=>{
- const env=installDOM(),vite=await createServer();let view;
- try{
-  const store=await vite.ssrLoadModule('/src/approved-ui/operation-issue-store.mjs'),{default:Entry}=await vite.ssrLoadModule('/src/react-app/shared/OperationIssueEntry.tsx');
-  const actor='source-owner',sourceA='#/c/A/profile',sourceB=sameSource?sourceA:'#/inbox?mode=unread',navigations=[];
-  store.setOperationIssueOwner(actor);
-  view=await mountReact(vite,Entry,{workspace:{state:{session:{actorId:actor}},navigatePath:path=>navigations.push(path)}});
-  let a;
-  await act(()=>{
-   history.replaceState(null,'',sourceA);
-   a=store.publishOperationIssue({owner:actor,key:'A',title:'记录A',data:{task_id:'A'},returnTo:sourceA,persist:true});
-   history.replaceState(null,'',sourceB);
-   store.publishOperationIssue({owner:actor,key:'B',title:'记录B',data:{task_id:'B'},returnTo:sourceB,persist:true});
-   history.replaceState(null,'',sourceA);
-   if(sameSource)store.publishOperationIssue({owner:actor,key:'A',title:'记录A',data:{task_id:'A'},returnTo:sourceA,persist:true});
-  });
-  await view.click(view.host.querySelector('[data-technical-entry]'));
-  const query=new URL(navigations.at(-1),'http://react.test').searchParams;
-  assert.equal(query.get('record'),a,'入口必须携带当前问题身份，而非只带返回地址');
-  assert.equal(query.get('returnTo'),sourceA);
-  assert.equal(store.operationIssues(actor).length,2,'重新打开已有问题不新增快照');
- }finally{if(view)await view.dispose();await vite.close();env.restore();}
+test('leaving a source preserves its transient snapshot without pinning an unrelated page',()=>{
+ const owner='departing';issue.setOperationIssueOwner(owner);
+ for(const [key,returnTo] of [['one','#/settings?section=通知'],['two','#/feed']])issue.publishOperationIssue({owner,key,title:key,data:{key},returnTo});
+ issue.pinOperationIssues(owner,'#/settings?section=通知');
+ issue.releaseOperationIssue(owner,'one',{unmount:true});issue.releaseOperationIssue(owner,'two',{unmount:true});
+ const records=issue.operationIssues(owner);assert.equal(records.length,1);assert.equal(records[0].key,'one');assert.equal(records[0].active,false);
 });
 
-for(const record of ['', 'missing-record'])test('diagnostic page does not substitute an unrelated record: '+(record||'no match'),async()=>{
+for(const [returnTo,record] of [['#/settings',''],['#/settings','missing-record'],['//invalid.example','']])test('diagnostic page does not substitute an unrelated record: '+returnTo+' '+record,async()=>{
  const env=installDOM(),vite=await createServer();let view;
  try{
   const store=await vite.ssrLoadModule('/src/approved-ui/operation-issue-store.mjs'),{default:Page}=await vite.ssrLoadModule('/src/react-app/pages/OperationIssuesPage.tsx');
   store.setOperationIssueOwner('page-owner');store.publishOperationIssue({owner:'page-owner',key:'other',data:{marker:'unrelated'},returnTo:'#/inbox',persist:true});
-  const query=new URLSearchParams({returnTo:'#/settings',...(record?{record}:{})});
+  const query=new URLSearchParams({returnTo,...(record?{record}:{})});
   view=await mountReact(vite,Page,{workspace:{state:{session:{actorId:'page-owner'}},navigatePath(){}},props:{route:{query}}});
   assert.equal(!!view.host.querySelector('a[download]'),false,'无匹配记录时不能展示其他页面的原件');
   assert.match(view.host.textContent,/选择|未找到|没有/);

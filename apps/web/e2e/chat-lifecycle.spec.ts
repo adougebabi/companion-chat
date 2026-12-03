@@ -1,9 +1,35 @@
 import {test,expect} from '@playwright/test';
+import {press} from './support/journey';
 import {expectNoLayoutDefects} from './support/layout';
 const origin='http://127.0.0.1:5196',fid='fluctlight-fixture-one';
 
 test.beforeEach(async({page})=>{
   await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
+});
+
+test('phone conversation menu keeps its title above the role list',{tag:'@chat-turn'},async({page},info)=>{
+  test.skip(info.project.name!=='phone-390','Phone conversation menu');
+  await page.route(/\/api\/fluctlights(?:\?.*)?$/,async route=>{
+    const response=await route.fetch(),rows=await response.json();
+    const clones=Array.from({length:14},(_,i)=>({...rows[0],id:'menu-fixture-'+i,identity:{...rows[0].identity,name:'列表样本 '+i}}));
+    await route.fulfill({response,json:[rows[0],...clones,...rows.slice(1)]});
+  });
+  await page.goto(origin+'/#/c/'+fid+'/chat');
+  await page.getByRole('button',{name:'会话菜单',exact:true}).click();
+  const menu=page.getByRole('dialog',{name:'会话菜单'}),title=menu.getByRole('heading',{name:'会话菜单'});
+  const trigger=menu.getByRole('combobox',{name:'切换聊天角色'});
+  await trigger.click();
+  const list=page.getByRole('listbox');
+  await expect(list.getByRole('option').last()).toBeAttached();
+  await expect.poll(async()=>{
+    const header=await page.locator('[data-responsive-sheet-part="header"]').last().boundingBox(),box=await list.boundingBox();
+    return header&&box?box.y-header.y-header.height:-Infinity;
+  }).toBeGreaterThanOrEqual(0);
+  await page.screenshot({path:info.outputPath('phone-role-menu.png')});
+  await page.keyboard.press('Escape');await expect(title).toBeInViewport({ratio:1});await expect(trigger).toBeFocused();
+  await trigger.click();await press(page,list.getByRole('option',{name:/季川/}));
+  await expect(page).toHaveURL(/#\/c\/fluctlight-fixture-two\/chat$/);
+  await expect(menu).toHaveCount(0);
 });
 
 test('desktop chat role list aligns to both conversation panel edges',{tag:'@chat-turn'},async({page},info)=>{
