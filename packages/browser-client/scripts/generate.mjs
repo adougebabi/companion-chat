@@ -455,7 +455,7 @@ export class BrowserClient {
     const token = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length);
     return token ? { "x-csrf-token": decodeURIComponent(token) } : {};
   }
-  private async json(path: string, options: { method?: string; body?: unknown; timeoutMs?: number; anonymousSession?: boolean; signal?: AbortSignal } = {}): Promise<unknown> {
+  private async json(path: string, options: { method?: string; body?: unknown; timeoutMs?: number; anonymousSession?: boolean; signal?: AbortSignal; reportNetworkFailure?: boolean } = {}): Promise<unknown> {
     const method = options.method ?? "GET";
     const controller = new AbortController();
     const abortExternal = () => controller.abort(options.signal?.reason);
@@ -465,11 +465,22 @@ export class BrowserClient {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let responseStatus: number | undefined;
     const work = (async () => {
-      const response = await this.fetcher(this.url(path), {
+      const url = this.url(path);
+      const request: RequestInit = {
         method, credentials: "include", signal: controller.signal,
         headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(method !== "GET" ? this.csrfHeaders() : {}) },
         body: options.body ? JSON.stringify(options.body) : undefined,
-      });
+      };
+      let response: Response;
+      try {
+        response = await this.fetcher(url, request);
+      } catch (cause) {
+        if (!options.reportNetworkFailure || controller.signal.aborted || !(cause instanceof TypeError)) throw cause;
+        const failure = new BrowserApiError(0, "browser_network_error", "服务暂时无法连接，请稍后重新读取。", {},
+          { method, path, identifiers: {}, headers: {} }, "browser");
+        failure.cause = cause;
+        throw failure;
+      }
       responseStatus = response.status;
       if (options.anonymousSession && response.status === 401) return { authenticated: false };
       if (!response.ok) {

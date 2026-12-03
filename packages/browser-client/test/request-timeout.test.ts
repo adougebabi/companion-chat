@@ -88,3 +88,26 @@ test('a stalled settings response body preserves the observed HTTP status separa
  await assert.rejects(client.updateSettings({values:{},expectedVersions:{},idempotencyKey:'key'}),error=>
   error instanceof BrowserApiError&&error.code==='browser_request_timeout'&&error.status===0&&error.details.responseStatus===200);
 });
+
+test('task read identifies a browser network failure without inventing an HTTP response',async()=>{
+ const cause=new TypeError('Failed to fetch');
+ const client=new BrowserClient('http://example.test',async()=>{throw cause;});
+ await assert.rejects(client.diagnosticTask('task/one'),error=>{
+  assert.ok(error instanceof BrowserApiError);
+  assert.equal(error.code,'browser_network_error');
+  assert.equal(error.codeSource,'browser');
+  assert.equal(error.status,0);
+  assert.equal(error.cause,cause);
+  assert.deepEqual(error.transport,{method:'GET',path:'/api/diagnostics/tasks/task%2Fone',identifiers:{},headers:{}});
+  return true;
+ });
+});
+
+test('task read classifies neither cancellation nor a failed response body as no HTTP response',async()=>{
+ const abort=new DOMException('Stopped','AbortError');
+ await assert.rejects(new BrowserClient('http://example.test',async()=>{throw abort;}).diagnosticTask('A'),error=>error===abort);
+ const afterHeaders=new TypeError('Body stream failed');
+ const response=Response.json({});
+ response.json=async()=>{throw afterHeaders;};
+ await assert.rejects(new BrowserClient('http://example.test',async()=>response).diagnosticTask('A'),error=>error===afterHeaders);
+});

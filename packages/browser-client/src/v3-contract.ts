@@ -241,7 +241,7 @@ const MOMENT_AUTHOR_KEYS = ["authorFluctlightId", "asFluctlight", "author_fluctl
 
 type RuntimeClient = {
   readonly readTimeoutMs: number;
-  json(path: string, options?: { method?: string; body?: unknown; timeoutMs?: number }): Promise<unknown>;
+  json(path: string, options?: { method?: string; body?: unknown; timeoutMs?: number; reportNetworkFailure?: boolean }): Promise<unknown>;
   csrfHeaders(): Record<string, string>;
   fetcher: typeof fetch;
   url(path: string): URL;
@@ -351,7 +351,7 @@ export const v3ContractMethods = {
     return clientOf(this).json(`/api/diagnostics/harm-intercepts${q({ fluctlightId: options.fluctlightId, window: options.window ?? "7d" })}`) as Promise<HarmIntercepts>;
   },
   async diagnosticTask(this: object, taskId: string): Promise<DiagnosticTask> {
-    return clientOf(this).json(`/api/diagnostics/tasks/${encodeURIComponent(taskId)}`) as Promise<DiagnosticTask>;
+    return clientOf(this).json(`/api/diagnostics/tasks/${encodeURIComponent(taskId)}`, {reportNetworkFailure:true}) as Promise<DiagnosticTask>;
   },
   async saveVisualIdentity(this: object, fluctlightId: string, body: VisualIdentityWriteBody): Promise<import("./index.js").BrowserMediaAvatar> {
     return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/display-avatar`, { method: "PUT", body }) as Promise<import("./index.js").BrowserMediaAvatar>;

@@ -59,6 +59,20 @@ test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
 
 test.describe('business task read errors',()=>{
  test.use({journeyScenario:{OPERATIONS:'normal',DIAGNOSTICS:'normal'}});
+ test('disconnected task read keeps a browser-sourced failure with no HTTP status',{tag:'@technical-entry-policy'},async({page,app})=>{
+  await page.route('**/api/diagnostics/tasks/*',route=>route.abort('internetdisconnected'));
+  await app.open('/inbox?mode=pending');
+  await press(page,page.locator('[data-pending-kind="failed_task"]').getByRole('link',{name:'打开来源'}).first());
+  const dialog=page.getByRole('dialog',{name:'任务记录'});
+  await expect(dialog).toContainText('任务暂时无法读取');
+  await press(page,dialog.getByRole('button',{name:'返回通知'}));
+  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  const facts=page.locator('section').filter({has:page.getByRole('heading',{name:'失败诊断',exact:true})}).last();
+  await expect(facts).toContainText('browser_network_error');
+  await expect(facts).toContainText('浏览器生成');
+  await expect(facts).toContainText('未收到 HTTP 响应');
+  await expect(facts.getByText('HTTP 状态',{exact:true})).toHaveCount(0);
+ });
 test('a failed business task read remains available after closing the dialog',{tag:'@technical-entry-policy'},async({page,app})=>{
  await page.route('**/api/diagnostics/tasks/*',route=>route.fulfill({status:403,json:{code:'business_task_forbidden',message:'该任务不可读取'}}));
  await app.open('/inbox?mode=pending');
