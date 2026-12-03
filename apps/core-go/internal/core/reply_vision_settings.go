@@ -66,10 +66,25 @@ func decodeReplyVisionSetting[T any](raw []byte, defaults T) (T, error) {
 	return defaults, nil
 }
 
+// retiredReplyFailurePolicy named the removed cross-model reply fallback.
+// Stored settings and draft snapshots that still carry it read as "error";
+// new writes reject it (decodeConversationReplySettingsUpdate).
+const retiredReplyFailurePolicy = "legacy_fallback"
+
+func decodeConversationReplySettingsUpdate(raw []byte) (ConversationReplySettings, error) {
+	if stringValue(decodeObject(raw)["failure_policy"]) == retiredReplyFailurePolicy {
+		return defaultConversationReplySettings(), errors.New("conversation_reply_config_invalid")
+	}
+	return decodeConversationReplySettings(raw)
+}
+
 func decodeConversationReplySettings(raw []byte) (ConversationReplySettings, error) {
 	value, err := decodeReplyVisionSetting(raw, defaultConversationReplySettings())
 	if err != nil {
 		return value, errors.New("conversation_reply_config_invalid")
+	}
+	if value.FailurePolicy == retiredReplyFailurePolicy {
+		value.FailurePolicy = "error"
 	}
 	if rawVersion, present := decodeObject(raw)["expression_version"]; present && strings.TrimSpace(stringValue(rawVersion)) == "" {
 		return value, errors.New("conversation_reply_config_invalid")
@@ -77,7 +92,7 @@ func decodeConversationReplySettings(raw []byte) (ConversationReplySettings, err
 	if (value.Mode != "legacy" && value.Mode != "fact_only" && value.Mode != "direct") ||
 		(!replyUsesTextChatProtocol(value.ExpressionVersion) && value.ExpressionVersion != factOnlyReplyLegacyPromptVersion) ||
 		(value.ModelRef != "" && value.ModelRef != conversationReplyModelRole) ||
-		(value.FailurePolicy != "error" && value.FailurePolicy != "legacy_fallback") ||
+		value.FailurePolicy != "error" ||
 		math.IsNaN(value.Temperature) || math.IsInf(value.Temperature, 0) || value.Temperature < 0 || value.Temperature > 2 ||
 		math.IsNaN(value.TopP) || math.IsInf(value.TopP, 0) || value.TopP <= 0 || value.TopP > 1 ||
 		value.TimeoutSeconds < 1 || value.TimeoutSeconds > 3600 || value.Concurrency < 1 || value.Concurrency > 8 ||

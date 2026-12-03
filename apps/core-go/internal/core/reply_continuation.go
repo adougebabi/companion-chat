@@ -107,10 +107,6 @@ func (a *App) ProcessReplyContinuation(ctx context.Context, ref string) (map[str
 		return nil, err
 	}
 	run.Settings.ExpressionVersion = run.Expression.Version
-	if mode := stringValue(decodeObject(bindingBytes)["reply_mode"]); mode == "legacy_fallback" {
-		run.EffectiveAssignment = &binding.Assignment
-		run.EffectiveMode = mode
-	}
 	ctx = context.WithValue(ctx, privateReplyRunKey{}, run)
 	ctx = context.WithValue(ctx, replyContinuationKey{}, ref)
 	ctx, frozenCognition, err := a.restoreReplyCognitionSnapshot(ctx, decodeObject(bindingBytes))

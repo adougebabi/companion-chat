@@ -193,9 +193,6 @@ func (a *App) validateAndRepairReplyStyle(ctx context.Context, input Conversatio
 		}
 	}()
 	if trace.Diagnosis.Status == "high_confidence_narration" {
-		if input.Mode == "legacy_fallback" {
-			return draft, newCapabilityError("reply_style_repair_unavailable", false, errors.New("fallback model cannot perform Cydonia style repair"))
-		}
 		if input.ClaimStyleRepair == nil {
 			return draft, newCapabilityError("reply_style_repair_unavailable", false, errors.New("durable style repair claim required"))
 		}

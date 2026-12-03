@@ -54,6 +54,25 @@ func TestReplyVisionSettingsAreIndependentAndDirectByDefault(t *testing.T) {
 	}
 }
 
+// The cross-model reply fallback is retired: stored settings still read (as
+// "error") so old rows and draft snapshots stay usable, but writes reject it.
+func TestRetiredReplyFallbackPolicyReadsAsErrorAndRejectsWrites(t *testing.T) {
+	raw := []byte(`{"mode":"fact_only","failure_policy":"legacy_fallback"}`)
+	stored, err := decodeConversationReplySettings(raw)
+	if err != nil || stored.FailurePolicy != "error" || stored.Mode != "fact_only" {
+		t.Fatalf("stored retired policy unreadable: %#v %v", stored, err)
+	}
+	if _, err := decodeConversationReplySettingsUpdate(raw); err == nil {
+		t.Fatal("retired legacy_fallback policy accepted on write")
+	}
+	if got, err := decodeConversationReplySettingsUpdate([]byte(`{"failure_policy":"error"}`)); err != nil || got.FailurePolicy != "error" {
+		t.Fatalf("valid policy rejected: %#v %v", got, err)
+	}
+	if _, err := decodeConversationReplySettings([]byte(`{"failure_policy":"other"}`)); err == nil {
+		t.Fatal("unknown failure policy accepted")
+	}
+}
+
 func TestIndependentBindingsKeepSharedGeneratedQueue(t *testing.T) {
 	for _, role := range []string{conversationReplyModelRole, visionUnderstandingModelRole} {
 		if providerBindingRole(role) != role || providerQueueBindingRole(role) != "generic_llm" || !validProviderRole(role) {

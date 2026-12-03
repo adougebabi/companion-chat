@@ -29,8 +29,6 @@ type privateReplyRun struct {
 	ActionDraftText             string
 	ExpressionSuggestions       []expressionSuggestionBinding
 	ExpressionSuggestionsFrozen bool
-	EffectiveAssignment         *providerAssignment
-	EffectiveMode               string
 	GenerationOwner             string
 }
 
@@ -126,6 +124,8 @@ func (a *App) withPrivateConversationReplyRun(ctx context.Context, scope ToolExe
 // Old durable drafts keep their original Writer contract even when a later
 // configuration requests direct main replies. The Core-derived logical key,
 // not a model-supplied draft hint, identifies the same source and scope.
+// legacy_fallback_required is a retired status: still readable on historical
+// drafts, never written by current code.
 func (a *App) priorPrivateReplyDraft(ctx context.Context, scope ToolExecutionRequest) (string, string, error) {
 	invocation := CapabilityInvocation{SourceFactID: scope.EvidenceID, Metadata: InvocationMetadata{
 		FluctlightID: scope.FluctlightID, ConversationID: scope.ConversationID, AuthorizationActorID: scope.AuthorizationActorID,

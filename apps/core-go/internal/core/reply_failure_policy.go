@@ -92,43 +92,6 @@ func replyNetworkRetryable(err error) bool {
 	return errors.Is(err, io.ErrUnexpectedEOF) || (errors.As(err, &network) && !network.Timeout())
 }
 
-// An explicitly configured legacy fallback may address model availability,
-// but it must never ask another model to reconsider a character's decision or
-// turn a business, authorization, tool, or output-consistency failure into a
-// successful reply. Unknown failures are not evidence of an unavailable model.
-func replyFailureAllowsLegacyFallback(err error) bool {
-	if err == nil || errors.Is(err, errReplyQualityRepair) || errors.Is(err, context.Canceled) || errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrInvalidArguments) || errors.Is(err, ErrConflict) {
-		return false
-	}
-	var toolFailure *agentRunFailure
-	if errors.As(err, &toolFailure) && toolFailure.stage == "tool" {
-		return false
-	}
-	var capabilityFailure *CapabilityError
-	if errors.As(err, &capabilityFailure) {
-		return false
-	}
-	switch err.Error() {
-	case "reply_model_unconfigured", "reply_model_unavailable":
-		return true
-	}
-	var response *providerHTTPResponseError
-	if errors.As(err, &response) {
-		return providerHTTPUpstreamRetryable(response)
-	}
-	// The caller has already checked the overall request context. A timeout of
-	// this model's own physical request may use the explicitly configured
-	// fallback; an expired or cancelled overall reply still stops above it.
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var network net.Error
-	if errors.As(err, &network) && network.Timeout() {
-		return true
-	}
-	return replyNetworkRetryable(err)
-}
-
 // providerHTTPUpstreamRetryable is the shared HTTP classifier for one physical
 // model call. Capacity failures belong to durable workflow backoff, not this
 // subsecond retry loop. Other 4xx and quota/OOM bodies remain excluded.
@@ -164,17 +127,7 @@ func (a *App) runReplyWithFailurePolicy(ctx context.Context, input ConversationR
 	}
 	var draft ReplyDraft
 	var outputCorrectionReason error
-	run.mu.Lock()
-	effectiveMode := run.EffectiveMode
-	if run.EffectiveAssignment != nil {
-		input.Assignment = *run.EffectiveAssignment
-		input.Mode = effectiveMode
-	}
-	run.mu.Unlock()
 	err := run.AssignmentError
-	if effectiveMode != "" {
-		err = nil
-	}
 	if err == nil {
 		if ctx.Err() != nil {
 			return draft, ctx.Err()
@@ -211,25 +164,6 @@ func (a *App) runReplyWithFailurePolicy(ctx context.Context, input ConversationR
 	if strings.HasPrefix(replyErrorCode(err), "reply_style_") {
 		return draft, err
 	}
-	if run.Settings.FailurePolicy != "legacy_fallback" || effectiveMode == "legacy_fallback" || !replyFailureAllowsLegacyFallback(err) {
-		return draft, newCapabilityError(replyErrorCode(err), false, errors.New(replyErrorCode(err)))
-	}
-	assignment, assignmentErr := a.Provider.assignment(isolatedReplyModelContext(ctx), "generic_llm")
-	if assignmentErr != nil {
-		return draft, newCapabilityError("reply_legacy_fallback_unavailable", false, errors.New("reply fallback unavailable"))
-	}
-	if assignment.EndpointID == input.Assignment.EndpointID && assignment.ModelID == input.Assignment.ModelID {
-		return draft, newCapabilityError("reply_legacy_fallback_same_model", false, errors.New("fallback would repeat the same failed model"))
-	}
-	input.Assignment = assignment
-	input.Mode = "legacy_fallback"
-	input.CorrelationID = "reply-fallback:" + stableDigest(input.CorrelationID)
-	draft, err = a.RunConversationReplyTask(ctx, input)
-	if err == nil {
-		run.mu.Lock()
-		run.EffectiveAssignment = &assignment
-		run.EffectiveMode = "legacy_fallback"
-		run.mu.Unlock()
-	}
-	return draft, err
+	// The Writer failure is final; there is no cross-model fallback.
+	return draft, newCapabilityError(replyErrorCode(err), false, errors.New(replyErrorCode(err)))
 }

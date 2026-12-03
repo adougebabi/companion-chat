@@ -267,7 +267,7 @@ func (s *factOnlyReplyService) prepare(ctx context.Context, invocation Capabilit
 			return ReplyDraft{}, ref, err
 		}
 	}
-	if run.AssignmentError != nil && run.Settings.FailurePolicy != "legacy_fallback" {
+	if run.AssignmentError != nil {
 		return ReplyDraft{}, ref, newCapabilityError(run.AssignmentError.Error(), false, run.AssignmentError)
 	}
 	// Reconcile optional hints before acquiring a durable generation lease.
@@ -321,17 +321,6 @@ func (s *factOnlyReplyService) prepare(ctx context.Context, invocation Capabilit
 	if err := ctx.Err(); err != nil {
 		return ReplyDraft{}, ref, err
 	}
-	run.mu.Lock()
-	if run.EffectiveAssignment != nil {
-		actual := *run.EffectiveAssignment
-		actual.Secret = ""
-		binding["assignment"] = actual
-		binding["reply_mode"] = run.EffectiveMode
-		binding["endpoint_id"] = actual.EndpointID
-		binding["model_id"] = actual.ModelID
-		binding["binding_role"] = actual.Role
-	}
-	run.mu.Unlock()
 	tag, err := s.app.DB.Pool().Exec(ctx, `UPDATE public.conversation_reply_drafts SET binding_snapshot=binding_snapshot||$4::jsonb,payload=$3,status='prepared',generation_owner=NULL,generation_until=NULL,updated_at=now() WHERE id=$1 AND generation_owner=$2 AND generation_until>now() AND status='generating'`, ref, owner, jsonBytes(draft), jsonBytes(binding))
 	if err != nil {
 		return draft, ref, err
@@ -447,12 +436,6 @@ func (s *factOnlyReplyService) generateFromProjection(ctx context.Context, invoc
 	if err != nil {
 		return draft, err
 	}
-	run.mu.Lock()
-	if run.EffectiveAssignment != nil {
-		input.Assignment = *run.EffectiveAssignment
-		input.Mode = run.EffectiveMode
-	}
-	run.mu.Unlock()
 	draft, err = s.ensureReplyActionConsistency(ctx, input, draft)
 	if err != nil {
 		return draft, err
