@@ -386,8 +386,7 @@ func (s *factOnlyReplyService) resumeMedia(ctx context.Context, inv CapabilityIn
 	}
 	adjusted.Candidates = append(append([]ReplyStyleTrace(nil), stored.Candidates...), adjusted.Candidates...)
 	adjusted.Style.RepairCount += stored.Style.RepairCount
-	bindingPatch := effectiveReplyBindingPatch(run)
-	tag, err := s.app.DB.Pool().Exec(ctx, `UPDATE public.conversation_reply_drafts SET payload=$3,binding_snapshot=binding_snapshot||$4::jsonb,status='ready',resume_attempts=resume_attempts+1,generation_owner=NULL,generation_until=NULL,updated_at=now() WHERE id=$1 AND generation_owner=$2 AND generation_until>now()`, ref, owner, jsonBytes(adjusted), jsonBytes(bindingPatch))
+	tag, err := s.app.DB.Pool().Exec(ctx, `UPDATE public.conversation_reply_drafts SET payload=$3,status='ready',resume_attempts=resume_attempts+1,generation_owner=NULL,generation_until=NULL,updated_at=now() WHERE id=$1 AND generation_owner=$2 AND generation_until>now()`, ref, owner, jsonBytes(adjusted))
 	if err == nil && tag.RowsAffected() != 1 {
 		err = errors.New("reply_adjustment_lease_lost")
 	}

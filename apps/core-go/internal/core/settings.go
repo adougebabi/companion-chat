@@ -52,8 +52,11 @@ func (a *App) ReadSettings(ctx context.Context, actorID string) (map[string]any,
 	}
 	wake := normalizeWakeUpSettings(mapValue(values["product.wakeup"]))
 	values["product.wakeup"] = map[string]any{"enabled": wake.Enabled, "interval_seconds": wake.IntervalSeconds}
-	if _, exists := values[conversationReplySettingKey]; !exists {
+	if raw, exists := values[conversationReplySettingKey]; !exists {
 		values[conversationReplySettingKey] = defaultConversationReplySettings()
+	} else if config, decodeErr := decodeConversationReplySettings(jsonBytes(raw)); decodeErr == nil {
+		// Show the normalized value so a retired failure_policy is not echoed back on save.
+		values[conversationReplySettingKey] = config
 	}
 	if _, exists := values[visionUnderstandingSettingKey]; !exists {
 		values[visionUnderstandingSettingKey] = defaultVisionUnderstandingSettings()
@@ -124,7 +127,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 	originalPayload := cloneMap(payload)
 	values := mapValue(payload["values"])
 	if raw, exists := values[conversationReplySettingKey]; exists {
-		config, decodeErr := decodeConversationReplySettings(jsonBytes(raw))
+		config, decodeErr := decodeConversationReplySettingsUpdate(jsonBytes(raw))
 		if decodeErr != nil {
 			return nil, decodeErr
 		}

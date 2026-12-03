@@ -38,11 +38,12 @@ export function parityDomains({data,owner,clock,chars,clone}) {
  const visualBrief=fid=>({fluctlight_id:fid,revision:1,brief:{appearance:chars.find(c=>c.id===fid)?.gender==='男'?'自然的短发与清晰的轮廓，神态舒展。':'深色短发，自然的五官与清晰的轮廓，神态从容。',clothing:'低饱和色系的日常衣物，以当前实际穿着为准。',constraints:'保持同一角色的面部特征、发型与身体比例。',references:'柔和的窗边自然光，安静的日常氛围。'}});
  const visual=fid=>({schema_version:'visual-identity.v1',fluctlight_id:fid,status:'ready',current_revision:1,identity_snapshot:{name:chars.find(c=>c.id===fid)?.name},renderer_constraints:{},canonical_asset_id:fid+'-m-portrait',character_sheet_asset_id:null,session:{id:'parity-visual-'+fid,status:'completed',current_attempt:1,last_error:null,created_at:at('10/26 09:30'),attempts:[{id:'parity-visual-attempt-'+fid,attempt_number:1,status:'accepted',candidate_asset_id:fid+'-m-portrait',decision:'accepted',brief_revision:1,created_at:at('10/26 09:30'),review:{source:'owner_manual',summary:'五官、发型与设定一致，保留为规范参考。'}}]}});
  // UI reference values are adapted to the formal configuration schema. Demo
- // handoffs=3, failurePolicy=fallback and autonomy=balanced are not wire enums.
+ // handoffs=3, failurePolicy=fallback and autonomy=balanced are not wire enums;
+ // the cross-model reply fallback is retired, so failure_policy is always error.
  const settings=data.settings,replySettings=settings.reply,runtime=settings.runtime,advanced=settings.advanced,autonomy=settings.autonomy;
  const workflowExample=JSON.parse(settings.media.workflow),workflow=workflowExample.class_type?{'1':workflowExample}:workflowExample;
  const configuration={effective_values:{
-  'conversation.reply':{mode:replySettings.mode,expression_version:replySettings.expressionVersion,temperature:replySettings.temperature,top_p:replySettings.topP,timeout_seconds:replySettings.timeout,concurrency:replySettings.concurrency,retry_limit:replySettings.retryLimit,max_action_handoffs:Math.min(2,replySettings.handoffs),failure_policy:replySettings.failurePolicy==='fallback'?'legacy_fallback':'error'},
+  'conversation.reply':{mode:replySettings.mode,expression_version:replySettings.expressionVersion,temperature:replySettings.temperature,top_p:replySettings.topP,timeout_seconds:replySettings.timeout,concurrency:replySettings.concurrency,retry_limit:replySettings.retryLimit,max_action_handoffs:Math.min(2,replySettings.handoffs),failure_policy:'error'},
   'vision.understanding':{enabled:replySettings.vision},
   'product.autonomy':{mode:autonomy.outreachPaused?'paused':'active',allowed_actions:[...autonomy.actions],confirm_action_types:[...autonomy.confirm],budget_remaining:autonomy.budget,concurrency_limit:autonomy.concurrency,cooldown_seconds:autonomy.cooldown,outreach_paused:autonomy.outreachPaused,notifications_muted:false,quiet_hours:{start:autonomy.start,end:autonomy.end,timezone:'Asia/Shanghai',days:[0,1,2,3,4,5,6]}},
   'product.notifications':{messages:runtime.messages,goals:runtime.goals,media:runtime.media},

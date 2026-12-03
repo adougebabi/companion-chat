@@ -286,7 +286,6 @@ func TestPrivateChatStyleRepairUsesSameModelNoTools(t *testing.T) {
 			defer cancel()
 			settings := defaultConversationReplySettings()
 			settings.Mode = "fact_only"
-			settings.FailurePolicy = "legacy_fallback"
 			run := &privateReplyRun{Settings: settings}
 			task := ConversationReplyTaskInput{Context: input, Assignment: providerAssignment{Role: conversationReplyModelRole, BaseURL: "http://controlled.invalid", ModelID: "controlled-cydonia", Timeout: time.Second, TokenBudget: 1024, MaxInputTokens: 8192}, Concurrency: 1, DraftRef: "same-draft", CorrelationID: "controlled-style", ClaimStyleRepair: func(context.Context, ReplyStyleTrace) error {
 				claims++

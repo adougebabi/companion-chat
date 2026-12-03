@@ -112,7 +112,7 @@ func TestQualityRepairFailureNeverReopensToolsOrFallback(t *testing.T) {
 			})
 			app := &App{Provider: &ProviderClient{HTTP: &http.Client{Transport: router}}}
 			settings := defaultConversationReplySettings()
-			settings.Mode, settings.FailurePolicy = "fact_only", "legacy_fallback"
+			settings.Mode = "fact_only"
 			draft, err := app.runReplyWithFailurePolicy(context.Background(), ConversationReplyTaskInput{Context: input, Assignment: providerAssignment{Role: conversationReplyModelRole, BaseURL: "http://controlled.invalid", ModelID: "same-writer", Timeout: time.Second, TokenBudget: 1024}, Concurrency: 1}, &privateReplyRun{Settings: settings})
 			wantCalls := 3
 			if outcome == "format_then_invalid" {

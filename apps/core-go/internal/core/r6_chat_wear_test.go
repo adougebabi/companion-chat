@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -45,7 +44,7 @@ func r6InspectedItem(payload map[string]any, description string) string {
 
 func TestR6PrivateChatDiscoveryWearReceiptAndWriter(t *testing.T) {
 	for _, streaming := range []bool{false, true} {
-		for _, scenario := range []string{"normal", "after_moment", "same_batch", "reply_first_batch", "wear_unavailable", "same_batch_unavailable", "wear_unavailable_bad_reply", "wear_unavailable_repair", "wear_unavailable_fallback_repair", "wear_unavailable_check_error", "refusal"} {
+		for _, scenario := range []string{"normal", "after_moment", "same_batch", "reply_first_batch", "wear_unavailable", "same_batch_unavailable", "wear_unavailable_bad_reply", "wear_unavailable_repair", "wear_unavailable_check_error", "refusal"} {
 			t.Run(fmt.Sprintf("%s/stream=%t", scenario, streaming), func(t *testing.T) {
 				steps := []string{"catalog", "load", "inspect", "wear", "reply"}
 				if scenario == "after_moment" {
@@ -63,23 +62,6 @@ func TestR6PrivateChatDiscoveryWearReceiptAndWriter(t *testing.T) {
 				var inspectOffered bool
 				router := newFakeProviderRouter()
 				ctx, repo, app, owner, self, conversation := r5MomentFixture(t, "r6-chat-"+scenario, router)
-				if scenario == "wear_unavailable_fallback_repair" {
-					config, _, err := app.conversationReplySettings(ctx)
-					if err != nil {
-						t.Fatal(err)
-					}
-					config.FailurePolicy = "legacy_fallback"
-					config.RetryLimit = 0
-					if _, err := repo.Pool().Exec(ctx, `UPDATE public.runtime_settings SET value_json=$2 WHERE key=$1`, conversationReplySettingKey, jsonString(config)); err != nil {
-						t.Fatal(err)
-					}
-					// A frozen assignment is scoped to one task. Configure the
-					// fallback independently so the fixture retains its Writer binding.
-					if _, err := repo.Pool().Exec(ctx, `INSERT INTO public.model_roles(role,provider_endpoint_id,model_id,required_capabilities,token_budget,timeout_seconds,retry_policy)
- SELECT 'generic_llm',provider_endpoint_id,'r7-fallback',required_capabilities,token_budget,timeout_seconds,retry_policy FROM public.model_roles WHERE role='conversation_reply'`); err != nil {
-						t.Fatal(err)
-					}
-				}
 				var revision int
 				if err := repo.Pool().QueryRow(ctx, `SELECT revision FROM public.fluctlight_wardrobe_states WHERE fluctlight_id=$1`, self).Scan(&revision); err != nil {
 					t.Fatal(err)
@@ -103,13 +85,10 @@ func TestR6PrivateChatDiscoveryWearReceiptAndWriter(t *testing.T) {
 						if len(arrayValue(payload["tools"])) != 0 {
 							t.Error("action checker gained tools")
 						}
-						valid := scenario != "wear_unavailable_bad_reply" && ((scenario != "wear_unavailable_repair" && scenario != "wear_unavailable_fallback_repair") || writers >= 2)
+						valid := scenario != "wear_unavailable_bad_reply" && (scenario != "wear_unavailable_repair" || writers >= 2)
 						return fakeProviderResult{Structured: map[string]any{"consistent": valid, "reason": "根据实际未生效回执检查正文"}}
 					}
-					if scenario == "wear_unavailable_fallback_repair" && payload["model"] == "r5-writer" {
-						return fakeProviderResult{Status: http.StatusServiceUnavailable}
-					}
-					if payload["model"] == "r5-writer" || payload["model"] == "r7-fallback" {
+					if payload["model"] == "r5-writer" {
 						writers++
 						if strings.Contains(jsonString(payload["messages"]), "面向动态参与者") {
 							return fakeProviderResult{Text: "受控测试中的一条动态。"}
@@ -139,10 +118,10 @@ func TestR6PrivateChatDiscoveryWearReceiptAndWriter(t *testing.T) {
 								t.Error("Writer lost the actual rejected wear result when evidence_refs were omitted")
 							}
 						}
-						if writers > 1 && (scenario == "wear_unavailable_bad_reply" || scenario == "wear_unavailable_repair" || scenario == "wear_unavailable_fallback_repair") && len(arrayValue(payload["tools"])) != 0 {
+						if writers > 1 && (scenario == "wear_unavailable_bad_reply" || scenario == "wear_unavailable_repair") && len(arrayValue(payload["tools"])) != 0 {
 							t.Error("fact correction reopened tools")
 						}
-						if scenario == "wear_unavailable_bad_reply" || ((scenario == "wear_unavailable_repair" || scenario == "wear_unavailable_fallback_repair") && writers == 1) {
+						if scenario == "wear_unavailable_bad_reply" || (scenario == "wear_unavailable_repair" && writers == 1) {
 							return fakeProviderResult{Text: "已经换好那双短靴了。"}
 						}
 						return fakeProviderResult{Text: "这次保持原来的穿着。"}
@@ -219,17 +198,8 @@ func TestR6PrivateChatDiscoveryWearReceiptAndWriter(t *testing.T) {
 				if scenario == "refusal" || unavailable {
 					wantWear = 0
 				}
-				if scenario == "wear_unavailable_repair" || scenario == "wear_unavailable_fallback_repair" {
+				if scenario == "wear_unavailable_repair" {
 					wantWriter = 2
-				}
-				if scenario == "wear_unavailable_fallback_repair" {
-					var mode, model string
-					if err := repo.Pool().QueryRow(ctx, `SELECT reply_metadata->>'reply_mode',reply_metadata->>'reply_model_ref' FROM public.conversation_messages WHERE conversation_id=$1 AND author_actor_id=$2`, conversation, self).Scan(&mode, &model); err != nil {
-						t.Fatal(err)
-					}
-					if mode != "legacy_fallback" || model != "r7-fallback" {
-						t.Fatal("fact correction lost effective Writer binding", mode, model)
-					}
 				}
 				if scenario == "after_moment" {
 					wantWriter, wantMoment = 2, 1
