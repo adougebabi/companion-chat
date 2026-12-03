@@ -364,8 +364,6 @@ func (s *kevRunSelection) load(ctx context.Context, names []string) ([]string, [
 		return nil, nil, err
 	}
 	status := map[string]toolDisclosureAvailability{}
-	candidates := []decision.Candidate{}
-	descriptions := map[string]string{}
 	seen := map[string]bool{}
 	for _, name := range names {
 		if seen[name] {
@@ -379,8 +377,6 @@ func (s *kevRunSelection) load(ctx context.Context, names []string) ([]string, [
 		// The model named this tool itself; Kev chooses tools up front
 		// (preselection), it does not veto an explicit request afterwards.
 		status[name] = toolDisclosureAvailability{Name: name, Status: "available", Admission: "catalog_fallback", FallbackReason: "explicit_request"}
-		candidates = append(candidates, decision.Candidate{ID: name, Question: decision.Choice("Should capability " + name + " be disclosed for this explicit catalog request?")})
-		descriptions[name] = allowed[name].Description
 	}
 	latest, latestVersion, _, latestErr := s.service.Settings.Read(ctx)
 	if ctx.Err() != nil {

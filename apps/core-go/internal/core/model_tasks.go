@@ -84,11 +84,9 @@ type MediaPromptTaskInput struct {
 }
 
 type MediaPromptTaskResult struct {
-	Prompt          string
-	Normalized      map[string]any
-	RepairCount     int
-	CapturePlan     map[string]any
-	CaptureFallback map[string]any
+	Prompt      string
+	Normalized  map[string]any
+	RepairCount int
 }
 
 func (a *App) RunMediaPromptTask(ctx context.Context, input MediaPromptTaskInput) (string, error) {
@@ -116,24 +114,9 @@ func (a *App) runMediaPromptTaskResult(ctx context.Context, input MediaPromptTas
 	if _, ok := compactMediaConceptObjectForProvider(input.Intent.Prompt); !ok {
 		return MediaPromptTaskResult{}, errors.New("media_prompt_frozen_concept_invalid")
 	}
-	concept := decodeObject([]byte(input.Intent.Prompt))
-	promptIntent := input.Intent
-	if hasCurrentCapture(concept) {
-		concept = cloneMap(concept)
-		delete(concept, "capture_plan_fallback")
-		delete(concept, "capture_plan")
-		promptIntent.Prompt = jsonString(concept)
-	}
 	instruction := mediaPromptSystemInstruction(input.Intent)
 	prompt := PromptAssemblyResult{}
-	if hasCurrentCapture(concept) {
-		if err := validateCurrentCaptureSnapshot(concept); err != nil {
-			return MediaPromptTaskResult{}, err
-		}
-		instruction = "Normalize the upstream vague photo instruction into an accurate, physically consistent standard photograph description. Choose framing, pose, expression, lighting, style and capture (mode, camera, angle, mirror, device_visibility). The upstream capture/framing are interpretation hints from the main model, not immutable facts or literal enum strings to copy. Preserve the requested photo meaning while resolving ambiguity, e.g. full-body self-capture may use a full-length mirror. Use the supplied schema for your standardized result. Body, current clothing, used objects and reference images are server-owned snapshot facts; they cannot be supplied or overridden in your response. No prose or extra fields. " + currentCaptureEnumInstruction()
-		prompt.ResponseFormat = providerResponseFormatForSchema("media_prompt", "current_capture_plan", currentCapturePlanSchema())
-	}
-	prompt.Messages = formatProviderMessagesForRole([]map[string]any{{"role": "system", "content": instruction}, {"role": "user", "content": mediaPromptInput(promptIntent)}}, "media_prompt")
+	prompt.Messages = formatProviderMessagesForRole([]map[string]any{{"role": "system", "content": instruction}, {"role": "user", "content": mediaPromptInput(input.Intent)}}, "media_prompt")
 	modelCtx, err := a.mediaPromptTextContext(ctx, input.Intent, prompt.Messages)
 	if err != nil {
 		return MediaPromptTaskResult{}, err
@@ -149,32 +132,6 @@ func (a *App) runMediaPromptTaskResult(ctx context.Context, input MediaPromptTas
 	run, err := a.RunFormalAgent(modelCtx, FormalAgentMediaPrompt, FormalAgentRunInput{Prompt: prompt, SchemaName: "media_prompt_text"})
 	if err != nil {
 		return MediaPromptTaskResult{}, err
-	}
-	if hasCurrentCapture(concept) {
-		var plan map[string]any
-		if err := jsonUnmarshal([]byte(run.Completion.Text), &plan); err != nil {
-			if structured, ok := parseStructuredCandidates([]string{run.Completion.Text}); ok {
-				plan = structured
-			} else {
-				return MediaPromptTaskResult{}, errors.New("current_capture_plan_invalid")
-			}
-		}
-		// A new model attempt may recover a previous fallback. Do not inherit its
-		// override unless this new attempt also requires the configured fallback.
-		concept = cloneMap(concept)
-		delete(concept, "capture_plan_fallback")
-		plan, fallback, err := resolveCurrentCapturePlan(concept, plan)
-		if err != nil {
-			return MediaPromptTaskResult{}, err
-		}
-		if len(fallback) > 0 {
-			concept["capture_plan_fallback"] = fallback
-			if a.DB != nil {
-				a.recordDiagnosticEvent(ctx, "media.current_capture.plan_fallback", "info", input.Intent.Owner, input.Intent.ID, providerCorrelation(ctx), fallback)
-			}
-		}
-		rendered, err := renderCurrentCapturePrompt(concept, plan)
-		return MediaPromptTaskResult{Prompt: rendered, CapturePlan: plan, CaptureFallback: fallback}, err
 	}
 	return MediaPromptTaskResult{Prompt: cleanGeneratedMediaPrompt(run.Completion.Text)}, nil
 }
