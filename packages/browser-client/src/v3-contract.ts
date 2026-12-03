@@ -160,6 +160,7 @@ export type StudioResource = {
   revision: number;
   name: string;
   status?: "draft" | "published" | "archived";
+  updated_at?: string;
   archived_at?: string;
   published_version: string | null;
   draft_version: string | null;
