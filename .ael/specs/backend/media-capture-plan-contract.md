@@ -226,11 +226,13 @@ never rewritten; invalid frozen values fail before submission.
 - Submitted/completed legacy intents keep their execution. An unsubmitted
   legacy intent with an `intent` is rebranched to v1 before submission.
 - Legacy current-capture intents (pre-v1, appearance-bound, already holding a
-  persisted `capture_plan`) still render through `current_capture.go`, whose
-  invalid-framing recovery is `first_person` + `full_body` + rear camera +
-  hidden device, persisted as `capture_plan_fallback` and diagnosed as
-  `media.current_capture.plan_fallback`. Recovery never adds Life facts. New
-  intents never take this path.
+  persisted `capture_plan`) still render through `current_capture.go` for the
+  submit-time prompt check. A persisted `capture_plan_fallback` is honoured
+  only as `first_person` + `full_body` + rear camera + hidden device; any
+  other fallback is `current_capture_fallback_invalid`. Recovery never adds
+  Life facts. Core no longer asks a model for a new current-capture plan: a
+  legacy intent without `intent` that still needs a prompt fails
+  `media_legacy_intent_missing`. New intents never take this path.
 
 ## Error matrix
 
