@@ -8,15 +8,18 @@ async function visibleHistorySessions(page:Page,history:Locator){
     await expect(choice).toBeInViewport({ratio:1});
     expect(await choice.evaluate(el=>{const box=el.getBoundingClientRect(),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);return !!hit&&el.contains(hit);})).toBe(true);
   }
-  const first=(await choices.nth(0).boundingBox())!,second=(await choices.nth(1).boundingBox())!;
+  // The sheet slides horizontally while opening. All four boxes must
+  // describe the same rendered frame to compare their edges.
+  const {first,second,directory,reading}=await list.evaluate(el=>{
+    const buttons=el.querySelectorAll('button');
+    return {first:buttons[0].getBoundingClientRect().toJSON(),second:buttons[1].getBoundingClientRect().toJSON(),
+      directory:el.getBoundingClientRect().toJSON(),reading:el.closest('[role="dialog"]')!.querySelector('.companion-history-reading')!.getBoundingClientRect().toJSON()};
+  });
   expect(second.y).toBeGreaterThanOrEqual(first.y+first.height);
   expect(Math.abs(first.x-second.x)).toBeLessThanOrEqual(1);
   expect(await list.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   expect(await list.evaluate(el=>el.scrollLeft)).toBe(0);
-  if(page.viewportSize()!.width>=768){
-    const reading=(await history.locator('.companion-history-reading').boundingBox())!,directory=(await list.boundingBox())!;
-    expect(reading.x).toBeGreaterThanOrEqual(directory.x+directory.width);
-  }
+  if(page.viewportSize()!.width>=768)expect(reading.x).toBeGreaterThanOrEqual(directory.x+directory.width);
 }
 
 test.describe('chat streaming and queued followup',()=>{
@@ -142,17 +145,26 @@ test.describe('long history reading navigation',()=>{
  test.use({journeyScenario:{CHAT:'normal'}});
  journey('chat-history-media',async({page,app})=>{
   if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
+  const response=await page.request.get(app.origin+'/api/conversations/conversation-fixture/messages?limit=50');
+  expect(response.ok()).toBe(true);
+  const data=await response.json(),sample=data.messages[0]||{};
+  const all=Array.from({length:120},(_,index)=>{
+   const sequence=index+1,time=new Date(Date.UTC(2026,10,26,0,sequence)).toISOString();
+   return {...sample,id:'long-history-'+sequence,conversationId:data.conversation.id,sequence,kind:'assistant',authorActorId:fid,attachmentRefs:[],createdAt:time,senderSentAt:time,text:'长会话记录 '+sequence+'：'+'我们沿着河边散步，聊起书店里那些还想慢慢读完的故事，也记下今天值得回看的片刻。'.repeat(4)};
+  });
   let reads=0;
   await page.route(/\/api\/conversations\/conversation-fixture\/messages(?:\?|$)/,async route=>{
-   const response=await route.fetch(),data=await response.json(),url=new URL(route.request().url()),before=Number(url.searchParams.get('beforeSequence')||Infinity),limit=Number(url.searchParams.get('limit')||50);
+   const url=new URL(route.request().url()),before=Number(url.searchParams.get('beforeSequence')||Infinity),limit=Number(url.searchParams.get('limit')||50);
    reads++;
-   const sample=data.messages[0]||{},all=Array.from({length:120},(_,index)=>{
-    const sequence=index+1,time=new Date(Date.UTC(2026,10,26,0,sequence)).toISOString();
-    return {...sample,id:'long-history-'+sequence,conversationId:data.conversation.id,sequence,kind:'assistant',authorActorId:fid,attachmentRefs:[],createdAt:time,senderSentAt:time,text:'长会话记录 '+sequence+'：'+'我们沿着河边散步，聊起书店里那些还想慢慢读完的故事，也记下今天值得回看的片刻。'.repeat(4)};
-   }),slice=all.filter(row=>row.sequence<before),messages=slice.slice(-limit);
-   await route.fulfill({response,json:{...data,messages,nextBeforeSequence:slice.length>messages.length?messages[0].sequence:null}});
+   const slice=all.filter(row=>row.sequence<before),messages=slice.slice(-limit);
+   await route.fulfill({json:{...data,messages,nextBeforeSequence:slice.length>messages.length?messages[0].sequence:null}});
   });
-  await app.open('/c/'+fid+'/chat');await press(page,page.getByRole('button',{name:'会话历史',exact:true}));
+  await app.open('/c/'+fid+'/chat');
+  // An unsent draft suspends the chat's idle poll. The request count below
+  // then measures the history reader, even when a slower run spans a poll tick.
+  const chatDraft='阅读历史后继续写的草稿';
+  await page.getByRole('textbox',{name:'聊天消息',exact:true}).fill(chatDraft);
+  await press(page,page.getByRole('button',{name:'会话历史',exact:true}));
   const history=page.getByRole('dialog',{name:'那些聊过的日常',exact:true}),body=history.locator('[data-responsive-sheet-part="body"]'),footer=history.locator('[data-responsive-sheet-part="footer"]');
   await press(page,history.getByRole('button',{name:'加载更多消息',exact:true}));await expect(history.locator('[data-history-record]')).toHaveCount(100);
   await expect.poll(()=>body.evaluate(el=>el.scrollHeight)).toBeGreaterThan(6000);
@@ -179,6 +191,8 @@ test.describe('long history reading navigation',()=>{
   const sceneViewport=page.viewportSize()!;
   if(sceneViewport.width<640){for(const width of [360,430]){await page.setViewportSize({width,height:844});for(const button of [top,bottom])await expect(button).toBeInViewport({ratio:1});}await page.setViewportSize(sceneViewport);}
   await app.checkpoint('history-long-navigation');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('textbox',{name:'聊天消息',exact:true})).toHaveValue(chatDraft);
  });
 });
 
