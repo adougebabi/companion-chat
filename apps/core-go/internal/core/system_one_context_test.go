@@ -155,11 +155,25 @@ func TestSystemOneContextPartialSelectionIsDiscardedAndParentCancellationPropaga
 					<-r.Context().Done()
 					return nil, r.Context().Err()
 				}
-				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"answers":{"q_0001":{"type":"choice","choice":"no","confidence":0.8,"probabilities":{"yes":0.1,"no":0.8,"unclear":0.1}}}}`))}, nil
+				// The first physical batch answers every question "no".
+				var request decision.Request
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					return nil, err
+				}
+				answers := map[string]any{}
+				for id := range request.Questions {
+					answers[id] = map[string]any{"type": "choice", "choice": "no", "confidence": 0.8, "probabilities": map[string]float64{"yes": 0.1, "no": 0.8, "unclear": 0.1}}
+				}
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(jsonString(map[string]any{"answers": answers})))}, nil
 			})
 			store := &systemOneContextTestStore{}
 			app := systemOneContextTestApp(transport, store)
+			// All candidates go in one call; more than one batch (8) makes
+			// the second physical request the one that never finishes.
 			input := systemOneContextTestInput()
+			for index := 0; index < 8; index++ {
+				input.RetrievedMemories = append(input.RetrievedMemories, PromptFragment{Kind: PromptFragmentRetrievedMemory, Content: fmt.Sprintf("memory-%d", index), SourceRefs: []string{fmt.Sprintf("m-%d", index)}})
+			}
 			selection := app.startSystemOneContextSelectionWithWait(ctx, ContextProjection{}, ProviderContextSurfaceConversationMain, "input", input, 50*time.Millisecond)
 			defer selection.cancel()
 			selected, err := selection.wait(ctx)
@@ -209,8 +223,12 @@ func TestSystemOneContextAsyncSnapshotPreservesWireDataAndLiveInput(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(captured.State, "CURRENT_INPUT_ONCE") != 1 || !strings.Contains(captured.State, "original fact") {
-		t.Fatalf("wire input changed: %s", captured.State)
+	question := ""
+	for _, item := range captured.Questions {
+		question += item.Instructions
+	}
+	if strings.Count(captured.State, "CURRENT_INPUT_ONCE") != 1 || !strings.Contains(question, "original fact") || strings.Contains(question, "new live fact") {
+		t.Fatalf("wire input changed: state=%s questions=%s", captured.State, question)
 	}
 	if selected.ActiveCandidates[0].Content.(map[string]any)["fact"] != "original fact" || input.ActiveCandidates[0].Content.(map[string]any)["fact"] != "new live fact" {
 		t.Fatal("late worker mutated live input")

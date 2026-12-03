@@ -107,31 +107,25 @@ func TestSystemOneContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T)
 	if err != nil || len(selected.RetrievedMemories) != 11 || len(input.RetrievedMemories) != 11 {
 		t.Fatal("context selection changed caller state", err)
 	}
-	assertBatches := func(offset int, stateKey string) {
-		t.Helper()
-		seen := map[string]bool{}
-		for batch, want := range []int{8, 3} {
-			request := requests[offset+batch]
-			var state map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(request.State), &state); err != nil {
-				t.Fatal(err)
-			}
-			var subset map[string]json.RawMessage
-			if err := json.Unmarshal(state[stateKey], &subset); err != nil || len(request.Questions) != want || len(subset) != want {
-				t.Fatalf("%s batch %d mismatch: questions=%d state=%d err=%v", stateKey, batch, len(request.Questions), len(subset), err)
-			}
-			for id := range subset {
-				if seen[id] {
-					t.Fatalf("%s repeated across physical requests: %s", stateKey, id)
-				}
-				seen[id] = true
-			}
+	// Context questions carry their own memory as text; the shared state is
+	// only the current input, so batches never repeat each other's material.
+	seen := map[string]bool{}
+	for batch, want := range []int{8, 3} {
+		request := requests[batch]
+		if request.State != "当前输入：current task" || len(request.Questions) != want {
+			t.Fatalf("context batch %d mismatch: state=%q questions=%d", batch, request.State, len(request.Questions))
 		}
-		if len(seen) != 11 {
-			t.Fatalf("%s lost batch state: %d", stateKey, len(seen))
+		for _, question := range request.Questions {
+			memory := question.Instructions[strings.LastIndex(question.Instructions, "memory-"):]
+			if seen[memory] || question.Criteria["no"] == "" || strings.Contains(question.Instructions, "runtime") {
+				t.Fatalf("context question repeated or malformed: %+v", question)
+			}
+			seen[memory] = true
 		}
 	}
-	assertBatches(0, "candidates")
+	if len(seen) != 11 {
+		t.Fatalf("context questions lost memories: %d", len(seen))
+	}
 
 	definitions := make([]CapabilityDefinition, 11)
 	for index := range definitions {
