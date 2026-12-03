@@ -292,7 +292,7 @@ test("opening and applying a nullable structured extension preserves null withou
   try {
     await selectTab(f, "生活设定");
     const card = [...f.v.host.querySelectorAll(".creation-structured")].find(
-      (n) => n.querySelector("h2")?.textContent === "其他设定 1",
+      (n) => n.querySelector("h2")?.textContent === "其他设定 · custom extension",
     );
     await f.v.click(button(card, "编辑内容"));
     assert.equal(dialog(), undefined, "theme editing is inline");
@@ -711,4 +711,59 @@ test('unfinished inline edits survive a fresh controller and prevent activation 
     assert.equal(restored.draft.structureDraft,undefined);
     assert.equal(button(second.host,'确认，准备相遇').disabled,false);
   } finally {if(second)await second.dispose();else await f.v.dispose();restored?.dispose();f.c.dispose();}
+});
+
+test('T-305 persona edit state chooses persona references by name, orders priority and keeps unknown extensions', async () => {
+  const f=await preview();
+  try {
+    const definition=f.c.previewDefinition();
+    definition.core_persona.personality_system={mode:'multiple',active_profile_id:'main_i',
+      profiles:[{id:'main_i',name:'主人格',future_flag:false},{id:'night',name:'夜晚人格'}],
+      switching:{rules:[]},
+      conflict_resolution:{strategy:'',dominant_profile_id:'main_i',priority:['main_i','night'],extensions:{}},
+      behavior_state_machine:{},extensions:{},favorite_season:'winter'};
+    f.c.updatePreviewDefinition(definition);
+    await selectTab(f,'人格与关系');
+    const card=[...f.v.host.querySelectorAll('.creation-structured')].find(n=>n.querySelector('h2')?.textContent==='人格档案与切换规则');
+    await f.v.click(button(card,'编辑内容'));
+    const editor=card.querySelector('.creation-structure-editor');
+    for(const box of editor.querySelectorAll('textarea,input')) assert.notEqual(box.value,'main_i','raw persona ids are not free-text content');
+    const active=editor.querySelector('[role=combobox][aria-label="当前人格"]');
+    assert.equal(active.textContent,'主人格');
+    assert.equal(editor.querySelector('[role=combobox][aria-label="主导人格"]').textContent,'主人格');
+    assert.match(editor.textContent,/人格档案 1 · 主人格/);
+    assert.match(editor.textContent,/其他设定 · favorite season/);
+    assert.doesNotMatch(editor.textContent,/其他设定 \d/);
+    assert.match(editor.textContent,/这一组还没有内容/);
+    assert.match(editor.textContent,/添加自定义字段/);
+    await f.v.click(active);await f.v.click([...document.querySelectorAll('[role=option]')].find(n=>n.textContent==='夜晚人格'));
+    await f.v.click(editor.querySelector('[aria-label="下移主人格"]'));
+    await f.v.click(button(card,'应用修改'));
+    const after=f.c.previewDefinition().core_persona.personality_system;
+    assert.equal(after.active_profile_id,'night');
+    assert.deepEqual(after.conflict_resolution,{strategy:'',dominant_profile_id:'main_i',priority:['night','main_i'],extensions:{}});
+    assert.equal(after.profiles[0].future_flag,false);
+    assert.equal(after.favorite_season,'winter');
+    assert.deepEqual(after.behavior_state_machine,{});
+  } finally {await f.v.dispose();f.c.dispose();}
+});
+
+test('T-305 a newly added persona profile gets a stable id and the custom field form explains itself', async () => {
+  const f=await preview();
+  try {
+    const definition=f.c.previewDefinition();
+    definition.core_persona.personality_system={mode:'multiple',active_profile_id:'',profiles:[{id:'profile_1',name:'白天'}]};
+    f.c.updatePreviewDefinition(definition);
+    await selectTab(f,'人格与关系');
+    const card=[...f.v.host.querySelectorAll('.creation-structured')].find(n=>n.querySelector('h2')?.textContent==='人格档案与切换规则');
+    await f.v.click(button(card,'编辑内容'));
+    await f.v.click(button(card,'添加人格档案'));
+    assert.match(card.textContent,/人格档案 2/);
+    await f.v.click(button(card,'添加自定义字段'));
+    assert.match(card.textContent,/用中文写下设定名称/);
+    await f.v.click(button(card,'取消'));
+    await f.v.click(button(card,'应用修改'));
+    const profiles=f.c.previewDefinition().core_persona.personality_system.profiles;
+    assert.deepEqual(profiles.map(p=>p.id),['profile_1','profile_2']);
+  } finally {await f.v.dispose();f.c.dispose();}
 });

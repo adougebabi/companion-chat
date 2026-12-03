@@ -1520,7 +1520,7 @@ export default function CharacterWizardView({ model: m }) {
               </Surface>
             ) : (
               mobile ? <div className="creation-mobile-review"><Surface className="creation-mobile-person"><UserRound/><h2>{name}</h2><p>按主题确认这位新朋友的资料。</p></Surface><InitializationRecoveryNotice extensions={definition?.extensions ?? d.analysis?.extensions}/><div className="creation-mobile-groups">{sections.map(([key,label]) => <Button key={key} variant="outline" onClick={() => {setReviewTab(key);setReviewOpen(true);}}><span>{label}</span><ChevronRight/></Button>)}</div>
-                <DetailSheet open={reviewOpen} onOpenChange={setReviewOpen} title={sections.find(([key]) => key===reviewTab)?.[1] || '资料'} busy={busy} footer={<Button onClick={() => setReviewOpen(false)} disabled={busy || !!structured}>完成，返回资料</Button>}>{reviewContent}</DetailSheet>
+                <DetailSheet open={reviewOpen} onOpenChange={setReviewOpen} bodyClassName="creation-review-sheet" title={sections.find(([key]) => key===reviewTab)?.[1] || '资料'} busy={busy} footer={<Button onClick={() => setReviewOpen(false)} disabled={busy || !!structured}>完成，返回资料</Button>}>{reviewContent}</DetailSheet>
               </div> : reviewContent
             ))}
           {index === 3 && (

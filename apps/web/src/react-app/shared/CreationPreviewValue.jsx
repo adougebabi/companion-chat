@@ -32,12 +32,21 @@ const labels = {
   enabled: '是否启用', shared_memory: '共享记忆', extensions: '扩展资料',
   extra_detail: '其他细节', extra_note: '其他说明', extension_count: '扩展资料数量',
   custom_metric: '自定义指标', unknown_goal: '其他目标设定', custom_intention: '其他意图设定',
+  strategy: '处理方式', priority: '优先顺序', dominant_profile_id: '主导人格', tie_breaker: '僵持时的处理',
+  default_profile_id: '默认人格', cooldown_seconds: '冷却时间（秒）', from_profile_id: '影响来自',
+  to_profile_id: '影响对象', strength: '影响强度', direction: '影响方式', fusion_progress: '融合进度',
+  initial_state: '初始状态', states: '状态', transitions: '状态变化', evidence_refs: '依据',
 };
+// "favorite_season" -> "favorite season": the field's own name tells unknown
+// extensions apart, while the 其他设定 prefix still marks them as unrecognised.
+const humanizeKey = key => String(key).replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase();
 export function creationPreviewLabel(key, index = 0) {
   const label = Object.hasOwn(labels,key) ? labels[key] : semanticLabel(key);
   // Unknown extensions have no reliable translation. Keep them individually
   // addressable; their exact keys and values remain in the full-setting editor.
-  return typeof label !== 'string' || label === '自定义字段' ? `其他设定 ${index + 1}` : label;
+  if (typeof label === 'string' && label !== '自定义字段') return label;
+  if (/[\u3400-\u9fff]/u.test(key)) return String(key);
+  return humanizeKey(key) ? `其他设定 · ${humanizeKey(key)}` : `其他设定 ${index + 1}`;
 }
 export const hasCreationPreviewValue = value => value != null && value !== '' &&
   (Array.isArray(value) ? value.some(hasCreationPreviewValue) :
@@ -77,7 +86,10 @@ export default function CreationPreviewValue({value, field = '', parentField = '
   }
   if (typeof value === 'boolean') return <span>{value ? '是' : '否'}</span>;
   if (['role', 'relationship_type'].includes(field) || field === 'label' && parentField === 'role' || field === 'type' && ['friend','family','colleague','partner','acquaintance','stranger'].includes(value)) return <span>{relationshipRoleLabel(value)}</span>;
-  if (['active_profile_id','profile_id','source_profile_id','target_profile_id','id'].includes(field) && value === 'default') return <span>默认人格</span>;
+  const profileRef = ['active_profile_id','profile_id','source_profile_id','target_profile_id','dominant_profile_id','default_profile_id','from_profile_id','to_profile_id'].includes(field) || field === 'priority' && parentField === 'conflict_resolution';
+  const profile = profileRef && typeof value === 'string' ? profiles.find(item => item.id === value) : null;
+  if (profile) return <span>{profile.name}</span>;
+  if ((profileRef || field === 'id') && value === 'default') return <span>默认人格</span>;
   if (['frequency','recurrence','cadence'].includes(field)) {
     const frequencies = {daily:'每天',weekly:'每周',monthly:'每月',yearly:'每年',weekdays:'工作日',weekends:'周末',occasionally:'偶尔',rarely:'很少',often:'经常',never:'从不',always:'总是',default:'默认频率'};
     if (Object.hasOwn(frequencies,value)) return <span>{frequencies[value]}</span>;

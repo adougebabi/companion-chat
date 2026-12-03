@@ -186,8 +186,16 @@ production callers. The tool-free persistent-switch assessment
 
 ### `context.select`
 
-Optional context fragments only; required facts and protocol history are never
-candidates. Selection starts before persona loading on a frozen copy, with a
+Only recalled material is a candidate: optional active, resident and retrieved
+memories and conversation summaries. Runtime facts (schedule, wardrobe,
+relationships, communication and current state) are the character's current
+reality and always stay; required fragments and protocol history are never
+candidates. All candidates go through one `DecideWithBatchState` call (batched
+by `batch_size`). Each question is in Chinese and carries its own fragment as
+plain text (its `content`/`summary` wording, plus open threads), with criteria
+yes = 有帮助，应该保留 / no = 和当前输入无关 / unclear; the shared state is only
+`当前输入：<input>`. An admitted `no` drops that fragment; anything else keeps
+it. Selection starts before persona loading on a frozen copy, with a
 60 s whole-stage wall clock (settings, queue, HTTP, audit); an earlier request
 timeout or parent cancellation wins. Expiry, partial or unavailable results
 keep the complete original input. Only the consumer handoff marks answers

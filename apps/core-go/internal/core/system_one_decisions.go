@@ -374,54 +374,107 @@ func (a *App) filterSystemOneContext(ctx context.Context, scope decision.Scope, 
 	if !s.Enabled(ctx, "context.select") {
 		return input, pending, ctx.Err()
 	}
-	// Recent history is a contiguous protocol-owned sequence. Never select its
-	// individual messages; only optional memory, summary and runtime fragments.
-	sections := []*[]PromptFragment{&input.ActiveCandidates, &input.ResidentCandidates, &input.RetrievedMemories, &input.Summaries, &input.RuntimeFacts}
-	for _, section := range sections {
-		candidates := []decision.Candidate{}
-		states := map[string]any{}
+	// Only recalled material is a candidate: memories and conversation
+	// summaries. Runtime facts (schedule, wardrobe, relationships, state) are
+	// the character's current reality and always stay; recent history is a
+	// protocol-owned sequence and never splits.
+	//
+	// Each question carries its own fragment as readable text, and the shared
+	// state is only the current input, so a small model judges one short
+	// passage at a time instead of every fragment's JSON per question.
+	sections := []*[]PromptFragment{&input.ActiveCandidates, &input.ResidentCandidates, &input.RetrievedMemories, &input.Summaries}
+	type slot struct{ section, index int }
+	candidates := []decision.Candidate{}
+	slots := []slot{}
+	for sectionIndex, section := range sections {
 		for index, f := range *section {
 			if f.Required {
 				continue
 			}
 			id := fmt.Sprintf("%s:%d:%s", f.Kind, index, stableDigest(jsonString(f.SourceRefs)))
-			candidates = append(candidates, decision.Candidate{ID: id, Question: decision.Choice("Is optional context " + id + " relevant to the current task? Keep unresolved commitments and necessary task evidence.")})
-			states[id] = f.Content
+			candidates = append(candidates, decision.Candidate{ID: id, Question: systemOneContextQuestion(f)})
+			slots = append(slots, slot{sectionIndex, index})
 		}
-		results, err := s.DecideWithBatchState(ctx, "context.select", scope, candidates, func(batch []decision.Candidate) string {
-			batchStates := make(map[string]any, len(batch))
-			for _, candidate := range batch {
-				batchStates[candidate.ID] = states[candidate.ID]
-			}
-			return jsonString(map[string]any{"input": currentInput, "candidates": batchStates})
-		})
-		pending = append(pending, results...)
+	}
+	if len(candidates) == 0 {
+		return input, pending, ctx.Err()
+	}
+	state := "当前输入：" + currentInput
+	results, err := s.DecideWithBatchState(ctx, "context.select", scope, candidates, func([]decision.Candidate) string { return state })
+	pending = append(pending, results...)
+	if err != nil {
+		return input, pending, err
+	}
+	dropped := map[slot]bool{}
+	for i := range results {
+		r := &pending[i]
+		out, err := r.Admit(ctx)
 		if err != nil {
 			return input, pending, err
 		}
+		if out == decision.No && i < len(slots) {
+			dropped[slots[i]] = true
+		}
+		if out == decision.Original {
+			r.Record.ApplicationStatus = "original_used"
+		}
+	}
+	for sectionIndex, section := range sections {
 		selected := []PromptFragment{}
-		n := 0
-		for _, f := range *section {
-			if f.Required {
+		for index, f := range *section {
+			if !dropped[slot{sectionIndex, index}] {
 				selected = append(selected, f)
-				continue
-			}
-			r := &pending[len(pending)-len(results)+n]
-			n++
-			out, err := r.Admit(ctx)
-			if err != nil {
-				return input, pending, err
-			}
-			if out != decision.No {
-				selected = append(selected, f)
-			}
-			if out == decision.Original {
-				r.Record.ApplicationStatus = "original_used"
 			}
 		}
 		*section = selected
 	}
 	return input, pending, nil
+}
+
+var systemOneContextKindsZH = map[PromptFragmentKind]string{
+	PromptFragmentActiveMemory:    "近期在意的事",
+	PromptFragmentResidentMemory:  "长期记忆",
+	PromptFragmentRetrievedMemory: "回想起的记忆",
+	PromptFragmentSummary:         "以前的对话摘要",
+}
+
+// systemOneContextQuestion asks, in the language of the dialogue, whether one
+// recalled passage helps respond to the current input.
+func systemOneContextQuestion(f PromptFragment) decision.Question {
+	kind := systemOneContextKindsZH[f.Kind]
+	if kind == "" {
+		kind = "可选资料"
+	}
+	return decision.Question{Type: "choice",
+		Instructions: "这段" + kind + "对回应当前输入有帮助吗？涉及未完成的约定或当前话题时算有帮助。\n" + kind + "：" + systemOneContextText(f.Content),
+		Criteria:     map[string]string{"yes": "有帮助，应该保留", "no": "和当前输入无关，可以不看", "unclear": "无法判断"}}
+}
+
+// systemOneContextText renders a fragment as plain text: its own wording when
+// it has one, otherwise compact JSON.
+func systemOneContextText(content any) string {
+	switch value := content.(type) {
+	case string:
+		return strings.TrimSpace(value)
+	case map[string]any:
+		for _, key := range []string{"content", "summary", "text", "claim", "description", "memory", "fact"} {
+			if text := strings.TrimSpace(stringValue(value[key])); text != "" {
+				threads := []string{}
+				for _, raw := range arrayValue(value["open_threads"]) {
+					if thread := strings.TrimSpace(stringValue(raw)); thread != "" {
+						threads = append(threads, thread)
+					} else if thread := strings.TrimSpace(stringValue(mapValue(raw)["summary"])); thread != "" {
+						threads = append(threads, thread)
+					}
+				}
+				if len(threads) > 0 {
+					text += "\n未完成：" + strings.Join(threads, "；")
+				}
+				return text
+			}
+		}
+	}
+	return jsonString(content)
 }
 
 // SystemOneDecisions is an Owner-only bounded JSON export/list. Filters never grant
