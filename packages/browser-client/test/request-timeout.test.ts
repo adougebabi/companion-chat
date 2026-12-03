@@ -59,3 +59,32 @@ test('profile deadline does not add a client timeout to model-triggering writes'
  assert.deepEqual(await client.triggerWakeUp('A'), {request: {id: 'model-owned-request'}});
  assert.equal(aborted, false);
 });
+
+test('settings form writes use a local receipt deadline without exposing their submitted values',async()=>{
+ const common={idempotencyKey:'same-key',expectedVersions:{}};
+ const client=new BrowserClient('http://example.test',()=>new Promise<Response>(()=>{}),5);
+ const commands: [string,()=>Promise<unknown>][]=[
+  ['/api/settings',()=>client.updateSettings({...common,secrets:{example:'private-setting'}})],
+  ['/api/providers/endpoints',()=>client.configureProviderEndpoint({...common,endpointId:'test',kind:'model',baseUrl:'https://example.test',secretPurpose:'model'})],
+  ['/api/providers/roles',()=>client.configureModelRole({...common,role:'test',clearOverride:true})],
+  ['/api/fluctlights/A/autonomy-policy',()=>client.saveAutonomyPolicy('A',{policySource:'inherit',expectedRevision:1,reason:'test',idempotencyKey:'same-key'})],
+ ];
+ for(const [path,send] of commands){
+  await assert.rejects(send(),error=>{
+   assert.ok(error instanceof BrowserApiError);
+   assert.equal(error.code,'browser_request_timeout');
+   assert.equal(error.codeSource,'browser');
+   assert.equal(error.status,0);
+   assert.deepEqual(error.details,{method:'PUT',path,retryable:true});
+   return true;
+  });
+ }
+});
+
+test('a stalled settings response body preserves the observed HTTP status separately from the unknown write outcome',async()=>{
+ const response=Response.json({});
+ response.json=()=>new Promise(()=>{});
+ const client=new BrowserClient('http://example.test',async()=>response,5);
+ await assert.rejects(client.updateSettings({values:{},expectedVersions:{},idempotencyKey:'key'}),error=>
+  error instanceof BrowserApiError&&error.code==='browser_request_timeout'&&error.status===0&&error.details.responseStatus===200);
+});

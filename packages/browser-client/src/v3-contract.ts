@@ -240,7 +240,8 @@ export type MessageViewFields = {
 const MOMENT_AUTHOR_KEYS = ["authorFluctlightId", "asFluctlight", "author_fluctlight_id", "as_fluctlight", "proxy", "onBehalfOf"];
 
 type RuntimeClient = {
-  json(path: string, options?: { method?: string; body?: unknown }): Promise<unknown>;
+  readonly readTimeoutMs: number;
+  json(path: string, options?: { method?: string; body?: unknown; timeoutMs?: number }): Promise<unknown>;
   csrfHeaders(): Record<string, string>;
   fetcher: typeof fetch;
   url(path: string): URL;
@@ -505,8 +506,8 @@ export const v3ContractMethods = {
     return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/autonomy-policy`) as Promise<AutonomyPolicy>;
   },
   async saveAutonomyPolicy(this: object, fluctlightId: string, body: AutonomyPolicyWriteBody): Promise<AutonomyPolicy> {
-    const saved = await clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/autonomy-policy`, { method: "PUT", body }) as AutonomyPolicy;
-    return saved;
+    const client = clientOf(this);
+    return client.json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/autonomy-policy`, { method: "PUT", body, timeoutMs: client.readTimeoutMs }) as Promise<AutonomyPolicy>;
   },
   async pending(this: object, fluctlightId = "", options: {kind?: PendingGroup["kind"];cursor?:string;limit?:number} = {}): Promise<PendingPage> {
     return clientOf(this).json(`/api/pending${q({ fluctlightId,...options })}`) as Promise<PendingPage>;

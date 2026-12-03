@@ -267,7 +267,7 @@ function createManagementPageController(props, context, lifecycle) {
         body: operation.body,
       });
     } catch (cause) {
-      try{const record=channel.pending();policyRecovery.value=record?{channel,fid:operation.fid,record,status:cause.status,failure:feedbackDiagnostic(cause)}:null;}
+      try{const record=channel.pending();policyRecovery.value=record?{channel,fid:operation.fid,record,status:cause.status,failure:rememberConfigurationFailure(record.idempotencyKey,cause)}:null;}
       catch(storageCause){recordConfigurationStorageProblem(storageCause);}
       throw cause;
     }
@@ -296,6 +296,7 @@ function createManagementPageController(props, context, lifecycle) {
         },
         receipt,
       );
+      sessionStorage.removeItem(failureKey(pending.idempotencyKey));
       policyRecovery.value = null;
       error.value = '';
       saveKind.value='success';saveStatus.value="原角色设置已确认，当前输入保留。";
@@ -561,9 +562,24 @@ function createManagementPageController(props, context, lifecycle) {
   let referenceDetailEpoch=0;
   async function openReference(record,section){const token=++referenceDetailEpoch;referenceRecord.value={record,section,loading:true,error:'',detail:null};try{const detail=await diagnostics.record(section.kind,record.ref);if(live()&&token===referenceDetailEpoch&&referenceRecord.value)referenceRecord.value={record,section,loading:false,error:'',detail};}catch(cause){if(live()&&token===referenceDetailEpoch&&referenceRecord.value)referenceRecord.value={record,section,loading:false,error:errorMessage(cause),detail:null};}}
   const failureKey=key=>'fluctlight:config-failure:'+JSON.stringify([scope,key]);
-  function restoredConfiguration(key,keyName,kind){
+  function readConfigurationFailure(key){
     const saved=sessionStorage.getItem(failureKey(key));
-    const failure=saved?JSON.parse(saved):null;
+    return saved?JSON.parse(saved):null;
+  }
+  function rememberConfigurationFailure(key,cause){
+    // Configuration bodies may contain secrets. Persist only receipt metadata.
+    const metadata={status:cause.status,code:cause.code,codeSource:cause.codeSource};
+    if(cause.code==='browser_request_timeout'&&cause.codeSource==='browser'){
+      const {method,path,responseStatus}=cause.details;
+      metadata.details={method,path,responseStatus};
+    }
+    if(w.state.session?.actorId===scope){
+      try{sessionStorage.setItem(failureKey(key),JSON.stringify(metadata));}catch{/* The original key still supports recovery. */}
+    }
+    return {...feedbackDiagnostic(cause),...metadata};
+  }
+  function restoredConfiguration(key,keyName,kind){
+    const failure=readConfigurationFailure(key);
     return {key,keyName,kind,status:failure?.status,failure};
   }
   function findConfigurationRecovery(){
@@ -577,7 +593,8 @@ function createManagementPageController(props, context, lifecycle) {
       else if(!policyRecovery.value){
         const fid=identity[1],channel=policyChannel(fid),record=channel.pending();
         if(!record||record.value.fid!==fid||!record.value.body||!Number.isSafeInteger(record.value.body.expectedRevision))throw Error('原角色设置记录无法安全恢复，原记录已保留。');
-        policyRecovery.value={channel,fid,record,status:record.rejection?.status,failure:record.rejection||{message:"原角色设置提交尚待核对"}};
+        const failure=record.rejection||readConfigurationFailure(record.idempotencyKey)||{message:"原角色设置提交尚待核对"};
+        policyRecovery.value={channel,fid,record,status:failure.status,failure};
       }
     }
   }
@@ -630,14 +647,12 @@ function createManagementPageController(props, context, lifecycle) {
         sessionStorage.removeItem(keyName);
         throw cause;
       }
-      // Only keep receipt metadata in session storage; settings can contain credentials.
-      try{sessionStorage.setItem(failureKey(value.key),JSON.stringify({status:cause.status,code:cause.code}));}catch{/* The request key still supports recovery. */}
       recovery.value = {
         key: value.key,
         keyName,
         kind,
         status:cause.status,
-        failure:feedbackDiagnostic(cause),
+        failure:rememberConfigurationFailure(value.key,cause),
       };
       throw cause;
     }
@@ -711,8 +726,13 @@ function createManagementPageController(props, context, lifecycle) {
         quiet.value._policy = policy;
         quiet.value._source = policy.quiet_hours;
       }
-      for (const channel of policyChannels.values())
-        if (channel.pending()?.rejection) channel.releaseRejected();
+      for (const channel of policyChannels.values()){
+        const pendingPolicy=channel.pending();
+        if(pendingPolicy?.rejection){
+          channel.releaseRejected();
+          sessionStorage.removeItem(failureKey(pendingPolicy.idempotencyKey));
+        }
+      }
       policyRecovery.value = null;
       needsBaselineReview.value=false;validationPending.value=false;error.value='';
       saveStatus.value = "已读取最新基线，当前输入保持不变；请核对后保存。";

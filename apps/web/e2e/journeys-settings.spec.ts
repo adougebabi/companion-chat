@@ -83,6 +83,42 @@ journey('settings-notifications',async({page,app})=>{
   await page.reload();await category(page,'通知与后台');for(const name of ['新消息通知','目标与请求结果提醒','媒体结果通知'])await expect(page.getByRole('checkbox',{name,exact:true})).not.toBeChecked();
 });
 
+test('hung notification settings write keeps the original receipt and publishes a local timeout',{tag:'@schedule'},async({page,app})=>{
+  test.setTimeout(45000);
+  let release!:()=>void;
+  const blocked=new Promise<void>(resolve=>{release=resolve;});
+  const keys:string[]=[];
+  await page.route('**/api/settings',async route=>{
+    if(route.request().method()!=='PUT')return route.continue();
+    keys.push(route.request().postDataJSON().idempotencyKey);
+    await blocked;
+    await route.abort().catch(()=>{});
+  });
+  try{
+    await app.open('/settings');
+    await category(page,'通知与后台');
+    await press(page,page.getByRole('checkbox',{name:'新消息通知',exact:true}));
+    await press(page,page.getByTestId('config-save'));
+    await expect(page.getByTestId('config-save-status')).toContainText('正在保存设置');
+    await expect(page.getByText('原设置提交结果待核对',{exact:true})).toBeVisible({timeout:20000});
+    const entry=page.locator('[data-technical-entry="global-workspace"]');
+    const checkFailure=async()=>{
+      await press(page,entry);
+      await expect(page.getByText('browser_request_timeout',{exact:true}).first()).toBeVisible();
+      await expect(page.getByText('/api/settings',{exact:true}).first()).toBeVisible();
+      await expect(page.getByText('PUT',{exact:true}).first()).toBeVisible();
+      await expect(page.getByRole('note').filter({hasText:'本机等待回执超时，没有收到服务端响应'})).toBeVisible();
+    };
+    await checkFailure();
+    await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));
+    await page.reload();
+    await expect(page.getByText('原设置提交结果待核对',{exact:true})).toBeVisible();
+    await checkFailure();
+    expect(keys).toHaveLength(1);
+    expect(await page.evaluate(()=>Object.entries(sessionStorage).filter(([key])=>key.startsWith('fluctlight:approved-config-command:')).map(([,value])=>value))).toEqual(keys);
+  }finally{release();}
+});
+
 journey('settings-background',async({page,app})=>{
   await app.open('/settings');await category(page,'通知与后台');await page.getByLabel('摘要间隔（秒）',{exact:true}).fill('299');await press(page,page.getByTestId('config-save'));expect(await writes(app)).toHaveLength(0);
   for(const [label,value]of [['唤醒间隔（秒）','660'],['摘要间隔（秒）','420'],['意向重试上限','4'],['生成模型并发','2']])await page.getByLabel(label,{exact:true}).fill(value);
