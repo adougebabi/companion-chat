@@ -340,6 +340,13 @@ Direct 私聊有授权的近期对话、且图片能力启用时，`direct_image
 `influences`。模型以角色口吻回应原消息，可自然说照片稍后发来，不提系统或回执。
 附件交付沿用现有流程。
 Direct 任务指引、纠正请求与工具定义使用模型名称 `conversation_reply`。
+Direct `conversation_reply` 的正文字段是有序的 `parts`（2026-12-02）：`speech` 是实际发出的话，
+一项一个气泡；`action` 是动作神态（不带括号）；`thought` 是心声，对方听不到。Core 在 Prepare
+中把 `parts` 规范化（speech 里的（…）拆为 action，（心声：…）拆为 thought），并生成规范
+正文 `text`：speech 原样、相邻 speech 以换行分隔，action 写作（…），thought 写作（心声：…）。
+消息表、历史、记忆与摘要继续只读这一份 `text`；浏览器按同一规则解析为动作行、气泡和
+折叠的心声（`apps/web/src/lib/reply-parts.mjs`）。模型误发纯 `text` 时按同一规则拆分后
+继续发布，不回退重试。主动消息与 fact-only Writer 仍提交纯文本，展示时同样解析括号。
 注册表和原有执行回执使用能力标识 `conversation.reply`。
 场景回归还核对普通对话、无副作用的续接及同一回合的幂等重放。
 

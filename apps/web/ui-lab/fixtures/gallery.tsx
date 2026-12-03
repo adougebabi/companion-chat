@@ -26,6 +26,7 @@ import {userInstant} from '@/v3/presentation-time.mjs';
 import {diagnosticProjection} from '@/approved-ui/presentation.mjs';
 import WorkspaceDialog from '@/react-app/shared/WorkspaceDialog';
 import ChatAttachment from '@/react-app/shared/ChatAttachment';
+import ChatReplyExpression from '@/react-app/shared/ChatReplyExpression';
 import { events } from './events';
 import { GALLERY_CATALOG, type GalleryId } from './gallery-catalog';
 import PromisesFixture from './promises';
@@ -337,6 +338,21 @@ function WorkspaceDialogDemo({state}: {state: string}) {
     <div className="ui-stack"><p>{state==='long'?LONG.repeat(10):'这里是同一业务记录的详情。'}</p><Input aria-label="补充说明" disabled={busy}/></div>
   </WorkspaceDialog></>;
 }
+const CHAT_REPLY_TEXT: Record<string,string> = {
+  normal: '（把杯子放回桌上，停了一会儿。）没有。\n只是觉得，你可以早点告诉我。（心声：其实在意的，是他有没有把我的话放在心上。）',
+  open: '（抬眼看了看你，神色缓和下来。）嗯，说到做到。（心声：其实在意的，是他有没有把我的话放在心上。）',
+  interleaved: '（低头搅了搅咖啡）嗯……其实我也没生气。（抬眼看了你一下）就是有点在意，我（顿了顿）只是不想吵。（心里想：有点委屈）算了，下次记得说。',
+  'speech-only': '好呀，明天见。',
+};
+function ChatReplyDemo({state}:{state:string}){
+  const text=CHAT_REPLY_TEXT[state]??`（${LONG}）${LONG}\n${LONG_WORD}（心声：${LONG}）`;
+  return <div className="replica-chat"><Message className="companion-message">
+    <CharacterAvatar className="replica-message-avatar" name="摇光" initial="摇" color="var(--secondary)"/>
+    <MessageContent className="companion-message-body"><MessageHeader className="companion-message-meta">摇光</MessageHeader>
+      <ChatReplyExpression text={text} defaultThoughtOpen={state==='open'}/>
+    </MessageContent>
+  </Message></div>;
+}
 function ChatAttachmentDemo({state}:{state:string}){
   return <div className="replica-chat"><Message className="companion-message">
     <CharacterAvatar className="replica-message-avatar" name="林岚" initial="岚" color="var(--secondary)"/>
@@ -349,6 +365,7 @@ function ChatAttachmentDemo({state}:{state:string}){
   </Message></div>;
 }
 const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
+  'chat-reply': s => <ChatReplyDemo state={s}/>,
   'chat-attachment': s => <ChatAttachmentDemo state={s}/>,
   'diagnostic-loops': s => <DiagnosticLoopsDemo state={s}/>,
   'turn-details': s => <TurnDetailsDemo state={s} />,

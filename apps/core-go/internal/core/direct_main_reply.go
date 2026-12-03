@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -30,26 +31,26 @@ func (c directMainCatalogCapability) Definition() CapabilityDefinition {
 }
 
 const directMainConversationProtocol = `本回合的第一步是选择下一步原生工具。判断对话中用户在期待什么，以及你是否愿意现在采取行动。若用户正在追问尚未发来的照片，而且你会继续拍摄，那么下一步是 capability_catalog，names 填 media.image.generate；接下来获得图片工具并继续。决定不行动时直接 conversation_reply，说明真实选择。
-以生效人格自然表达，长短随情境，括号动作可选。不要假设双方同处，也不要把愿望或过去的承诺当成现状。真正执行后消费回执再回复，受理不表示已送达。终稿用 conversation_reply 的 text 提交，decision 按原生 schema 只提供本轮有依据的信息和有效引用。没有依据的可选字段省略。`
+以生效人格自然表达，长短随情境，动作神态和心声可选。不要假设双方同处，也不要把愿望或过去的承诺当成现状。真正执行后消费回执再回复，受理不表示已送达。终稿用 conversation_reply 的 parts 按顺序提交说的话、动作和心声，decision 按原生 schema 只提供本轮有依据的信息和有效引用。没有依据的可选字段省略。`
 
 func (c directMainReplyCapability) Definition() CapabilityDefinition {
 	d := conversationReplyCapabilityDefinition()
 	d.Version = "direct-main.v1"
-	d.Description = "Send your private message to the other person. Do any action (photo, outfit, shopping, schedule) with its own tool first and reply after its result. text is the message; decision only needs a short response_intent."
+	d.Description = "Send your private message to the other person. Do any action (photo, outfit, shopping, schedule) with its own tool first and reply after its result. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
 	d.Surfaces = []CapabilitySurface{CapabilitySurfaceConversation}
 	d.ModelPreserveOptionalObjectPaths = []string{"decision"}
 	properties := map[string]any{
-		"text":     map[string]any{"type": "string", "minLength": 1, "maxLength": 32000, "description": "Your final private message to the other person."},
+		"parts":    replyPartsSchema(),
 		"decision": directMainDecisionSchema(),
 	}
 	if c.replyOnly {
-		d.Description = "Send your natural reply to the original message. text is the message; decision only needs a short response_intent."
+		d.Description = "Send your natural reply to the original message. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
 		decision := mapValue(properties["decision"])
 		original := mapValue(decision["properties"])
 		mapValue(original["influences"])["description"] = "Use the empty array []. This reply-only request does not need influence citations."
 		properties["decision"] = objectSchema(map[string]any{"action_type": original["action_type"], "response_intent": original["response_intent"], "influences": original["influences"]}, []string{"response_intent"}, false)
 	}
-	d.InputSchema = objectSchema(properties, []string{"text", "decision"}, false)
+	d.InputSchema = objectSchema(properties, []string{"parts", "decision"}, false)
 	return d
 }
 
@@ -143,7 +144,11 @@ func (c directMainReplyCapability) Prepare(ctx context.Context, invocation Capab
 	if !suggestionsFrozen {
 		return invocation, newCapabilityError("direct_expression_context_missing", false, ErrConflict)
 	}
-	args := decodeObject(invocation.Arguments)
+	args, partsErr := adoptReplyParts(decodeObject(invocation.Arguments))
+	if partsErr != nil {
+		return invocation, newCapabilityError("direct_reply_parts_invalid", false, fmt.Errorf("%w: %s", ErrInvalidArguments, partsErr.Error()))
+	}
+	invocation.Arguments = jsonBytes(args)
 	// The reply text is the product. Invalid or missing decision metadata is
 	// dropped and recorded; it never sends the model back for another attempt.
 	decision, droppedFields := sanitizeDirectReplyDecision(mapValue(args["decision"]), projection)

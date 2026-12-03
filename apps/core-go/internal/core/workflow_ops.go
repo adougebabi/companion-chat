@@ -281,7 +281,7 @@ func actionPublicationText(invocations []CapabilityInvocation, capabilityName st
 		}
 		var arguments map[string]any
 		if json.Unmarshal(invocation.Arguments, &arguments) == nil {
-			return strings.TrimSpace(stringValue(arguments["text"]))
+			return replyArgumentText(arguments)
 		}
 	}
 	return ""
