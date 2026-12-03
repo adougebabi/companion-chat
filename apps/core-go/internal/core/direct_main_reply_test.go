@@ -136,7 +136,7 @@ func TestDirectMainOptionalFieldsNormalizeWithoutDiscardingValues(t *testing.T) 
 	for _, name := range []string{"appraisal", "claims", "goal_event_candidates", "personality_decision", "state_expression", "thought"} {
 		allNull[name] = nil
 	}
-	normalizedNull, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"text": "你好", "decision": allNull}), schema)
+	normalizedNull, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"parts": []any{map[string]any{"type": "speech", "text": "你好"}}, "decision": allNull}), schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestDirectMainOptionalFieldsNormalizeWithoutDiscardingValues(t *testing.T) 
 		}
 		decision["claims"] = []any{map[string]any{"kind": "uncertain_hypothesis", "content": "可能有空", "confidence": 0.3, "evidence_refs": []any{}}}
 		decision["thought"] = "保持原样"
-		raw, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"text": "你好", "decision": decision}), schema)
+		raw, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"parts": []any{map[string]any{"type": "speech", "text": "你好"}}, "decision": decision}), schema)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,7 @@ func TestDirectMainOptionalFieldsNormalizeWithoutDiscardingValues(t *testing.T) 
 	}
 	invalid := cloneMap(base)
 	invalid["state_expression"] = []any{}
-	if _, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"text": "你好", "decision": invalid}), schema); err == nil {
+	if _, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"parts": []any{map[string]any{"type": "speech", "text": "你好"}}, "decision": invalid}), schema); err == nil {
 		t.Fatal("an invalid array was silently accepted as an optional object")
 	}
 }

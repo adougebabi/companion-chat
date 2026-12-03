@@ -359,7 +359,7 @@ func replyTextFromCapabilityInvocations(invocations []CapabilityInvocation, regi
 		if json.Unmarshal(invocation.Arguments, &args) != nil {
 			continue
 		}
-		if text := normalizeVisibleReply(stringValue(args["text"])); text != "" {
+		if text := normalizeVisibleReply(replyArgumentText(args)); text != "" {
 			return text
 		}
 	}

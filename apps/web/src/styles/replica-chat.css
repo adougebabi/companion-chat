@@ -779,3 +779,17 @@
 @media (width < 640px) {
   .companion-history-layout {min-height:0;}
 }
+/* Character reply: action lines, one bubble per spoken part, folded inner voice. */
+.companion-reply{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;max-width:100%}
+.companion-reply-action{margin:0;padding-left:10px;border-left:2px solid var(--primary);font-size:12px;line-height:1.7;color:var(--muted-foreground);overflow-wrap:anywhere;white-space:pre-wrap}
+.companion-reply-inline-action{color:var(--muted-foreground);margin:0 2px}
+.companion-reply-thought{width:100%;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--secondary);overflow:hidden}
+.companion-reply-thought-trigger{display:flex;align-items:center;gap:8px;width:100%;min-height:var(--touch-target);padding:0 14px;background:transparent;border:0;font-size:12px;color:var(--foreground);cursor:pointer;text-align:left}
+.companion-reply-thought-trigger>span{flex:1}
+.companion-reply-thought-trigger:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+.companion-reply-thought-chevron{transition:transform .15s ease}
+.companion-reply-thought[data-state="open"] .companion-reply-thought-chevron{transform:rotate(-90deg)}
+.companion-reply-thought-content{margin:0 14px 12px;padding-left:12px;border-left:2px solid var(--primary)}
+.companion-reply-thought-content p{margin:0;font-size:12px;line-height:1.9;color:var(--foreground);overflow-wrap:anywhere;white-space:pre-wrap}
+.companion-reply-thought-content p+p{margin-top:6px}
+.replica-chat .companion-reply .replica-message-bubble{max-width:100%}

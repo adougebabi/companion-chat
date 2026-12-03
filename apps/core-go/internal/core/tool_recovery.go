@@ -42,7 +42,16 @@ func normalizeNativeModelArguments(arguments json.RawMessage, definition Capabil
 		// its response intent, not a reason to reject the message.
 		// A missing one gets the neutral default the reply settlement already
 		// tolerates (Prepare sanitizes decisions and never rejects the text).
-		if args := decodeObject(arguments); args != nil && args["text"] != nil {
+		args := decodeObject(arguments)
+		// A plain-text reply is split into parts instead of being rejected.
+		if _, structured := mapValue(definition.InputSchema["properties"])["parts"]; structured && args != nil && args["parts"] == nil && strings.TrimSpace(stringValue(args["text"])) != "" {
+			if adopted, err := adoptReplyParts(args); err == nil {
+				delete(adopted, "text")
+				args = adopted
+				arguments = jsonBytes(args)
+			}
+		}
+		if args != nil && (args["text"] != nil || args["parts"] != nil) {
 			switch decision := args["decision"].(type) {
 			case string:
 				args["decision"] = map[string]any{"response_intent": firstString(strings.TrimSpace(decision), "reply")}

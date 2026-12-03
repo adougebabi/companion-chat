@@ -1,0 +1,220 @@
+package core
+
+import (
+	"errors"
+	"strings"
+)
+
+// A private reply is an ordered list of parts: what the character says, what
+// they visibly do, and their inner voice. The model submits parts through the
+// direct reply Tool; Core stores one canonical text so history, memory and
+// summaries keep reading a single string, and the browser parses it back:
+//
+//	speech  -> as is; consecutive speech parts are separated by a newline
+//	action  -> （…）
+//	thought -> （心声：…）
+const (
+	replyPartSpeech  = "speech"
+	replyPartAction  = "action"
+	replyPartThought = "thought"
+)
+
+const replyThoughtMarker = "心声："
+
+// Inner-voice prefixes the model may write inside parentheses when it puts a
+// thought in plain text instead of a thought part.
+var replyThoughtPrefixes = []string{"心声：", "心声:", "心想：", "心想:", "内心：", "内心:", "心里想：", "心里想:", "OS：", "OS:", "os：", "os:"}
+
+type replyPart struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+func replyPartsSchema() map[string]any {
+	return map[string]any{
+		"type": "array", "minItems": 1, "maxItems": 24,
+		"description": "Your reply in the order it happens. speech: words you actually send; one item per chat bubble. action: your visible action or expression, without parentheses. thought: your inner voice, which the other person does not hear. Use at least one speech or action item.",
+		"items": objectSchema(map[string]any{
+			"type": enumStringSchema(replyPartSpeech, replyPartAction, replyPartThought),
+			"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 4000},
+		}, []string{"type", "text"}, false),
+	}
+}
+
+// normalizeReplyParts trims every part, moves （…） written inside speech into
+// its own action or thought part and merges nothing else, so the order the
+// model chose is kept.
+func normalizeReplyParts(raw []any) ([]replyPart, error) {
+	parts := []replyPart{}
+	for _, item := range raw {
+		value := mapValue(item)
+		kind := strings.TrimSpace(stringValue(value["type"]))
+		text := strings.TrimSpace(stringValue(value["text"]))
+		if text == "" {
+			continue
+		}
+		switch kind {
+		case replyPartSpeech:
+			parts = append(parts, parseReplyText(text)...)
+		case replyPartAction, replyPartThought:
+			text = stripReplyMarkerText(text)
+			if kind == replyPartAction {
+				if thought, ok := replyThoughtText(text); ok {
+					kind, text = replyPartThought, thought
+				}
+			} else if thought, ok := replyThoughtText(text); ok {
+				text = thought
+			}
+			if text != "" {
+				parts = append(parts, replyPart{Type: kind, Text: text})
+			}
+		default:
+			return nil, errors.New("reply part type must be speech, action or thought")
+		}
+	}
+	visible := false
+	for _, part := range parts {
+		if part.Type != replyPartThought {
+			visible = true
+		}
+	}
+	if !visible {
+		return nil, errors.New("reply needs at least one speech or action part")
+	}
+	return parts, nil
+}
+
+// parseReplyText splits plain reply text into parts. Full-width parentheses
+// mark an action, or an inner voice when it starts with a thought prefix.
+// Unbalanced parentheses stay in the speech unchanged.
+func parseReplyText(text string) []replyPart {
+	parts := []replyPart{}
+	runes := []rune(text)
+	speech := strings.Builder{}
+	flush := func() {
+		for _, line := range strings.Split(speech.String(), "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				parts = append(parts, replyPart{Type: replyPartSpeech, Text: line})
+			}
+		}
+		speech.Reset()
+	}
+	for index := 0; index < len(runes); index++ {
+		if runes[index] != '（' {
+			speech.WriteRune(runes[index])
+			continue
+		}
+		depth, end := 0, -1
+		for cursor := index; cursor < len(runes); cursor++ {
+			if runes[cursor] == '（' {
+				depth++
+			} else if runes[cursor] == '）' {
+				depth--
+				if depth == 0 {
+					end = cursor
+					break
+				}
+			}
+		}
+		if end < 0 {
+			speech.WriteString(string(runes[index:]))
+			break
+		}
+		inner := stripReplyMarkerText(string(runes[index+1 : end]))
+		index = end
+		if inner == "" {
+			continue
+		}
+		flush()
+		if thought, ok := replyThoughtText(inner); ok {
+			parts = append(parts, replyPart{Type: replyPartThought, Text: thought})
+		} else {
+			parts = append(parts, replyPart{Type: replyPartAction, Text: inner})
+		}
+	}
+	flush()
+	return parts
+}
+
+func replyThoughtText(text string) (string, bool) {
+	for _, prefix := range replyThoughtPrefixes {
+		if strings.HasPrefix(text, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(text, prefix)), true
+		}
+	}
+	return "", false
+}
+
+// Action and thought text is rendered inside one pair of parentheses, so any
+// parentheses the model put around or inside it are removed.
+func stripReplyMarkerText(text string) string {
+	text = strings.TrimSpace(text)
+	for strings.HasPrefix(text, "（") && strings.HasSuffix(text, "）") {
+		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(text, "（"), "）"))
+	}
+	text = strings.NewReplacer("（", "", "）", "", "\r", "", "\n", " ").Replace(text)
+	return strings.TrimSpace(text)
+}
+
+func canonicalReplyText(parts []replyPart) string {
+	var builder strings.Builder
+	previous := ""
+	for _, part := range parts {
+		switch part.Type {
+		case replyPartSpeech:
+			if previous == replyPartSpeech {
+				builder.WriteString("\n")
+			}
+			builder.WriteString(part.Text)
+		case replyPartAction:
+			builder.WriteString("（" + part.Text + "）")
+		case replyPartThought:
+			builder.WriteString("（" + replyThoughtMarker + part.Text + "）")
+		}
+		previous = part.Type
+	}
+	return builder.String()
+}
+
+// replyArgumentText returns the visible text of a reply ToolCall whether it
+// carries structured parts or a plain text field.
+func replyArgumentText(args map[string]any) string {
+	if text := strings.TrimSpace(stringValue(args["text"])); text != "" {
+		return text
+	}
+	raw := arrayValue(args["parts"])
+	if len(raw) == 0 {
+		return ""
+	}
+	parts, err := normalizeReplyParts(raw)
+	if err != nil {
+		return ""
+	}
+	return canonicalReplyText(parts)
+}
+
+// adoptReplyParts gives a reply ToolCall its canonical text. A call that sent
+// plain text in place of parts is split so the reply is kept, not rejected.
+func adoptReplyParts(args map[string]any) (map[string]any, error) {
+	raw := arrayValue(args["parts"])
+	if len(raw) == 0 {
+		text := strings.TrimSpace(stringValue(args["text"]))
+		if text == "" {
+			return args, errors.New("reply parts are required")
+		}
+		for _, part := range parseReplyText(text) {
+			raw = append(raw, map[string]any{"type": part.Type, "text": part.Text})
+		}
+	}
+	parts, err := normalizeReplyParts(raw)
+	if err != nil {
+		return args, err
+	}
+	encoded := make([]any, 0, len(parts))
+	for _, part := range parts {
+		encoded = append(encoded, map[string]any{"type": part.Type, "text": part.Text})
+	}
+	args["parts"] = encoded
+	args["text"] = canonicalReplyText(parts)
+	return args, nil
+}

@@ -7,6 +7,7 @@ import {Message,MessageContent,MessageHeader} from '@/components/ui/message';
 import {Bubble,BubbleContent} from '@/components/ui/bubble';
 import {AttachmentGroup} from '@/components/ui/attachment';
 import ChatAttachment from '../shared/ChatAttachment';
+import ChatReplyExpression from '../shared/ChatReplyExpression';
 import WorkspaceDialog from '../shared/WorkspaceDialog';
 import MediaPreview from '../shared/MediaPreview';
 import {Marker,MarkerContent} from '@/components/ui/marker';
@@ -391,12 +392,15 @@ export default function ChatPage({
                     </time></ControlHint>
 
                   </MessageHeader>
-                  <Bubble className="replica-message-bubble" variant={mine?"tinted":"outline"} align={mine?"end":"start"}>
-                    <BubbleContent className="companion-bubble">
-                      {chatMessageText(message)}
-                      {!!message.attachmentRefs?.length&&<AttachmentGroup className="companion-message-attachments">{message.attachmentRefs.map(id=><ChatAttachment key={id} src={workspace.services.mediaClient.url(id)} alt={character.name+' 的附件'} onOpen={source=>{attachmentFocus.current=source;setAttachment(id);}}/>)}</AttachmentGroup>}
-                    </BubbleContent>
-                  </Bubble>
+                  {(()=>{
+                    const attachments=!!message.attachmentRefs?.length&&<AttachmentGroup className="companion-message-attachments">{message.attachmentRefs.map(id=><ChatAttachment key={id} src={workspace.services.mediaClient.url(id)} alt={character.name+' 的附件'} onOpen={source=>{attachmentFocus.current=source;setAttachment(id);}}/>)}</AttachmentGroup>;
+                    return mine?<Bubble className="replica-message-bubble" variant="tinted" align="end">
+                      <BubbleContent className="companion-bubble">
+                        {chatMessageText(message)}
+                        {attachments}
+                      </BubbleContent>
+                    </Bubble>:<ChatReplyExpression text={chatMessageText(message)} attachments={attachments||undefined}/>;
+                  })()}
                   {mine&&message.turnStatus==='completed'&&<div className="companion-message-state"><CheckCheckIcon size={12}/>已送达</div>}
                   {failed && !store.isTurnFeedbackDismissed(message.id) && (
                     <ChatTurnFeedback
