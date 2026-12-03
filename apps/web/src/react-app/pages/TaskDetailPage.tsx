@@ -1,4 +1,5 @@
 import useOperationIssue from '../shared/useOperationIssue';
+import {notificationPath} from '@/approved-ui/presentation.mjs';
 import {createPortal} from "react-dom";
 import {ArrowLeft,RefreshCw,Loader2,Check,ArrowUpRight} from "lucide-react";
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react';
@@ -44,7 +45,9 @@ export default function TaskDetailPage({route,embedded=false,surface='business',
  const media=(mediaReader.items as any[]).find((record:any)=>record.id===mediaId&&record.data?.id===mediaId)?.data;
  const read=useCallback(async()=>{const token=++epoch.current;setLoading(true);try{const value=await w.services.operationsClient.task(id);if(!active.current||w.state.session?.actorId!==owner||token!==epoch.current)return;setTaskScope(scope);setTask(value);setReadAt(new Date().toISOString());onTaskLoaded?.(value);setPreparation(null);setError('');setReadFailure(null);if(taskSourceHref(value)&&typeof w.client?.inventoryPreparation==='function'){try{const current=await w.client.inventoryPreparation(value.fluctlight_id);if(active.current&&token===epoch.current&&w.state.session?.actorId===owner&&current.task_id===value.task_id&&current.fluctlight_id===value.fluctlight_id)setPreparation(current);}catch{/* The task remains readable independently of its current domain projection. */}}}catch(cause){if(active.current&&token===epoch.current&&w.state.session?.actorId===owner){setError(errorMessage(cause));setReadFailure(errorRecord(cause));}}finally{if(active.current&&token===epoch.current)setLoading(false);}},[w,owner,id,scope,onTaskLoaded]);
  useEffect(()=>{active.current=true;setTask(null);onTaskLoaded?.(null);setPreparation(null);setWorkflowSnapshot(null);setError('');setDetailTab('progress');setTechnicalOpen(false);void read();return()=>{active.current=false;epoch.current++;};},[read]);
- const returnTo=route.query.get('returnTo'),back=/^#?\/(?!\/)/.test(returnTo||'')?returnTo.replace(/^#/,''):'/diag',initialization=back.startsWith('/library/create');
+ const sourcePath=notificationPath(route.query.get('returnTo'));
+ const returnTo=sourcePath?'#'+sourcePath:null,back=sourcePath||'/diag',initialization=back.startsWith('/library/create');
+ const backLabel=initialization?'返回初始化流程':sourcePath?'返回来源页':'返回诊断与任务';
  const statusView=taskStatusPresentation(task||{}),failed=['failed','dead_letter'].includes(statusView.status);
  const steps=Array.isArray(task?.steps)?task.steps.map((entry:any,index:number)=>({entry,index})).sort((a:any,b:any)=>{const first=Date.parse(a.entry.at),second=Date.parse(b.entry.at);return Number.isFinite(first)&&Number.isFinite(second)?first-second||a.index-b.index:Number.isFinite(first)?-1:Number.isFinite(second)?1:a.index-b.index;}).map(({entry}:any)=>entry):[],stages=isMedia?mediaTaskStageRecords(task,media):taskStageRecords(task,preparation),failure=taskFailureReason(task,preparation),source=taskSourceHref(task),title=taskDisplayTitle(task,w.state.characters);
  const calls=useWorkspaceRead({identity:['task-execution-rounds',surface,id,task?.correlation_id],characterScoped:false,enabled:diagnostic&&detailTab==='logs'&&callsAvailable,keyOf:(row:any)=>row.ref,read:(cursor:string)=>w.services.diagnosticsClient.page('model-runs',{correlationId:task.correlation_id,limit:20,...(cursor?{cursor}:{})})});
@@ -60,7 +63,7 @@ export default function TaskDetailPage({route,embedded=false,surface='business',
  const refreshButton=<Button type="button" variant="link" size="sm" className="replica-task-refresh" disabled={loading} onClick={()=>void refresh()}>{loading?<Loader2 size={13} className="animate-spin"/>:<RefreshCw size={13}/>}{loading?'正在刷新…':'刷新任务状态'}</Button>;
  const readStamp=<span className="replica-task-read-at">{readAt&&<>状态读取于 <time dateTime={readAt}>{new Date(readAt).toLocaleTimeString('zh-CN',{hour12:false})}</time></>}{refreshButton}</span>;
  return <section className="replica-task-detail" data-testid="task-detail" data-task-surface={surface}>
- {!embedded&&<WorkspacePageHeader eyebrow="任务进展" title={title} description={task?[character,taskTypeLabel(task)].filter(Boolean).join(' · '):'正在读取任务…'} actions={<Button type="button" variant="outline" onClick={()=>w.navigatePath(back)}><ArrowLeft size={14}/>{initialization?'返回初始化流程':'返回来源页'}</Button>}/>}
+ {!embedded&&<WorkspacePageHeader eyebrow="任务进展" title={title} description={task?[character,taskTypeLabel(task)].filter(Boolean).join(' · '):'正在读取任务…'} actions={<Button asChild variant="outline"><a href={'#'+back}><ArrowLeft size={14}/>{backLabel}</a></Button>}/>}
  {error&&<Feedback kind={task?'warning':'error'} title={task?'任务状态刷新失败':'任务暂时无法读取'} actions={<Button variant="outline" disabled={loading} onClick={()=>void read()}>重新读取任务</Button>}>{error}{task&&<span className="block">下方仍是上次读到的状态。</span>}</Feedback>}{loading&&!task&&<ReadState>正在读取任务…</ReadState>}
  {task&&<><div className={"replica-task-summary"+(embedded?" replica-task-summary-embedded":"")}>
  <div className="replica-task-overview" data-task-group={statusView.group}>

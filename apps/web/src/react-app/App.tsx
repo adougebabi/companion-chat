@@ -222,6 +222,8 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
       return;
     let active = true;
     let restoreObserver: MutationObserver | undefined;
+    const restoreEvents = new AbortController();
+    const savedTop = scrollPositions.current.get(workspaceReadingKey(state.session.actorId,route)) || 0;
     setMobileOpen(false);
     Object.assign(workspace.state,{route});
     if(page==="登录"){navigate("角色库");return;}
@@ -255,17 +257,24 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         const root = main.current;
         const target = workspaceScrollOwner(root);
         if (!active || !target) return false;
-        target.scrollTo({ top: scrollPositions.current.get(workspaceReadingKey(state.session?.actorId,route)) || 0 });
-        return true;
+        target.scrollTo({top:savedTop,behavior:'instant'});
+        // Pending groups mount their rows after the inbox shell. A clamped
+        // scroll on the loading shell hasn't restored the reading position.
+        return page!=='通知与待处理' || target.scrollTop>=savedTop-1;
       };
       if (active && !restore() && main.current) {
-        restoreObserver = new MutationObserver(() => { if (restore()) restoreObserver?.disconnect(); });
-        restoreObserver.observe(main.current, {childList:true, subtree:true});
+        const root=main.current;
+        const stop=()=>{restoreObserver?.disconnect();restoreEvents.abort();};
+        restoreObserver = new MutationObserver(() => { if (restore()) stop(); });
+        restoreObserver.observe(root, {childList:true, subtree:true});
+        for(const event of ['wheel','touchstart','pointerdown','keydown'])
+          root.addEventListener(event,stop,{passive:true,signal:restoreEvents.signal});
       }
     });
     return () => {
       active = false;
       restoreObserver?.disconnect();
+      restoreEvents.abort();
     };
   }, [route, state.ready, state.session?.actorId, workspace, navigate, page, routeCharacterExists]);
   useEffect(()=>{if(!state.toast)return;const item=state.toast;toast(item.text,{action:item.link?{label:'去方案库',onClick:()=>{workspace.state.outfitTab='方案库';navigate('衣柜');}}:undefined});},[state.toast,navigate,workspace]);
