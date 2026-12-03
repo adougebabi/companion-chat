@@ -21,6 +21,13 @@ import {
   applyProfileChanges,
 } from "@/approved-ui/profile-fields.mjs";
 import { errorMessage, stateLabel } from "@/v3/domain-presentation.mjs";
+import {
+  finalizeSwitchRules,
+  switchProfilesOf,
+  switchRulesOf,
+  validateSwitchRules,
+  withSwitchRules,
+} from "@/approved-ui/persona-switch-rules.mjs";
 import CharacterDetailPageView from "@/react-app/views/CharacterDetailPage";
 export function createProfileModel(lifecycle) {
   const w = lifecycle.workspace,
@@ -58,7 +65,11 @@ export function createProfileModel(lifecycle) {
     personaRequestId = lifecycle.cell(""),
     pendingPersona = lifecycle.cell(null),
     personaReadbackPending = lifecycle.cell(false),
-    personaFeedback = lifecycle.cell("");
+    personaFeedback = lifecycle.cell(""),
+    switchRulesEditing = lifecycle.cell(false),
+    switchRulesDraft = lifecycle.cell([]),
+    switchRulesSaving = lifecycle.cell(false),
+    switchRulesError = lifecycle.cell("");
   let active = true,
     epoch = 0,
     reading = false,
@@ -328,6 +339,65 @@ export function createProfileModel(lifecycle) {
         saving.value = false;
         refreshPendingProfile();
       }
+    }
+  }
+  // Switch rules are part of the foundation: they are saved as one foundation
+  // revision changing only personality_system.switching (proposal + accept,
+  // baseline revision CAS), like other profile edits.
+  const switchSystem = () => detail.value?.core_persona?.personality_system || {};
+  function editSwitchRules() {
+    if (!live() || readOnly.value || switchRulesSaving.value) return;
+    switchRulesDraft.value = JSON.parse(JSON.stringify(switchRulesOf(switchSystem())));
+    switchRulesError.value = "";
+    switchRulesEditing.value = true;
+  }
+  function cancelSwitchRules() {
+    if (switchRulesSaving.value) return;
+    switchRulesEditing.value = false;
+    switchRulesError.value = "";
+  }
+  async function saveSwitchRules() {
+    if (!live() || readOnly.value || switchRulesSaving.value) return;
+    const system = switchSystem(), rules = switchRulesDraft.value;
+    const problems = validateSwitchRules(rules, switchProfilesOf(system));
+    if (problems.length) {
+      switchRulesError.value = problems[0].message;
+      return;
+    }
+    const revision = detail.value?.current_revision;
+    if (!Number.isSafeInteger(revision)) {
+      switchRulesError.value = "资料版本尚未读取，请重新读取后保存";
+      return;
+    }
+    switchRulesSaving.value = true;
+    switchRulesError.value = "";
+    let commandRecord;
+    try {
+      commandRecord = w.command(
+        "人格切换规则",
+        "persona-switch-rules:" + fid,
+        {
+          changes: { personality_system: { switching: withSwitchRules(system.switching, finalizeSwitchRules(rules)) } },
+          expectedRevision: revision,
+          reason: "所有者编辑人格切换规则",
+        },
+        profileSaveCommand({ client: w.client, fid, live }),
+        {
+          preAdmissionConflicts: ["revision_conflict", "foundation_proposal_stale"],
+          success: "人格切换规则已保存，并记录本次修订",
+          onSaved: async (receipt) => {
+            if (!live()) return;
+            const readback = await read({ preserve: editing.value, minimumRevision: receipt.revision });
+            if (!readback && live()) throw Error(error.value || "已保存的切换规则尚未读回，请重新读取结果");
+            if (live()) switchRulesEditing.value = false;
+          },
+        },
+      );
+      await commandRecord.completion;
+    } catch (cause) {
+      if (live()) switchRulesError.value = commandRecord?.failure && commandRecord.status === "error" ? "" : errorMessage(cause);
+    } finally {
+      if (live()) switchRulesSaving.value = false;
     }
   }
   async function resumeProfileSave() {
@@ -832,6 +902,13 @@ export function createProfileModel(lifecycle) {
     readPersonaOutcome,
     recoverPreparation,
     recoverProfileReadback,
+    switchRulesEditing,
+    switchRulesDraft,
+    switchRulesSaving,
+    switchRulesError,
+    editSwitchRules,
+    cancelSwitchRules,
+    saveSwitchRules,
   };
   model.render = () => <CharacterDetailPageView model={model} />;
   return model;

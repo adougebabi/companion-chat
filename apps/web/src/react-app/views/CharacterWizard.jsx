@@ -49,6 +49,7 @@ import WorkspacePageHeader from "../shared/WorkspacePageHeader";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import { InlineFeedback } from "../shared/Presentation";
+import { finalizeSwitchRules, switchProfilesOf, switchRulesOf, validateSwitchRules, withSwitchRules } from "@/approved-ui/persona-switch-rules.mjs";
 import LoadingState from "../shared/LoadingState";
 import ProfileField from "../shared/ProfileField";
 import PreparationSteps from "../shared/PreparationSteps";
@@ -362,7 +363,13 @@ export default function CharacterWizardView({ model: m }) {
                 closeStructure();
                 return;
               }
-              if (applyDefinition(setPath(copy(definition), structured.path, structured.value),
+              let value = structured.value;
+              if (structured.path.join(".") === "core_persona.personality_system" && value && typeof value === "object" && !Array.isArray(value) && value.switching != null) {
+                const rules = switchRulesOf(value), problems = validateSwitchRules(rules, switchProfilesOf(value));
+                if (problems.length) throw Error(problems[0].message);
+                value = { ...value, switching: withSwitchRules(value.switching, finalizeSwitchRules(rules)) };
+              }
+              if (applyDefinition(setPath(copy(definition), structured.path, value),
                 { relationshipInput: structured.path[0] === "initial_relationships" })) closeStructure();
             } catch (cause) { setStructuredError(cause.message); }
           }}>应用修改</Button>

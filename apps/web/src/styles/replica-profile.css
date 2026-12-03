@@ -764,3 +764,13 @@
     flex-wrap: wrap;
   }
 }
+
+/* Persona switch rules (creation preview and profile page). */
+.persona-switch-rules { display: grid; gap: 12px; min-width: 0; }
+.persona-switch-rules .creation-action-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.persona-switch-rule { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.persona-switch-rule-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.persona-switch-rule-head strong { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.persona-switch-rule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.persona-switch-rule label { display: grid; gap: 6px; min-width: 0; }
+.persona-switch-summary { display: grid; gap: 6px; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }

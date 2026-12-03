@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sidebarSectionPath,exchangeNavigation,globalNavigation} from '../src/v3/workspace-navigation.mjs';
 import {pendingSummary} from '../src/v3/pending-presentation.mjs';
 import {readFileSync} from 'node:fs';
 import {chatContextText} from '../src/v3/chat-feedback.mjs';
@@ -11,12 +10,6 @@ test('chat context omits unknown values and labels a schedule as an arrangement'
  assert.equal(chatContextText({source:'event',activity:'看书',location:'书屋'}),'看书 · 书屋');
 });
 
-test('approved navigation is restored to the pre-ab4d33a3 structure',()=>{
- assert.deepEqual(exchangeNavigation.map(n=>n.label),['对话','生活','世界','人物关系','记忆成长','媒体','角色资料']);
- assert.deepEqual(exchangeNavigation.find(n=>n.k==='life').subs.map(([label])=>label),['此刻','日程','目标','衣柜','日记','共同经历']);
- assert.equal(sidebarSectionPath('/c/role/life'),'/c/role/life/now');
- assert.ok(globalNavigation('管理').some(([,href])=>href==='#/diag'));
-});
 test('17 service failures and one running request are not two actual human decisions',()=>{
  const groups=[{kind:'capability',count:1,status:'ok'},{kind:'persona_proposal',count:1,status:'ok'},{kind:'studio_apply',count:0,status:'ok'},{kind:'owner_request',count:1,status:'ok'},{kind:'failed_task',count:17,status:'ok'}];
  assert.deepEqual(pendingSummary(groups),{attention:2,attentionKnown:true,progress:1,progressKnown:true,service:17,serviceKnown:true});

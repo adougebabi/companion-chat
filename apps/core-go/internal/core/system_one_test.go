@@ -515,7 +515,7 @@ func TestSystemOnePersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 			persona := multiProfileTestPersona()
 			mapValue(persona["personality_system"])["switching"] = map[string]any{"rules": []any{map[string]any{"id": "test-rule", "condition": "The user explicitly asks for Spark", "source_profile_id": "twilight", "target_profile_id": "spark", "priority": 5}}}
 			domain := &systemOneControlledPersonaDomain{}
-			gate := &systemOnePersonaAdmission{app: app, domain: domain, denied: map[string]bool{}, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Please let Spark respond"}}}
+			gate := &systemOnePersonaAdmission{app: app, domain: domain, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Please let Spark respond"}}}
 			refresh := &runtimeContextRefresh{}
 			ctx := withADKCapabilityContext(context.Background(), &adkFakeInvoker{}, &ADKCapabilityTrace{}, refresh)
 			ctx = context.WithValue(ctx, systemOnePersonaKey{}, gate)
@@ -710,7 +710,7 @@ func TestSystemOneNativePersonaLoopExecutesOnlyRegeneratedB(t *testing.T) {
 			persona := multiProfileTestPersona()
 			mapValue(persona["personality_system"])["switching"] = map[string]any{"rules": []any{map[string]any{"id": "test-rule", "condition": "The user requests Spark", "source_profile_id": "twilight", "target_profile_id": "spark"}}}
 			domain := &systemOneControlledPersonaDomain{}
-			gate := &systemOnePersonaAdmission{app: application, domain: domain, denied: map[string]bool{}, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Spark please"}}}
+			gate := &systemOnePersonaAdmission{app: application, domain: domain, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Spark please"}}}
 			invoker := &systemOneReplyTestInvoker{}
 			trace := &ADKCapabilityTrace{}
 			refresh := &runtimeContextRefresh{runtimeOriginIndex: 1, refresh: func(context.Context) (modelContextRefreshContent, error) {

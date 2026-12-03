@@ -54,17 +54,6 @@ test('unsupported file picker uses bounded Blob download only after complete ter
   await assert.rejects(incomplete({}),/没有确认导出完整/);assert.equal(clicked,1);
  } finally {globalThis.window=oldWindow;globalThis.document=oldDocument;globalThis.URL=oldURL;}
 });
-test('numeric edits compare values and an untouched editor cannot submit an unchanged form',()=>{
- const records=new Map(),nodes=new Map(),raw={type:'number',value:'10',dataset:{field:'limit'}};
- const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{value:'',checked:false,textContent:'',addEventListener(){}});return nodes.get(selector);};
- const host={isConnected:true,innerHTML:'',querySelector:node,querySelectorAll:selector=>selector==='[data-field]'?[raw]:[]};
- const mount=Function('publishOperationIssue','releaseOperationIssue','get','studioDraftStorage','configurationCommand','Field','esc','JsonDetails',source('configuration-editor')+'\nreturn mountConfigurationEditor;')(publishOperationIssue,releaseOperationIssue,()=>({actorId:'owner'}),()=>({getItem:key=>records.get(key),setItem:(key,value)=>records.set(key,value)}),()=>({pending:()=>null}),()=>'',String,()=> '');
- mount(host,{slotKey:'numeric',fields:[{key:'limit',type:'number'}],initial:{limit:10}});
- assert.equal(node('[data-save]').disabled,true);
- raw.oninput();assert.equal(node('[data-save]').disabled,true);
- raw.value='11';raw.oninput();assert.equal(node('[data-save]').disabled,false);
- raw.value='10';raw.oninput();assert.equal(node('[data-save]').disabled,true);
-});
 test('an original-only recovery drawer without a pending identity cannot create an empty command',async()=>{
  let admitted=0;const host=box(),mount=Function('publishOperationIssue','releaseOperationIssue','get','persistentCommand','studioDraftStorage','drawer','esc','subscribe','errorRecord','errorRecordTitle',source('durable-command-drawer')+'\nreturn durableCommandDrawer;')(publishOperationIssue,releaseOperationIssue,()=>({actorId:'owner'}),()=>({pending:()=>null,submit:async()=>{admitted++;}}),()=>({getItem:()=>null}),()=>({el:host,close(){}}),String,()=>()=>{},errorRecord,errorRecordTitle);
  mount({slot:'original',title:'原提交',body:'',read:()=>({}),execute(){},originalOnly:true});

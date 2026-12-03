@@ -657,7 +657,11 @@ func personalityOutputPreferencesSchema() map[string]any {
 }
 
 func personalitySwitchingSchema() map[string]any {
-	rule := objectSchema(map[string]any{"id": stringSchema(), "condition": stringSchema(), "priority": numberSchema(), "target_profile_id": stringSchema(), "cooldown_seconds": numberSchema(), "evidence_refs": arraySchema(stringSchema()), "extensions": openObjectSchema()}, []string{"id", "condition", "target_profile_id"}, false)
+	// kind=persistent_deterministic rules carry a clock window that Core
+	// evaluates; persistent_semantic rules (entering a place, a mood of the
+	// chat) are judged by System One.
+	schedule := objectSchema(map[string]any{"start": stringSchema(), "end": stringSchema()}, []string{"start", "end"}, false)
+	rule := objectSchema(map[string]any{"id": stringSchema(), "kind": enumStringSchema(string(switchRulePersistentDeterministic), string(switchRulePersistentSemantic)), "condition": stringSchema(), "schedule": schedule, "priority": numberSchema(), "source_profile_id": stringSchema(), "target_profile_id": stringSchema(), "cooldown_seconds": numberSchema(), "enabled": booleanSchema(), "evidence_refs": arraySchema(stringSchema()), "extensions": openObjectSchema()}, []string{"id", "condition", "target_profile_id"}, false)
 	return objectSchema(map[string]any{"rules": arraySchema(rule), "cooldown_seconds": numberSchema(), "default_profile_id": stringSchema(), "extensions": openObjectSchema()}, nil, false)
 }
 
