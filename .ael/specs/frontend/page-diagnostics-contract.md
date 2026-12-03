@@ -70,6 +70,12 @@ preference; a fresh entry defaults to tasks.
 
 ## Model-call records
 
+The detail strip uses the same content-width line tabs and responsive type
+scale as the diagnostic workspace. Reading views distinguish absent, null
+and empty payloads with Chinese descriptions, format replay instants in Beijing
+time, and translate stages. The explicitly opened source record preserves
+exact payloads, stage codes and timestamps.
+
 - Recent-call list and 590px detail: model, purpose, duration, request and
   response, close footer (one 36px row, full width on mobile). Purpose labels use
   actual scenario/schema/logical role before generic binding; unknown codes stay
