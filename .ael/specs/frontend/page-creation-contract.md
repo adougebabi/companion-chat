@@ -73,9 +73,18 @@ paths:
   older input (`previewDefinitionEdited`). Timezone required; age optional.
   Unapplied full JSON is a durable draft that blocks activation and grouped edits.
   `CreationPreviewValue` uses Chinese labels for aliases and known extensions,
-  marks genuinely unknown fields, avoids placeholder walls for empty persona
+  marks genuinely unknown fields (by their own key or Chinese name, never a
+  bare 其他设定 N), avoids placeholder walls for empty persona
   slots; source JSON and commands keep every field. Narrow theme tabs are one
   horizontally scrolling row.
+- Structure editor edit state: persona references inside
+  `personality_system` (active/dominant/default/source/target persona,
+  `conflict_resolution.priority`) are chosen from declared profiles by name,
+  never typed as raw ids; an undeclared id stays as a marked option. Profile
+  ids show read-only with an explicit edit action; new profiles get a unique
+  generated id. Nested groups are indented with counts or 未填写; empty groups
+  and custom-field entry explain how to add content. The same styles apply in
+  the mobile review sheet (`creation-review-sheet`).
 - Persona switch rules (`personality_system.switching`) use the dedicated
   `PersonaSwitchRulesEditor` inside the structure editor: kind 定时 (clock
   window, `schedule.start/end` HH:MM) or 场景 / 氛围 (condition text), target
