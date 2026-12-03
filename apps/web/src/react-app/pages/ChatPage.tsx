@@ -112,6 +112,7 @@ export default function ChatPage({
   const [now, setNow] = useState(Date.now);
   const [historyOpen,setHistoryOpen]=useState(false);
   const mobile = useIsMobile(), [mobileMenu,setMobileMenu] = useState(false), [mobileNow,setMobileNow] = useState(false);
+  const [chatHeading,setChatHeading]=useState<HTMLElement|null>(null);
   const [promptOffer,setPromptOffer]=useState('');
   const [readFailure,setReadFailure]=useState(''),[readLoading,setReadLoading]=useState(true);
   const [dismissedError,setDismissedError]=useState('');
@@ -322,7 +323,7 @@ export default function ChatPage({
       <div className={`companion-chat-layout ${preview ? "" : "without-preview"}`}>
 
       <Surface as="section" className="companion-chat-panel">
-        <header className="companion-chat-heading">
+        <header ref={setChatHeading} className="companion-chat-heading">
           <CharacterAvatar
             name={character.name}
             initial={character.initial}
@@ -339,7 +340,12 @@ export default function ChatPage({
               {character.job && <span> · {character.job}</span>}
             </span>
           </div>
-          <Select value={character.id} onValueChange={id=>{workspace.select(id);onGo("聊天");}}><SelectTrigger className="companion-select" aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger><SelectContent>{(workspace.state.characters||[]).map((value:any)=><SelectItem key={value.id} value={value.id}>{value.name}</SelectItem>)}</SelectContent></Select>
+          <Select value={character.id} onValueChange={id=>{workspace.select(id);onGo("聊天");}}>
+            <SelectTrigger className="companion-select" aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger>
+            <SelectContent matchBoundaryWidth align="start" collisionBoundary={chatHeading?.closest('.companion-chat-panel')} collisionPadding={0}>
+              {(workspace.state.characters||[]).map((value:any)=><SelectItem key={value.id} value={value.id}>{value.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <span className="companion-private">
             <ShieldCheckIcon size={13} />
             只属于你们的对话

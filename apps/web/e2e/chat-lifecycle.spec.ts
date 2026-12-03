@@ -6,6 +6,31 @@ test.beforeEach(async({page})=>{
   await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
 });
 
+test('desktop chat role list aligns to both conversation panel edges',{tag:'@chat-turn'},async({page},info)=>{
+  test.skip(info.project.name!=='desktop-1440','Desktop chat header');
+  await page.goto(origin+'/#/c/'+fid+'/chat');
+  const panel=page.locator('.companion-chat-panel');
+  const trigger=panel.getByRole('combobox',{name:'切换聊天角色'});
+  const list=page.getByRole('listbox');
+  async function checkEdges(){
+    await trigger.click();
+    await expect(list.getByRole('option').first()).toBeVisible();
+    await expect.poll(async()=>{
+      const [chat,menu]=await Promise.all([panel.boundingBox(),list.boundingBox()]);
+      if(!chat||!menu)return Infinity;
+      return Math.max(Math.abs(chat.x-menu.x),Math.abs(chat.x+chat.width-menu.x-menu.width));
+    }).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+  for(const width of [1440,1280]){
+    await page.setViewportSize({width,height:900});
+    await checkEdges();
+    await page.getByTestId('chat-preview-toggle').click();
+    await checkEdges();
+  }
+});
+
 test('built chat: original retry has one progress display and streaming preserves a later draft',{tag:['@chat-turn','@mobile']},async({page})=>{
   await page.addInitScript(()=>{
     const native=window.fetch.bind(window),conversationId='conversation-fixture',authorActorId='human-fixture-owner';
