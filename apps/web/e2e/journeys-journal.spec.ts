@@ -17,8 +17,13 @@ journey('diary-reply-generation',async({page,app})=>{
  await press(page,page.getByRole('button',{name:'整理一篇日记',exact:true}));const generate=page.getByRole('dialog',{name:'整理过去一天的日记',exact:true});const dates=await page.evaluate(()=>[0,86400000].map(offset=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date(Date.now()+offset))));
  for(const date of dates){await selectDate(page,generate.getByRole('combobox',{name:'日记整理日期',exact:true}),date,new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(date)));await press(page,generate.getByRole('button',{name:'请求整理日记',exact:true}));await expect(generate.getByText('请选择该时区已经结束的一天。',{exact:true})).toBeVisible();}
  expect((await app.traffic()).filter(r=>r.method==='POST'&&r.path.endsWith('/diary/generate'))).toHaveLength(0);
- await selectDate(page,generate.getByRole('combobox',{name:'日记整理日期',exact:true}),'2026-10-24','2026年10月24日');await generate.getByLabel('日记整理时区',{exact:true}).fill('Asia/Shanghai');const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/diary/generate'));await press(page,generate.getByRole('button',{name:'请求整理日记',exact:true}));const id=(await(await response).json()).diary_id;await expect(generate).toHaveCount(0);await press(page,page.locator('.lp-diary-index').getByRole('button').filter({hasText:'24'}));
- await expect(page.getByRole('article',{name:'日记正文',exact:true})).toContainText('这是隔离服务整理完成后返回的真实样本正文。',{timeout:15000});const saved=await(await page.request.get(app.origin+base+'/diary/'+id)).json();expect(saved).toMatchObject({date:'2026-10-24',status:'ready',timezone:'Asia/Shanghai'});
+ await selectDate(page,generate.getByRole('combobox',{name:'日记整理日期',exact:true}),'2026-10-24','2026年10月24日');const zone=generate.getByRole('combobox',{name:'日记整理时区'});
+ await expect(zone).toHaveText('北京时间');await press(page,zone);
+ await page.getByRole('combobox',{name:'搜索日记整理时区',exact:true}).fill('Pacific/Kiritimati');
+ const option=page.getByRole('option');await expect(option).toHaveCount(1);const localized=await option.innerText();expect(localized).toMatch(/[\u3400-\u9fff]/);await press(page,option);await expect(zone).toHaveText(localized);
+ const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/diary/generate'));await press(page,generate.getByRole('button',{name:'请求整理日记',exact:true}));const id=(await(await response).json()).diary_id;await expect(generate).toHaveCount(0);await press(page,page.locator('.lp-diary-index').getByRole('button').filter({hasText:'24'}));
+ await expect(page.getByRole('article',{name:'日记正文',exact:true})).toContainText('这是隔离服务整理完成后返回的真实样本正文。',{timeout:15000});const saved=await(await page.request.get(app.origin+base+'/diary/'+id)).json();expect(saved).toMatchObject({date:'2026-10-24',status:'ready',timezone:'Pacific/Kiritimati'});
+ expect((await app.traffic()).find(row=>row.method==='POST'&&row.path.endsWith('/diary/generate'))?.body).toMatchObject({localDate:'2026-10-24',timezone:'Pacific/Kiritimati'});
 });
 
 test.describe('diary reply original receipt',()=>{

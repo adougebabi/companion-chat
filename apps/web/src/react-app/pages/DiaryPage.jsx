@@ -22,7 +22,8 @@ import { jsonValueSnapshot } from "@/state/view-model";
 import { day } from "@/state/workspace.mjs";
 import { diaryAttemptStatus, diaryStatuses as statuses, previousDiaryDate } from "@/approved-ui/diary-generation.mjs";
 import { errorMessage } from "@/v3/domain-presentation.mjs";
-import { userInstant } from "@/v3/presentation-time.mjs";
+import Combobox from "../shared/Combobox";
+import { userInstant, timezoneOptions } from "@/v3/presentation-time.mjs";
 import { requestDecisionText } from "@/v3/proto/components/request-failure.js";
 import CharacterAvatar from "../shared/CharacterAvatar";
 import RecordPageHeader from "../shared/RecordPageHeader";
@@ -690,23 +691,15 @@ export default function DiaryPage({route=null}={}) {
       },
       fields: (d, edit) => (
         <>
-          {field(
-            "选择过去的日期",
-            <FieldInput
-              type="date"
-              displayFormat="chinese" aria-label="日记整理日期"
-              value={d.date}
-              onChange={(e) => edit({ date: e.target.value, revision: null })}
-            />,
-          )}
-          {field(
-            "日期所属时区",
-            <FieldInput
-              aria-label="日记整理时区"
-              value={d.zone}
-              onChange={(e) => edit({ zone: e.target.value, revision: null })}
-            />,
-          )}
+          <FormField label="选择过去的日期">
+            {attrs => <FieldInput {...attrs} type="date" displayFormat="chinese"
+              aria-label="日记整理日期" value={d.date}
+              onChange={e => edit({ date: e.target.value, revision: null })}/>}
+          </FormField>
+          <FormField label="日期所属时区">
+            {attrs => <Combobox id={attrs.id} label="日记整理时区" value={d.zone}
+              options={timezoneOptions(d.zone)} onChange={zone => edit({ zone, revision: null })}/>}
+          </FormField>
           <WorkspaceInfo>
             已经写下或未形成正文的原记录会保留；失败或未运行的日记需要核对原版本。
           </WorkspaceInfo>

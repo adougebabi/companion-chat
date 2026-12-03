@@ -59,8 +59,8 @@ export function PromiseFormFields({mode,draft,onChange}){
  return <>
   {mode==='propose'?<FormSection title="约定内容"><FormField label="约定内容" required>{attrs=><Textarea {...attrs} name="title" value={draft.title} onChange={event=>onChange({title:event.target.value})}/>}</FormField></FormSection>:draft.title&&<p>{draft.title}</p>}
   {time&&<FormSection title="履行时间窗" description="按北京时间填写；最早开始可留空，最迟履行期限需要在未来。">
-   <FormField label="最早开始（可选）">{attrs=><DateTimeField {...attrs} aria-label="最早开始（可选）" value={draft.startsLocal} onChange={event=>onChange({startsLocal:event.target.value})}/>}</FormField>
-   <FormField label="最迟履行期限" required>{attrs=><DateTimeField {...attrs} aria-label="最迟履行期限" value={draft.dueLocal} onChange={event=>onChange({dueLocal:event.target.value})}/>}</FormField>
+   <FormField label="最早开始（可选）">{attrs=><DateTimeField {...attrs} displayFormat="chinese" aria-label="最早开始（可选）" value={draft.startsLocal} onChange={event=>onChange({startsLocal:event.target.value})}/>}</FormField>
+   <FormField label="最迟履行期限" required>{attrs=><DateTimeField {...attrs} displayFormat="chinese" aria-label="最迟履行期限" value={draft.dueLocal} onChange={event=>onChange({dueLocal:event.target.value})}/>}</FormField>
   </FormSection>}
   <FormSection title={mode==='propose'?'提出原因':'想对她说的话'}><FormField label={mode==='propose'?'提出原因':'理由'} required>{attrs=><Textarea {...attrs} name="reason" value={draft.reason} onChange={event=>onChange({reason:event.target.value})}/>}</FormField></FormSection>
  </>;
