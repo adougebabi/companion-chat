@@ -40,6 +40,10 @@
 
 ## 开发预检与待验收边界
 
+技术入口扫描沿用项目的 TypeScript 模块解析配置。默认模式和 `--legacy-only` 都检查 JSX、React `createElement`、直接或经中转模块导入的组件，以及 `React.lazy` 的字面量动态导入。对延迟加载的具名导出也识别 `.then(m => ({default:m.Reader}))`。检查以组件渲染处为准，允许诊断文件中的新增导出包装组件须独立登记。完整模式还对照登记清单核对实际挂载数和入口预算。
+
+运行 `node --test apps/web/test/technical-entry-policy.test.mjs` 可在临时源码副本中核对两种模式的正例和反例。运行时字符串选取的组件、任意自定义渲染工厂和非字面量动态导入无法通过这套静态规则确定目标。业务视图的数据权限与下载可达性另由 `ui19-feedback.spec.ts` 和 `technical-entry-policy.spec.ts` 在生产构建中验证。
+
 已同步远程基线 `8ffc4b47`，保留并发的世界/NPC 改动后重新预检。已执行：Web 全量单元测试 **1,558 / 1,558**、Web 类型检查、生产构建（含真实产品图与 React 栈校验）、技术入口策略扫描。浏览器检查 `--list` 能加载 **1,625** 项定义；这是定义加载检查，不是浏览器执行通过。
 
 `node apps/web/scripts/ui-gate.mjs --base HEAD` 已执行，结果为 **fail**：本机沙箱拒绝测试服务器监听 `127.0.0.1:5196`（`EPERM`），浏览器用例通过数/失败数均为 0，旅程覆盖未完成。UI、UX、scenario 和 uiGate **尚未通过正式验收**。未重录基准、放宽阈值、删除布局断言或提交图片。
