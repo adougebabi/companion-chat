@@ -35,6 +35,6 @@ test('name-only library save uses PATCH provider and preserves archived combinat
  assert.deepEqual(config.target,{name:'新名称',profileId:'profile-a',expectedOutfitRevision:4});const body=config.execute({expectedRevision:9,reason:'改名',idempotencyKey:'same'},config.target);assert.equal(body.name,'新名称');assert.equal(body.itemIds,undefined);assert.equal(body.tags,undefined);assert.equal(body.idempotencyKey,'same');
 });
 test('world preview is human-readable and grouped categories do not become concrete navigation points',()=>{
- const html=WorldFrameworkPreview({venues:[{name:'家',places:[{name:'卧室',furniture:[{name:'木床',description:'窗边'},'书桌'],floor:'二层',layout:'窗朝东'}]}]});assert.match(html,/木床|书桌/);assert.doesNotMatch(html,/\[object Object\]/);assert.match(html,/<details/);assert.doesNotMatch(html,/<details[^>]*open/);
+ const html=WorldFrameworkPreview({venues:[{name:'家',places:[{name:'卧室',furniture:[{name:'木床',description:'窗边'},'书桌'],floor:'二层',layout:'窗朝东'}]}]});assert.match(html,/木床|书桌/);assert.doesNotMatch(html,/\[object Object\]/);assert.doesNotMatch(html,/<details/);assert.doesNotMatch(html,/<details[^>]*open/);
  const directory=WorldVenueDirectory({categories:[{id:'home',name:'家'}],places:[{id:'bedroom',name:'卧室',venueCategoryId:'home'},{id:'old',name:'旧地点'}],renderPlace:p=>`<a href="#/${p.id}">${p.name}</a>`});assert.match(directory,/固定场地分类/);assert.match(directory,/原有未归类地点/);assert.doesNotMatch(directory,/href="#\/home"/);assert.match(directory,/href="#\/bedroom"/);
 });

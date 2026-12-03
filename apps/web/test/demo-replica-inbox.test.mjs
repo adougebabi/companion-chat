@@ -1,11 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {proxy,snapshot,subscribe} from 'valtio/vanilla';
 import {installDOM,mountReact} from './helpers/react-dom.mjs';
 const env=installDOM(),vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),appType:'custom',logLevel:'silent',server:{middlewareMode:true}});
 const {default:Inbox}=await vite.ssrLoadModule('/src/react-app/pages/InboxPage.jsx');
+test('pending tab promotes one source panel and counts human decisions independently from service failures',async()=>{
+ sessionStorage.clear();const {w,calls,api}=fixture();
+ const counts={capability:1,persona_proposal:1,studio_apply:0,owner_request:1,failed_task:17};
+ api.pending=async(fid,kind,cursor)=>{calls.push(['pending',fid,kind,cursor]);return {groups:Object.entries(counts).filter(([key])=>!kind||key===kind).map(([key,count])=>({kind:key,status:'ok',count,items:count?[{id:key,title:'实际来源事项',href:'/diag/request/'+key,status:'pending',fluctlight_id:'A'}]:[],next_cursor:key==='failed_task'?'service-next':''}))};};
+ const ui=await mountReact(vite,Inbox,{workspace:w});
+ const selectMode=async label=>{const tab=[...ui.host.querySelectorAll('[role=tab]')].find(node=>node.textContent.startsWith(label));await (await import('react')).act(async()=>tab.dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await ui.flush();return tab;};
+ try{
+  const pendingTab=[...ui.host.querySelectorAll('[role=tab]')].find(node=>node.textContent.startsWith('待处理'));
+  assert.equal(pendingTab.querySelector('[data-slot=badge]').textContent,'2');
+  const reads=calls.filter(row=>row[0]==='pending').length;
+  await selectMode('待处理');assert.equal(pendingTab.getAttribute('aria-selected'),'true');
+  const proposal=ui.host.querySelector('[data-pending-kind="persona_proposal"]');
+  assert.match(proposal.querySelector('h3').textContent,/^人格与身份提议/);
+  assert.match(proposal.querySelector('.ui-record-item__meta').textContent,/来源：人格与身份提议/);
+  assert.doesNotMatch(proposal.textContent,/提案/);
+  assert.equal(ui.host.querySelector('.replica-notice-panel'),null);
+  assert.equal(ui.host.querySelectorAll('.replica-inbox-aside').length,1);
+  assert.equal(calls.filter(row=>row[0]==='pending').length,reads,'切换标签不重建来源 reader');
+  await ui.click(button(ui.host,'全部标为已读'));
+  assert.equal(pendingTab.querySelector('[data-slot=badge]').textContent,'2');
+  assert.deepEqual(calls.find(row=>row[0]==='all'),['all','server-as-of']);
+  await selectMode('全部通知');assert.ok(ui.host.querySelector('.replica-notice-panel'));
+  assert.equal(calls.filter(row=>row[0]==='pending').length,reads);
+ }finally{await ui.dispose();sessionStorage.clear();}
+});
 test('r34c reply titles name the exact source character in list and detail, including old generic notices',async()=>{
  const {w,api}=fixture();w.state.characters.push({id:'B',name:'小桂'});
  api.notifications=async()=>({items:[{id:'named',title:'新回复',body:'今天晴朗。',source_kind:'conversation.reply.published',fluctlight_id:'B',created_at:'2026-11-02T12:00:00Z'},{id:'business',title:'schedule.current_day',body:'原业务通知',source_kind:'owner.request.settled',fluctlight_id:'A',created_at:'2026-11-02T12:00:00Z'}],as_of:'now',next_cursor:''});
@@ -50,6 +75,8 @@ test('each inbox reader retries its own failed source while preserving notificat
   const group=ui.host.querySelector('.replica-pending-group');
   assert.match(group.textContent,/来源读取失败/);
   await ui.click(button(group,'重新读取通知来源'));assert.match(group.textContent,/实际提议/);
+  assert.equal([...ui.host.querySelectorAll('[role=tab]')].find(node=>node.textContent.startsWith('待处理')).querySelector('[data-slot=badge]').textContent,'1','a recovered source updates its known decision count');
+  assert.equal([...ui.host.querySelectorAll('p')].some(node=>node.textContent==='需要你决定的事项暂未完整读到'),false);
   assert.deepEqual(calls.filter(c=>c[0]==='notices').map(c=>c[1]),['']);
   await ui.click(button(ui.host,'读取更多通知'));
   const panel=ui.host.querySelector('.replica-notice-panel');
@@ -92,7 +119,7 @@ test('inbox previews and detail filter raw model sections without restoring an e
   assert.doesNotMatch(ui.host.textContent,/内部认知|事务记录|使用工具|# 回复/);
   await ui.click(ui.host.querySelector('.replica-notice-main'));
   assert.equal(document.querySelector('.replica-inbox-body').textContent,'我在这里陪着你。');
-  const disclosure=[...document.querySelectorAll('summary')].find(node=>node.textContent.includes('通知来源与标识'));if(disclosure)await ui.click(disclosure);
+  const dialog=document.querySelector('[role=dialog]');assert.equal(button(dialog,'原始通知记录（诊断）'),undefined);
   assert.doesNotMatch(document.querySelector('[role=dialog]').textContent,/内部认知|事务记录|使用工具|# 回复/);
  }finally{await ui.dispose();}
 });
@@ -113,9 +140,34 @@ test('r23 inbox cards hide leaked chat protocol and clamp summaries to two lines
   const summaries=[...ui.host.querySelectorAll('.replica-notice-main p.replica-notice-summary')];assert.equal(summaries.length,2);
   assert.doesNotMatch(ui.host.textContent,/运行协议|working_persona|interpretation_boundary|portrait_text|persona\.detail|人工智能助手/);
   await ui.click(ui.host.querySelector('.replica-notice-main'));
-  const disclosure=[...document.querySelectorAll('summary')].find(node=>node.textContent.includes('通知来源与标识'));if(disclosure)await ui.click(disclosure);
+  const dialog=document.querySelector('[role=dialog]');assert.equal(button(dialog,'原始通知记录（诊断）'),undefined);
   assert.doesNotMatch(document.querySelector('[role=dialog]').textContent,/运行协议|working_persona|interpretation_boundary|portrait_text/);
  }finally{await ui.dispose();}
  const css=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/styles/replica-management.css',import.meta.url),'utf8'));
  assert.match(css,/\.replica-notice-main p\.replica-notice-summary\{[^}]*-webkit-line-clamp:2/);
+});
+
+test('business source task stays free of raw controls with developer details enabled',async()=>{
+ const {React}=await import('./helpers/react-dom.mjs'),{DeveloperDetailsContext}=await vite.ssrLoadModule('/src/react-app/shared/JsonDetails.tsx');
+ const {w,calls,api}=fixture();let modelReads=0;
+ api.task=async id=>({task_id:id,workflow_id:id==='task-successor'?undefined:'inbox-source-workflow',fluctlight_id:'A',kind:'goal.plan',status:'failed',correlation_id:'source-task-correlation',steps:[{id:'private-step',name:'started',status:'completed',at:'2026-12-01T00:00:00Z',details:{original:'PRIVATE_LIFECYCLE_RECORD'}}],has_more_steps:true});
+ w.services.diagnosticsClient={page:async()=>{modelReads++;return {items:[],next_cursor:''};},workflow:async()=>({intent:{intent_id:'task-one',status:'failed',revision:1},runtime_state:'available',runtime:{run_id:'source-run',status:'failed'},allowed_actions:['restart','reset'],commands:[{id:'known-restart',status:'sent',result:{status:'sent',operation:'restart',successor_intent_id:'task-successor'}}]})};
+ function Host(){return React.createElement(DeveloperDetailsContext.Provider,{value:{visible:true,enabled:true}},React.createElement(Inbox));}
+ const ui=await mountReact(vite,Host,{workspace:w});
+ try{
+  await ui.click(ui.host.querySelector('.replica-notice-main'));await ui.click(button(document,'查看原始来源'));
+  const dialog=document.querySelector('[role=dialog]');assert.ok(dialog.querySelector('[data-testid=task-detail]'));
+  assert.equal(!!button(dialog,'生命周期原始记录'),false,'业务弹窗不能渲染生命周期原始记录');
+  assert.equal([...dialog.querySelectorAll('[role=tab]')].some(tab=>tab.textContent==='模型调用'),false);
+  for(const tab of [...dialog.querySelectorAll('[role=tab]')]){
+   await (await import('react')).act(async()=>tab.dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await ui.flush();
+   assert.equal(!!dialog.querySelector('pre,a[download],[aria-label^="复制"]'),false);
+   assert.equal([...dialog.querySelectorAll('button')].some(node=>/原始记录|完整任务记录|下载|模型调用|执行历史与检查点|管理命令与技术详情/.test(node.textContent)),false);
+  }
+  assert.equal(modelReads,0);assert.ok(button(dialog,'重试任务'));assert.equal(!!button(dialog,'从检查点重新执行'),false);
+  await ui.click(button(dialog,'查看新任务'));await ui.flush();
+  assert.equal(dialog.querySelector('[data-testid=task-detail]').getAttribute('data-task-surface'),'business');
+  assert.equal(!!button(dialog,'生命周期原始记录'),false);
+  assert.deepEqual(calls.filter(row=>row[0]==='go'),[]);
+ }finally{await ui.dispose();}
 });

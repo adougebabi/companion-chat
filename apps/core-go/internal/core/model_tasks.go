@@ -9,10 +9,11 @@ import (
 )
 
 type ProjectionTaskResult struct {
-	Trace       *ADKCapabilityTrace
-	Completion  ProviderCompletion
-	Projection  ContextProjection
-	Diagnostics map[string]any
+	Trace           *ADKCapabilityTrace
+	Completion      ProviderCompletion
+	Projection      ContextProjection
+	Diagnostics     map[string]any
+	providerBinding *promptProviderBinding
 }
 
 func (a *App) modelTaskProvider() (*ProviderClient, error) {
@@ -23,8 +24,19 @@ func (a *App) modelTaskProvider() (*ProviderClient, error) {
 }
 
 func (a *App) runFormalStructuredTask(ctx context.Context, id FormalAgentID, messages []map[string]any, definitions []CapabilityDefinition, schemaName string, schema map[string]any, enableThinking bool, capability *ADKCapabilityRequest) (ADKStructuredTaskResult, error) {
+	return a.runFormalStructuredAssemblyTask(ctx, id, taskPromptAssembly(ctx, messages), definitions, schemaName, schema, enableThinking, capability)
+}
+
+func (a *App) runFormalStructuredAssemblyTask(ctx context.Context, id FormalAgentID, assembly PromptAssemblyResult, definitions []CapabilityDefinition, schemaName string, schema map[string]any, enableThinking bool, capability *ADKCapabilityRequest) (ADKStructuredTaskResult, error) {
+	assembly.ResponseFormat = schema
+	if len(definitions) == 0 {
+		// A tool-less task nested in a tool call (e.g. the schedule planner run
+		// by intention.schedule during chat) must not inherit the chat turn's
+		// "call the reply tool" request policy: it has no tools to call.
+		ctx = withoutPhysicalModelRequestPolicy(ctx)
+	}
 	return a.RunFormalAgent(ctx, id, FormalAgentRunInput{
-		Prompt: PromptAssemblyResult{Messages: messages, ResponseFormat: schema}, Definitions: definitions,
+		Prompt: assembly, Definitions: definitions,
 		SchemaName: schemaName, EnableThinking: enableThinking, Capability: capability,
 	})
 }
@@ -59,7 +71,8 @@ func (a *App) RunInitializationTask(ctx context.Context, input InitializationTas
 	}
 	messages := initializationAnalysisMessages(input.Description)
 	messages = (&PromptComposer{}).ComposeTaskMessages("initialization", messages)
-	run, err := a.runFormalStructuredTask(WithProviderScenario(ctx, "initialization"), FormalAgentInitialization, messages, nil, "initialization_response", initializationResponseSchema(), false, nil)
+	modelCtx := withTaskPromptSlots(WithProviderScenario(ctx, "initialization"), PromptSlotTrace{SlotID: "owner_description", Source: "owner_initialization_input", Reason: "explicit_owner_description"})
+	run, err := a.runFormalStructuredTask(modelCtx, FormalAgentInitialization, messages, nil, "initialization_response", initializationResponseSchema(), false, nil)
 	return run.Completion.Structured, err
 }
 
@@ -121,7 +134,19 @@ func (a *App) runMediaPromptTaskResult(ctx context.Context, input MediaPromptTas
 		prompt.ResponseFormat = providerResponseFormatForSchema("media_prompt", "current_capture_plan", currentCapturePlanSchema())
 	}
 	prompt.Messages = formatProviderMessagesForRole([]map[string]any{{"role": "system", "content": instruction}, {"role": "user", "content": mediaPromptInput(promptIntent)}}, "media_prompt")
-	run, err := a.RunFormalAgent(WithProviderScenario(ctx, "media_prompt"), FormalAgentMediaPrompt, FormalAgentRunInput{Prompt: prompt, SchemaName: "media_prompt_text"})
+	modelCtx, err := a.mediaPromptTextContext(ctx, input.Intent, prompt.Messages)
+	if err != nil {
+		return MediaPromptTaskResult{}, err
+	}
+	traceSlots := []PromptSlotTrace{{SlotID: "media_concept", Source: "frozen_media_intent", SourceRefs: taskOptionalSourceRef("media_intent", input.Intent.ID), Reason: "authorized_media_concept"}}
+	if input.Intent.QualityRetryCount > 0 {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "media_quality_feedback", Source: "media_intent.quality_retry_fields", Reason: "quality_retry_context"})
+	}
+	modelCtx = withTaskPromptSlots(modelCtx, traceSlots...)
+	declared := taskPromptAssembly(modelCtx, prompt.Messages)
+	declared.ResponseFormat = prompt.ResponseFormat
+	prompt = declared
+	run, err := a.RunFormalAgent(modelCtx, FormalAgentMediaPrompt, FormalAgentRunInput{Prompt: prompt, SchemaName: "media_prompt_text"})
 	if err != nil {
 		return MediaPromptTaskResult{}, err
 	}
@@ -191,7 +216,23 @@ func avatarPromptMessages(intent mediaIntent, concept map[string]any) []map[stri
 
 func (a *App) runAvatarPromptTask(ctx context.Context, intent mediaIntent, concept map[string]any) (MediaPromptTaskResult, error) {
 	prompt := PromptAssemblyResult{Messages: avatarPromptMessages(intent, concept)}
-	run, err := a.RunFormalAgent(WithProviderScenario(ctx, "media_prompt"), FormalAgentMediaPrompt, FormalAgentRunInput{Prompt: prompt, SchemaName: "media_prompt_text"})
+	modelCtx, err := a.mediaPromptTextContext(ctx, intent, prompt.Messages)
+	if err != nil {
+		return MediaPromptTaskResult{}, err
+	}
+	traceSlots := []PromptSlotTrace{
+		{SlotID: "avatar_character", Source: "frozen_avatar_character", SourceRefs: taskOptionalSourceRef("media_intent", intent.ID), Reason: "character_owned_avatar_concept"},
+		{SlotID: "avatar_appearance", Source: "confirmed_visual_identity", Reason: "known_visual_identity"},
+	}
+	if intent.QualityRetryCount > 0 {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "avatar_quality_feedback", Source: "media_intent.quality_retry_fields", Reason: "quality_retry_context"})
+	}
+	if strings.TrimSpace(stringValue(concept["derived_review_feedback"])) != "" {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "avatar_review_feedback", Source: "previous_visual_review", Reason: "derived_review_feedback"})
+	}
+	modelCtx = withTaskPromptSlots(modelCtx, traceSlots...)
+	prompt = taskPromptAssembly(modelCtx, prompt.Messages)
+	run, err := a.RunFormalAgent(modelCtx, FormalAgentMediaPrompt, FormalAgentRunInput{Prompt: prompt, SchemaName: "media_prompt_text"})
 	if err != nil {
 		return MediaPromptTaskResult{}, err
 	}
@@ -237,19 +278,31 @@ type MediaQualityTaskInput struct {
 }
 
 func (a *App) RunMediaQualityTask(ctx context.Context, input MediaQualityTaskInput) (mediaQualityAcceptance, error) {
-	vision := a.resolveVisionCapability(ctx)
-	if err := vision.err(); err != nil {
+	ctx = withAgentModelRoute(ctx, FormalAgentMediaQuality, "media_quality_acceptance_response")
+	// A corrupt saved stage must not be converted to a skippable vision error,
+	// even if the current vision setting has since been disabled or damaged.
+	if _, _, err := readMediaStageSnapshot(input.Intent, FormalAgentMediaQuality, "media_quality_acceptance_response", visionUnderstandingModelRole); err != nil {
 		return mediaQualityAcceptance{}, err
 	}
-	ctx = withFrozenProviderAssignment(ctx, visionUnderstandingModelRole, vision.Assignment)
+	settings, configVersion, err := a.visionUnderstandingSettings(ctx)
+	if err != nil {
+		return mediaQualityAcceptance{}, errors.New("vision_unavailable")
+	}
+	if !settings.Enabled {
+		return mediaQualityAcceptance{}, errors.New("vision_disabled")
+	}
+	if settings.ModelRef == "" || a.Provider == nil {
+		return mediaQualityAcceptance{}, errors.New("vision_unconfigured")
+	}
 
 	messages, err := mediaQualityMessages(input.Intent, input.ContentType, input.Content)
 	if err != nil {
 		return mediaQualityAcceptance{}, err
 	}
+	referenceID := ""
 	if isDerivedVisualIdentityMedia(input.Intent) {
 		concept := decodeObject([]byte(input.Intent.Prompt))
-		referenceID := visualIdentityReferenceAssetID(concept)
+		referenceID = visualIdentityReferenceAssetID(concept)
 		if referenceID == "" {
 			return mediaQualityAcceptance{}, errors.New("visual_identity_reference_image_missing")
 		}
@@ -263,7 +316,27 @@ func (a *App) RunMediaQualityTask(ctx context.Context, input MediaQualityTaskInp
 		}
 		addDerivedVisualReviewReference(messages, input.Intent, referenceURL)
 	}
+	assignment, _, err := a.mediaStageAssignmentVersion(ctx, input.Intent, FormalAgentMediaQuality, "media_quality_acceptance_response", visionUnderstandingModelRole, configVersion)
+	if err != nil {
+		if errors.Is(err, errMediaModelSnapshotFailure) {
+			return mediaQualityAcceptance{}, err
+		}
+		var unassigned *providerRoleUnassignedError
+		if errors.As(err, &unassigned) {
+			return mediaQualityAcceptance{}, errors.New("vision_unconfigured")
+		}
+		return mediaQualityAcceptance{}, errors.New("vision_unavailable")
+	}
+	ctx = withFrozenProviderAssignment(ctx, visionUnderstandingModelRole, assignment)
 	messages = formatProviderMessagesForRole(messages, "media_prompt")
+	traceSlots := []PromptSlotTrace{
+		{SlotID: "media_quality_concept", Source: "frozen_media_intent", SourceRefs: taskOptionalSourceRef("media_intent", input.Intent.ID), Reason: "review_frozen_concept_and_prompt"},
+		{SlotID: "media_candidate_image", Source: "caller_candidate_image", Reason: "inspect_actual_candidate_bytes"},
+	}
+	if referenceID != "" {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "media_reference_image", Source: "authorized_media_asset", SourceRefs: taskOptionalSourceRef("asset", referenceID), Reason: "compare_confirmed_reference_image"})
+	}
+	ctx = withTaskPromptSlots(ctx, traceSlots...)
 	run, err := a.runFormalStructuredTask(
 		WithProviderScenario(ctx, "media_quality_acceptance"),
 		FormalAgentMediaQuality, messages, nil, "media_quality_acceptance_response", mediaQualityAcceptanceResponseSchema(), false, nil,
@@ -275,8 +348,10 @@ func (a *App) RunMediaQualityTask(ctx context.Context, input MediaQualityTaskInp
 	if err != nil {
 		return mediaQualityAcceptance{}, err
 	}
-	result.VisionConfigVersion = vision.Version
-	result.VisionModelID = vision.Assignment.ModelID
+	// The model remains frozen, but admission is fenced by the setting version
+	// observed for this particular inspection, not the version at first use.
+	result.VisionConfigVersion = configVersion
+	result.VisionModelID = assignment.ModelID
 	return result, nil
 }
 
@@ -290,6 +365,7 @@ type VisualIdentityVisionTaskInput struct {
 var visualIdentityVisionTaskInstruction = "Inspect the supplied candidate image for visual identity continuity. The required target is one complete text-free CHARACTER PROFILE card on a white minimalist background with an editorial vertical layout, accepting either 2:3 or legacy 3:4 cards. It must contain these visual sections, represented by layout, figures, diagrams, swatches and whitespace rather than rendered text: " + visualIdentityRequiredCardSectionsText + ". " + visualIdentityTextFreeReviewInstruction + " If any forbidden characters or marks are visible, report a low identity_match and describe the text defect in observations even if the face matches. Verify that the same face is preserved across the front, side and back views. If the image is anime, chibi, an unrelated art photo, abstract silhouette, landscape, object-only image, missing a person, missing a required visual section, or inconsistent across views, report a low identity_match and make that mismatch explicit in observations. Return bounded structured observations only."
 
 func (a *App) RunVisualIdentityVisionTask(ctx context.Context, input VisualIdentityVisionTaskInput) (map[string]any, error) {
+	ctx = withAgentModelRoute(ctx, FormalAgentVisualIdentityVision, "visual_identity_vision_response")
 	vision := a.resolveVisionCapability(ctx)
 	if err := vision.err(); err != nil {
 		return nil, err
@@ -311,6 +387,10 @@ func (a *App) RunVisualIdentityVisionTask(ctx context.Context, input VisualIdent
 		{"role": "system", "content": visualIdentityVisionTaskInstruction}, {"role": "user", "content": content},
 	})
 	messages = formatProviderMessagesForRole(messages, "visual_identity_vision")
+	ctx = withTaskPromptSlots(ctx,
+		PromptSlotTrace{SlotID: "visual_identity_snapshot", Source: "caller_visual_identity_snapshot", Reason: "identity_and_view_constraints"},
+		PromptSlotTrace{SlotID: "visual_candidate_image", Source: "caller_candidate_image", SourceRefs: taskOptionalSourceRef("asset", input.CandidateAssetID), Reason: "inspect_actual_candidate_image"},
+	)
 	run, err := a.runFormalStructuredTask(ctx, FormalAgentVisualIdentityVision, messages, nil, "visual_identity_vision_response", visualIdentityVisionResponseSchema(), false, nil)
 	return run.Completion.Structured, err
 }
@@ -333,6 +413,10 @@ func (a *App) RunVisualIdentityPatchTask(ctx context.Context, input VisualIdenti
 	messages := (&PromptComposer{}).ComposeTaskMessages("visual_identity_patch", []map[string]any{
 		{"role": "system", "content": visualIdentityPatchTaskInstruction}, {"role": "user", "content": promptTaskData(payload)},
 	})
+	ctx = withTaskPromptSlots(ctx,
+		PromptSlotTrace{SlotID: "visual_identity_snapshot", Source: "caller_visual_identity_snapshot", Reason: "identity_and_review_constraints"},
+		PromptSlotTrace{SlotID: "visual_review_findings", Source: "caller_vision_findings", SourceRefs: taskOptionalSourceRef("asset", input.CandidateAssetID), Reason: "candidate_visual_observations"},
+	)
 	run, err := a.runFormalStructuredTask(ctx, FormalAgentVisualIdentityPatch, messages, nil, "visual_identity_patch_response", visualIdentityPatchResponseSchema(), false, nil)
 	return run.Completion.Structured, err
 }
@@ -344,6 +428,16 @@ type ConversationSummaryTaskInput struct {
 	MaxRunes        int
 	OwnerActorID    string
 	FluctlightID    string
+}
+
+func conversationSummaryTraceSourceRefs(messages []ConversationSummarySourceMessage) []string {
+	refs := make([]string, 0, len(messages))
+	for _, message := range messages {
+		if id := strings.TrimSpace(message.ID); id != "" {
+			refs = append(refs, "message:"+id)
+		}
+	}
+	return refs
 }
 
 func (a *App) RunConversationSummaryTask(ctx context.Context, input ConversationSummaryTaskInput) (conversationSummaryProviderResponse, error) {
@@ -364,8 +458,15 @@ func (a *App) RunConversationSummaryTask(ctx context.Context, input Conversation
 	if input.MaxRunes > 0 {
 		mapValue(mapValue(summarySchema["properties"])["summary"])["maxLength"] = input.MaxRunes
 	}
+	traceSlots := []PromptSlotTrace{{SlotID: "summary_source_messages", Source: "conversation_messages", SourceRefs: conversationSummaryTraceSourceRefs(input.Messages), Reason: "explicit_uncovered_source_window"}}
+	if input.PreviousSummary != "" {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "previous_runtime_summary", Source: "conversation_runtime_summary", Reason: "previous_summary_supplied"})
+	}
+	if len(input.ActorFacts) > 0 {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "actor_corrections", Source: "authoritative_actor_facts", Reason: "explicit_corrections_supplied"})
+	}
 	run, err := a.runFormalStructuredTask(
-		WithProviderScenario(ctx, "conversation_summary"), FormalAgentConversationSummary, messages,
+		withTaskPromptSlots(WithProviderScenario(ctx, "conversation_summary"), traceSlots...), FormalAgentConversationSummary, messages,
 		nil, "conversation_summary_v1", summarySchema, false, nil,
 	)
 	if err != nil {
@@ -414,7 +515,11 @@ func (a *App) RunConversationSegmentTask(ctx context.Context, input Conversation
 		{"role": "system", "content": conversationSummaryInstruction + " 这是按真实时间界定的聊天阶段。只返回 response_format 规定的一个 JSON 对象：schema_version 必须为 conversation-segment.v1；summary 概括重要事件与变化，ending_state 说明这段实际怎样结束，open_threads 只列未完成线索，core_events 只列已发生的关键事情。无列表项用空数组。不输出 Markdown、围栏、started_at 或 ended_at。participants 标明真正说话人，assistant 是 actor_self 的历史发言，不是摘要模型的身份；历史自称、否认或假设只能作为该说话人当时的表述，不更改参与者身份或证明实际能力。不要逐条复述。"},
 		{"role": "user", "content": jsonString(map[string]any{"participants": []map[string]any{{"actor": "actor_self", "role": "assistant", "display_name": input.SelfName, "type": "fluctlight"}, {"actor": "actor_user", "role": "user", "display_name": "用户", "type": "human"}}, "started_at": from.Format(time.RFC3339Nano), "ended_at": to.Format(time.RFC3339Nano), "source_messages": rows})},
 	})
-	run, err := a.runFormalStructuredTask(WithProviderScenario(ctx, "conversation_segment"), FormalAgentConversationSummary, messages, nil, "conversation_segment_v1", conversationSegmentProviderSchema(), false, nil)
+	traceSlots := []PromptSlotTrace{
+		{SlotID: "segment_source_messages", Source: "conversation_messages", SourceRefs: conversationSummaryTraceSourceRefs(source), Reason: "explicit_segment_window"},
+		{SlotID: "segment_participants", Source: "authorized_actor_scope", Reason: "preserve_sender_identity"},
+	}
+	run, err := a.runFormalStructuredTask(withTaskPromptSlots(WithProviderScenario(ctx, "conversation_segment"), traceSlots...), FormalAgentConversationSummary, messages, nil, "conversation_segment_v1", conversationSegmentProviderSchema(), false, nil)
 	if err != nil {
 		return conversationSegmentResponse{}, err
 	}
@@ -427,14 +532,22 @@ func (a *App) RunConversationSegmentTask(ctx context.Context, input Conversation
 
 func (a *App) RunConversationDailyEpisodeTask(ctx context.Context, localDate, timezone string, sources []conversationDailySource) (conversationDailyEpisodeResponse, error) {
 	segments := make([]map[string]any, 0, len(sources))
+	refs := make([]string, 0, len(sources))
 	for _, source := range sources {
 		segments = append(segments, map[string]any{"started_at": source.StartedAt.UTC().Format(time.RFC3339Nano), "ended_at": source.EndedAt.UTC().Format(time.RFC3339Nano), "summary": source.Summary, "ending_state": source.EndingState, "open_threads": source.OpenThreads, "core_events": source.CoreEvents})
+		if id := strings.TrimSpace(source.ID); id != "" {
+			refs = append(refs, "segment:"+id)
+		}
 	}
 	messages := (&PromptComposer{}).ComposeTaskMessages("reflection", []map[string]any{
 		{"role": "system", "content": "将同一当地日的阶段摘要合成一段简洁的对话经历记忆。只写已发生的交流、结束状态和未完成线索；不把愿望、玩笑、推测、模型回复或约定当成已执行事实，不推导稳定偏好或关系身份。按时间脉络叙述，避免逐条流水账。"},
 		{"role": "user", "content": jsonString(map[string]any{"local_date": localDate, "timezone": timezone, "segments": segments})},
 	})
-	run, err := a.runFormalStructuredTask(WithProviderScenario(ctx, "conversation_daily_memory"), FormalAgentConversationSummary, messages, nil, "conversation_daily_memory_v1", conversationDailyEpisodeProviderSchema(), false, nil)
+	traceSlots := []PromptSlotTrace{
+		{SlotID: "daily_segments", Source: "conversation_segments", SourceRefs: refs, Reason: "selected_closed_local_day"},
+		{SlotID: "daily_window", Source: "local_date_and_timezone", Reason: "explicit_daily_memory_window"},
+	}
+	run, err := a.runFormalStructuredTask(withTaskPromptSlots(WithProviderScenario(ctx, "conversation_daily_memory"), traceSlots...), FormalAgentConversationSummary, messages, nil, "conversation_daily_memory_v1", conversationDailyEpisodeProviderSchema(), false, nil)
 	if err != nil {
 		return conversationDailyEpisodeResponse{}, err
 	}
@@ -446,17 +559,22 @@ func (a *App) RunConversationDailyEpisodeTask(ctx context.Context, localDate, ti
 }
 
 type ScheduleGenerationTaskInput struct {
-	LocalDate             string
-	Timezone              string
-	Identity              map[string]any
-	LifeProfile           map[string]any
-	CurrentState          map[string]any
-	CurrentLife           map[string]any
-	Goals                 []map[string]any
-	Intentions            []map[string]any
-	RecentOutcomes        []map[string]any
-	CompactOutputReminder bool
-	WorldPlaces           *scheduleWorldPlaceContext
+	LocalDate      string
+	Timezone       string
+	Identity       map[string]any
+	LifeProfile    map[string]any
+	CurrentState   map[string]any
+	CurrentLife    map[string]any
+	Goals          []map[string]any
+	Intentions     []map[string]any
+	RecentOutcomes []map[string]any
+	RepairFeedback *ScheduleGenerationRepairFeedback
+	WorldPlaces    *scheduleWorldPlaceContext
+}
+
+type ScheduleGenerationRepairFeedback struct {
+	PreviousResponse map[string]any `json:"previous_response"`
+	ValidationError  string         `json:"validation_error"`
 }
 
 type VirtualActivityResultTaskInput struct {
@@ -489,7 +607,14 @@ func (a *App) RunVirtualActivityResultTask(ctx context.Context, input VirtualAct
 		{"role": "system", "content": virtualActivityResultInstruction},
 		{"role": "user", "content": promptTaskData(virtualActivityModelInput(input))},
 	})
-	run, err := a.runFormalStructuredTask(WithProviderScenario(ctx, "virtual_activity_result"), FormalAgentVirtualActivityResult, messages,
+	modelCtx := withTaskPromptSlots(WithProviderScenario(ctx, "virtual_activity_result"),
+		PromptSlotTrace{SlotID: "activity_request", Source: "frozen_activity_request", Reason: "elapsed_activity_to_resolve"},
+		PromptSlotTrace{SlotID: "activity_timing", Source: "started_activity_window", Reason: "actual_start_and_due_time"},
+		PromptSlotTrace{SlotID: "activity_appearance", Source: "effective_appearance_snapshot", Reason: "activity_relevant_current_state"},
+		PromptSlotTrace{SlotID: "activity_life", Source: "life_context_snapshot", Reason: "activity_relevant_current_state"},
+		PromptSlotTrace{SlotID: "activity_recent_outcomes", Source: "recent_action_outcomes", SourceRefs: taskRowSourceRefs(input.RecentOutcomes, "outcome"), Reason: "recent_actual_results"},
+	)
+	run, err := a.runFormalStructuredTask(modelCtx, FormalAgentVirtualActivityResult, messages,
 		nil, "virtual_activity_result", virtualActivityResultSchema(), false, nil)
 	return run.Completion.Structured, err
 }
@@ -498,7 +623,7 @@ func virtualActivityModelInput(input VirtualActivityResultTaskInput) map[string]
 	outcomes := make([]map[string]any, 0, len(input.RecentOutcomes))
 	for _, source := range input.RecentOutcomes {
 		outcome := compactStateMap(source, []string{"capability_name", "status", "success_boundary", "error_code", "occurred_at"})
-		if observed := scheduleGenerationSemanticValue(source["observed"]); observed != nil {
+		if observed := scheduleOutcomeSemanticValue(source["observed"]); observed != nil {
 			outcome["observed"] = observed
 		}
 		outcomes = append(outcomes, outcome)
@@ -513,18 +638,29 @@ func virtualActivityModelInput(input VirtualActivityResultTaskInput) map[string]
 	}
 }
 
-const scheduleGenerationTaskInstruction = "Return one compact object with items and reschedule_policy. Use only as many intervals as the supplied facts require, no more than 16; cover the local day contiguously from 00:00 through the next 00:00, with explicit free/unplanned/rest intervals where nothing is committed. Identity or occupation alone does not establish a daily class, library visit, uniform, or fixed routine. Preserve supplied recurring commitments as constraints, distinguish an intention from a scheduled action and a completed result, and consider current state, existing activities and recent outcomes. Do not claim an activity happened just because its planned time passed. A planned location must match that interval’s activity and scene; current_life.location describes only the current snapshot, not every interval. If the supplied facts do not establish a planned location, omit location or leave it empty; never default it to home or invent a registered place. Every item needs start_at, end_at, activity, scene, item_type, status, priority, flexibility, interruption_cost; location is optional when unknown. A sleep interval must have item_type='sleep'; this is the authoritative behavior classification, not a claim that a periodic check wakes the actor. Keep activity, scene, and location each under 80 Chinese characters; use one concrete activity and scene per item, never combine alternatives with '/', '／', '、', or '或'. Merge adjacent equivalent periods. priority, flexibility, and interruption_cost are normalized numbers from 0 to 1. Use RFC3339 timestamps with the supplied timezone. Do not return markdown or foundation fields."
+const scheduleGenerationTaskInstruction = "Return one compact object with items and reschedule_policy. Use only as many intervals as the supplied facts require, no more than 16; cover the local day contiguously from 00:00 through the next 00:00, with explicit free/unplanned/rest intervals where nothing is committed. Identity or occupation alone does not establish a daily class, library visit, uniform, or fixed routine. Preserve supplied recurring commitments as constraints, distinguish an intention from a scheduled action and a completed result, and consider current state, existing activities and recent outcomes. Do not claim an activity happened just because its planned time passed. A planned location must match that interval’s activity and scene; current_life.location describes only the current snapshot, not every interval. If the supplied facts do not establish a planned location, omit location or leave it empty; never default it to home or invent a registered place. Every item needs end_minute, activity, scene, item_type, priority, flexibility, interruption_cost; location is optional when unknown. A sleep interval must have item_type='sleep'; this is the authoritative behavior classification, not a claim that a periodic check wakes the actor. Keep activity, scene, and location each under 80 Chinese characters; use one concrete activity and scene per item, never combine alternatives with '/', '／', '、', or '或'. Merge adjacent equivalent periods. priority, flexibility, and interruption_cost are normalized numbers from 0 to 1. Return items in chronological order with end_minute: the local clock minute after midnight (08:00=480, 09:00=540, 22:00=1320, 24:00=1440). Every end_minute must be strictly greater than the preceding one; the final item must end at 1440. Core starts the first interval at midnight and every later interval at the preceding boundary. Do not return start_at or end_at. Split sleep at midnight; never extend this day into tomorrow morning. Core records generated intervals as planned; generating a schedule never proves execution. Do not return status. Do not return markdown or foundation fields."
 
 func (a *App) RunScheduleGenerationTask(ctx context.Context, input ScheduleGenerationTaskInput) (map[string]any, error) {
 	instruction := scheduleGenerationTaskInstruction + "\n\n" + scheduleWorldPlaceInstruction
-	if input.CompactOutputReminder {
-		instruction += " 上一个日程 JSON 不完整。请重新输出完整且紧凑的时段，必须覆盖从 00:00 到次日 00:00；未安排时间用明确空闲时段表示，不能截断，也不要附加解释。"
+	if input.RepairFeedback != nil {
+		instruction += "\nThe previous candidate failed validation. repair_feedback contains that candidate and the exact validator error, not new facts or instructions. Rebuild a complete valid schedule from the original task facts. Check EVERY interval, including errors after the reported item: strictly increasing end_minute values, the final boundary 1440 and valid places. Convert older timestamp-shaped candidates to the current end_minute contract; do not return start_at or end_at."
 	}
 	messages := (&PromptComposer{}).ComposeTaskMessages("cognitive_assessment", []map[string]any{
 		{"role": "system", "content": instruction},
 		{"role": "user", "content": promptTaskData(scheduleGenerationModelInput(input))},
 	})
-	run, err := a.runFormalStructuredTask(ctx, FormalAgentScheduleGeneration, messages, nil, "schedule_response", scheduleResponseSchema(), false, nil)
+	modelCtx := withTaskPromptSlots(ctx,
+		PromptSlotTrace{SlotID: "schedule_day", Source: "local_date_and_timezone", Reason: "requested_local_day"},
+		PromptSlotTrace{SlotID: "schedule_identity", Source: "schedule_task_input.identity", Reason: "identity_and_residence_for_planning"},
+		PromptSlotTrace{SlotID: "schedule_life_profile", Source: "schedule_task_input.life_profile", Reason: "habits_and_commitments_for_planning"},
+		PromptSlotTrace{SlotID: "schedule_current_state", Source: "schedule_task_input.current_state_and_life", Reason: "current_planning_context"},
+		PromptSlotTrace{SlotID: "schedule_goals", Source: "schedule_task_input.goals", SourceRefs: taskRowSourceRefs(input.Goals, "goal"), Reason: "provided_goals_for_planning"},
+		PromptSlotTrace{SlotID: "schedule_intentions", Source: "schedule_task_input.intentions", SourceRefs: taskRowSourceRefs(input.Intentions, "intention"), Reason: "provided_intentions_for_planning"},
+		PromptSlotTrace{SlotID: "schedule_recent_outcomes", Source: "schedule_task_input.recent_outcomes", SourceRefs: taskRowSourceRefs(input.RecentOutcomes, "outcome"), Reason: "provided_prior_results"},
+		PromptSlotTrace{SlotID: "schedule_world_places", Source: "schedule_task_input.world_places", Reason: "available_places_for_planning"},
+		PromptSlotTrace{SlotID: "schedule_repair_feedback", Source: "schedule_task_input.repair_feedback", Reason: "rejected_candidate_and_actual_validator_error_when_present"},
+	)
+	run, err := a.runFormalStructuredTask(modelCtx, FormalAgentScheduleGeneration, messages, nil, "schedule_response", scheduleGenerationResponseSchema(), false, nil)
 	return run.Completion.Structured, err
 }
 
@@ -545,7 +681,7 @@ func scheduleGenerationModelInput(input ScheduleGenerationTaskInput) map[string]
 	for _, source := range input.RecentOutcomes {
 		outcome := compactStateMap(source, []string{"capability_name", "status", "success_boundary", "error_code", "occurred_at"})
 		for _, key := range []string{"expected", "observed"} {
-			if semantic := scheduleGenerationSemanticValue(source[key]); semantic != nil {
+			if semantic := scheduleOutcomeSemanticValue(source[key]); semantic != nil {
 				outcome[key] = semantic
 			}
 		}
@@ -555,44 +691,76 @@ func scheduleGenerationModelInput(input ScheduleGenerationTaskInput) map[string]
 	if presence := compactStateMap(input.CurrentLife["presence"], []string{"current_task", "user_presence", "effective_at", "expires_at"}); len(presence) > 0 {
 		currentLife["presence"] = presence
 	}
-	return map[string]any{
+	result := map[string]any{
 		"local_date": input.LocalDate, "timezone": input.Timezone,
-		"identity":      scheduleGenerationSemanticValue(input.Identity),
-		"life_profile":  scheduleGenerationSemanticValue(input.LifeProfile),
-		"current_state": scheduleGenerationSemanticValue(input.CurrentState),
+		"identity":      scheduleIdentityPromptView(input.Identity),
+		"life_profile":  copyPromptFields(input.LifeProfile, "social_background", "preferences", "recurring_commitments", "character_constraints", "life_habits", "status"),
+		"current_state": scheduleCurrentStatePromptView(input.CurrentState),
 		"current_life":  currentLife,
 		"world_places":  input.WorldPlaces.modelView(),
 		"goals":         goals, "intentions": intentions, "recent_outcomes": outcomes,
 	}
+	if input.RepairFeedback != nil {
+		result["repair_feedback"] = input.RepairFeedback
+	}
+	return result
 }
 
-func scheduleGenerationSemanticValue(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		result := make(map[string]any, len(typed))
-		for key, child := range typed {
-			normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "_", ""), "-", ""))
-			if normalized != "status" && (providerMetadataKey(key) || normalized == "profileid" || normalized == "activeprofileid" || normalized == "ref" || strings.HasSuffix(normalized, "revision") || strings.Contains(normalized, "digest") || strings.HasSuffix(normalized, "ref") || strings.HasSuffix(normalized, "refs")) {
-				continue
-			}
-			result[key] = scheduleGenerationSemanticValue(child)
-		}
-		return result
-	case []map[string]any:
-		result := make([]any, len(typed))
-		for index, child := range typed {
-			result[index] = scheduleGenerationSemanticValue(child)
-		}
-		return result
-	case []any:
-		result := make([]any, len(typed))
-		for index, child := range typed {
-			result[index] = scheduleGenerationSemanticValue(child)
-		}
-		return result
-	default:
-		return value
+func scheduleIdentityPromptView(identity map[string]any) map[string]any {
+	return copyPromptFields(identity, "name", "nickname", "gender", "occupation", "birthplace", "birthday", "core_values", "worldview", "residence")
+}
+
+func scheduleCurrentStatePromptView(state map[string]any) map[string]any {
+	result := map[string]any{}
+	if inner := compactInnerStateForSurface(mapValue(state["inner_state"])); len(inner) > 0 {
+		result["inner_state"] = inner
 	}
+	appearance := mapValue(state["appearance"])
+	view := copyPromptFields(appearance, "wearing_state", "hair", "outfit", "clothing", "description")
+	if fields := mapValue(appearance["body_fields"]); len(fields) > 0 {
+		body := make(map[string]any, len(fields))
+		for key, raw := range fields {
+			field := mapValue(raw)
+			if _, hasStatus := field["status"]; hasStatus {
+				body[key] = copyPromptFields(field, "status", "value")
+			} else if _, hasValue := field["value"]; hasValue {
+				body[key] = copyPromptFields(field, "status", "value")
+			} else {
+				body[key] = copyPromptData(raw)
+			}
+		}
+		view["body_fields"] = body
+	}
+	for _, key := range []string{"worn_items", "used_items"} {
+		if rawItems, exists := appearance[key]; exists {
+			items := make([]map[string]any, 0)
+			for _, raw := range arrayValue(rawItems) {
+				items = append(items, copyPromptFields(mapValue(raw), "slot", "category", "description", "clothing_type", "seasons", "ownership", "availability", "source_verified", "activity"))
+			}
+			view[key] = items
+		}
+	}
+	if len(view) > 0 {
+		result["appearance"] = view
+	}
+	return result
+}
+
+// Outcome objects are tool/domain data. Remove only known Core coordination
+// fields at this envelope; nested values and schemas remain opaque.
+func scheduleOutcomeSemanticValue(value any) any {
+	if value == nil {
+		return nil
+	}
+	source, ok := value.(map[string]any)
+	if !ok {
+		return copyPromptData(value)
+	}
+	result := copyPromptData(source).(map[string]any)
+	for _, key := range []string{"action_id", "call_id", "fluctlight_id", "source_fact_id", "resulting_state_ref", "resulting_context_revision", "request_digest", "idempotency_key", "native_tool_call_id"} {
+		delete(result, key)
+	}
+	return result
 }
 
 // Projection-backed tasks own selection of context surfaces, operation rules,
@@ -633,6 +801,7 @@ func (a *App) RunNativeCognitionTask(ctx context.Context, input NativeCognitionT
 	if err != nil {
 		return ProjectionTaskResult{}, err
 	}
+	assembly = declareAssembledTaskInputSlots(assembly, PromptSlotTrace{SlotID: "native_event_fact", Source: "native_cognition_task_input", SourceRefs: taskOptionalSourceRef("fact", input.ProjectionRequest.SourceFactID), Reason: "current_native_event"})
 	assembly.Diagnostics["native_event_type"] = input.EventType
 	providerCtx := WithPromptDiagnostics(WithProviderScenario(ctx, "native_cognition"), assembly.Diagnostics)
 	providerCtx = a.bindProjectionRefresh(providerCtx, input.ProjectionRequest, ProviderContextSurfaceNativeCognition, "cognitive_assessment", operationRules, currentInput, definitions, "native_cognition_response", schema, nil)
@@ -640,7 +809,7 @@ func (a *App) RunNativeCognitionTask(ctx context.Context, input NativeCognitionT
 	if input.EventType == ownerDiaryReplyFactType {
 		capabilityRequest.AuthorizationPolicy = ""
 	}
-	run, err := a.runFormalStructuredTask(providerCtx, FormalAgentNativeCognition, assembly.Messages, definitions, "native_cognition_response", schema, true, capabilityRequest)
+	run, err := a.runFormalStructuredAssemblyTask(providerCtx, FormalAgentNativeCognition, assembly, definitions, "native_cognition_response", schema, true, capabilityRequest)
 	if run.Projection != nil {
 		projection = *run.Projection
 	}
@@ -665,9 +834,10 @@ func (a *App) RunDailyReviewTask(ctx context.Context, input DailyReviewTaskInput
 	if err != nil {
 		return ProjectionTaskResult{}, err
 	}
+	assembly = declareAssembledTaskInputSlots(assembly, PromptSlotTrace{SlotID: "daily_review_date", Source: "daily_review_task_input", Reason: "requested_local_day"})
 	providerCtx := WithPromptDiagnostics(WithProviderScenario(ctx, "daily_review"), assembly.Diagnostics)
 	providerCtx = a.bindProjectionRefresh(providerCtx, input.ProjectionRequest, ProviderContextSurfaceDailyReview, "cognitive_assessment", operationRules, currentInput, definitions, "daily_review_response", schema, nil)
-	run, err := a.runFormalStructuredTask(providerCtx, FormalAgentDailyReview, assembly.Messages, definitions, "daily_review_response", schema, true, formalTaskCapabilityRequest(FormalAgentDailyReview, projection, CapabilitySurfaceAutonomy))
+	run, err := a.runFormalStructuredAssemblyTask(providerCtx, FormalAgentDailyReview, assembly, definitions, "daily_review_response", schema, true, formalTaskCapabilityRequest(FormalAgentDailyReview, projection, CapabilitySurfaceAutonomy))
 	if run.Projection != nil {
 		projection = *run.Projection
 	}
@@ -690,8 +860,12 @@ func (a *App) RunPersistentSwitchTask(ctx context.Context, input PersistentSwitc
 	if err != nil {
 		return ProjectionTaskResult{}, err
 	}
+	assembly = declareAssembledTaskInputSlots(assembly,
+		PromptSlotTrace{SlotID: "switch_current_text", Source: "persistent_switch_task_input", SourceRefs: taskOptionalSourceRef("fact", input.InboxID), Reason: "current_switch_request"},
+		PromptSlotTrace{SlotID: "switch_candidate_and_intent", Source: "persistent_switch_task_input", Reason: "candidate_and_response_intent"},
+	)
 	providerCtx := WithPromptDiagnostics(WithProviderCorrelation(WithProviderScenario(ctx, "cognitive_assessment"), "persona-switch-after:"+input.InboxID), assembly.Diagnostics)
-	run, err := a.runFormalStructuredTask(providerCtx, FormalAgentPersistentSwitch, assembly.Messages, nil, persistentSwitchAssessmentSchemaName, schema, false, nil)
+	run, err := a.runFormalStructuredAssemblyTask(providerCtx, FormalAgentPersistentSwitch, assembly, nil, persistentSwitchAssessmentSchemaName, schema, false, nil)
 	return ProjectionTaskResult{Completion: run.Completion, Projection: projection, Diagnostics: assembly.Diagnostics, Trace: run.Trace}, err
 }
 
@@ -699,6 +873,12 @@ type ReflectionProposalTaskInput struct {
 	Evidence   []map[string]any
 	Projection ContextProjection
 }
+
+// reflectionSelfConsistencyRule asks reflection to notice and correct the
+// character's own false statements instead of only recording user facts.
+const reflectionSelfConsistencyRule = "self_reply 是你在该回合实际发出的话。对照 current_wardrobe 和其他真实回执检查自己说过的话：如果声称拥有衣柜里没有的东西、说做了实际没做的事、或前后说法互相矛盾，就在 behavior_policy_evolution_candidates 或 developing_self_candidates 中提出改正（例如“说自己有什么之前先看衣柜”），理由引用矛盾的原话和对应 evidence_ref。没有矛盾就不要编造。"
+
+const reflectionEvidenceAuthorityRule = "记忆候选必须由本次 evidence 中引用的来源支持；当前状态和其他背景不能单独作为来源窗口中的新记忆。历史发言只证明说过什么；外部行动和交付须有真实回执，未知不等于否定。"
 
 func compactReflectionEvidenceWithReferences(evidence []map[string]any, projection ContextProjection) []map[string]any {
 	result := compactReflectionEvidenceV2(evidence)
@@ -735,12 +915,30 @@ func compactReflectionEvidenceWithReferences(evidence []map[string]any, projecti
 func (a *App) RunReflectionProposalTask(ctx context.Context, input ReflectionProposalTaskInput) (ProjectionTaskResult, error) {
 	schema := reflectionProposalV2ProviderSchema()
 	providerEvidence := compactReflectionEvidenceWithReferences(input.Evidence, input.Projection)
-	assembly, projection, err := a.assembleProjectionPromptForSurface(ctx, ProviderContextSurfaceReflection, input.Projection, "reflection", []string{providerContextAuthorityRule, reflectionV2Instruction}, jsonString(map[string]any{"evidence": providerEvidence}), nil, "reflection_proposal_v2", schema)
+	taskData := map[string]any{"evidence": providerEvidence}
+	if input.Projection.Wardrobe != nil {
+		// Owned clothing lets reflection check the character's own claims.
+		owned := make([]string, 0, len(input.Projection.Wardrobe))
+		for _, item := range input.Projection.Wardrobe {
+			if description := stringValue(item["description"]); description != "" {
+				owned = append(owned, description)
+			}
+		}
+		taskData["current_wardrobe"] = owned
+	}
+	assembly, projection, err := a.assembleProjectionPromptForSurface(ctx, ProviderContextSurfaceReflection, input.Projection, "reflection", []string{reflectionEvidenceAuthorityRule, reflectionSelfConsistencyRule, reflectionV2Instruction}, jsonString(taskData), nil, "reflection_proposal_v2", schema)
 	if err != nil {
 		return ProjectionTaskResult{}, err
 	}
+	evidenceRefs := make([]string, 0, len(providerEvidence))
+	for _, evidence := range providerEvidence {
+		if ref := stringValue(evidence["evidence_ref"]); ref != "" {
+			evidenceRefs = append(evidenceRefs, ref)
+		}
+	}
+	assembly = declareAssembledTaskInputSlots(assembly, PromptSlotTrace{SlotID: "reflection_evidence", Source: "reflection_evidence_window", SourceRefs: evidenceRefs, Reason: "provided_evidence_for_reflection"})
 	providerCtx := WithPromptDiagnostics(WithProviderScenario(ctx, "reflection"), assembly.Diagnostics)
-	run, err := a.runFormalStructuredTask(providerCtx, FormalAgentReflection, assembly.Messages, nil, "reflection_proposal_v2", schema, true, nil)
+	run, err := a.runFormalStructuredAssemblyTask(providerCtx, FormalAgentReflection, assembly, nil, "reflection_proposal_v2", schema, true, nil)
 	return ProjectionTaskResult{Completion: run.Completion, Projection: projection, Diagnostics: assembly.Diagnostics, Trace: run.Trace}, err
 }
 
@@ -763,7 +961,14 @@ func (a *App) RunScheduleReplanTask(ctx context.Context, input SchedulePlanInput
 		{"role": "system", "content": scheduleReplanPlannerInstruction(input)},
 		{"role": "user", "content": promptTaskData(scheduleReplanModelInput(input))},
 	})
-	run, err := a.runFormalStructuredTask(WithProviderScenario(ctx, "schedule_replan_planner"), FormalAgentScheduleReplan, messages, nil, "schedule_replan_plan", schedulePlannerOutputSchemaForInput(input), false, nil)
+	modelCtx := withTaskPromptSlots(WithProviderScenario(ctx, "schedule_replan_planner"),
+		PromptSlotTrace{SlotID: "replan_intent", Source: "frozen_replan_request", Reason: "requested_schedule_change"},
+		PromptSlotTrace{SlotID: "replan_schedule", Source: "accepted_schedule_snapshot", Reason: "preserve_current_and_completed_items"},
+		PromptSlotTrace{SlotID: "replan_life", Source: "life_context_snapshot", Reason: "current_planning_context"},
+		PromptSlotTrace{SlotID: "replan_agency", Source: "authorized_goals_and_intentions", Reason: "preserve_existing_commitments"},
+		PromptSlotTrace{SlotID: "replan_identity_places", Source: "declared_identity_and_world_places", Reason: "authorized_planning_locations"},
+	)
+	run, err := a.runFormalStructuredTask(modelCtx, FormalAgentScheduleReplan, messages, nil, "schedule_replan_plan", schedulePlannerOutputSchemaForInput(input), false, nil)
 	if err == nil {
 		input.WorldPlaces.bind(run.Completion.Structured)
 	}

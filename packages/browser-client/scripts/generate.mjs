@@ -14,13 +14,14 @@ const requestTypeNames = [
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserMoment")),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserMedia")),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserStudio")),
- ...Object.keys(schema.components.schemas).filter(name=>["BrowserNPCPresence","BrowserNPCRecord","BrowserNPCRecordPage","BrowserNPCOpportunityRetryBody","BrowserNPCOpportunityRetryResult"].includes(name)),
+ ...Object.keys(schema.components.schemas).filter(name=>["BrowserNPCWorkProfile","BrowserNPCWorkProfileBody","BrowserNPCDayAdjustment","BrowserNPCPresence","BrowserNPCRecord","BrowserNPCRecordPage","BrowserNPCOpportunityRetryBody","BrowserNPCOpportunityRetryResult"].includes(name)),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserPromise")),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserInventory")),
- ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserVisualBrief")||name.startsWith("BrowserVisualGenerate")||name.startsWith("BrowserVisualReview")||["BrowserVisualManagement","BrowserVisualRecordPage","BrowserVisualAttempt","BrowserVisualSession"].includes(name)),
+ ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserVisualSubmission")||name.startsWith("BrowserVisualBrief")||name.startsWith("BrowserVisualGenerate")||name.startsWith("BrowserVisualReview")||["BrowserVisualManagement","BrowserVisualRecordPage","BrowserVisualAttempt","BrowserVisualSession"].includes(name)),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserFoundation")||name.startsWith("BrowserCapability")||name==="BrowserGovernanceHistory"),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserSelf')),
- ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserDiary')||['BrowserOwnerRequest','BrowserSharedExperiencePage','BrowserStoryOverview'].includes(name)),
+ ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserExpression')),
+ ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserDiary')||['BrowserOwnerRequest','BrowserSharedExperience','BrowserSharedExperiencePage','BrowserSharedExperienceDetail','BrowserStoryOverview'].includes(name)),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserNotification')||name.startsWith('BrowserPending')||name.startsWith('BrowserAutonomyPolicy')||['BrowserRequestTask','BrowserTask'].includes(name)),
  ...Object.keys(schema.components.schemas).filter(name => name.startsWith("BrowserWorld") || ["BrowserRuntimeWorld", "BrowserRuntimePlace", "BrowserRuntimeNPC", "BrowserNPCRoutineSlot", "BrowserPlaceWriteBody", "BrowserNPCWriteBody", "BrowserNearbyActors"].includes(name)),
  "BrowserConversationMessage", "BrowserConversationDirectoryPage", "BrowserConversationSearchPage", "BrowserNewDirectConversationRequest",
@@ -94,7 +95,7 @@ export type BrowserMessage = BrowserConversationMessage;
 export type BrowserVisualIdentityTimelineEvent = { session_id: string; attempt_id?: string; stage: string; status: string; summary: string; asset_ids: string[]; metadata: Record<string, unknown>; correlation_id: string; occurred_at: string };
 export type BrowserVisualIdentity = { schema_version: string; id: string; fluctlight_id: string; status: string; current_revision: number; identity_snapshot: Record<string, unknown>; renderer_constraints: Record<string, unknown>; canonical_asset_id?: string; character_sheet_asset_id?: string; adapter_version: string; active_session_id?: string; timeline: BrowserVisualIdentityTimelineEvent[] };
 export type BrowserConversationPage = { conversation: BrowserConversation; participants: BrowserParticipant[]; messages: BrowserMessage[]; nextBeforeSequence?: number | null };
-export type BrowserTurnEvent = { type: "token" | "message" | "media" | "completed" | "error" | "heartbeat"; turnId: string; sequence: number; payload: Record<string, unknown> };
+export type BrowserTurnEvent = { type: "token" | "candidate_preview" | "message" | "media" | "completed" | "error" | "heartbeat"; turnId: string; sequence: number; payload: Record<string, unknown> };
 
 const lifecycleDiagnosticsQuery = (options: BrowserLifecycleDiagnosticsFilter, defaultLimit: number): string => {
   const query = new URLSearchParams({ limit: String(options.limit ?? defaultLimit) });
@@ -108,19 +109,36 @@ const lifecycleDiagnosticsQuery = (options: BrowserLifecycleDiagnosticsFilter, d
   return query.toString();
 };
 
+export type BrowserErrorTransport = { method: string; path: string; identifiers: Record<string,string>; headers: Record<string,string> };
+const errorIdentifierKeys = ["request_id","requestId","correlation_id","correlationId","trace_id","traceId"];
+function errorTransport(response: Response, payload: unknown, method: string, path: string): BrowserErrorTransport {
+  const identifiers: Record<string,string> = {}, headers: Record<string,string> = {};
+  if (payload && typeof payload === "object") for (const key of errorIdentifierKeys) {
+    const value = (payload as Record<string,unknown>)[key];
+    if (typeof value === "string" && value.trim()) identifiers[key] = value;
+  }
+  for (const key of ["x-request-id","x-correlation-id","x-trace-id","traceparent","x-amzn-trace-id"]) {
+    const value = response.headers?.get?.(key);
+    if (value) headers[key] = value;
+  }
+  return { method, path, identifiers, headers };
+}
+
 export class BrowserApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly userMessage: string;
   readonly details: Record<string, unknown>;
+  declare readonly transport?: BrowserErrorTransport;
 
-  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}) {
+  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}, transport?: BrowserErrorTransport) {
     super(userMessage);
     this.name = "BrowserApiError";
     this.status = status;
     this.code = code;
     this.userMessage = userMessage;
     this.details = details;
+    if (transport) this.transport = transport;
   }
 }
 
@@ -139,6 +157,13 @@ export class BrowserClient {
   async setup(setupToken: string, password: string): Promise<BrowserSession> { return this.json("/auth/setup", { method: "POST", body: { setupToken, password } }) as Promise<BrowserSession>; }
   async setupStatus(): Promise<BrowserSetupStatus> { return this.json("/auth/setup-status") as Promise<BrowserSetupStatus>; }
   async logout(): Promise<void> { await this.json("/auth/logout", { method: "POST" }); }
+  async expressionLearning(fid:string):Promise<BrowserExpressionLearning>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/expression-learning\`) as Promise<BrowserExpressionLearning>;}
+  async expressionLearningSources(fid:string,cursor=''):Promise<BrowserExpressionSourcePage>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/expression-learning/sources?\${new URLSearchParams({cursor,limit:'20'})}\`) as Promise<BrowserExpressionSourcePage>;}
+  async expressionLearningSource(fid:string,id:string):Promise<BrowserExpressionSource>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/expression-learning/sources/\${encodeURIComponent(id)}\`) as Promise<BrowserExpressionSource>;}
+  async updateExpressionLearning(fid:string,body:BrowserExpressionSettingsBody):Promise<BrowserExpressionSettings>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/expression-learning/settings\`,{method:'PUT',body}) as Promise<BrowserExpressionSettings>;}
+  async extractExpressionLearning(fid:string,body:BrowserExpressionExtractionBody):Promise<BrowserExpressionExtractionResult>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/expression-learning/extractions\`,{method:'POST',body}) as Promise<BrowserExpressionExtractionResult>;}
+  async expressionExtractionStatus(fid:string,key:string):Promise<BrowserExpressionExtractionStatus>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/expression-learning/extractions/by-key?\${new URLSearchParams({key})}\`) as Promise<BrowserExpressionExtractionStatus>;}
+  async reviewExpressionLearning(fid:string,id:string,action:'enable'|'disable'|'revoke',body:BrowserExpressionReviewBody):Promise<BrowserExpressionReviewResult>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/expression-learning/candidates/\${encodeURIComponent(id)}/\${action}\`,{method:'POST',body}) as Promise<BrowserExpressionReviewResult>;}
   async changePassword(password: string): Promise<void> { await this.json("/auth/password", { method: "POST", body: { password } }); }
   async recoverConfigurationCommand(key:string):Promise<Record<string,unknown>>{return this.json('/api/configuration-commands/recover',{method:'POST',body:{key}}) as Promise<Record<string,unknown>>;}
   async cancelUnacceptedConfigurationCommand(key:string):Promise<Record<string,unknown>>{return this.json('/api/configuration-commands/cancel-unaccepted',{method:'POST',body:{key}}) as Promise<Record<string,unknown>>;}
@@ -168,6 +193,7 @@ export class BrowserClient {
   async configurationCommandByKey(key:string):Promise<Record<string,unknown>>{return this.json(\`/api/configuration-commands/by-key?\${new URLSearchParams({key})}\`) as Promise<Record<string,unknown>>;}
   async runtimeCapabilityCatalog():Promise<BrowserConfigurationRuntimeCatalog>{return this.json('/api/settings/agents') as Promise<BrowserConfigurationRuntimeCatalog>;}
   async testSavedMediaConnection():Promise<Record<string,unknown>>{return this.json('/api/settings/media/test-connection',{method:'POST',body:{}}) as Promise<Record<string,unknown>>;}
+  async testMomentPluginHealth():Promise<Record<string,unknown>>{return this.json('/api/settings/moment/test-health',{method:'POST',body:{}}) as Promise<Record<string,unknown>>;}
   async revokeAllSessions():Promise<void>{await this.json('/auth/revoke-all',{method:'POST',body:{}});}
   async settings(): Promise<BrowserSafeSettings> { return this.json("/api/settings") as Promise<BrowserSafeSettings>; }
   async updateSettings(body: { values?: Record<string, unknown>; secrets?: Record<string, string | null>; clearSecrets?: string[];expectedVersions:Record<string,number>;idempotencyKey:string }): Promise<BrowserSafeSettings> { return this.json("/api/settings", { method: "PUT", body }) as Promise<BrowserSafeSettings>; }
@@ -177,6 +203,7 @@ export class BrowserClient {
   async governanceObject(fluctlightId:string,kind:"foundation"|"capability",id:string):Promise<BrowserFoundationRevision|BrowserCapabilityRequest>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/\${kind==="foundation"?"foundation-revisions":"capability-requests"}/\${encodeURIComponent(id)}\`) as Promise<BrowserFoundationRevision|BrowserCapabilityRequest>;}
   async governanceHistory(fluctlightId:string,kind:"foundation"|"capability",id:string,cursor=""):Promise<BrowserGovernanceHistory>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/\${kind==="foundation"?"foundation-revisions":"capability-requests"}/\${encodeURIComponent(id)}/history?cursor=\${encodeURIComponent(cursor)}\`) as Promise<BrowserGovernanceHistory>;}
   async reviewScopedCapabilityRequest(fid:string,id:string,body:BrowserCapabilityReviewBody):Promise<BrowserCapabilityRequest>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/capability-requests/\${encodeURIComponent(id)}/review\`,{method:"POST",body}) as Promise<BrowserCapabilityRequest>;}
+  async resumeReviewedVisualSubmission(fid:string,sessionId:string,body:BrowserVisualSubmissionBody):Promise<BrowserVisualSubmissionResult>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/visual-sessions/\${encodeURIComponent(sessionId)}/resume-reviewed\`,{method:"POST",body}) as Promise<BrowserVisualSubmissionResult>;}
   async reviewVisualIdentity(fid:string,sessionId:string,body:BrowserVisualReviewBody):Promise<BrowserVisualReviewResult>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/visual-sessions/\${encodeURIComponent(sessionId)}/review\`,{method:"POST",body}) as Promise<BrowserVisualReviewResult>;}
   async requestInventoryAction(fid:string,body:BrowserInventoryActionBody):Promise<BrowserInventoryActionResult>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/inventory/requests\`,{method:"POST",body}) as Promise<BrowserInventoryActionResult>;}
   async npcOpportunity(fid:string,npc:string,id:string):Promise<BrowserNPCRecord>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/npcs/\${encodeURIComponent(npc)}/opportunities/\${encodeURIComponent(id)}\`) as Promise<BrowserNPCRecord>;}
@@ -257,11 +284,11 @@ export class BrowserClient {
   async generateVisualIdentity(fid:string,body:BrowserVisualGenerateBody):Promise<BrowserVisualGenerateResult>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/visual-identity/generate\`,{method:"POST",body}) as Promise<BrowserVisualGenerateResult>;}
   async listCapabilityRequests(): Promise<Array<Record<string, unknown>>> { return this.json("/api/capability-requests") as Promise<Array<Record<string, unknown>>>; }
   async reviewCapabilityRequest(requestId: string, body: BrowserCapabilityReviewBody): Promise<Record<string, unknown>> { return this.json(\`/api/capability-requests/\${encodeURIComponent(requestId)}/review\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
-  async configureProviderEndpoint(body: { endpointId: string; kind: string; baseUrl: string; secretPurpose: string;expectedVersions:Record<string,number>;idempotencyKey:string }): Promise<void> { await this.json("/api/providers/endpoints", { method: "PUT", body }); }
+  async configureProviderEndpoint(body: BrowserConfigurationEndpointBody): Promise<void> { await this.json("/api/providers/endpoints", { method: "PUT", body }); }
   async providerEndpoints(): Promise<Array<{ id: string; kind: string; base_url: string; secret_configured: boolean; secret_purpose:string;revision:number; capability_status: string; roles: Array<{ role: string; model_id: string }> }>> { return this.json("/api/providers/endpoints") as Promise<Array<{ id: string; kind: string; base_url: string; secret_configured: boolean; secret_purpose:string;revision:number; capability_status: string; roles: Array<{ role: string; model_id: string }> }>>; }
   async providerEndpointModels(endpointId: string): Promise<{ endpointId: string; models: string[] }> { return this.json(\`/api/providers/endpoints/\${encodeURIComponent(endpointId)}/models\`) as Promise<{ endpointId: string; models: string[] }>; }
   async providerBindings(): Promise<Array<{ role: string; endpoint_id: string; model_id: string; token_budget: number; timeout_seconds: number; context_window_tokens:number;max_input_tokens:number;prompt_budget_policy_version:string;safety_margin_tokens:number;endpoint_status: string }>> { return this.json("/api/providers") as Promise<Array<{ role: string; endpoint_id: string; model_id: string; token_budget: number; timeout_seconds: number; context_window_tokens:number;max_input_tokens:number;prompt_budget_policy_version:string;safety_margin_tokens:number;endpoint_status: string }>>; }
-  async configureModelRole(body: { role: string; endpointId: string; modelId: string; tokenBudget?: number; timeoutSeconds: number; contextWindowTokens?: number; maxInputTokens?: number;expectedVersions:Record<string,number>;idempotencyKey:string }): Promise<Record<string, unknown>> { return this.json("/api/providers/roles", { method: "PUT", body }) as Promise<Record<string, unknown>>; }
+  async configureModelRole(body: BrowserConfigurationRoleBody): Promise<Record<string, unknown>> { return this.json("/api/providers/roles", { method: "PUT", body }) as Promise<Record<string, unknown>>; }
   async createConversation(body: { title?: string; participantActorIds: string[] }): Promise<BrowserConversationPage> { return this.json("/api/conversations", { method: "POST", body }) as Promise<BrowserConversationPage>; }
   async createFluctlight(body: BrowserFluctlightCreateRequest): Promise<{ id: string; identity: Record<string, unknown>; status: string }> { return this.json("/api/fluctlights", { method: "POST", body }) as Promise<{ id: string; identity: Record<string, unknown>; status: string }>; }
   async analyzeFluctlightCreation(input: string | BrowserFluctlightCreationAnalysisRequest, options: { signal?: AbortSignal } = {}): Promise<BrowserFluctlightCreationAnalysis> { const body: BrowserFluctlightCreationAnalysisRequest = typeof input === "string" ? { description: input } : input; return this.json("/api/fluctlight-creations/analysis", { method: "POST", body, signal: options.signal }) as Promise<BrowserFluctlightCreationAnalysis>; }
@@ -297,8 +324,8 @@ export class BrowserClient {
   async setStatus(fluctlightId: string, body: { status: "active" | "paused"; expectedRevision: number; reason: string }): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/status\`, { method: "PUT", body }) as Promise<Record<string, unknown>>; }
   async retireFluctlight(fluctlightId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/retire\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async recoverPersonaPreparation(fid:string,body:BrowserPersonaPreparationBody):Promise<BrowserPersonaPreparation>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/persona-preparation/recover\`,{method:"POST",body}) as Promise<BrowserPersonaPreparation>;}
-  async submitFoundationRevision(fluctlightId: string, body: BrowserFoundationProposalBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
-  async acceptFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/accept\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
+  async submitFoundationRevision(fluctlightId: string, body: BrowserFoundationProposalBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions\`, { method: "POST", body, timeoutMs: this.readTimeoutMs }) as Promise<Record<string, unknown>>; }
+  async acceptFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/accept\`, { method: "POST", body, timeoutMs: this.readTimeoutMs }) as Promise<Record<string, unknown>>; }
   async rejectFoundationRevision(fluctlightId: string, revisionId: string, body: BrowserFoundationDecisionBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/\${encodeURIComponent(revisionId)}/reject\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async rollbackFoundationRevision(fluctlightId: string, body: BrowserFoundationRestoreBody): Promise<Record<string, unknown>> { return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/foundation-revisions/rollback\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
   async conversationDirectory(fluctlightId: string, options: { limit?: number; cursor?: string } = {}): Promise<BrowserConversationDirectoryPage> {
@@ -338,7 +365,7 @@ export class BrowserClient {
   async workflowCommand(workflowId: string, action: "pause" | "resume" | "cancel"): Promise<void> { await this.json(\`/api/diagnostics/workflows/\${encodeURIComponent(workflowId)}/\${action}\`, { method: "POST", body: {} }); }
   async resetWorkflow(workflowId: string, historyPoint: number): Promise<Record<string, unknown>> { return this.json(\`/api/diagnostics/workflows/\${encodeURIComponent(workflowId)}/reset\`, { method: "POST", body: { historyPoint } }) as Promise<Record<string, unknown>>; }
   async restartWorkflow(workflowId: string): Promise<Record<string, unknown>> { return this.json(\`/api/diagnostics/workflows/\${encodeURIComponent(workflowId)}/restart\`, { method: "POST", body: {} }) as Promise<Record<string, unknown>>; }
-  async commentOnMoment(momentId: string, text: string): Promise<Record<string, unknown>> { return this.json(\`/api/moments/\${encodeURIComponent(momentId)}/comments\`, { method: "POST", body: { text } }) as Promise<Record<string, unknown>>; }
+  async commentOnMoment(momentId: string, text: string, idempotencyKey?: string): Promise<Record<string, unknown>> { return this.json(\`/api/moments/\${encodeURIComponent(momentId)}/comments\`, { method: "POST", body: { text, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) } }) as Promise<Record<string, unknown>>; }
   async reactToMoment(momentId: string, kind: "like" | "care" | "celebrate" = "like"): Promise<Record<string, unknown>> { return this.json(\`/api/moments/\${encodeURIComponent(momentId)}/reactions\`, { method: "POST", body: { kind } }) as Promise<Record<string, unknown>>; }
   async setMomentStatus(momentId: string, action: "hide" | "restore"): Promise<void> { await this.json(\`/api/moments/\${encodeURIComponent(momentId)}/\${action}\`, { method: "POST", body: {} }); }
   async messages(conversationId: string, beforeSequence?: number, limit = 50): Promise<BrowserConversationPage> {
@@ -351,6 +378,9 @@ export class BrowserClient {
   }
   async cancelTurn(conversationId: string, turnId: string): Promise<void> {
     await this.json(\`/api/conversations/\${encodeURIComponent(conversationId)}/turn/\${encodeURIComponent(turnId)}/cancel\`, { method: "POST", body: {} });
+  }
+  async retryReply(conversationId: string, turnId: string): Promise<void> {
+    await this.json("/api/conversations/" + encodeURIComponent(conversationId) + "/turn/" + encodeURIComponent(turnId) + "/retry-reply", { method: "POST", body: {} });
   }
   async turn(conversationId: string, body: { text: string; fluctlightId: string; senderActorId?: string; attachmentRefs?: string[]; idempotencyKey: string; turnId?: string; senderTimezone?: string; senderUtcOffsetMinutes?: number; senderSentAt?: string }, signal?: AbortSignal): Promise<Response> {
     const response = await this.fetcher(this.url(\`/api/conversations/\${encodeURIComponent(conversationId)}/turn\`), {
@@ -443,17 +473,19 @@ export class BrowserClient {
         const code = typeof payload?.code === "string" ? payload.code : "browser_request_failed";
         const message = typeof payload?.message === "string" ? payload.message : \`Browser request failed: \${response.status}\`;
         const details = payload?.details && typeof payload.details === "object" && !Array.isArray(payload.details) ? payload.details as Record<string, unknown> : {};
-        throw new BrowserApiError(response.status, code, message, details);
+        throw new BrowserApiError(response.status, code, message, details, errorTransport(response, payload, method, path));
       }
       if (response.status === 204) return undefined;
       return response.json();
     })();
+    // Manual profile revision writes opt into the same client deadline as reads.
     // Model-triggering writes keep their server-owned task/timeout lifecycle.
     try {
     if (timeoutMs <= 0) return await work;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new BrowserApiError(0, "browser_request_timeout", "服务读取超时，请重试；原会话和已提交请求已保留。", { path, method, retryable: true }));
+        const message = method === "GET" ? "服务读取超时，请重试；原会话和已提交请求已保留。" : "提交等待超时，结果尚未确认，请先核对原提交结果。";
+        reject(new BrowserApiError(0, "browser_request_timeout", message, { path, method, retryable: true }));
         controller.abort();
       }, timeoutMs);
     });

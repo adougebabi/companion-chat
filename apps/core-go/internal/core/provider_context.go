@@ -107,7 +107,11 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 			}
 		}
 	}
-	assignment, err := a.Provider.assignment(ctx, role)
+	assignmentCtx := ctx
+	if agent, ok := agentModelRouteForSchema(schemaName); ok {
+		assignmentCtx = withAgentModelRoute(ctx, agent, schemaName)
+	}
+	assignment, err := a.Provider.assignment(assignmentCtx, role)
 	if err != nil {
 		return PromptAssemblyResult{}, projection, err
 	}
@@ -158,7 +162,11 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 			return PromptAssemblyResult{}, projection, err
 		}
 	}
-	workingInput := workingMemoryInputFromProjectionForSurface(projection, surface, activeResult.Items, summaries)
+	includeRelationshipInfluences := false
+	if run := replyRunFromContext(ctx); run != nil && run.Settings.Mode == "direct" && surface == ProviderContextSurfaceConversationMain {
+		includeRelationshipInfluences = true
+	}
+	workingInput := workingMemoryInputForSurface(projection, surface, activeResult.Items, summaries, includeRelationshipInfluences)
 	contextSelection := a.startKevContextSelection(ctx, projection, surface, currentInput, workingInput)
 	defer contextSelection.cancel()
 	policy, err := promptBudgetPolicyForAssignment(assignment)
@@ -202,6 +210,7 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 		ResponseFormat: providerResponseFormatForSchema(role, schemaName, schema), Policy: policy,
 	})
 	if err == nil {
+		result.providerBinding = &promptProviderBinding{role: role, assignment: assignment}
 		latestSummarySequence := 0
 		for _, summary := range summaries {
 			latestSummarySequence = max(latestSummarySequence, intValue(summary["to_sequence"]))
@@ -229,16 +238,31 @@ func workingMemoryInputFromProjection(projection ContextProjection, active, summ
 }
 
 func workingMemoryInputFromProjectionForSurface(projection ContextProjection, surface ProviderContextSurface, active, summaries []map[string]any) WorkingMemoryInput {
+	return workingMemoryInputForSurface(projection, surface, active, summaries, false)
+}
+
+func workingMemoryInputForSurface(projection ContextProjection, surface ProviderContextSurface, active, summaries []map[string]any, includeRelationshipInfluences bool) WorkingMemoryInput {
 	if surface == ProviderContextSurfaceFactOnlyCognition {
 		return factOnlyCognitionMemoryInput(projection, active, summaries)
 	}
 	compact := compactCognitionContextForSurface(projection, surface)
+	if includeRelationshipInfluences && surface == ProviderContextSurfaceConversationMain {
+		if relationships := compactRelationshipsForSurface(projection.Relationships, projection.Actors, projection.ReferenceIndex, surface, true); len(relationships) > 0 {
+			compact["relationships"] = relationships
+		}
+	}
 	compact["time_view"] = projectionTimeView(projection)
 	if len(projection.CommunicationState) > 0 {
 		compact["communication_state"] = projection.CommunicationState
 	}
 	if facts := compactActorBackground(projection); len(facts) > 0 {
 		compact["actor_background"] = facts
+	}
+	if surface == ProviderContextSurfaceConversationMain && projection.Wardrobe != nil {
+		compact["wardrobe"] = projection.Wardrobe
+	}
+	if surface == ProviderContextSurfaceConversationMain && len(projection.SharedExperiences) > 0 {
+		compact["shared_experiences"] = projection.SharedExperiences
 	}
 	refIndex := projection.ReferenceIndex
 	if surface == ProviderContextSurfacePersistentSwitch || surface == ProviderContextSurfaceReflection || surface == ProviderContextSurfaceGoalEvaluation || surface == ProviderContextSurfaceDefault {
@@ -277,7 +301,13 @@ func workingMemoryInputFromProjectionForSurface(projection ContextProjection, su
 		default:
 			critical = false
 		}
-		input.RuntimeFacts = append(input.RuntimeFacts, PromptFragment{Kind: PromptFragmentRuntimeFact, Priority: priority, Required: critical, Content: map[string]any{"kind": key, "value": providerEncodeContextRefs(value, refIndex)}, SourceRefs: []string{"runtime:" + key}})
+		encoded := value
+		if key != "goals" && key != "related_goals" {
+			encoded = providerEncodeContextRefs(value, refIndex)
+		}
+		// Goal refs are not shortenable; nested fields belong to Goal data, not
+		// to the reference codec, even when their names end in _ref.
+		input.RuntimeFacts = append(input.RuntimeFacts, PromptFragment{Kind: PromptFragmentRuntimeFact, Priority: priority, Required: critical, Content: map[string]any{"kind": key, "value": encoded}, SourceRefs: []string{"runtime:" + key}})
 	}
 	for _, item := range compactActiveMemoriesForSurface(active, surface, projection.ReferenceIndex) {
 		cleaned := mapValue(cleanPromptValue(item))
@@ -639,7 +669,7 @@ func compactCognitionContextForSurface(projection ContextProjection, surface Pro
 	} else {
 		delete(compact, "developing_self")
 	}
-	if values := compactRelationshipsForSurface(projection.Relationships, projection.Actors, projection.ReferenceIndex, surface); len(values) > 0 {
+	if values := compactRelationshipsForSurface(projection.Relationships, projection.Actors, projection.ReferenceIndex, surface, false); len(values) > 0 {
 		compact["relationships"] = values
 	} else {
 		delete(compact, "relationships")
@@ -685,6 +715,13 @@ func compactCognitionContextForSurface(projection ContextProjection, surface Pro
 	}
 	cleaned := cleanPromptValue(compact)
 	if m, ok := cleaned.(map[string]any); ok && len(m) > 0 {
+		// The Goal view contains original business criteria and values. General
+		// runtime cleanup must not round or remove data inside those fields.
+		for _, key := range []string{"goals", "related_goals"} {
+			if goals, exists := compact[key]; exists {
+				m[key] = copyPromptData(goals)
+			}
+		}
 		return m
 	}
 	return compact
@@ -738,10 +775,21 @@ func compactCurrentStateForSurface(projection ContextProjection, surface Provide
 		resultData["life_context"] = life
 	}
 	if appearance := compactEffectiveAppearanceForSurface(mapValue(data["appearance"])); len(appearance) > 0 {
-		resultData["appearance"] = appearance
+		if surface == ProviderContextSurfaceReflection {
+			// Reflection may retain body facts as context, but the current
+			// wardrobe is not evidence from the selected reflection window.
+			for _, key := range []string{"ref", "wearing_state", "worn_items", "used_items"} {
+				delete(appearance, key)
+			}
+		}
+		if len(appearance) > 0 {
+			resultData["appearance"] = appearance
+		}
 	}
-	if activities := compactActiveActivitiesForSurface(data["active_activities"]); len(activities) > 0 {
-		resultData["active_activities"] = activities
+	if surface != ProviderContextSurfaceReflection {
+		if activities := compactActiveActivitiesForSurface(data["active_activities"]); len(activities) > 0 {
+			resultData["active_activities"] = activities
+		}
 	}
 	if len(resultData) == 0 {
 		return nil
@@ -956,7 +1004,7 @@ func compactDevelopingSelfForSurface(values []map[string]any, index ContextRefer
 	return result
 }
 
-func compactRelationshipsForSurface(values []map[string]any, actors []map[string]any, index ContextReferenceIndex, surface ProviderContextSurface) []map[string]any {
+func compactRelationshipsForSurface(values []map[string]any, actors []map[string]any, index ContextReferenceIndex, surface ProviderContextSurface, includeInfluenceRefs bool) []map[string]any {
 	result := make([]map[string]any, 0, len(values))
 	for _, value := range values {
 		item := map[string]any{}
@@ -965,7 +1013,7 @@ func compactRelationshipsForSurface(values []map[string]any, actors []map[string
 				item[key] = stripProviderContextMetadata(raw)
 			}
 		}
-		if surfaceAllowsEntityRef(surface, ContextReferenceRelationship) {
+		if includeInfluenceRefs || surfaceAllowsEntityRef(surface, ContextReferenceRelationship) {
 			if ref := providerSafeContextRef(value["ref"], index, ContextReferenceRelationship); ref != "" {
 				item["ref"] = ref
 			}
@@ -987,10 +1035,14 @@ func compactProviderGoalsForSurface(values []map[string]any, actors []map[string
 		item := map[string]any{}
 		for _, key := range []string{"description", "desired_outcome", "success_criteria", "motivation", "deadline_policy", "execution", "importance", "urgency", "progress", "scope", "deadline", "state"} {
 			if raw, ok := value[key]; ok && raw != nil && raw != "" {
-				if key == "execution" && surface == ProviderContextSurfaceWakeUp {
-					item[key] = compactWakeGoalExecution(raw)
+				if key == "execution" {
+					if surface == ProviderContextSurfaceWakeUp {
+						item[key] = compactWakeGoalExecution(raw)
+					} else {
+						item[key] = goalExecutionPromptView(raw)
+					}
 				} else {
-					item[key] = goalRuntimeSemantics(raw)
+					item[key] = copyPromptData(raw)
 				}
 			}
 		}
@@ -1013,7 +1065,7 @@ func compactProviderGoalsForSurface(values []map[string]any, actors []map[string
 // autonomous decision while removing prior model assessment prose. The source
 // projection remains untouched and available to its owning Goal services.
 func compactWakeGoalExecution(value any) any {
-	result := mapValue(goalRuntimeSemantics(value))
+	result := goalExecutionPromptView(value)
 	delete(result, "last_evaluation")
 	if rawRequest := mapValue(mapValue(value)["evaluation_request"]); len(rawRequest) > 0 {
 		request := map[string]any{}
@@ -1498,7 +1550,7 @@ func compactCorePersona(projection ContextProjection) map[string]any {
 // State semantics are not rewritten here; this function only changes the
 // Provider input shape.
 func compactCurrentState(projection ContextProjection) map[string]any {
-	result := cloneMap(projection.CurrentState)
+	result := mapValue(copyPromptData(projection.CurrentState))
 	if result == nil {
 		result = make(map[string]any, 2)
 	}

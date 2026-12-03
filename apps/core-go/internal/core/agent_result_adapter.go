@@ -58,10 +58,17 @@ func committedConversationReplyResult(results []CapabilityResult) (CapabilityRes
 
 func committedConversationReplyResults(results []CapabilityResult) []CapabilityResult {
 	replies := make([]CapabilityResult, 0)
+	seen := make(map[string]bool)
 	for _, result := range results {
-		if result.CapabilityName == "conversation.reply" && result.Status == "completed" && stringValue(mapValue(result.Output)["target_kind"]) == "conversation_message" && strings.TrimSpace(stringValue(mapValue(result.Output)["target_ref"])) != "" {
-			replies = append(replies, result)
+		if result.CapabilityName != "conversation.reply" || result.Status != "completed" || stringValue(mapValue(result.Output)["target_kind"]) != "conversation_message" {
+			continue
 		}
+		messageID := stringValue(mapValue(result.Output)["target_ref"])
+		if messageID == "" || seen[messageID] {
+			continue
+		}
+		seen[messageID] = true
+		replies = append(replies, result)
 	}
 	return replies
 }
@@ -284,7 +291,10 @@ func (a *App) handleTurn(ctx context.Context, actorID, conversationID string, pa
 	}
 
 	var attemptCount, retryCount int
-	_ = a.DB.Pool().QueryRow(ctx, `SELECT COALESCE(attempt_count,0),COALESCE((payload->>'retry_count')::int,0) FROM public.cognition_inbox WHERE id=$1`, inboxID).Scan(&attemptCount, &retryCount)
+	var replyRetryMediaID string
+	if err := a.DB.Pool().QueryRow(ctx, `SELECT COALESCE(attempt_count,0),COALESCE((payload->>'retry_count')::int,0),COALESCE(payload->'agent_partial'->>$2,'') FROM public.cognition_inbox WHERE id=$1`, inboxID, directReplyRetryKey).Scan(&attemptCount, &retryCount, &replyRetryMediaID); err != nil {
+		return TurnResult{}, err
+	}
 	runID := "turn:" + turnID
 	if attemptCount > 0 {
 		runID = fmt.Sprintf("turn:%s:attempt:%d", turnID, attemptCount)
@@ -293,11 +303,38 @@ func (a *App) handleTurn(ctx context.Context, actorID, conversationID string, pa
 	if retryCount > 0 {
 		runID = fmt.Sprintf("%s:retry:%d", runID, retryCount)
 	}
-	run, err := a.RunConversationCognitionAgent(WithProviderCorrelation(ctx, "turn:"+turnID), ConversationCognitionAgentInput{
+	runCtx := context.WithValue(WithProviderCorrelation(ctx, "turn:"+turnID), directMainConversationKey{}, true)
+	if replyRetryMediaID != "" {
+		runCtx = context.WithValue(runCtx, directReplyRetryContextKey{}, directReplyRetryReceipt{intentID: replyRetryMediaID})
+	}
+	if claimOwner != "" {
+		runCtx = context.WithValue(runCtx, directTurnClaimKey{}, directTurnClaim{InboxID: inboxID, Owner: claimOwner})
+	}
+	run, err := a.RunConversationCognitionAgent(runCtx, ConversationCognitionAgentInput{
 		AuthorizationActorID: authorizationActorID, SpeakerActorID: actorID, FluctlightID: fluctlightID,
 		ConversationID: conversationID, SourceFactID: inboxID, RunID: runID, CorrelationID: "turn:" + turnID, CurrentInput: text, EnableStreaming: claimStream,
 	})
+	if errors.Is(err, errDirectTurnSnapshotStale) {
+		// A different worker owns the turn or a newer retry owns its budget.
+		// Do not mark that newer execution failed or clear its claim.
+		return TurnResult{}, err
+	}
 	projection := run.Projection
+	var atomicSettled bool
+	if readErr := a.DB.Pool().QueryRow(ctx, `SELECT status='processed' AND COALESCE(payload->'agent_result'->>'settlement_contract','')='direct-main.v1' FROM public.cognition_inbox WHERE id=$1`, inboxID).Scan(&atomicSettled); readErr != nil {
+		return TurnResult{}, readErr
+	}
+	if atomicSettled {
+		replayed, messages, replayErr := a.replayCommittedAgentTurn(ctx, user, inboxID, fluctlightID, conversationID, turnID)
+		if replayErr != nil || replayed == nil {
+			return TurnResult{}, errors.Join(errors.New("direct_reply_settlement_replay_failed"), replayErr)
+		}
+		if err := emitCommittedAssistantMessages(callbacks, messages, replayed.CorrelationID); err != nil {
+			return TurnResult{}, err
+		}
+		claimSettled = true
+		return *replayed, nil
+	}
 	outcome, outcomeErr := committedAgentOutcome(run.Trace)
 	if outcomeErr != nil {
 		_ = a.failAgentTurnAfterRun(ctx, inboxID, agentCommittedOutcome{}, "agent_run_failed", outcomeErr)
@@ -325,7 +362,11 @@ func (a *App) handleTurn(ctx context.Context, actorID, conversationID string, pa
 			code = "agent_final_contract_invalid"
 			err = fmt.Errorf("%w: %w", errAgentFinalContractInvalid, err)
 		}
-		_ = a.failAgentTurnAfterRun(ctx, inboxID, outcome, code, err)
+		if errors.Is(a.failAgentTurnAfterRun(ctx, inboxID, outcome, code, err), errDirectReplyCapacityDeferred) {
+			claimSettled = true
+			return TurnResult{ReplyStatus: "retry_scheduled", UserMessage: user, TurnID: turnID,
+				CorrelationID: "turn:" + turnID, MediaIntentID: mediaIntentFromCommittedResults(outcome.Results)}, nil
+		}
 		if len(assistantMessages) > 0 {
 			a.recordDiagnosticEvent(ctx, "cognition.turn.degraded", "warning", fluctlightID, inboxID, "turn:"+turnID, map[string]any{"error_code": "agent_run_failed_after_reply", "safe_cause": boundedLifecycleCause(err.Error())})
 			_ = emitCommittedAssistantMessages(callbacks, assistantMessages, "turn:"+turnID)
@@ -421,6 +462,23 @@ func emitCommittedAssistantMessages(callbacks turnCallbacks, messages []map[stri
 	return nil
 }
 
+func replayAgentResultMessageIDs(result map[string]any) []string {
+	messageIDs := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, raw := range arrayValue(result["message_ids"]) {
+		if id := stringValue(raw); id != "" && !seen[id] {
+			seen[id] = true
+			messageIDs = append(messageIDs, id)
+		}
+	}
+	if len(messageIDs) == 0 {
+		if id := strings.TrimSpace(stringValue(result["message_id"])); id != "" {
+			messageIDs = append(messageIDs, id)
+		}
+	}
+	return messageIDs
+}
+
 func (a *App) replayCommittedAgentTurn(ctx context.Context, user map[string]any, inboxID, fluctlightID, conversationID, turnID string) (*TurnResult, []map[string]any, error) {
 	var status, errorCode string
 	var payload []byte
@@ -429,6 +487,9 @@ func (a *App) replayCommittedAgentTurn(ctx context.Context, user map[string]any,
 	}
 	if status == "waiting_reply" {
 		return &TurnResult{ReplyStatus: "waiting_reply", UserMessage: user, Assistant: map[string]any{}, TurnID: turnID, CorrelationID: "turn:" + turnID}, nil, nil
+	}
+	if status == "pending" && directReplyCapacityWait(decodeObject(payload), a.now()) > 0 {
+		return &TurnResult{ReplyStatus: "retry_scheduled", UserMessage: user, TurnID: turnID, CorrelationID: "turn:" + turnID}, nil, nil
 	}
 	if status == "failed" {
 		var assistantExists bool
@@ -442,17 +503,7 @@ func (a *App) replayCommittedAgentTurn(ctx context.Context, user map[string]any,
 		return nil, nil, nil
 	}
 	result := mapValue(decodeObject(payload)["agent_result"])
-	messageIDs := make([]string, 0)
-	for _, raw := range arrayValue(result["message_ids"]) {
-		if id := strings.TrimSpace(stringValue(raw)); id != "" {
-			messageIDs = append(messageIDs, id)
-		}
-	}
-	if len(messageIDs) == 0 {
-		if id := strings.TrimSpace(stringValue(result["message_id"])); id != "" {
-			messageIDs = append(messageIDs, id)
-		}
-	}
+	messageIDs := replayAgentResultMessageIDs(result)
 	if len(messageIDs) == 0 {
 		rows, err := a.DB.Pool().Query(ctx, `SELECT id FROM public.conversation_messages WHERE conversation_id=$1 AND (turn_id=$2 OR idempotency_key=$3) AND kind='assistant' ORDER BY sequence ASC`, conversationID, turnID, "assistant:"+turnID)
 		if err == nil {
@@ -488,6 +539,7 @@ func (a *App) failAgentTurnAfterRun(ctx context.Context, inboxID string, outcome
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	var fluctlightID, correlationID string
+	var deferredReply bool
 	if err := a.DB.Pool().QueryRow(ctx, `SELECT fluctlight_id FROM public.cognition_inbox WHERE id=$1`, inboxID).Scan(&fluctlightID); err != nil {
 		return err
 	}
@@ -495,17 +547,40 @@ func (a *App) failAgentTurnAfterRun(ctx context.Context, inboxID string, outcome
 		if err := lockLifeContextTx(ctx, tx, fluctlightID); err != nil {
 			return err
 		}
+		if err := requireConversationBudgetTx(ctx, tx, inboxID, a.now().UTC(), false, true); err != nil {
+			return err
+		}
 		var payload []byte
 		if err := tx.QueryRow(ctx, `SELECT fluctlight_id,COALESCE(correlation_id,''),payload FROM public.cognition_inbox WHERE id=$1 FOR UPDATE`, inboxID).Scan(&fluctlightID, &correlationID, &payload); err != nil {
 			return err
 		}
-		if !conversationBudgetMatches(ctx, inboxID, decodeObject(payload)) {
+		data := decodeObject(payload)
+		if !conversationBudgetMatches(ctx, inboxID, data) {
 			return ErrConflict
+		}
+		// A direct turn's model binding is runtime metadata, not a committed
+		// effect. Keep it across failure while replacing the partial receipts.
+		partial := map[string]any{"capability_invocations": outcome.Invocations, "capability_results": outcome.Results}
+		previous := mapValue(data["agent_partial"])
+		for _, key := range []string{directTurnModelSnapshotKey, directReplyRetryKey} {
+			if value, ok := previous[key]; ok {
+				partial[key] = value
+			}
+		}
+		if len(causes) > 0 && providerCapacityError(causes[0]) && len(outcome.Results) > 0 {
+			last := outcome.Results[len(outcome.Results)-1]
+			if last.CapabilityName == conversationReplyCapabilityName && last.ErrorCode == "direct_media_delivery_check_failed" {
+				var retryErr error
+				deferredReply, retryErr = a.deferDirectReplyCapacityTx(ctx, tx, inboxID, fluctlightID, data, partial)
+				if retryErr != nil || deferredReply {
+					return retryErr
+				}
+			}
 		}
 		if err := a.settleDueAgentFailureTx(ctx, tx, inboxID, fluctlightID, payload, outcome, code); err != nil {
 			return err
 		}
-		command, err := tx.Exec(ctx, `UPDATE public.cognition_inbox SET status='failed',processed_at=now(),claimed_by=NULL,claimed_at=NULL,error_code=$2,payload=jsonb_set(payload,'{agent_partial}',$3::jsonb,true) WHERE id=$1 AND status IN ('pending','claimed')`, inboxID, code, jsonBytes(map[string]any{"capability_invocations": outcome.Invocations, "capability_results": outcome.Results}))
+		command, err := tx.Exec(ctx, `UPDATE public.cognition_inbox SET status='failed',processed_at=now(),claimed_by=NULL,claimed_at=NULL,error_code=$2,payload=jsonb_set(payload,'{agent_partial}',$3::jsonb,true) WHERE id=$1 AND status IN ('pending','claimed')`, inboxID, code, jsonBytes(partial))
 		if err != nil {
 			return err
 		}
@@ -521,6 +596,11 @@ func (a *App) failAgentTurnAfterRun(ctx context.Context, inboxID string, outcome
 	})
 	if err != nil {
 		return err
+	}
+	if deferredReply {
+		a.recordDiagnosticEvent(ctx, "reply.capacity_retry.scheduled", "info", fluctlightID, inboxID, correlationID,
+			map[string]any{"status": "retry", "reason_code": "provider_capacity_transient"})
+		return errDirectReplyCapacityDeferred
 	}
 
 	stage := "agent_run"
@@ -567,107 +647,117 @@ func (a *App) failAgentTurnAfterRun(ctx context.Context, inboxID string, outcome
 
 func (a *App) settleAgentConversationTurn(ctx context.Context, inboxID, turnID, fluctlightID, actorID string, projection ContextProjection, decision, responsePlan, assistant map[string]any, mediaIntentID string, outcome agentCommittedOutcome) error {
 	return withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
-		if err := requireConversationBudgetTx(ctx, tx, inboxID, a.now().UTC(), true); err != nil {
-			return err
-		}
-		var inboxStatus, inboxError string
-		if err := tx.QueryRow(ctx, `SELECT status,COALESCE(error_code,'') FROM public.cognition_inbox WHERE id=$1 FOR UPDATE`, inboxID).Scan(&inboxStatus, &inboxError); err != nil {
-			return err
-		}
-		if inboxStatus == "failed" && inboxError == "superseded_by_newer_turn" {
-			return errCognitionTurnSuperseded
-		}
-		if inboxStatus != "pending" && inboxStatus != "claimed" {
-			return ErrConflict
-		}
-		expectedFoundation, expectedState, expectedLife, expectedFacts, err := a.agentSettlementAuthorityRevisionsTx(ctx, tx, fluctlightID, projection, outcome)
-		if err != nil {
-			return err
-		}
-		if err := a.requireCognitionAuthorityRevisionsTx(ctx, tx, fluctlightID, expectedFoundation, expectedState, expectedLife, a.now().UTC()); err != nil {
-			return err
-		}
-		if expectedFacts != "" {
-			if err := a.requireCurrentFactsRevisionTx(ctx, tx, fluctlightID, expectedFacts); err != nil {
-				return err
-			}
-		}
-		actionType := "reply"
-		if strings.TrimSpace(stringValue(assistant["id"])) == "" && pendingReplyDraft(outcome.Results) == "" {
-			actionType = "no_op"
-		}
-		actionID := "agent_turn_" + stableDigest(inboxID)
-		if err := a.applyFrozenCognitiveStagesTx(ctx, tx, fluctlightID, inboxID, decision, actionType, actionID, expectedState); err != nil {
-			return err
-		}
-		if err := persistClaimsTx(ctx, tx, fluctlightID, inboxID, responsePlan, a.now()); err != nil {
-			return err
-		}
-		assessmentID := "assessment_" + stableDigest(inboxID)
-		decisionID := "decision_" + stableDigest(inboxID)
-		if _, err := tx.Exec(ctx, `INSERT INTO public.cognition_assessments(id,inbox_id,fluctlight_id,payload,schema_version,model,model_version,prompt_version,correlation_id) VALUES($1,$2,$3,$4,'structured-turn.v2','configured','configured','formal-agent.v1',$5) ON CONFLICT DO NOTHING`, assessmentID, inboxID, fluctlightID, jsonBytes(decision), "turn:"+turnID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO public.cognition_decision_proposals(id,assessment_id,fluctlight_id,action_type,payload,confidence,evidence_refs) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, decisionID, assessmentID, fluctlightID, actionType, jsonBytes(decision), jsonString(decision["confidence"]), jsonBytes(arrayValue(decision["evidence_refs"]))); err != nil {
-			return err
-		}
-		messageIDs := make([]any, 0)
-		for _, reply := range committedConversationReplyResults(outcome.Results) {
-			if id := strings.TrimSpace(stringValue(mapValue(reply.Output)["target_ref"])); id != "" {
-				messageIDs = append(messageIDs, id)
-			}
-		}
-		if len(messageIDs) == 0 {
-			if id := strings.TrimSpace(stringValue(assistant["id"])); id != "" {
-				messageIDs = append(messageIDs, id)
-			}
-		}
-		if err := a.enqueueTurnGoalCandidatesTx(ctx, tx, fluctlightID, inboxID, projection, decision); err != nil {
-			return err
-		}
-		causality, err := frozenDecisionCausality(decision)
-		if err != nil {
-			return err
-		}
-		resultPayload := map[string]any{
-			"message_id": stringValue(assistant["id"]), "message_ids": messageIDs, "media_intent_id": mediaIntentID,
-			"capability_invocations": outcome.Invocations, "capability_results": outcome.Results,
-			"goal_refs": decision["goal_refs"], "intention_refs": decision["intention_refs"], "context_references": causality["context_references"],
-		}
-		settlementStatus := "processed"
-		if ref := pendingReplyDraft(outcome.Results); ref != "" && len(messageIDs) == 0 {
-			settlementStatus = "waiting_reply"
-			resultPayload["reply_draft_ref"] = ref
-			if err := enqueueReplyContinuationTx(ctx, tx, ref); err != nil {
-				return err
-			}
-		}
-		command, err := tx.Exec(ctx, `UPDATE public.cognition_inbox SET status=$3::varchar,processed_at=CASE WHEN $3::varchar='processed' THEN now() ELSE NULL END,claimed_by=NULL,claimed_at=NULL,error_code=NULL,payload=jsonb_set(payload,'{agent_result}',$2::jsonb,true) WHERE id=$1 AND status IN ('pending','claimed')`, inboxID, jsonBytes(resultPayload), settlementStatus)
-		if err != nil {
-			return err
-		}
-		if command.RowsAffected() != 1 {
-			return ErrConflict
-		}
-		if _, err := tx.Exec(ctx, `UPDATE public.cognition_inbox_heads h SET last_processed_sequence=GREATEST(h.last_processed_sequence,i.sequence) FROM public.cognition_inbox i WHERE h.fluctlight_id=i.fluctlight_id AND i.id=$1`, inboxID); err != nil {
-			return err
-		}
-		if err := a.recordRelationshipInteractionTx(ctx, tx, fluctlightID, actorID, len(mapValue(decision["appraisal"])) > 0, replyProfileFromOutcome(outcome, projection)); err != nil {
-			return err
-		}
-		if err := enqueueQuietPeriodReflectionIntentTx(ctx, tx, fluctlightID, inboxID, a.now().UTC().Add(a.reflectionDelay(ctx)), "conversation_quiet_period"); err != nil {
-			return err
-		}
-		outcomes, err := buildActionOutcomes(actionID, fluctlightID, inboxID, actionType, outcome.Results, resultPayload, a.capabilityRegistry(), a.now().UTC())
-		if err != nil {
-			return err
-		}
-		if err := persistActionOutcomesTx(ctx, tx, outcomes); err != nil {
-			return err
-		}
-		_, err = appendProcessedCognitionFactTx(ctx, tx, fluctlightID, "autonomy.result", map[string]any{"action_id": actionID, "source_fact_id": inboxID, "result": resultPayload, "outcomes": outcomes}, "action-result:"+actionID)
-		return err
+		return a.settleAgentConversationTurnTx(ctx, tx, inboxID, turnID, fluctlightID, actorID, projection, decision, responsePlan, assistant, mediaIntentID, outcome, false)
 	})
+}
+
+func (a *App) settleAgentConversationTurnTx(ctx context.Context, tx pgx.Tx, inboxID, turnID, fluctlightID, actorID string, projection ContextProjection, decision, responsePlan, assistant map[string]any, mediaIntentID string, outcome agentCommittedOutcome, atomicDirect bool) error {
+	if err := requireConversationBudgetTx(ctx, tx, inboxID, a.now().UTC(), true); err != nil {
+		return err
+	}
+	var inboxStatus, inboxError string
+	if err := tx.QueryRow(ctx, `SELECT status,COALESCE(error_code,'') FROM public.cognition_inbox WHERE id=$1 FOR UPDATE`, inboxID).Scan(&inboxStatus, &inboxError); err != nil {
+		return err
+	}
+	if inboxStatus == "failed" && inboxError == "superseded_by_newer_turn" {
+		return errCognitionTurnSuperseded
+	}
+	if inboxStatus != "pending" && inboxStatus != "claimed" {
+		return ErrConflict
+	}
+	expectedFoundation, expectedState, expectedLife, expectedFacts, err := a.agentSettlementAuthorityRevisionsTx(ctx, tx, fluctlightID, projection, outcome)
+	if err != nil {
+		return err
+	}
+	if err := a.requireCognitionAuthorityRevisionsTx(ctx, tx, fluctlightID, expectedFoundation, expectedState, expectedLife, a.now().UTC()); err != nil {
+		return err
+	}
+	if expectedFacts != "" {
+		if err := a.requireCurrentFactsRevisionTx(ctx, tx, fluctlightID, expectedFacts); err != nil {
+			return err
+		}
+	}
+	actionType := "reply"
+	if strings.TrimSpace(stringValue(assistant["id"])) == "" && pendingReplyDraft(outcome.Results) == "" {
+		actionType = "no_op"
+	}
+	actionID := "agent_turn_" + stableDigest(inboxID)
+	if err := a.applyFrozenCognitiveStagesTx(ctx, tx, fluctlightID, inboxID, decision, actionType, actionID, expectedState); err != nil {
+		return err
+	}
+	if err := persistClaimsTx(ctx, tx, fluctlightID, inboxID, responsePlan, a.now()); err != nil {
+		return err
+	}
+	assessmentID := "assessment_" + stableDigest(inboxID)
+	decisionID := "decision_" + stableDigest(inboxID)
+	if _, err := tx.Exec(ctx, `INSERT INTO public.cognition_assessments(id,inbox_id,fluctlight_id,payload,schema_version,model,model_version,prompt_version,correlation_id) VALUES($1,$2,$3,$4,'structured-turn.v2','configured','configured','formal-agent.v1',$5) ON CONFLICT DO NOTHING`, assessmentID, inboxID, fluctlightID, jsonBytes(decision), "turn:"+turnID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO public.cognition_decision_proposals(id,assessment_id,fluctlight_id,action_type,payload,confidence,evidence_refs) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, decisionID, assessmentID, fluctlightID, actionType, jsonBytes(decision), jsonString(decision["confidence"]), jsonBytes(arrayValue(decision["evidence_refs"]))); err != nil {
+		return err
+	}
+	messageIDs := make([]any, 0)
+	for _, reply := range committedConversationReplyResults(outcome.Results) {
+		if id := strings.TrimSpace(stringValue(mapValue(reply.Output)["target_ref"])); id != "" {
+			messageIDs = append(messageIDs, id)
+		}
+	}
+	if len(messageIDs) == 0 {
+		if id := strings.TrimSpace(stringValue(assistant["id"])); id != "" {
+			messageIDs = append(messageIDs, id)
+		}
+	}
+	if err := a.enqueueTurnGoalCandidatesTx(ctx, tx, fluctlightID, inboxID, projection, decision); err != nil {
+		return err
+	}
+	causality, err := frozenDecisionCausality(decision)
+	if err != nil {
+		return err
+	}
+	resultPayload := map[string]any{
+		"message_id": stringValue(assistant["id"]), "message_ids": messageIDs, "media_intent_id": mediaIntentID,
+		"capability_invocations": outcome.Invocations, "capability_results": outcome.Results,
+		"goal_refs": decision["goal_refs"], "intention_refs": decision["intention_refs"], "context_references": causality["context_references"],
+	}
+	if atomicDirect {
+		resultPayload["settlement_contract"] = "direct-main.v1"
+		if preference := mapValue(responsePlan["output_preference_decision"]); len(preference) > 0 {
+			resultPayload["output_preference_decision"] = settledOutputPreference(preference, actionType, outcome.Invocations, outcome.Results, a.capabilityRegistryForContext(ctx))
+		}
+	}
+	settlementStatus := "processed"
+	if ref := pendingReplyDraft(outcome.Results); ref != "" && len(messageIDs) == 0 {
+		settlementStatus = "waiting_reply"
+		resultPayload["reply_draft_ref"] = ref
+		if err := enqueueReplyContinuationTx(ctx, tx, ref); err != nil {
+			return err
+		}
+	}
+	command, err := tx.Exec(ctx, `UPDATE public.cognition_inbox SET status=$3::varchar,processed_at=CASE WHEN $3::varchar='processed' THEN now() ELSE NULL END,claimed_by=NULL,claimed_at=NULL,error_code=NULL,payload=jsonb_set(payload,'{agent_result}',$2::jsonb,true) WHERE id=$1 AND status IN ('pending','claimed')`, inboxID, jsonBytes(resultPayload), settlementStatus)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	if _, err := tx.Exec(ctx, `UPDATE public.cognition_inbox_heads h SET last_processed_sequence=GREATEST(h.last_processed_sequence,i.sequence) FROM public.cognition_inbox i WHERE h.fluctlight_id=i.fluctlight_id AND i.id=$1`, inboxID); err != nil {
+		return err
+	}
+	if err := a.recordRelationshipInteractionTx(ctx, tx, fluctlightID, actorID, len(mapValue(decision["appraisal"])) > 0, replyProfileFromOutcome(outcome, projection)); err != nil {
+		return err
+	}
+	if err := enqueueQuietPeriodReflectionIntentTx(ctx, tx, fluctlightID, inboxID, a.now().UTC().Add(a.reflectionDelay(ctx)), "conversation_quiet_period"); err != nil {
+		return err
+	}
+	outcomes, err := buildActionOutcomes(actionID, fluctlightID, inboxID, actionType, outcome.Results, resultPayload, a.capabilityRegistry(), a.now().UTC())
+	if err != nil {
+		return err
+	}
+	if err := persistActionOutcomesTx(ctx, tx, outcomes); err != nil {
+		return err
+	}
+	_, err = appendProcessedCognitionFactTx(ctx, tx, fluctlightID, "autonomy.result", map[string]any{"action_id": actionID, "source_fact_id": inboxID, "result": resultPayload, "outcomes": outcomes}, "action-result:"+actionID)
+	return err
 }
 
 func (a *App) agentSettlementAuthorityRevisionsTx(ctx context.Context, tx pgx.Tx, fluctlightID string, projection ContextProjection, outcome agentCommittedOutcome) (int, int, string, string, error) {
@@ -922,10 +1012,16 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 		return nil, err
 	}
 	projection = assembledProjection
+	assembly = declareAssembledTaskInputSlots(assembly,
+		PromptSlotTrace{SlotID: "wakeup_event", Source: "wakeup_cycle", SourceRefs: taskOptionalSourceRef("fact", wakeID), Reason: "periodic_wakeup_trigger"},
+		PromptSlotTrace{SlotID: "wakeup_obligations", Source: "goal_execution_obligations_and_schedule", Reason: "current_wakeup_handoff"},
+	)
 	providerCtx := WithPromptDiagnostics(WithProviderCancellationKey(WithProviderCorrelation(WithProviderScenario(ctx, "wake_up"), correlationID), WakeUpProviderCancellationMarker(fluctlightID, cycle)), replyRunDiagnostics(ctx, assembly.Diagnostics))
 	providerCtx = a.bindProjectionRefresh(providerCtx, projectionRequest, ProviderContextSurfaceWakeUp, "cognitive_assessment", operationRules, currentInput, definitions, "wake_up_response", schema, decorateProjection)
+	assembly.ResponseFormat = schema
+	providerCtx = withPhysicalModelRequestPolicy(providerCtx, wakeUpPhysicalRequestPolicy{})
 	run, runErr := a.RunFormalAgent(providerCtx, FormalAgentWakeUp, FormalAgentRunInput{
-		Prompt: PromptAssemblyResult{Messages: assembly.Messages, ResponseFormat: schema}, Definitions: definitions,
+		Prompt: assembly, Definitions: definitions,
 		SchemaName: "wake_up_response", EnableThinking: structuredThinkingEnabledForSchema("wake_up_response"),
 		Capability: &ADKCapabilityRequest{
 			AuthorizationPolicy:  "autonomy",
@@ -971,13 +1067,13 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 // authoritative native Tool receipts. The final model field remains useful as
 // a diagnostic intent, but cannot claim an effect that did not commit.
 func wakeUpPublishedReplyResults(results []CapabilityResult) []CapabilityResult {
-	replies := []CapabilityResult{}
-	for _, result := range committedConversationReplyResults(results) {
+	unsuppressed := make([]CapabilityResult, 0, len(results))
+	for _, result := range results {
 		if stringValue(mapValue(result.Output)["delivery_status"]) != "duplicate_suppressed" {
-			replies = append(replies, result)
+			unsuppressed = append(unsuppressed, result)
 		}
 	}
-	return replies
+	return committedConversationReplyResults(unsuppressed)
 }
 
 func wakeUpCommittedActionType(outcome agentCommittedOutcome) string {
@@ -1076,7 +1172,8 @@ func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID s
 				return err
 			}
 		}
-		nextDue, err = updateWakeUpNextDueTx(ctx, tx, fluctlightID, cycle, intervalSeconds, a.now().UTC())
+		decision := wakeUpBackoffForOutcome(ctx, a.capabilityRegistry(), projection, outcome, status, reason, a.now().UTC())
+		nextDue, err = updateWakeUpNextDueTx(ctx, tx, fluctlightID, cycle, intervalSeconds, a.now().UTC(), decision)
 		if err != nil {
 			return err
 		}
@@ -1116,6 +1213,19 @@ func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID s
 // bindIntentionDueFact replaces the pre-transition reference with the exact
 // due revision visible in this Agent projection. The durable fact remains the
 // audit source; neither a Provider-supplied ref nor a guessed token is trusted.
+func decisionReferencesDueEntity(refs []string, current ContextReferenceIndex, expected ContextReference) bool {
+	if expected.EntityID == "" {
+		return false
+	}
+	for _, ref := range refs {
+		entry, ok := current.ByRef[ref]
+		if ok && entry.Kind == expected.Kind && entry.EntityID == expected.EntityID {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) bindIntentionDueFact(ctx context.Context, fluctlightID string, payload []byte, projection ContextProjection) ([]byte, map[string]any, error) {
 	fact := decodeObject(payload)
 	candidate := mapValue(fact["candidate"])
@@ -1265,6 +1375,7 @@ func (a *App) ProcessNativeCognitionFact(ctx context.Context, inboxID string) er
 		_ = a.failAgentTurnAfterRun(ctx, inboxID, outcome, "native_cognition_agent_failed", runErr)
 		return runErr
 	}
+	initialReferences := projection.ReferenceIndex
 	projection = taskResult.Projection
 	stages, semanticStages, err := normalizeCognitiveStages(taskResult.Completion.Structured, len(outcome.Invocations) > 0)
 	if err != nil {
@@ -1288,7 +1399,10 @@ func (a *App) ProcessNativeCognitionFact(ctx context.Context, inboxID string) er
 		dueFact := mapValue(factPayload["candidate"])
 		goalRef := strings.TrimSpace(stringValue(dueFact["goal_ref"]))
 		intentionRef := strings.TrimSpace(stringValue(dueFact["intention_ref"]))
-		if goalRef == "" || intentionRef == "" || !containsString(decisionServiceRefValues(stages["goal_refs"]), goalRef) || !containsString(decisionServiceRefValues(stages["intention_refs"]), intentionRef) {
+		// A committed Tool can revise the Intention and refresh its opaque ref.
+		// The final influences must still name the same authorized entities, not
+		// a token whose revision existed before that Tool committed.
+		if goalRef == "" || intentionRef == "" || !decisionReferencesDueEntity(decisionServiceRefValues(stages["goal_refs"]), projection.ReferenceIndex, initialReferences.ByRef[goalRef]) || !decisionReferencesDueEntity(decisionServiceRefValues(stages["intention_refs"]), projection.ReferenceIndex, initialReferences.ByRef[intentionRef]) {
 			err := errors.New("intention_due_service_influences_required")
 			_ = a.failAgentTurnAfterRun(ctx, inboxID, outcome, "intention_due_service_influences_required", err)
 			return err
@@ -1390,7 +1504,7 @@ func (a *App) ProcessDailyReview(ctx context.Context, fluctlightID, localDate st
 	if localDate == "" {
 		localDate = a.now().In(location).Format("2006-01-02")
 	}
-	reviewAt, err := time.ParseInLocation("2006-01-02", localDate, location)
+	_, err = time.ParseInLocation("2006-01-02", localDate, location)
 	if err != nil {
 		return nil, errors.New("daily_review_date_invalid")
 	}
@@ -1501,9 +1615,8 @@ func (a *App) ProcessDailyReview(ctx context.Context, fluctlightID, localDate st
 		if err := insertReflectionIntentTx(ctx, tx, "reflection_intent:daily:"+actionID, "reflection:daily:"+actionID, map[string]any{"fluctlight_id": fluctlightID, "source_fact_id": factID, "action_id": actionID}); err != nil {
 			return err
 		}
-		if _, err := queueGoalReviewsTx(ctx, tx, fluctlightID, taskResult.Projection.ReferenceIndex.ActiveProfileID, "daily_review", reviewAt); err != nil {
-			return err
-		}
+		// Goal daily review has its own durable local 03:00 clock. Accepting a
+		// schedule or finishing DailyReview must not mint another evaluation.
 		return appendOutboxTx(ctx, tx, "autonomy.result.recorded", "fluctlight", fluctlightID, fluctlightID, actionID, "daily-review-result:"+actionID, "daily-review-result:"+actionID, payload)
 	})
 	if err != nil {

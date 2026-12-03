@@ -228,3 +228,11 @@ export function replyBodyText(input) {
   flush();
   return stripMarkdownHeadings(chunks.join('\n\n'));
 }
+
+// Old media delivery records carry a system caption beside the actual image.
+// Keep user/assistant prose intact; omit only this redundant media caption.
+export function chatMessageText(message) {
+  if (message.kind === 'user') return message.text;
+  if (message.kind === 'media_reference' && message.attachmentRefs?.length && /^图片已生成[。.!！]?\s*$/.test(String(message.text || '').trim())) return '';
+  return replyBodyText(message.text);
+}

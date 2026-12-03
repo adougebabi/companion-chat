@@ -13,10 +13,12 @@ import (
 type runtimeContextRefreshPlanKey struct{}
 
 type modelContextRefreshContent struct {
-	System      string
-	Runtime     string
-	Projection  ContextProjection
-	BudgetTrace PromptAssemblyTrace
+	System        string
+	Runtime       string
+	SystemOrigin  promptMessageOrigin
+	RuntimeOrigin promptMessageOrigin
+	Projection    ContextProjection
+	BudgetTrace   PromptAssemblyTrace
 }
 
 // The plan is bound by the host surface. It rebuilds only Provider data, using
@@ -31,16 +33,18 @@ func runtimeContextRefreshPlan(ctx context.Context) func(context.Context) (model
 }
 
 type runtimeContextRefresh struct {
-	kevVersion       int64
-	mu               sync.Mutex
-	target           *schema.Message
-	system           *schema.Message
-	dirty            bool
-	latest           *modelContextRefreshContent
-	refresh          func(context.Context) (modelContextRefreshContent, error)
-	base             ContextProjection
-	batches          map[uint64]map[string]string
-	staleReplyCallID string
+	kevVersion         int64
+	mu                 sync.Mutex
+	systemOriginIndex  int
+	runtimeOriginIndex int
+	target             *schema.Message
+	system             *schema.Message
+	dirty              bool
+	latest             *modelContextRefreshContent
+	refresh            func(context.Context) (modelContextRefreshContent, error)
+	base               ContextProjection
+	batches            map[uint64]map[string]string
+	staleReplyCallID   string
 }
 
 // A Schedule mutation and a visible reply from one physical model response
@@ -60,7 +64,8 @@ func (r *runtimeContextRefresh) noteModelToolCalls(sequence uint64, calls []sche
 	}
 	for _, call := range calls {
 		if id, name := strings.TrimSpace(call.ID), strings.TrimSpace(call.Function.Name); id != "" && name != "" {
-			r.batches[sequence][id] = capabilitycontract.CanonicalCapabilityName(name)
+			name = capabilitycontract.CanonicalCapabilityName(name)
+			r.batches[sequence][id] = name
 		}
 	}
 }
@@ -68,6 +73,23 @@ func (r *runtimeContextRefresh) noteModelToolCalls(sequence uint64, calls []sche
 func (r *runtimeContextRefresh) replyNeedsFreshSchedule(sequence uint64, callID string) bool {
 	code, _, blocked := replyBlockedBySameBatchSideEffect(r, sequence, callID, nil)
 	return blocked && code == "schedule_context_refresh_required"
+}
+
+// Occurrences describe delivery attempts, independently of the first execution
+// identity kept by ADKCapabilityTrace for durable receipt replay.
+func (r *runtimeContextRefresh) modelToolCallSequences(callID, capabilityName string) []uint64 {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var sequences []uint64
+	for sequence, calls := range r.batches {
+		if name, found := calls[callID]; found && capabilitycontract.CapabilityNamesMatch(name, capabilityName) {
+			sequences = append(sequences, sequence)
+		}
+	}
+	return sequences
 }
 
 func (r *runtimeContextRefresh) sameBatch(sequence uint64, callID string) (map[string]string, bool) {
@@ -87,28 +109,24 @@ func (r *runtimeContextRefresh) sameBatch(sequence uint64, callID string) (map[s
 	return copyBatch, true
 }
 
-// replyBlockedBySameBatchSideEffect rejects a visible reply that shares a
-// physical model response with a recording tool. memory_event,
-// actor.fact.record, and active_memory_event must commit first; the reply is
-// composed on the next model turn. A committed reply then ends the turn.
+// replyBlockedBySameBatchSideEffect defers a visible reply only when its words
+// depend on the result of a same-batch schedule or wardrobe change. Recording
+// tools (memory_event, actor.fact.record) and image requests do not change what
+// the reply may say, so they run alongside it.
 func replyBlockedBySameBatchSideEffect(refresh *runtimeContextRefresh, sequence uint64, callID string, _ *App) (string, string, bool) {
 	batch, ok := refresh.sameBatch(sequence, callID)
 	if !ok {
 		return "", "", false
 	}
 	schedule := false
-	sideEffect := false
 	wardrobe := false
 	for id, name := range batch {
 		if id == callID {
 			continue
 		}
-		if name == scheduleActivityCapabilityName || name == "schedule.replan" {
+		if name == scheduleActivityCapabilityName || name == "schedule.replan" || name == scheduleEditCapabilityName {
 			schedule = true
 			continue
-		}
-		if replyRecordTool(name) {
-			sideEffect = true
 		}
 		if capabilitycontract.CapabilityNamesMatch(name, wardrobeWearCapabilityName) {
 			wardrobe = true
@@ -117,22 +135,10 @@ func replyBlockedBySameBatchSideEffect(refresh *runtimeContextRefresh, sequence 
 	if schedule {
 		return "schedule_context_refresh_required", "Wait for the Schedule Tool result and refreshed context, then compose the reply in the next model turn.", true
 	}
-	if sideEffect {
-		return "side_effect_before_reply_required", "Execute side-effect tools such as memory_event and actor.fact.record before conversation.reply. Do not send the reply in the same batch and then record later.", true
-	}
 	if wardrobe {
 		return "wardrobe_context_refresh_required", "Wait for the actual wardrobe.wear receipt, then compose the reply from the refreshed current wearing in the next model turn. Do not claim a failed or uncommitted change.", true
 	}
 	return "", "", false
-}
-
-func replyRecordTool(name string) bool {
-	switch name {
-	case "memory_event", actorFactCapabilityName, "active_memory_event":
-		return true
-	default:
-		return false
-	}
 }
 
 func (r *runtimeContextRefresh) latestProjection() *ContextProjection {
@@ -161,6 +167,18 @@ func (r *runtimeContextRefresh) latestBudgetTrace() *PromptAssemblyTrace {
 	return &trace
 }
 
+func (r *runtimeContextRefresh) latestPromptOrigins() *modelContextRefreshContent {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.latest == nil {
+		return nil
+	}
+	return &modelContextRefreshContent{SystemOrigin: r.latest.SystemOrigin, RuntimeOrigin: r.latest.RuntimeOrigin, BudgetTrace: r.latest.BudgetTrace}
+}
+
 func (r *runtimeContextRefresh) markDirty() {
 	if r == nil {
 		return
@@ -185,25 +203,35 @@ func isRuntimeContextMessage(message *schema.Message) bool {
 		strings.HasPrefix(message.Content, "[RUNTIME CONTEXT]\n") && strings.HasSuffix(message.Content, "\n[/RUNTIME CONTEXT]")
 }
 
-func modelContextContent(messages []map[string]any) (modelContextRefreshContent, error) {
-	content := modelContextRefreshContent{}
-	for _, message := range messages {
-		candidate := stringValue(message["content"])
-		if stringValue(message["role"]) == "system" {
-			if content.System != "" {
-				return modelContextRefreshContent{}, errors.New("system_context_duplicate")
-			}
-			content.System = candidate
-		}
-		if stringValue(message["role"]) != "user" || !strings.HasPrefix(candidate, "[RUNTIME CONTEXT]\n") || !strings.HasSuffix(candidate, "\n[/RUNTIME CONTEXT]") {
-			continue
-		}
-		if content.Runtime != "" {
-			return modelContextRefreshContent{}, errors.New("runtime_context_duplicate")
-		}
-		content.Runtime = candidate
+func promptMessageOriginIndex(assembly PromptAssemblyResult, source string) int {
+	if len(assembly.messageOrigins) != len(assembly.Messages) {
+		return -1
 	}
-	if content.System == "" || content.Runtime == "" {
+	index := -1
+	for position, origin := range assembly.messageOrigins {
+		if origin.Source == source {
+			if index >= 0 {
+				return -1
+			}
+			index = position
+		}
+	}
+	return index
+}
+
+func modelContextContent(assembly PromptAssemblyResult) (modelContextRefreshContent, error) {
+	content := modelContextRefreshContent{}
+	systemIndex := promptMessageOriginIndex(assembly, "trusted_task_configuration")
+	runtimeIndex := promptMessageOriginIndex(assembly, "scoped_runtime_projection")
+	if systemIndex >= 0 && stringValue(assembly.Messages[systemIndex]["role"]) == "system" {
+		content.System = stringValue(assembly.Messages[systemIndex]["content"])
+		content.SystemOrigin = assembly.messageOrigins[systemIndex]
+	}
+	if runtimeIndex >= 0 && stringValue(assembly.Messages[runtimeIndex]["role"]) == "user" {
+		content.Runtime = stringValue(assembly.Messages[runtimeIndex]["content"])
+		content.RuntimeOrigin = assembly.messageOrigins[runtimeIndex]
+	}
+	if content.System == "" || !strings.HasPrefix(content.Runtime, "[RUNTIME CONTEXT]\n") || !strings.HasSuffix(content.Runtime, "\n[/RUNTIME CONTEXT]") {
 		return modelContextRefreshContent{}, errors.New("model_context_refresh_content_missing")
 	}
 	return content, nil
@@ -219,22 +247,17 @@ func (r *runtimeContextRefresh) prepare(ctx context.Context, original []*schema.
 	}
 	r.mu.Lock()
 	if r.target == nil {
-		for _, message := range original {
+		if r.systemOriginIndex >= 0 && r.systemOriginIndex < len(original) {
+			message := original[r.systemOriginIndex]
 			if message != nil && message.Role == schema.System {
-				if r.system != nil {
-					r.mu.Unlock()
-					return nil, errors.New("system_context_duplicate")
-				}
 				r.system = message
 			}
-			if !isRuntimeContextMessage(message) {
-				continue
+		}
+		if r.runtimeOriginIndex >= 0 && r.runtimeOriginIndex < len(original) {
+			message := original[r.runtimeOriginIndex]
+			if isRuntimeContextMessage(message) {
+				r.target = message
 			}
-			if r.target != nil {
-				r.mu.Unlock()
-				return nil, errors.New("runtime_context_duplicate")
-			}
-			r.target = message
 		}
 	}
 	target := r.target

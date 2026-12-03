@@ -1,24 +1,20 @@
+import useOperationIssue from './shared/useOperationIssue';
 import {InlineFeedback as OperationStatus} from "@/react-app/shared/Presentation";
 import {InlineFeedback,Feedback} from "@/react-app/shared/Presentation";
 import {ArrowUpRightIcon as ExternalLinkIcon,MoreHorizontalIcon as MoreActionsIcon} from "lucide-react";
 import {ToggleGroup,ToggleGroupItem} from '@/components/ui/toggle-group';
 import {Alert,AlertDescription} from '@/components/ui/alert';
 import {toast} from '@/v3/proto/components/toast.js';
-import {InputGroup,InputGroupAddon,InputGroupButton} from '@/components/ui/input-group';
-import {SearchIcon,XIcon} from 'lucide-react';
+import {InputGroup,InputGroupAddon,InputGroupButton,InputGroupInput} from '@/components/ui/input-group';
+import {SearchIcon} from 'lucide-react';
 import {ScrollArea} from '@/components/ui/scroll-area';
 import * as React from "react";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,SheetFooter,
-} from "@/components/ui/sheet";
 import { ActionButton, FieldInput, Disclosure } from "./controls";
+import { DetailSheet } from "@/components/patterns/sheets";
 import { useWorkspace } from "./page";
 import { renderGarmentArt } from "./renderers/GarmentArt";
 import { selector } from "../state/view-model";
+import { currentReadError } from "@/approved-ui/read-feedback.mjs";
 
 const announcedOperations=new WeakMap<object,Set<string>>();
 
@@ -29,8 +25,12 @@ export function CurrentOutfit({ compact = false }: { compact?: boolean }) {
     loading: Record<string, boolean>;
   }>(w.subscribe, w.getSnapshot, w.getSnapshot);
   const character = w.current.value;
-  const status = state.errors.wardrobe
-    ? "穿着读取未完成，保留上次确认的记录。"
+  const confirmed = Array.isArray(character._wardrobe?.wearing?.worn_items);
+  const error = currentReadError(state, "wardrobe", w.currentScope());
+  const status = error
+    ? confirmed
+      ? "穿着读取未完成，保留上次确认的记录。"
+      : "暂未读取到穿着"
     : state.loading.wardrobe
       ? "正在读取实际穿着…"
       : "";
@@ -71,7 +71,7 @@ export function CurrentOutfit({ compact = false }: { compact?: boolean }) {
           {status}
         </OperationStatus>
       )}
-      <div className={compact ? "outfit-tags" : "outfit-lines"}>
+      {(!error || confirmed) && <div className={compact ? "outfit-tags" : "outfit-lines"}>
         {["外套", "上衣", "内衣", "内裤", "下衣", "袜子", "鞋子", "配饰"].map(
           (slot) => (
             <div key={slot}>
@@ -80,7 +80,7 @@ export function CurrentOutfit({ compact = false }: { compact?: boolean }) {
             </div>
           ),
         )}
-      </div>
+      </div>}
     </section>
   );
 }
@@ -108,6 +108,7 @@ export function ActionFeedback({
     if(seen.has(key))return;seen.add(key);announcedOperations.set(w,seen);
     toast(latest.response,latest.requestStatus==='accepted'?'info':'success');
   },[w,showStatus,latest?.id,latest?.status,latest?.response,latest?.readbackError,latest?.requestUnresolved]);
+  useOperationIssue({needed:!!latest&&(latest.status==='error'||!!latest.readbackError||!!latest.review||!!latest.outcomeUnknown||!!latest.requestUnresolved),title:(latest?.label||'操作')+'：待核对',identity:latest?'operation:'+latest.id:undefined,persist:true,data:latest&&{id:latest.id,request_id:latest.requestId,original_input:latest.originalInput||latest.input,failure:latest.failure,review:latest.review,status:latest.status,reason:latest.reason,readback_error:latest.readbackError}});
   if (!latest) return null;
   return (
     <>
@@ -123,7 +124,7 @@ export function ActionFeedback({
         </OperationStatus>
       )}
       {latest.status === "error" && !latest.readbackError && !latest.review && (
-        <Feedback kind={latest.outcomeUnknown||latest.requestUnresolved||latest.readbackPending?'action-required':latest.rejected?'warning':'error'} details={latest.originalInput&&<pre className="whitespace-pre-wrap break-words">{latest.originalInput}</pre>} detailsLabel="查看等待核对的原提交">
+        <Feedback kind={latest.outcomeUnknown||latest.requestUnresolved||latest.readbackPending?'action-required':latest.rejected?'warning':'error'}>
           {latest.reason}{" "}
           {typeof latest.run==='function'&&<ActionButton variant="ghost"  onClick={() => latest.run()}>
             {latest.actionText || "重试"}
@@ -131,7 +132,7 @@ export function ActionFeedback({
         </Feedback>
       )}
       {latest.readbackError && (
-        <Feedback kind={latest.status==='error'&&!latest.outcomeUnknown&&!latest.requestUnresolved&&!latest.readbackPending?'error':'action-required'} details={latest.originalInput&&<pre className="whitespace-pre-wrap break-words">{latest.originalInput}</pre>} detailsLabel="查看等待核对的原提交">
+        <Feedback kind={latest.status==='error'&&!latest.outcomeUnknown&&!latest.requestUnresolved&&!latest.readbackPending?'error':'action-required'}>
           {latest.status==='error'&&latest.reason&&<p>{latest.reason}{typeof latest.run==='function'&&<ActionButton variant="ghost" onClick={()=>latest.run()}>{latest.actionText||'查看原请求'}</ActionButton>}</p>}
           <p>{latest.readbackError}</p>
           <ActionButton variant="ghost"
@@ -144,11 +145,11 @@ export function ActionFeedback({
       )}
       {latest.originalInput && latest.status!=="error" && !latest.readbackError && !latest.review && (
         <InlineFeedback kind="action-required">
-          <Disclosure title="查看等待核对的原提交"><ScrollArea className="h-64"><pre className="whitespace-pre-wrap break-words">{latest.originalInput}</pre></ScrollArea></Disclosure>
+          原提交仍保留，可从页面顶部的操作排查记录核对。
         </InlineFeedback>
       )}
       {latest.review && (
-        <Feedback kind="warning" details={latest.originalInput&&<pre className="whitespace-pre-wrap break-words">{latest.originalInput}</pre>} detailsLabel="查看等待核对的原提交">
+        <Feedback kind="warning">
           <p>
             原提交已明确因版本冲突被拒绝，草稿仍保留。读取最新对象后，请重新核对变更。
           </p>
@@ -178,9 +179,7 @@ export function FilterChips({
     <section className="grid min-w-0 gap-3" data-testid={prefix}>
       <InputGroup className="h-auto min-h-11">
         <InputGroupAddon><SearchIcon/></InputGroupAddon>
-        <FieldInput
-          data-slot="input-group-control"
-          className="min-w-0 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0"
+        <InputGroupInput
           value={search}
           type="search"
           placeholder={placeholder}
@@ -222,46 +221,27 @@ export function DetailDrawer({
     () => document.activeElement as HTMLElement | null,
   );
   const prefix = testId || props["test-id"];
+  // Layout is owned by the shared DetailSheet (ResponsiveSheet).
   return (
-    <Sheet
+    <DetailSheet
       open
-      onOpenChange={(open) => {
-        if (!open) onClose?.();
+      onOpenChange={(open) => { if (!open) onClose?.(); }}
+      title={title}
+      data-testid={prefix}
+      closeTestId={prefix ? `${prefix}-close` : undefined}
+      className={"react-workspace product-sheet " + contentClassName}
+      footer={footer}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        const target = returnFocus?.() || previous;
+        (target?.isConnected
+          ? target
+          : document.querySelector<HTMLElement>("main")
+        )?.focus({ preventScroll: true });
       }}
     >
-      <SheetContent
-        data-testid={prefix}
-        showCloseButton={false}
-        className={"react-workspace product-sheet gap-0 overflow-hidden " + contentClassName}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          const target = returnFocus?.() || previous;
-          (target?.isConnected
-            ? target
-            : document.querySelector<HTMLElement>("main")
-          )?.focus({ preventScroll: true });
-        }}
-      >
-        <SheetHeader className="relative shrink-0 border-b pr-16">
-          <SheetTitle>{title}</SheetTitle>
-          <SheetDescription className="sr-only">
-            查看当前记录与相关信息
-          </SheetDescription>
-          <ActionButton variant="ghost"
-            type="button"
-            size="icon"
-            className="absolute right-3 top-3"
-            aria-label="关闭"
-            data-testid={`${prefix}-close`}
-            onClick={onClose}
-          >
-            <XIcon aria-hidden="true"/>
-          </ActionButton>
-        </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        {footer&&<SheetFooter className="shrink-0 border-t border-border p-4 sm:flex-row sm:justify-end">{footer}</SheetFooter>}
-      </SheetContent>
-    </Sheet>
+      {children}
+    </DetailSheet>
   );
 }
 export function GarmentArt(props: any) {

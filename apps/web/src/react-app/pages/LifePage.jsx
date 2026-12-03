@@ -365,7 +365,7 @@ function createLifePageController(props, { emit }, lifecycle) {
     text,
     scheduleBusy,
     editSchedule,
-    openSchedulePlanning: () => w.navigatePath("/c/" + encodeURIComponent(character.value.id) + "/life/schedule/planning"),
+    openSchedulePlanning: () => w.navigatePath("/c/" + encodeURIComponent(character.value.id) + "/life/schedule?tab=promises"),
     diaryBusy,
     DiaryGeneration,
     closedDiaryDate: selector(() =>

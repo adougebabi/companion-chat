@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {act,installDOM,mountReact} from './helpers/react-dom.mjs';
 
@@ -49,9 +49,7 @@ test('D1 chat exposes persona recovery endpoint, retains draft, and enables send
     assert.match(f.view.host.querySelector('[data-feedback-kind=action-required]').textContent,/人格资料准备失败/);
     const preparation=f.view.host.querySelector('[aria-label="人格准备与恢复"]');
     assert.ok(preparation.compareDocumentPosition(f.view.host.querySelector('[aria-label="聊天消息"]'))&Node.DOCUMENT_POSITION_FOLLOWING,'recovery renders before the chat messages without opening another page');
-    const taskLink=[...preparation.querySelectorAll('a')].find(link=>link.textContent==='查看人格准备任务');
-    const taskQuery=new URLSearchParams(taskLink.hash.split('?')[1]);
-    assert.equal(taskQuery.get('taskId'),'persona:actual-task/A');assert.equal(taskQuery.get('returnTo'),'/c/A/chat');
+    assert.equal([...preparation.querySelectorAll('a')].some(link=>link.textContent==='查看人格准备任务'),false);
     assert.equal([...preparation.querySelectorAll('a')].find(link=>link.textContent==='检查模型用途').hash,'#/settings?section='+encodeURIComponent('模型用途'));
     assert.equal(button(f.view.host,'发送').disabled,true);
     await f.view.click(button(f.view.host,'继续准备人格'));

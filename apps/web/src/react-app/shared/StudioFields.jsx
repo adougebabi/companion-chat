@@ -17,9 +17,15 @@ import { MediaReader, MediaMore } from "./MediaParts";
 import {
   wardrobeCategoryOptions,
   wardrobeSlotOptions,
+  wardrobeCategoryLabel,
 } from "@/lib/wardrobe-form";
 import { randomId } from "@/random-id.mjs";
-import { eventEffectLabels } from "@/v3/proto/components/event-definition.js";
+import {
+  eventEffectLabels,
+  npcScheduleForMode,
+  npcScheduleModeLabels,
+  resetEffectForKind,
+} from "@/v3/proto/components/event-definition.js";
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const texts = {
   world: [
@@ -184,7 +190,7 @@ export default function StudioFields({
                     (item) => item.value === body.category,
                   ) && (
                     <option value={body.category}>
-                      {body.category}（现有自定义值）
+                      {wardrobeCategoryLabel(body.category)}（现有分类）
                     </option>
                   )}
               </ChoiceSelect>
@@ -603,35 +609,17 @@ function EventFields({ body, onChange, disabled }) {
                   disabled={disabled}
                   onChange={(e) =>
                     update((next) => {
-                      const current = next.effects[i];
-                      current.kind = e.target.value;
-                      delete current.npc_id;
-                      delete current.body_effect;
                       if (
                         ["temporary_state", "temporary_injury"].includes(
-                          current.kind,
-                        )
-                      ) {
-                        current.scope = "character";
-                        next.condition = {
-                          ...next.condition,
-                          require_presence: true,
-                        };
-                      }
-                      if (current.kind === "temporary_injury")
-                        current.body_effect = {
-                          body_part: "",
-                          description: "",
-                          severity: "minor",
-                          impact: "none",
-                        };
-                      if (
-                        ["npc_visit", "place_availability"].includes(
-                          current.kind,
+                          e.target.value,
                         )
                       )
-                        current.scope = "place";
-                      if (current.scope !== "place") delete current.place_id;
+                        next.condition = { ...next.condition };
+                      resetEffectForKind(
+                        next.effects[i],
+                        e.target.value,
+                        next.condition,
+                      );
                     })
                   }
                 >
@@ -659,7 +647,7 @@ function EventFields({ body, onChange, disabled }) {
                 </ChoiceSelect>
                 <RecordEditor
                   value={effect}
-                  exclude={["kind", "scope"]}
+                  exclude={["kind", "scope", "schedule"]}
                   fieldLabels={{
                     value: "结果描述",
                     place_id: "明确地点引用",
@@ -668,9 +656,67 @@ function EventFields({ body, onChange, disabled }) {
                   }}
                   disabled={disabled}
                   onChange={(value) =>
-                    update((next) => (next.effects[i] = value))
+                    update(
+                      (next) =>
+                        (next.effects[i] = {
+                          ...value,
+                          ...(effect.schedule
+                            ? { schedule: effect.schedule }
+                            : {}),
+                        }),
+                    )
                   }
                 />
+                {effect.kind === "npc_schedule" ? (
+                  <>
+                    <ChoiceSelect
+                      aria-label={"日程调整" + (i + 1)}
+                      value={effect.schedule?.mode || "day_off"}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        update(
+                          (next) =>
+                            (next.effects[i].schedule = npcScheduleForMode(
+                              e.target.value,
+                              next.effects[i].schedule,
+                            )),
+                        )
+                      }
+                    >
+                      {Object.entries(npcScheduleModeLabels).map(
+                        ([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ),
+                      )}
+                    </ChoiceSelect>
+                    <RecordEditor
+                      key={effect.schedule?.mode || "day_off"}
+                      value={effect.schedule || {}}
+                      exclude={["mode"]}
+                      fieldLabels={{
+                        start: "开始时间",
+                        end: "结束时间",
+                        place_id: "明确地点引用",
+                        activity: "当天活动",
+                      }}
+                      disabled={disabled}
+                      onChange={(value) =>
+                        update(
+                          (next) =>
+                            (next.effects[i].schedule = {
+                              ...value,
+                              mode: effect.schedule?.mode || "day_off",
+                            }),
+                        )
+                      }
+                    />
+                    <WorkspaceInfo>
+                      只调整世界时区的当天；改工作时段仅适用于设置了工作地点的按日程人物。
+                    </WorkspaceInfo>
+                  </>
+                ) : null}
                 <Button
                   variant="outline"
                   type="button"

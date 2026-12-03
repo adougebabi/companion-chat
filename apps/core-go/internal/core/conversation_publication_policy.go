@@ -18,7 +18,7 @@ import (
 // replace the private conversation message.
 type conversationPublicationPhysicalRequestPolicy struct{}
 
-func (conversationPublicationPhysicalRequestPolicy) DecidePhysicalModelRequest(ctx context.Context) (physicalModelRequestDecision, error) {
+func (p conversationPublicationPhysicalRequestPolicy) DecidePhysicalModelRequest(ctx context.Context) (physicalModelRequestDecision, error) {
 	if err := ctx.Err(); err != nil {
 		return physicalModelRequestDecision{}, err
 	}
@@ -32,14 +32,34 @@ func (conversationPublicationPhysicalRequestPolicy) DecidePhysicalModelRequest(c
 	if conversationHasAuthoritativeOutput(adkContext.Trace) {
 		return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceAllowed}, nil
 	}
+	_, results := adkContext.Trace.Snapshot()
+	imageReplyPending := directImageReplyPending(ctx, results)
+	correcting, _ := ctx.Value(conversationPublicationCorrectionKey{}).(bool)
+	run := replyRunFromContext(ctx)
+	direct := run != nil && run.Settings.Mode == "direct"
+	replyRequest := physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced, OmitResponseFormat: true,
+		AllowedToolNames: []string{conversationReplyCapabilityName}}
+	if imageReplyPending || (correcting && direct) {
+		replyRequest.ToolInputSchemas = map[string]map[string]any{
+			conversationReplyCapabilityName: (directMainReplyCapability{replyOnly: true}).Definition().InputSchema,
+		}
+	}
+	if direct && directMainInvalidReplyAttempts(adkContext.Trace) >= 3 {
+		return physicalModelRequestDecision{}, newCapabilityError("direct_reply_arguments_unresolved", false, errors.New("direct_reply_arguments_unresolved"))
+	}
+	if conversationReplyAfterStall(adkContext.Trace) {
+		replyRequest.DisableThinking = true
+		return replyRequest, nil
+	}
 	if conversationLoopNeedsReply(ctx) {
-		if conversationClosedActionAttempts(adkContext.Trace) >= 2 {
+		if conversationClosedActionAttempts(adkContext.Trace, adkContext.Refresh) >= 2 || conversationNoProgressAttempts(ctx, 0, true) >= 5 {
 			return physicalModelRequestDecision{}, newCapabilityError("tool_progress_stalled", false, errors.New("tool_progress_stalled"))
 		}
-		return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced, OmitResponseFormat: true, AllowedToolNames: []string{conversationReplyCapabilityName}, DisableThinking: true}, nil
+		replyRequest.DisableThinking = true
+		return replyRequest, nil
 	}
-	if queries := conversationLoadedQueryPhase(ctx); len(queries) > 0 {
-		if conversationClosedActionAttempts(adkContext.Trace) >= 2 {
+	if queries := conversationLoadedQueryPhase(ctx); !correcting && len(queries) > 0 {
+		if conversationClosedActionAttempts(adkContext.Trace, adkContext.Refresh) >= 2 {
 			return physicalModelRequestDecision{}, newCapabilityError("tool_progress_stalled", false, errors.New("tool_progress_stalled"))
 		}
 		return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced, OmitResponseFormat: true, AllowedToolNames: queries}, nil
@@ -47,18 +67,12 @@ func (conversationPublicationPhysicalRequestPolicy) DecidePhysicalModelRequest(c
 	if repeatedDiscoveryLoadCount(adkContext.Trace) >= 3 || repeatedDiscoveryResultCount(adkContext.Trace) >= 3 {
 		return physicalModelRequestDecision{}, newCapabilityError("tool_discovery_no_progress", false, errors.New("tool_discovery_no_progress"))
 	}
-	_, results := adkContext.Trace.Snapshot()
-	for _, result := range results {
-		if result.CapabilityName == conversationReplyCapabilityName &&
-			(result.ErrorCode == "reply_action_outcome_conflict" || result.ErrorCode == "reply_action_check_failed") {
-			// The draft already exhausted its bounded fact correction. Asking the
-			// parent again cannot retry this failed source or authorize publication.
-			return physicalModelRequestDecision{}, newCapabilityError(result.ErrorCode, false, errors.New(result.ErrorCode))
-		}
+	if correcting {
+		replyRequest.DisableThinking = true
+		return replyRequest, nil
 	}
-	if correcting, _ := ctx.Value(conversationPublicationCorrectionKey{}).(bool); correcting {
-		return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced, OmitResponseFormat: true,
-			AllowedToolNames: []string{conversationReplyCapabilityName}, DisableThinking: true}, nil
+	if imageReplyPending || directReplyRetryFromContext(ctx).intentID != "" {
+		return replyRequest, nil
 	}
 	if _, committed := committedMomentResult(adkContext.Trace); committed {
 		return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced, OmitResponseFormat: true, ExcludedToolNames: append([]string{"moment.publish"}, repeatedDiscoveryExclusions(adkContext.Trace)...)}, nil
@@ -66,12 +80,32 @@ func (conversationPublicationPhysicalRequestPolicy) DecidePhysicalModelRequest(c
 	return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced, OmitResponseFormat: true, ExcludedToolNames: repeatedDiscoveryExclusions(adkContext.Trace)}, nil
 }
 
+// Consecutive invalid direct replies did not execute any effect. Bound this
+// no-progress repair without preventing unrelated valid native Tool calls.
+func directMainInvalidReplyAttempts(trace *ADKCapabilityTrace) int {
+	if trace == nil {
+		return 0
+	}
+	_, results := trace.Snapshot()
+	count := 0
+	for index := len(results) - 1; index >= 0; index-- {
+		result := results[index]
+		invalidSchema := result.Status == "handled" && stringValue(mapValue(result.Output)["warning_code"]) == "invalid_arguments"
+		invalidDecision := result.Status == "failed" && (result.ErrorCode == "direct_reply_decision_invalid" || result.ErrorCode == "direct_reply_decision_required")
+		if result.CapabilityName != conversationReplyCapabilityName || (!invalidSchema && !invalidDecision) {
+			break
+		}
+		count++
+	}
+	return count
+}
+
 // Two identical successful named disclosures already supplied the schema.
 // Cool down discovery for one physical request, without choosing a business
 // action or forcing acceptance. Any actual query/action restores discovery.
 func repeatedDiscoveryExclusions(trace *ADKCapabilityTrace) []string {
 	if repeatedDiscoveryLoadCount(trace) >= 2 {
-		return []string{capabilityCatalogName, capabilityDiscoverName}
+		return []string{capabilityCatalogName}
 	}
 	return nil
 }
@@ -82,7 +116,7 @@ func repeatedDiscoveryLoadCount(trace *ADKCapabilityTrace) int {
 	count := 0
 	for index := len(results) - 1; index >= 0; index-- {
 		result := results[index]
-		if result.Status != "completed" || (result.CapabilityName != capabilityCatalogName && result.CapabilityName != capabilityDiscoverName) {
+		if result.Status != "completed" || result.CapabilityName != capabilityCatalogName {
 			break
 		}
 		out := mapValue(result.Output)
@@ -107,7 +141,7 @@ func repeatedDiscoveryResultCount(trace *ADKCapabilityTrace) int {
 	count := 0
 	for index := len(results) - 1; index >= 0; index-- {
 		result := results[index]
-		if result.CapabilityName != capabilityCatalogName && result.CapabilityName != capabilityDiscoverName {
+		if result.CapabilityName != capabilityCatalogName {
 			break
 		}
 		fingerprint := jsonString(map[string]any{"name": result.CapabilityName, "status": result.Status, "output": result.Output, "error_code": result.ErrorCode})
@@ -157,13 +191,32 @@ func conversationPublicationProposal(ctx context.Context) bool {
 	return ok && !conversationHasAuthoritativeOutput(bridge.Trace)
 }
 
-func conversationPublicationOmission(message *schema.Message) bool {
-	if message == nil || len(message.ToolCalls) != 0 || strings.TrimSpace(message.Content) == "" {
+func conversationPublicationOmission(ctx context.Context, message *schema.Message) bool {
+	if message == nil || len(message.ToolCalls) != 0 {
 		return false
 	}
 	finish := ""
 	if message.ResponseMeta != nil {
 		finish = strings.TrimSpace(message.ResponseMeta.FinishReason)
+	}
+	if strings.TrimSpace(message.Content) == "" {
+		// An explicit stop can leave a Direct reply unpublished after a
+		// rejected candidate or a committed image. Correct it at most once.
+		run := replyRunFromContext(ctx)
+		bridge, ok := adkCapabilityContext(ctx)
+		if finish != "stop" || run == nil || run.Settings.Mode != "direct" || !ok || bridge.Trace == nil {
+			return false
+		}
+		if directReplyRetryFromContext(ctx).intentID != "" || directMainInvalidReplyAttempts(bridge.Trace) > 0 {
+			return true
+		}
+		_, results := bridge.Trace.Snapshot()
+		for _, result := range results {
+			if result.CapabilityName == "media.image.generate" && result.Status == "accepted" {
+				return true
+			}
+		}
+		return false
 	}
 	return finish == "" || finish == "stop" || finish == "unknown"
 }

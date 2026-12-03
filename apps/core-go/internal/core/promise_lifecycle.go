@@ -182,41 +182,54 @@ func (a *App) bindPlannerPromiseTx(ctx context.Context, tx pgx.Tx, owner, fid, p
 		return nil, err
 	}
 	scope := ownerPromiseScope{ID: b.RequestID, Owner: owner, FluctlightID: fid}
-	at := a.now().UTC()
 	source := "planner:" + run
-	commitment, before, err := createPromiseCommitmentTx(ctx, tx, scope, parent, stringValue(p["proposed_action"]), stringValue(p["expected_result"]), source, at)
+	result, err := acceptPromiseTx(ctx, tx, scope, parent, stringValue(p["proposed_action"]), stringValue(p["expected_result"]), source, "Planner bound the prior proposal to a real goal; fulfillment requires evidence", a.now().UTC(), true)
 	if err != nil {
 		return nil, err
 	}
-	start, _ := time.Parse(time.RFC3339Nano, stringValue(p["window_start"]))
-	end, _ := time.Parse(time.RFC3339Nano, stringValue(p["window_end"]))
-	id := "intention_promise_" + stableDigest(b.RequestID)
-	intention := IntentionAuthority{EntityID: id, SchemaVersion: intentionAuthoritySchemaVersion, Ref: "intention:ctx_" + stableDigest(id), FluctlightID: fid, ProfileID: parent.ProfileID, GoalEntityID: parent.EntityID, GoalRef: parent.Ref, StageID: "", CommitmentID: commitment, ActionIntent: stringValue(p["proposed_action"]), ExpectedOutcome: stringValue(p["expected_result"]), Expiration: end, PreferredTime: &start, Trigger: TypedIntentionTrigger{Type: IntentionTriggerSemantic}, Status: IntentionCandidate, Confidence: 0.8, Revision: 1, EvidenceRefs: []string{b.RequestID, source}}
+	result["planner_run_id"] = run
+	return result, nil
+}
+
+// acceptPromiseTx records the character's acceptance under a real active goal:
+// an evidence-evaluated commitment, a candidate intention for the window, the
+// promise link and the request status. Callers choose the goal.
+func acceptPromiseTx(ctx context.Context, tx pgx.Tx, scope ownerPromiseScope, parent GoalAuthority, action, expected, source, reason string, at time.Time, notify bool) (map[string]any, error) {
+	commitment, before, err := createPromiseCommitmentTx(ctx, tx, scope, parent, action, expected, source, at)
+	if err != nil {
+		return nil, err
+	}
+	start, _ := time.Parse(time.RFC3339Nano, stringValue(before["window_start"]))
+	end, _ := time.Parse(time.RFC3339Nano, stringValue(before["window_end"]))
+	id := "intention_promise_" + stableDigest(scope.ID)
+	intention := IntentionAuthority{EntityID: id, SchemaVersion: intentionAuthoritySchemaVersion, Ref: "intention:ctx_" + stableDigest(id), FluctlightID: scope.FluctlightID, ProfileID: parent.ProfileID, GoalEntityID: parent.EntityID, GoalRef: parent.Ref, CommitmentID: commitment, ActionIntent: action, ExpectedOutcome: expected, Expiration: end, PreferredTime: &start, Trigger: TypedIntentionTrigger{Type: IntentionTriggerSemantic}, Status: IntentionCandidate, Confidence: 0.8, Revision: 1, EvidenceRefs: []string{scope.ID, source}}
 	created, record, err := CreateIntentionAuthority(intention, intention.EvidenceRefs, at)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := persistIntentionAuthorityTx(ctx, tx, nil, created, record, "promise-bind:"+b.RequestID); err != nil {
+	if _, err := persistIntentionAuthorityTx(ctx, tx, nil, created, record, "promise-bind:"+scope.ID); err != nil {
 		return nil, err
 	}
 	if err := syncIntentionTriggerWorkflowTx(ctx, tx, created); err != nil {
 		return nil, err
 	}
-	if err := finishPromiseAcceptanceTx(ctx, tx, scope, parent, id, commitment, intention.ActionIntent, intention.ExpectedOutcome, source, before, at); err != nil {
+	if err := finishPromiseAcceptanceTx(ctx, tx, scope, parent, id, commitment, action, expected, source, before, at); err != nil {
 		return nil, err
 	}
-	result := map[string]any{"request_id": b.RequestID, "status": "accepted", "goal_id": parent.EntityID, "commitment_id": commitment, "intention_id": id, "planner_run_id": run, "reason": "Planner bound the prior proposal to a real goal; fulfillment requires evidence"}
+	result := map[string]any{"request_id": scope.ID, "status": "accepted", "goal_id": parent.EntityID, "commitment_id": commitment, "intention_id": id, "reason": reason}
 	var raw []byte
-	if err := tx.QueryRow(ctx, `SELECT payload FROM public.owner_surface_records WHERE id=$1 AND owner_actor_id=$2 AND fluctlight_id=$3 FOR UPDATE`, b.RequestID, owner, fid).Scan(&raw); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT payload FROM public.owner_surface_records WHERE id=$1 AND owner_actor_id=$2 AND fluctlight_id=$3 FOR UPDATE`, scope.ID, scope.Owner, scope.FluctlightID).Scan(&raw); err != nil {
 		return nil, err
 	}
 	root := decodeObject(raw)
-	root["status"], root["result"], root["decision_reason"], root["decided_by"], root["updated_at"], root["revision"] = "accepted", result, result["reason"], "agent", at.Format(time.RFC3339Nano), intValue(root["revision"])+1
-	if _, err := tx.Exec(ctx, `UPDATE public.owner_surface_records SET status='accepted',payload=$2,revision=revision+1,updated_at=now() WHERE id=$1`, b.RequestID, jsonBytes(root)); err != nil {
+	root["status"], root["result"], root["decision_reason"], root["decided_by"], root["updated_at"], root["revision"] = "accepted", result, reason, "agent", at.Format(time.RFC3339Nano), intValue(root["revision"])+1
+	if _, err := tx.Exec(ctx, `UPDATE public.owner_surface_records SET status='accepted',payload=$2,revision=revision+1,updated_at=now() WHERE id=$1`, scope.ID, jsonBytes(root)); err != nil {
 		return nil, err
 	}
-	if err := appendOwnerRequestNotificationTx(ctx, tx, fid, b.RequestID, "promise", "accepted", source); err != nil {
-		return nil, err
+	if notify {
+		if err := appendOwnerRequestNotificationTx(ctx, tx, scope.FluctlightID, scope.ID, "promise", "accepted", source); err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
 }

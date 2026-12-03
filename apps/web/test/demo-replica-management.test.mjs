@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {installDOM,mountReact,React,act} from './helpers/react-dom.mjs';
 import {proxy,snapshot,subscribe} from 'valtio/vanilla';
@@ -16,6 +16,21 @@ function configurationWorkspace(owner,client){
  const state=proxy({session:{actorId:owner},managementTab:'配置中心',characters:[],operations:[],runtimeCatalog:{}});
  return {state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state),services:{configurationClient:{models:async()=>({models:[]}),catalog:async()=>({agents:[]}),...client},diagnosticsClient:{page:async()=>({items:[],next_cursor:''})}},notify(){},navigatePath(){}};
 }
+test('advanced developer display preference is immediate and independent of configuration readiness and saving',async()=>{
+ const {default:Management}=await load('react-app/pages/ManagementPage.jsx'),{DeveloperDetailsContext}=await load('react-app/shared/JsonDetails.tsx');
+ for(const unavailable of [false,true]){
+  let writes=0,submits=0;const changes=[];
+  const w=configurationWorkspace('developer-local-'+unavailable,{read:async()=>{if(unavailable)throw Error('fetch failed');return {effective_values:{},versions:{},endpoints:[],bindings:[]};},save:async()=>{writes++;}});w.state.managementSection='高级';
+  const Scope=()=>{const [enabled,setEnabled]=React.useState(false);return React.createElement(DeveloperDetailsContext.Provider,{value:{visible:true,enabled,setEnabled:value=>{changes.push(value);setEnabled(value);}}},React.createElement(Management));};
+  const ui=await mountReact(vite,Scope,{workspace:w});
+  try{
+   const control=ui.host.querySelector('[data-testid=business-developer-details]'),form=ui.host.querySelector('form');form.addEventListener('submit',()=>submits++);
+   assert.ok(control);assert.equal(control.getAttribute('role'),'switch');assert.equal(control.getAttribute('aria-checked'),'false');assert.match(control.closest('label').textContent,/在业务页面显示开发者详情/);
+   await ui.click(control);assert.equal(control.getAttribute('aria-checked'),'true');assert.deepEqual(changes,[true]);assert.equal(submits,0);assert.equal(writes,0);
+   const save=ui.host.querySelector('[data-testid=config-save]');if(unavailable){assert.equal(save,null);assert.ok(ui.host.querySelector('[role=alert]'));}else assert.equal(save.disabled,true);
+  }finally{await ui.dispose();}
+ }
+});
 test('r18 opening settings and reading the model directory cannot create a recovered connection draft',async()=>{
  const {default:Management}=await load('react-app/pages/ManagementPage.jsx'),owner='r18-clean-settings',key=`fluctlight-studio:${owner}:configuration:connections:draft`;
  const catalog={effective_values:{},versions:{'endpoint:S':1},endpoints:[{id:'S',kind:'openai-compatible',base_url:'https://model.invalid/v1'}],bindings:[]};
@@ -61,7 +76,7 @@ test('a restored stale connection has a reachable baseline read that preserves d
  }finally{await v.dispose();for(const key of [...Array(sessionStorage.length)].map((_,i)=>sessionStorage.key(i)))if(key.includes(owner))sessionStorage.removeItem(key);}
 });
 test('task records use source actions and never turn a status into numeric progress',async()=>{
- const {default:Task}=await load('react-app/pages/TaskDetailPage.tsx');const state=proxy({session:{actorId:'task-page-owner'}}),w={state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state),navigatePath(){},services:{operationsClient:{task:async()=>({task_id:'T',kind:'visual_identity.prepare',status:'running',steps:[]})}}};const v=await mountReact(vite,Task,{workspace:w,props:{route:{feature:{params:{taskId:'T'}},query:new URLSearchParams()}}});try{assert.equal(v.host.querySelector('[role=progressbar]'),null);assert.equal(v.host.querySelector('[role=tab][data-state=active]').textContent,'执行阶段');await act(async()=>button(v.host,'执行阶段').dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await v.flush();assert.match(v.host.textContent,/尚未提供独立的阶段进度/);assert.equal(button(v.host,'重试任务'),undefined);await act(async()=>button(v.host,'任务信息').dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await v.flush();await v.click(button(v.host,'更多任务记录'));assert.match(v.host.textContent,/完整任务信息与关联来源/);}finally{await v.dispose();}
+ const {default:Task}=await load('react-app/pages/TaskDetailPage.tsx');const state=proxy({session:{actorId:'task-page-owner'}}),w={state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state),navigatePath(){},services:{operationsClient:{task:async()=>({task_id:'T',kind:'visual_identity.prepare',status:'running',steps:[]})}}};const v=await mountReact(vite,Task,{workspace:w,props:{surface:'diagnostic',route:{feature:{params:{taskId:'T'}},query:new URLSearchParams()}}});try{assert.equal(v.host.querySelector('[role=progressbar]'),null);assert.equal(v.host.querySelector('[role=tab][data-state=active]').textContent,'执行阶段');await act(async()=>button(v.host,'执行阶段').dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await v.flush();assert.match(v.host.textContent,/尚无已记录的生命周期事件/);assert.match(v.host.querySelector('.replica-task-overview').textContent,/仍在执行；完成前不会显示为已完成/);assert.equal(button(v.host,'重试任务'),undefined);await act(async()=>button(v.host,'任务信息').dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await v.flush();await v.click(button(v.host,'查看完整任务记录'));assert.match(v.host.textContent,/完整任务信息与关联来源/);}finally{await v.dispose();}
 });
 test('data validation refuses a changed input after the read and failed export preserves the exact raw draft',async()=>{
  const {configureDomainService}=await load('v3/proto/services.js'),store=await load('v3/proto/store.js'),{renderRealData}=await load('v3-domain/data-tools.js');store.replaceSnapshot({...store.get(),session:{actorId:'data-test-owner'},characters:{A:{id:'A'}},groups:{}});let finish;configureDomainService('dataTools',{backups:async()=>({items:[],next_cursor:''}),validatePack:()=>new Promise(r=>finish=r),exportPack:async()=>{throw Error('export unavailable');}});const host=document.createElement('div');document.body.append(host);const dispose=renderRealData(host,{navigate(){}});try{const field=host.querySelector('[data-input]');field.value='{"unknown":false,"number":0}';field.dispatchEvent(new window.Event('input',{bubbles:true}));const pending=host.querySelector('[data-validate]').onclick({target:host.querySelector('[data-validate]')});field.value='{"newer":null}';field.dispatchEvent(new window.Event('input',{bubbles:true}));finish({entries:[],external_bindings:[],publish_order:[],digest:'original'});await pending;assert.match(host.querySelector('[data-error]').textContent,/草稿已变化/);assert.equal(host.querySelector('[data-import]'),null);await host.querySelector('[data-export]').onclick({target:host.querySelector('[data-export]')});assert.equal(field.value,'{"newer":null}');assert.equal(host.querySelector('[data-export-result]').textContent,'');assert.match(host.querySelector('[data-error]').textContent,/服务暂时无法连接/);assert.match(host.textContent,/位已读取角色/);assert.equal(host.querySelector('[data-original]').hidden,true);}finally{dispose();host.remove();}
@@ -169,12 +184,39 @@ test('r21 clean settings disable writes and preserve actual KEV fields across ed
  const ui=await mountReact(vite,Management,{workspace:w});
  try{
   const main=ui.host.querySelector('#config-高级 .settings-kev-card'),save=ui.host.querySelector('[data-testid=config-save]');
-  assert.equal(main.querySelector('h2').textContent,'KEV 决策评分');assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(main.querySelector('[aria-label="最低置信概率精确值"]').value,'0');assert.equal(main.querySelector('[aria-label="领先候选最小差值精确值"]').value,'0');
-  assert.ok(!main.querySelector('[data-slot=collapsible]'));assert.equal(main.querySelector('[aria-label="启用 KEV"]').getAttribute('aria-checked'),'false');assert.equal(main.querySelector('[aria-label="用于媒体决策"]').getAttribute('aria-checked'),'true');
+  assert.equal(main.querySelector('h2').textContent,'决策模型（System 1）');assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(main.querySelector('[aria-label="最低置信概率精确值"]').value,'0');assert.equal(main.querySelector('[aria-label="领先候选最小差值精确值"]').value,'0');
+  assert.ok(!main.querySelector('[data-slot=collapsible]'));assert.equal(main.querySelector('[aria-label="启用决策模型"]').getAttribute('aria-checked'),'false');assert.equal(main.querySelector('[aria-label="用于媒体决策"]').getAttribute('aria-checked'),'true');
   assert.equal(save.disabled,true);assert.equal(button(ui.host,'放弃修改').disabled,true);assert.match(ui.host.querySelector('[data-testid=config-save-bar]').textContent,/系统默认/);
   await ui.click(save);await act(async()=>ui.host.querySelector('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true})));assert.equal(writes,0);assert.deepEqual(catalog.effective_values.kev,initial);
   await ui.input(main.querySelector('[aria-label="服务地址"]'),'https://edited.invalid/v1');assert.equal(save.disabled,false);assert.equal(button(ui.host,'放弃修改').disabled,false);await ui.click(button(ui.host,'放弃修改'));assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(save.disabled,true);assert.equal(writes,0);
  }finally{await ui.dispose();}
+});
+
+test('decision model Authorization token shows only configured state and writes set, replace and clear under kev:systemone',async()=>{
+ const {default:Management}=await load('react-app/pages/ManagementPage.jsx');const writes=[];
+ const kev={enabled:true,media_enabled:false,endpoint:'https://system-one.invalid/v1/systemone',min_probability:0.65,min_margin:0.15,timeout_ms:10000,budget_ms:10000,concurrency:1,batch_size:8,retention_days:7,model:'m',model_revision:'r',max_deferrals:3,deferral_seconds:60,strategy:'choice_guarded',request_bytes:262144,response_bytes:1048576};
+ for(const configured of [false,true]){
+  writes.length=0;
+  const catalog={effective_values:{kev},versions:{kev:3,...(configured?{'secret:kev:systemone':2}:{})},value_sources:{kev:'stored'},endpoints:[],bindings:[],configured_secrets:configured?['kev:systemone','provider:S']:['provider:S']};
+  const w=configurationWorkspace('kev-token-'+configured,{read:async()=>structuredClone(catalog),save:async body=>{writes.push(structuredClone(body));return {};},command:async()=>({applied_versions:{}})});w.state.managementSection='高级';
+  const ui=await mountReact(vite,Management,{workspace:w});
+  try{
+   const main=ui.host.querySelector('#config-高级 .settings-kev-card'),token=main.querySelector('[aria-label="授权令牌（Authorization）"]'),status=main.querySelector('[data-secret-status]'),save=ui.host.querySelector('[data-testid=config-save]');
+   assert.equal(main.querySelector('h2').textContent,'决策模型（System 1）');
+   assert.equal(token.type,'password');assert.equal(token.value,'');assert.equal(status.dataset.secretStatus,configured?'configured':'unconfigured');assert.match(status.textContent,configured?/已配置/:/未配置/);
+   assert.equal(!!main.querySelector('[aria-label="清除已保存的令牌"]'),configured);assert.equal(save.disabled,true);
+   await ui.input(token,'  new-token  ');assert.equal(save.disabled,false);
+   await ui.click(save);for(let i=0;i<50&&!writes.length;i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
+   assert.equal(writes.length,1);assert.deepEqual(writes[0].secrets,{'kev:systemone':'new-token'});assert.equal(writes[0].clearSecrets,undefined);assert.equal(writes[0].values,undefined);assert.equal(writes[0].expectedVersions['secret:kev:systemone'],configured?2:0);
+   for(let i=0;i<50&&token.value;i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
+   assert.equal(token.value,'');assert.equal(main.querySelector('[data-secret-status]').dataset.secretStatus,'configured');assert.ok(!ui.host.textContent.includes('new-token'));
+   const clear=main.querySelector('[aria-label="清除已保存的令牌"]');assert.ok(clear);await ui.click(clear);
+   await ui.click(save);for(let i=0;i<50&&writes.length<2;i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
+   assert.equal(writes.length,2);assert.deepEqual(writes[1].clearSecrets,['kev:systemone']);assert.equal(writes[1].secrets,undefined);
+   for(let i=0;i<50&&main.querySelector('[data-secret-status]').dataset.secretStatus!=='unconfigured';i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
+   assert.equal(main.querySelector('[data-secret-status]').dataset.secretStatus,'unconfigured');assert.equal(main.querySelector('[aria-label="清除已保存的令牌"]'),null);
+  }finally{await ui.dispose();}
+ }
 });
 
 test('r21 data domain navigation icons survive and summary reaches real backup controls without mutation',async()=>{
@@ -183,7 +225,7 @@ test('r21 data domain navigation icons survive and summary reaches real backup c
  configureDomainService('dataTools',{backups:async()=>{reads++;return {items:[],next_cursor:''};},backupCommand:async()=>{writes++;}});
  const host=document.createElement('div');document.body.append(host);const dispose=renderRealData(host,{navigate(){}}),ui=await mountReact(vite,Ports,{props:{root:host}});
  try{
-  await ui.flush();const links=[...host.querySelectorAll('nav a[data-slot=button]')];assert.equal(links.length,8);assert.equal(links.filter(link=>link.querySelector('svg')).length,8);assert.equal(links.find(link=>link.textContent.includes('诊断与任务')).getAttribute('href'),'#/diag?view=tasks');assert.equal(links.find(link=>link.getAttribute('aria-current')==='page').textContent,'数据管理');
+  await ui.flush();const links=[...host.querySelectorAll('nav a[data-slot=button]')];assert.equal(links.length,9);assert.equal(links.filter(link=>link.querySelector('svg')).length,9);assert.equal(links.find(link=>link.textContent.includes('诊断与任务')).getAttribute('href'),'#/diag?view=tasks');assert.equal(links.find(link=>link.getAttribute('aria-current')==='page').textContent,'数据管理');
   const heading=host.querySelector('[data-backup-heading]');let scrolled=false;heading.scrollIntoView=()=>scrolled=true;
   await ui.click(button(host,'查看业务备份与创建任务'));assert.equal(scrolled,true);assert.equal(heading.ownerDocument.activeElement,heading);assert.ok(button(host,'创建备份任务'));assert.equal(writes,0);assert.equal(reads,1);assert.match(host.textContent,/最大 3 MiB/);assert.doesNotMatch(host.textContent,/组已修改的数据|份本地备份/);
  }finally{await ui.dispose();dispose();host.remove();}

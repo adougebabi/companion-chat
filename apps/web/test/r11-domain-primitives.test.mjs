@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {React,act,installDOM,mountReact} from './helpers/react-dom.mjs';
 const env=installDOM(),vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),appType:'custom',logLevel:'silent',server:{middlewareMode:true}});
@@ -69,7 +69,7 @@ test('rich disclosure summaries retain structured labels and settings Sheets reo
 
 test('datetime fields use one original form value while date and time edits keep the local datetime contract',async()=>{
  let form,inputs=0,changes=0;const html='<form>'+Field({label:'期限',name:'due',type:'datetime-local',value:'2026-10-27T10:15:30.123'})+'</form>';
- const v=await mountReact(vite,Harness,{props:{html,prepare:node=>{form=node.querySelector('form');form.elements.due.oninput=()=>inputs++;form.elements.due.onchange=()=>changes++;}}});try{assert.equal(visible(v.host,'input[type=datetime-local]').length,0);assert.equal(visible(v.host,'button[role=combobox]').length,1);const time=visible(v.host,'input').find(node=>node.getAttribute('aria-label')==='期限时间');assert.ok(time);assert.equal(time.checkValidity(),true);assert.equal(form.elements.due.value,'2026-10-27T10:15:30.123');assert.equal(form.elements.due.checkValidity(),true);await v.input(time,'11:45');assert.equal(inputs,1);assert.equal(changes,1);assert.deepEqual([...new window.FormData(form)],[['due','2026-10-27T11:45']]);}finally{await v.dispose();}
+ const v=await mountReact(vite,Harness,{props:{html,prepare:node=>{form=node.querySelector('form');form.elements.due.oninput=()=>inputs++;form.elements.due.onchange=()=>changes++;}}});try{assert.equal(visible(v.host,'input[type=datetime-local]').length,0);assert.equal(visible(v.host,'button[role=combobox]').length,1);const time=visible(v.host,'input').find(node=>node.getAttribute('aria-label')==='期限时间');assert.ok(time);assert.equal(time.placeholder,'例如 09:30');assert.equal(time.checkValidity(),true);assert.equal(form.elements.due.value,'2026-10-27T10:15:30.123');assert.equal(form.elements.due.checkValidity(),true);await v.input(time,'11:45');assert.equal(inputs,1);assert.equal(changes,1);assert.deepEqual([...new window.FormData(form)],[['due','2026-10-27T11:45']]);}finally{await v.dispose();}
 });
 
 

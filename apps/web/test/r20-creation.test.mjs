@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {proxy,snapshot,subscribe} from 'valtio/vanilla';
 import {act,installDOM,mountReact} from './helpers/react-dom.mjs';
@@ -76,13 +76,12 @@ test('preparation opens original task stages locally and links separately to mod
  w.services.operationsClient={task:async id=>{reads.push(id);return {task_id:id,title:'真实衣柜任务',status:'failed',correlation_id:'original-correlation'};}};
  w.services.diagnosticsClient={page:async(kind,options)=>{calls.push([kind,options]);return {items:[{ref:'actual-call',data:{prompt:{original:0},response:{kept:false},status:'failed'}}],next_cursor:''};}};
  const m=model(f.c,{currentStep:3,step:'progress',progress:{complete:false,stages:[{key:'world',title:'世界',state:'ready'},{key:'wardrobe',title:'衣柜',state:'failed',href:'#/diag/task/task%2Fexact%3Fid'}]}}),v=await mountReact(vite,View,{workspace:w,props:{model:m}});
- try{location.hash='#/library/create?resume=original';const hash=location.hash,trigger=button(v.host,'查看任务记录');await v.click(trigger);const sheet=document.querySelector('[data-slot=sheet-content]');assert.ok(sheet);assert.equal(document.querySelectorAll('[role=dialog]').length,1);assert.equal(sheet.querySelector('[data-slot=sheet-title]').textContent,'真实衣柜任务');assert.equal(sheet.querySelector('[role=tab][data-state=active]').textContent,'执行阶段');assert.doesNotMatch(sheet.textContent,/"original": 0/);await act(async()=>[...sheet.querySelectorAll('[role=tab]')].find(node=>node.textContent==='任务信息').dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,button:0})));await v.flush();assert.match(sheet.querySelector('a[href^="#/diag?view=calls"]').getAttribute('href'),/correlationId=original-correlation/);assert.deepEqual(reads,['task/exact?id']);assert.deepEqual(calls,[]);assert.equal(location.hash,hash);
- await act(async()=>sheet.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));await v.flush();assert.equal(document.querySelector('[role=dialog]'),null);assert.equal(document.activeElement,trigger);assert.equal(location.hash,hash);assert.deepEqual(w.mutations,[]);
+ try{location.hash='#/library/create?resume=original';const hash=location.hash;assert.equal(button(v.host,'查看任务记录'),undefined);assert.equal(document.querySelector('[role=dialog]'),null);assert.deepEqual(reads,[]);assert.deepEqual(calls,[]);assert.deepEqual(w.mutations,[]);assert.equal(location.hash,hash);
  }finally{await v.dispose();f.c.dispose();}
 });
 test('non-task and malformed task URLs retain the existing navigation fallback',async()=>{
  const opened=[],v=await mountReact(vite,Preparation,{props:{stages:[{key:'world',title:'世界',state:'unknown',href:'#/worlds'},{key:'malformed',title:'错误链接',state:'unknown',href:'#/diag/task/%E0%A4%A'}],onOpenTask:(...args)=>opened.push(args)}});
- try{const links=[...v.host.querySelectorAll('a')];assert.equal(links.length,2);assert.ok(links[0].getAttribute('href').startsWith('#/worlds?returnTo='));assert.equal(opened.length,0);}finally{await v.dispose();}
+ try{const links=[...v.host.querySelectorAll('a')];assert.equal(links.length,1);assert.ok(links[0].getAttribute('href').startsWith('#/worlds?returnTo='));assert.equal(opened.length,0);}finally{await v.dispose();}
 });
 
 test('r21 blocked phases are compact while the actual blocker and unknown readback remain actionable',async()=>{
@@ -94,8 +93,8 @@ test('r21 blocked phases are compact while the actual blocker and unknown readba
   for(const key of ['wardrobe','schedule','portrait','memory','voice']){const row=v.host.querySelector('[data-testid=prep-step-'+key+']');assert.equal(row.querySelector('button,a,[data-slot=alert]'),null);}
   await v.click(button(v.host,'重试此环节'));assert.equal(recovered[0],stages[0]);
   await v.click(button(v.host,'恢复原任务'));assert.equal(recovered[1],stages.at(-1));
-  await v.click(button(v.host,'查看任务记录'));assert.deepEqual(opened,['original']);
-  await v.click(button(v.host,'其他准备记录'));assert.equal(v.host.querySelectorAll('[data-testid^=prep-step-]').length,7);assert.ok([...v.host.querySelectorAll('button')].filter(n=>n.textContent==='查看任务记录').length>1);
+  assert.equal(button(v.host,'查看任务记录'),undefined);assert.deepEqual(opened,[]);
+  await v.click(button(v.host,'其他准备记录'));assert.equal(v.host.querySelectorAll('[data-testid^=prep-step-]').length,7);assert.equal(button(v.host,'查看任务记录'),undefined);
  }finally{await v.dispose();}
 });
 

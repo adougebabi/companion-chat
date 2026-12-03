@@ -61,8 +61,11 @@ export function selectCreationWorld(draft,{resourceId,version,pending=false}){
  draft.requestId=randomId();return true;
 }
 
-export function checkpointCreationAnalysis(recovery,requestId,analysis,ownerCurrent){
+export function checkpointCreationAnalysis(recovery,requestId,analysis,ownerCurrent,{previewCopy}={}){
  if(!ownerCurrent())return false;
  const saved=recovery.read();if(saved.requestId!==requestId||saved.activatedId)return false;
- recovery.save({...saved,analysis,analysisText:JSON.stringify(analysis,null,2)});return true;
+ const next={...saved,analysis,analysisText:JSON.stringify(analysis,null,2),previewDraft:[]};
+ for(const key of ['previewDefinitionEdited','previewJsonText','previewJsonBase','structureDraft','relationshipPreviewSource'])delete next[key];
+ if(previewCopy!==undefined)next.rejectedPreviewText=previewCopy;
+ recovery.save(next);return true;
 }

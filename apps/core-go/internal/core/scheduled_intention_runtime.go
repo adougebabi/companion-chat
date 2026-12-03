@@ -68,10 +68,12 @@ func (a *App) processScheduledIntentionTrigger(ctx context.Context, intentionID,
 		return map[string]any{"intention_id": intentionID, "status": "pending"}, true, nil
 	}
 	if !now.Before(endAt) {
+		// A one-off scheduled action whose window has passed is over: expire it
+		// (terminal) instead of pausing it. A paused intention loses its trigger
+		// workflow, so it would never expire and would block re-scheduling the
+		// same action. The goal stays open, so a new window reuses it.
 		if err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
-			_, err := transitionLinkedIntentionTx(ctx, tx, fluctlightID, profileID, intentionID, IntentionPause,
-				"schedule-item:"+itemID, "scheduled activity window was missed", "schedule-missed:"+itemID, now)
-			return err
+			return expireMissedScheduledIntentionTx(ctx, tx, fluctlightID, profileID, intentionID, itemID, now)
 		}); err != nil {
 			return nil, true, err
 		}
@@ -98,7 +100,7 @@ func (a *App) processScheduledIntentionTrigger(ctx context.Context, intentionID,
 	arguments["schedule_item_id"] = itemID
 	receipt, err := a.ExecuteTool(ctx, ToolExecutionRequest{
 		AuthorizationPolicy: "autonomy", CapabilityName: lifeActivityStartCapabilityName, OperationID: "scheduled-start:" + itemID,
-		AuthorizationActorID: ownerID, FluctlightID: fluctlightID,
+		AuthorizationActorID: ownerID, FluctlightID: fluctlightID, WorkingProfileID: profileID,
 		EvidenceID: "schedule-item:" + itemID, Surface: CapabilitySurfaceNativeCognition,
 		CorrelationID: "scheduled-intention:" + intentionID, Arguments: jsonBytes(arguments),
 	})
@@ -107,7 +109,7 @@ func (a *App) processScheduledIntentionTrigger(ctx context.Context, intentionID,
 	}
 	activityID := stringValue(mapValue(receipt.Result.Output)["activity_id"])
 	if receipt.Result.Status != "accepted" || activityID == "" {
-		return nil, true, fmt.Errorf("scheduled activity start was not accepted: %s", receipt.Result.Status)
+		return nil, true, fmt.Errorf("scheduled activity start was not accepted: %s %s %s", receipt.Result.Status, receipt.Result.ErrorCode, stringValue(mapValue(receipt.Result.Output)["warning_code"]))
 	}
 	return map[string]any{"intention_id": intentionID, "status": "activity_started", "activity_id": activityID,
 		"not_before": mapValue(receipt.Result.Output)["not_before"], "schedule_item_id": itemID}, true, nil
@@ -194,3 +196,13 @@ func (a *App) ResolveScheduledLifeActivity(ctx context.Context, activityID strin
 	}
 	return map[string]any{"activity_id": activityID, "status": firstString(output["status"], receipt.Result.Status), "not_before": output["not_before"], "wear_followup": output["wear_followup"]}, nil
 }
+
+// expireMissedScheduledIntentionTx closes an intention whose scheduled window
+// ended without the activity starting.
+func expireMissedScheduledIntentionTx(ctx context.Context, tx pgx.Tx, fluctlightID, profileID, intentionID, itemID string, at time.Time) error {
+	_, err := transitionLinkedIntentionTx(ctx, tx, fluctlightID, profileID, intentionID, IntentionExpire,
+		"schedule-item:"+itemID, missedScheduledWindowReason, "schedule-missed-expire:"+itemID, at)
+	return err
+}
+
+const missedScheduledWindowReason = "scheduled activity window was missed"

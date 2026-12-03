@@ -10,7 +10,7 @@ import (
 )
 
 func (a *App) KevDecisionsPage(ctx context.Context, actor string, filter map[string]string) (DiagnosticRunPage, error) {
-	if err := a.requireOwner(ctx, actor); err != nil {
+	if err := a.requireDiagnosticDebugRead(ctx, actor); err != nil {
 		return DiagnosticRunPage{}, err
 	}
 	identity := map[string]string{}
@@ -123,5 +123,16 @@ func (a *App) TestKevConnection(ctx context.Context, actor string) (map[string]a
 	r := &results[0]
 	r.Record.RuleReason = "connection_test"
 	_ = r.Finish(ctx, "not_applied", "", "")
-	return map[string]any{"call_status": r.Record.CallStatus, "policy_outcome": r.Record.Outcome, "decision_id": r.Record.ID, "config_version": v, "error_code": r.Record.Reason}, nil
+	return map[string]any{"call_status": r.Record.CallStatus, "policy_outcome": r.Record.Outcome, "decision_id": r.Record.ID, "config_version": v, "error_code": kevConnectionErrorCode(r.Record.Reason, r.Record.HTTPStatus)}, nil
+}
+
+// kevConnectionErrorCode keeps the stored decision reason intact and only
+// sharpens the administrator test receipt: a 401/403 from the decision service
+// means the saved Authorization token (secret purpose kev:systemone) is
+// missing or rejected, which the browser presents as a specific remedy.
+func kevConnectionErrorCode(reason string, httpStatus int) string {
+	if httpStatus == 401 || httpStatus == 403 {
+		return "authorization_invalid"
+	}
+	return reason
 }

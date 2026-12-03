@@ -1,6 +1,8 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {JSDOM} from 'jsdom';
 import {userInstant,displayTimezone} from '../src/v3/presentation-time.mjs';
 import {stateLabel,domainName} from '../src/v3/domain-presentation.mjs';
 import {DiagnosticCard} from '../src/v3/proto/components/diagnostic-card.js';
@@ -21,7 +23,7 @@ test('NAS instant reads use Beijing time including cross-day and midnight',()=>{
 });
 test('diagnostic primary content explains real lifecycle and failure without raw codes or UTC',()=>{
  const html=DiagnosticCard({kind:'lifecycle',id:'original-id',ref:'ref',occurred_at:'2026-10-20T14:28:40.520+00:00',data:{event_type:'lifecycle.wake_up.completed_noop',status:'no_op'}});
- const primary=html.split('<details')[0];assert.match(primary,/日常唤醒/);assert.match(primary,/无新增操作/);assert.doesNotMatch(primary,/lifecycle\.|original-id|T14:28/);assert.match(html,/T14:28/);
+ const primary=html.split('<details')[0];assert.match(primary,/日常唤醒/);assert.match(primary,/无新增操作/);assert.doesNotMatch(primary,/lifecycle\.|original-id|T14:28/);assert.match(html,/#\/diag\/record\/lifecycle\/ref/);
  assert.equal(domainName('schedule.current_day'),'今日日程准备');assert.equal(stateLabel('awaiting_trigger'),'等待触发条件');assert.equal(stateLabel('failed'),'执行失败');assert.equal(stateLabel('future_state'),'状态待确认');
 });
 test('autonomy groups keep existing form names and action attributes while separating controls',()=>{
@@ -54,5 +56,11 @@ test('initial goal review keeps all JSON under closed disclosures and uses actua
  let depth=0;for(const tag of html.matchAll(/<\/?(?:details|pre)\b[^>]*>/g)){if(tag[0].startsWith('<details')){assert.ok(!/\bopen\b/.test(tag[0]));depth++;}else if(tag[0].startsWith('</details'))depth--;else if(tag[0].startsWith('<pre'))assert.ok(depth>0,'JSON was expanded in review body');}
 });
 test('goal history translates actual creation and planner states while preserving raw records',()=>{
- const html=GoalRecords([{reason:'goal created',status:'active'},{status:'awaiting_trigger'}]);assert.match(html,/目标已创建/);assert.match(html,/运行中/);assert.match(html,/等待触发条件/);assert.doesNotMatch(html.split('<details')[0],/goal created|awaiting_trigger/);assert.match(html,/goal created/);
+ const rows=[{reason:'goal created',status:'active'},{status:'awaiting_trigger'}];
+ const doc=JSDOM.fragment(GoalRecords(rows));
+ assert.match(doc.textContent,/目标已创建/);
+ assert.match(doc.textContent,/运行中/);
+ assert.match(doc.textContent,/等待触发条件/);
+ assert.doesNotMatch(doc.textContent,/goal created|awaiting_trigger/);
+ assertBusinessRecordMoved(doc,rows);
 });

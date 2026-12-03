@@ -87,9 +87,10 @@ func enqueueStudioAttemptTx(ctx context.Context, tx pgx.Tx, owner, id string, at
 	return err
 }
 
-// New attempts preserve a validated completed model stage. Failed attempts are
-// immutable; neither automatic nor explicit recovery reopens their execution.
-func retryStudioAttemptTx(ctx context.Context, tx pgx.Tx, owner string, job map[string]any) error {
+// New attempts preserve a validated completed stage. Automatic retry also
+// keeps a frozen unfinished model binding; an explicit Owner retry may select
+// the newly configured model. The failed attempt itself remains immutable.
+func retryStudioAttemptTx(ctx context.Context, tx pgx.Tx, owner string, job map[string]any, automatic bool) error {
 	id, previous := stringValue(job["id"]), intValue(job["latest_attempt"])
 	var raw []byte
 	if err := tx.QueryRow(ctx, `SELECT output FROM public.studio_job_attempts WHERE job_id=$1 AND attempt=$2`, id, previous).Scan(&raw); err != nil {
@@ -104,7 +105,7 @@ func retryStudioAttemptTx(ctx context.Context, tx pgx.Tx, owner string, job map[
 	if err := enqueueStudioAttemptTx(ctx, tx, owner, id, previous+1, output); err != nil {
 		return err
 	}
-	if len(output) > 0 {
+	if len(output) > 0 || automatic {
 		if _, err := tx.Exec(ctx, `UPDATE public.studio_job_attempts n SET provenance=p.provenance||jsonb_build_object('reused_from_attempt_id',p.id) FROM public.studio_job_attempts p WHERE n.job_id=$1 AND n.attempt=$2 AND p.job_id=n.job_id AND p.attempt=$3`, id, previous+1, previous); err != nil {
 			return err
 		}
@@ -141,6 +142,9 @@ func (a *App) DispatchStudioJobSurface(ctx context.Context, method, path string,
 	if containsPermanentHarm(body) {
 		return nil, harmError()
 	}
+	if p[2] == "jobs" && len(p) == 5 && p[4] == "resume-reviewed" {
+		return a.resumeReviewedStudioMedia(ctx, owner, p[3], body)
+	}
 	ctx = context.WithValue(ctx, ownerCommandAuditActionKey{}, "studio_job")
 	return a.worldCommand(ctx, owner, "", method+":"+path, body, func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
 		if p[2] == "jobs" && len(p) == 3 {
@@ -168,6 +172,11 @@ func (a *App) DispatchStudioJobSurface(ctx context.Context, method, path string,
 			kind := stringValue(body["kind"])
 			if kind != "assistant" && kind != "text_preview" && kind != "image_preview" {
 				return nil, invalid("kind must be assistant, text_preview or image_preview")
+			}
+			if kind == "image_preview" {
+				if err := requireDomainPluginEnabledTx(ctx, tx, "image"); err != nil {
+					return nil, err
+				}
 			}
 			name := stringValue(body["name"])
 			definition, ok := body["body"].(map[string]any)
@@ -245,6 +254,13 @@ func (a *App) DispatchStudioJobSurface(ctx context.Context, method, path string,
 				return nil, invalid("Only a failed job can be retried")
 			}
 			if job["kind"] == "image_preview" {
+				var uncertain bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.media_intents WHERE studio_job_id=$1 AND studio_owner_actor_id=$2 AND (status='submission_unknown' OR (status='failed' AND renderer_submission_started AND COALESCE(provider_job_id,'')='')))`, id, owner).Scan(&uncertain); err != nil {
+					return nil, err
+				}
+				if uncertain {
+					return nil, &SurfaceError{Status: 409, Code: "media_submission_review_required", Message: "生成服务可能已接单，请先人工核对原任务。"}
+				}
 				var active bool
 				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.platform_workflow_intents w JOIN public.media_intents i ON i.id=w.payload->>'intent_id' WHERE i.studio_job_id=$1 AND i.studio_owner_actor_id=$2 AND w.intent_type='media.generation' AND w.status IN ('pending','retry','started','cancel_requested'))`, id, owner).Scan(&active); err != nil {
 					return nil, err
@@ -252,8 +268,17 @@ func (a *App) DispatchStudioJobSurface(ctx context.Context, method, path string,
 				if active {
 					return nil, &SurfaceError{Status: 409, Code: "studio_media_execution_active", Message: "The original media workflow is still active or awaiting cancellation; query it before retrying"}
 				}
+				var accepted bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.media_intents WHERE media_scope='studio' AND studio_job_id=$1 AND studio_owner_actor_id=$2)`, id, owner).Scan(&accepted); err != nil {
+					return nil, err
+				}
+				if !accepted {
+					if err := requireDomainPluginEnabledTx(ctx, tx, "image"); err != nil {
+						return nil, err
+					}
+				}
 			}
-			if err := retryStudioAttemptTx(ctx, tx, owner, job); err != nil {
+			if err := retryStudioAttemptTx(ctx, tx, owner, job, false); err != nil {
 				return nil, err
 			}
 		case "discard":
@@ -289,15 +314,21 @@ func (a *App) StudioJob(ctx context.Context, owner, id string) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
-	attempts, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT to_jsonb(a)||jsonb_build_object('intent_id',i.intent_id,'intent_status',i.status,'workflow_id',i.workflow_id,'intent_error',CASE WHEN i.last_error IS NULL THEN NULL WHEN i.last_error='workflow_status_unavailable' THEN 'workflow_status_unavailable' ELSE 'workflow_execution_failed' END) FROM public.studio_job_attempts a LEFT JOIN public.platform_workflow_intents i ON i.intent_id='studio_intent:'||a.id WHERE a.job_id=$1 ORDER BY a.attempt`, id)
+	attempts, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT (to_jsonb(a)-'provenance')||jsonb_build_object('provenance',a.provenance-'_studio_model_snapshots'-'_studio_model_snapshot_contract','intent_id',i.intent_id,'intent_status',i.status,'workflow_id',i.workflow_id,'intent_error',CASE WHEN i.last_error IS NULL THEN NULL WHEN i.last_error='workflow_status_unavailable' THEN 'workflow_status_unavailable' ELSE 'workflow_execution_failed' END) FROM public.studio_job_attempts a LEFT JOIN public.platform_workflow_intents i ON i.intent_id='studio_intent:'||a.id WHERE a.job_id=$1 ORDER BY a.attempt`, id)
 	if err != nil {
 		return nil, err
 	}
-	media, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT jsonb_build_object('id',i.id,'status',i.status,'workflow_id',i.workflow_id,'provider_job_id',i.provider_job_id,'quality_verdict',i.quality_verdict,'workflows',COALESCE((SELECT jsonb_agg(jsonb_build_object('intent_id',w.intent_id,'workflow_id',w.workflow_id,'status',w.status,'error_code',CASE WHEN w.last_error IS NULL THEN NULL WHEN w.last_error='workflow_status_unavailable' THEN 'workflow_status_unavailable' ELSE 'workflow_execution_failed' END) ORDER BY w.created_at) FROM public.platform_workflow_intents w WHERE w.intent_type='media.generation' AND w.payload->>'intent_id'=i.id),'[]'::jsonb)) FROM public.media_intents i WHERE i.studio_job_id=$1 AND i.studio_owner_actor_id=$2`, id, owner)
+	media, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT jsonb_build_object('id',i.id,'status',i.status,'revision',i.revision,'review_ready',EXISTS(SELECT 1 FROM public.media_assets a WHERE a.id='asset_'||i.id AND a.status='ready' AND a.media_scope='studio' AND a.studio_job_id=i.studio_job_id AND a.studio_owner_actor_id=i.studio_owner_actor_id AND a.provider_request_id=i.provider_request_id AND a.workflow_id=i.workflow_id) AND COALESCE(i.quality_verdict,'') NOT IN ('retry','retry_accepted','reject'),'submission_uncertain',i.status='submission_unknown' OR (i.status='failed' AND i.renderer_submission_started AND COALESCE(i.provider_job_id,'')=''),'workflow_id',i.workflow_id,'provider_job_id',i.provider_job_id,'quality_verdict',i.quality_verdict,'workflows',COALESCE((SELECT jsonb_agg(jsonb_build_object('intent_id',w.intent_id,'workflow_id',w.workflow_id,'status',w.status,'error_code',CASE WHEN w.last_error IS NULL THEN NULL WHEN w.last_error='workflow_status_unavailable' THEN 'workflow_status_unavailable' ELSE 'workflow_execution_failed' END) ORDER BY w.created_at) FROM public.platform_workflow_intents w WHERE w.intent_type='media.generation' AND w.payload->>'intent_id'=i.id),'[]'::jsonb)) FROM public.media_intents i WHERE i.studio_job_id=$1 AND i.studio_owner_actor_id=$2`, id, owner)
 	if err != nil {
 		return nil, err
 	}
 	job["media_requests"] = media
+	for _, item := range media {
+		if mapValue(item)["submission_uncertain"] == true {
+			job["submission_uncertain"] = true
+			break
+		}
+	}
 	job["attempts"] = attempts
 	job["label"] = "虚构创作预览·不进入生活"
 	job["life_write"] = false
@@ -320,7 +351,7 @@ func (a *App) studioJobPage(ctx context.Context, owner, kind string, q url.Value
 	}
 	resource := q.Get("resource_id")
 	limit := pageLimit(q)
-	items, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT to_jsonb(j) FROM public.`+table+` j WHERE owner_actor_id=$1 AND ($2='' OR resource_id=$2) AND (created_at,id)<($3,$4) ORDER BY created_at DESC,id DESC LIMIT $5`, owner, resource, at, id, limit+1)
+	items, err := readWorldObjects(ctx, a.DB.Pool(), `SELECT to_jsonb(j)||jsonb_build_object('submission_uncertain',EXISTS(SELECT 1 FROM public.media_intents m WHERE m.studio_job_id=j.id AND m.studio_owner_actor_id=j.owner_actor_id AND (m.status='submission_unknown' OR (m.status='failed' AND m.renderer_submission_started AND COALESCE(m.provider_job_id,'')='')))) FROM public.`+table+` j WHERE owner_actor_id=$1 AND ($2='' OR resource_id=$2) AND (created_at,id)<($3,$4) ORDER BY created_at DESC,id DESC LIMIT $5`, owner, resource, at, id, limit+1)
 	if err != nil {
 		return nil, err
 	}

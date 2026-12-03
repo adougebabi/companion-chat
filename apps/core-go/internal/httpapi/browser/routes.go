@@ -316,6 +316,33 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		response.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if conversationID, turnID, ok := match2(path, "/api/conversations/:conversationId/turn/:turnId/retry-reply"); ok {
+		if methodName != http.MethodPost {
+			methodNotAllowed(response, http.MethodPost)
+			return
+		}
+		session, valid := s.requireForMethod(response, request, http.MethodPost)
+		if !valid {
+			return
+		}
+		_, err := s.backend.DoJSON(request.Context(), http.MethodPost, "/internal/conversations/"+escape(conversationID)+"/turn/"+escape(turnID)+"/retry-reply", session, map[string]any{})
+		if err != nil {
+			if s.publicUnauthorized(response, err) {
+				return
+			}
+			var coreErr *CoreError
+			if errors.As(err, &coreErr) && coreErr.Status == http.StatusNotFound {
+				writeError(response, http.StatusNotFound, "conversation_turn_not_found", "Conversation turn is unavailable")
+			} else if errors.As(err, &coreErr) && coreErr.Status == http.StatusConflict {
+				writeError(response, http.StatusConflict, "conversation_reply_retry_unavailable", "Reply recovery is no longer available for this turn")
+			} else {
+				writeError(response, http.StatusBadGateway, "conversation_reply_retry_failed", "Reply recovery could not be scheduled")
+			}
+			return
+		}
+		response.WriteHeader(http.StatusNoContent)
+		return
+	}
 
 	// Authenticated read-only routes.
 	if path == "/api/settings" && methodName == http.MethodGet {
@@ -336,6 +363,14 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 	}
 	if path == "/api/fluctlights" && methodName == http.MethodGet {
 		s.callAny(response, request, "/internal/fluctlights", http.MethodGet, nil, s.readOnlyError(http.StatusForbidden, "fluctlights_unavailable", "Fluctlights are unavailable"), nil)
+		return
+	}
+	if worldID, ok := match(path, "/api/worlds/:worldId"); ok && methodName == http.MethodGet {
+		s.callAny(response, request, "/internal/worlds/"+escape(worldID), http.MethodGet, nil, s.readOnlyError(http.StatusNotFound, "world_not_found", "World is unavailable"), nil)
+		return
+	}
+	if path == "/api/worlds" && methodName == http.MethodGet {
+		s.callAny(response, request, "/internal/worlds", http.MethodGet, nil, s.readOnlyError(http.StatusForbidden, "worlds_unavailable", "Worlds are unavailable"), nil)
 		return
 	}
 	if path == "/api/actor-groups" && methodName == http.MethodGet {
@@ -363,7 +398,7 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 				query.Set(key, value)
 			}
 		}
-		s.callAny(response, request, "/internal/diagnostics/kev-decisions?"+query.Encode(), http.MethodGet, nil, s.readOnlyError(http.StatusForbidden, "kev_diagnostics_unavailable", "Kev diagnostics are unavailable"), nil)
+		s.callAny(response, request, "/internal/diagnostics/kev-decisions?"+query.Encode(), http.MethodGet, nil, s.surfaceStatusError(http.StatusForbidden, "kev_diagnostics_unavailable", "Kev diagnostics are unavailable"), nil)
 		return
 	}
 	if path == "/api/settings/vision/test" && methodName == http.MethodPost {
@@ -427,7 +462,14 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		if !ok {
 			return
 		}
-		s.callNoContent(response, request, "/internal/providers/endpoints", http.MethodPut, map[string]any{"endpoint_id": body["endpointId"], "kind": body["kind"], "base_url": body["baseUrl"], "secret_purpose": body["secretPurpose"], "expected_versions": body["expectedVersions"], "idempotency_key": body["idempotencyKey"]}, 403, "provider_configuration_failed", "Provider configuration failed")
+		mapped := map[string]any{"endpoint_id": body["endpointId"], "kind": body["kind"], "base_url": body["baseUrl"], "secret_purpose": body["secretPurpose"], "expected_versions": body["expectedVersions"], "idempotency_key": body["idempotencyKey"]}
+		if secrets, present := body["secrets"]; present {
+			mapped["secrets"] = secrets
+		}
+		if clear, present := body["clearSecrets"]; present {
+			mapped["clear_secrets"] = clear
+		}
+		s.callNoContent(response, request, "/internal/providers/endpoints", http.MethodPut, mapped, 403, "provider_configuration_failed", "Provider configuration failed")
 		return
 	}
 	if endpointID, ok := match(path, "/api/providers/endpoints/:endpointId/models"); ok && methodName == http.MethodGet {
@@ -462,6 +504,15 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 			"endpoint_id":     body["endpointId"],
 			"model_id":        body["modelId"],
 			"timeout_seconds": body["timeoutSeconds"],
+		}
+		if body["clearOverride"] == true {
+			corePayload["clear_override"] = true
+		}
+		if value, present := body["temperature"]; present {
+			corePayload["temperature"] = value
+		}
+		if value, present := body["topP"]; present {
+			corePayload["top_p"] = value
 		}
 		value, err := s.backend.DoJSON(request.Context(), http.MethodPut, "/internal/providers/roles", session, corePayload)
 		if err != nil {
@@ -571,6 +622,16 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		if analysisID, exists := body["analysisId"]; exists {
 			mapped["analysis_id"] = analysisID
 		}
+		if worldID, exists := body["worldId"]; exists {
+			mapped["world_id"] = worldID
+		}
+		if body["useDefaultWorld"] == true {
+			mapped["use_default_world"] = true
+		}
+		if resourceID, exists := body["worldResourceId"]; exists {
+			mapped["world_resource_id"] = resourceID
+			mapped["world_resource_version"] = body["worldResourceVersion"]
+		}
 		if actorUser, exists := body["actorUser"]; exists {
 			mapped["actor_user"] = actorUser
 		}
@@ -591,7 +652,7 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if fluctlightID, ok := match(path, "/api/fluctlights/:fluctlightId/developing-self"); ok && methodName == http.MethodGet {
-		s.callMap(response, request, "/internal/fluctlights/"+escape(fluctlightID)+"/developing-self", http.MethodGet, nil, s.readOnlyError(http.StatusUnprocessableEntity, "developing_self_read_failed", "Developing Self could not be loaded"), nil)
+		s.callMap(response, request, "/internal/fluctlights/"+escape(fluctlightID)+"/developing-self", http.MethodGet, nil, s.readError(http.StatusUnprocessableEntity, "developing_self_read_failed", "Developing Self could not be loaded", ""), nil)
 		return
 	}
 	if fluctlightID, claimID, action, ok := developingSelfAction(path); ok && methodName == http.MethodPost {
@@ -967,11 +1028,25 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 
 	// Moment interactions.
 	if momentID, ok := match(path, "/api/moments/:momentId/comments"); ok && methodName == http.MethodPost {
-		body, valid := s.mutationBody(response, request, func(value map[string]any) bool { return validateString(value["text"], 1, 32000) })
+		body, valid := s.mutationBody(response, request, func(value map[string]any) bool {
+			if !validateString(value["text"], 1, 32000) {
+				return false
+			}
+			key, present := value["idempotencyKey"]
+			if !present {
+				return true
+			}
+			text, isText := key.(string)
+			return isText && validateString(text, 1, 256) && strings.TrimSpace(text) != ""
+		})
 		if !valid {
 			return
 		}
-		s.callMap(response, request, "/internal/moments/"+escape(momentID)+"/comments", http.MethodPost, map[string]any{"text": body["text"]}, s.readOnlyError(422, "moment_comment_failed", "Moment comment could not be saved"), nil)
+		payload := map[string]any{"text": body["text"]}
+		if key, present := body["idempotencyKey"]; present {
+			payload["idempotency_key"] = key
+		}
+		s.callMap(response, request, "/internal/moments/"+escape(momentID)+"/comments", http.MethodPost, payload, s.surfaceStatusError(422, "moment_comment_failed", "Moment comment could not be saved"), nil)
 		return
 	}
 	if momentID, ok := match(path, "/api/moments/:momentId/reactions"); ok && methodName == http.MethodPost {
@@ -1003,7 +1078,10 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 		}
 		value, err := s.backend.DoJSON(request.Context(), http.MethodGet, "/internal/conversations/"+escape(conversationID)+"/history?"+query.Encode(), session, nil)
 		if err != nil {
-			writeError(response, 404, "conversation_not_found", "Conversation is unavailable")
+			if s.publicUnauthorized(response, err) {
+				return
+			}
+			s.readError(http.StatusNotFound, "conversation_not_found", "Conversation is unavailable", "history_temporarily_unavailable")(response, err)
 			return
 		}
 		writeJSON(response, http.StatusOK, browserPage(value))
@@ -1025,7 +1103,7 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 	// Workflow diagnostics.
 	if workflowID, action, ok := workflowRoute(path); ok {
 		if methodName == http.MethodGet && (action == "status" || action == "history") {
-			s.callMap(response, request, "/internal/diagnostics/workflows/"+escape(workflowID)+"/"+action, http.MethodGet, nil, s.readOnlyError(422, "workflow_"+action+"_failed", "Workflow "+action+" is unavailable"), nil)
+			s.callMap(response, request, "/internal/diagnostics/workflows/"+escape(workflowID)+"/"+action, http.MethodGet, nil, s.readError(422, "workflow_"+action+"_failed", "Workflow "+action+" is unavailable", ""), nil)
 			return
 		}
 		if methodName == http.MethodPost && (action == "pause" || action == "resume" || action == "cancel") {
@@ -1203,10 +1281,6 @@ func (s *Server) mutationBody(response http.ResponseWriter, request *http.Reques
 	return body, true
 }
 
-func (s *Server) readOnlyError(status int, code, message string) routeError {
-	return func(response http.ResponseWriter, _ error) { writeError(response, status, code, message) }
-}
-
 // surfaceStatusError keeps a Core 4xx status, including a stale foundation
 // revision conflict, instead of replacing it with the route fallback.
 func (s *Server) surfaceStatusError(fallback int, code, message string) routeError {
@@ -1272,6 +1346,7 @@ func providerRoleError(response http.ResponseWriter, err error) {
 		"provider_model_not_available":   "Selected model is not available on the provider endpoint",
 		"provider_models_unavailable":    "Provider model list is unavailable",
 		"provider_role_invalid":          "Provider role configuration is invalid",
+		"provider_sampling_invalid":      "模型温度或 Top P 超出允许范围",
 		"provider_prompt_budget_invalid": "输入预算、输出上限与安全预留之和超过模型上下文窗口，配置未保存",
 		"prompt_budget_policy_unknown":   "Prompt budget policy version is unknown",
 		"provider_preflight_failed":      "Provider preflight failed",
@@ -1528,6 +1603,8 @@ func (s *Server) diagnosticsError(response http.ResponseWriter, err error) {
 	var coreErr *CoreError
 	if errors.As(err, &coreErr) {
 		switch {
+		case coreErr.Status == http.StatusForbidden && coreErr.Code == "diagnostic_debug_read_disabled":
+			writeError(response, 403, coreErr.Code, coreErr.Message)
 		case coreErr.Status == http.StatusUnauthorized:
 			writeError(response, 401, "unauthenticated", "Authentication is required")
 		case coreErr.Status == http.StatusForbidden:
@@ -1785,20 +1862,65 @@ func validateExpectedRevision(value map[string]any) bool {
 	return validateInteger(value["expectedRevision"], 0)
 }
 func validateProviderEndpoint(value map[string]any) bool {
-	if !onlyKeys(value, "endpointId", "kind", "baseUrl", "secretPurpose", "expectedVersions", "idempotencyKey") || !validConfigurationIdentity(value) {
+	if !onlyKeys(value, "endpointId", "kind", "baseUrl", "secretPurpose", "secrets", "clearSecrets", "expectedVersions", "idempotencyKey") || !validConfigurationIdentity(value) {
 		return false
 	}
-	return validateString(value["endpointId"], 1, 128) && validateString(value["kind"], 1, 64) && validateString(value["baseUrl"], 8, 1<<20) && validateString(value["secretPurpose"], 1, 128)
+	if !validateString(value["endpointId"], 1, 128) || !validateString(value["kind"], 1, 64) || !validateString(value["baseUrl"], 8, 1<<20) || !validateString(value["secretPurpose"], 1, 128) {
+		return false
+	}
+	purpose := stringValue(value["secretPurpose"])
+	var replacement string
+	if raw, present := value["secrets"]; present {
+		secrets, ok := raw.(map[string]any)
+		if !ok || len(secrets) > 1 {
+			return false
+		}
+		for key, plain := range secrets {
+			if key != purpose {
+				return false
+			}
+			if plain == nil {
+				continue
+			}
+			if !validateString(plain, 0, 64<<10) {
+				return false
+			}
+			replacement = plain.(string)
+		}
+	}
+	if raw, present := value["clearSecrets"]; present {
+		if !isStringArray(raw) {
+			return false
+		}
+		clear := stringArray(raw)
+		if len(clear) > 1 || len(clear) == 1 && (clear[0] != purpose || replacement != "" && replacement != "configured") {
+			return false
+		}
+	}
+	return true
 }
 func validateModelRole(value map[string]any) bool {
-	if !onlyKeys(value, "role", "endpointId", "modelId", "tokenBudget", "timeoutSeconds", "contextWindowTokens", "maxInputTokens", "expectedVersions", "idempotencyKey") || !validConfigurationIdentity(value) {
+	if !onlyKeys(value, "role", "endpointId", "modelId", "tokenBudget", "timeoutSeconds", "contextWindowTokens", "maxInputTokens", "temperature", "topP", "clearOverride", "expectedVersions", "idempotencyKey") || !validConfigurationIdentity(value) {
 		return false
 	}
 	role := stringValue(value["role"])
+	agentRole := validAgentModelRoleSyntax(role)
+	if value["clearOverride"] == true {
+		return agentRole && len(value) == 4
+	}
+	if raw, ok := value["clearOverride"]; ok && raw != false {
+		return false
+	}
 	legacy := map[string]struct{}{"initialization": {}, "cognitive_assessment": {}, "action_realization": {}, "interaction": {}, "reflection": {}, "media_prompt": {}}
 	_, legacyRole := legacy[role]
-	valid := (role == "generic_llm" || role == "embedding" || role == "conversation_reply" || role == "vision_understanding" || legacyRole) && validateString(value["endpointId"], 1, 128) && validateString(value["modelId"], 1, 256) && validateInteger(value["timeoutSeconds"], 1)
+	valid := (role == "generic_llm" || role == "embedding" || role == "conversation_reply" || role == "vision_understanding" || legacyRole || agentRole) && validateString(value["endpointId"], 1, 128) && validateString(value["modelId"], 1, 256) && validateInteger(value["timeoutSeconds"], 1)
 	if !valid {
+		return false
+	}
+	if temperature, present := value["temperature"]; present && temperature != nil && !validateNumber(temperature, 0, 2) {
+		return false
+	}
+	if topP, present := value["topP"]; present && topP != nil && (!validateNumber(topP, 0, 1) || topP.(float64) == 0) {
 		return false
 	}
 	if budget, ok := value["tokenBudget"]; ok && !validateInteger(budget, 1) {
@@ -1809,6 +1931,24 @@ func validateModelRole(value map[string]any) bool {
 	}
 	if mi, ok := value["maxInputTokens"]; ok && !validateInteger(mi, 1) {
 		return false
+	}
+	return true
+}
+
+func validAgentModelRoleSyntax(role string) bool {
+	parts := strings.Split(role, ":")
+	if len(role) > 64 || len(parts) < 2 || len(parts) > 3 || parts[0] != "agent" {
+		return false
+	}
+	for _, part := range parts[1:] {
+		if part == "" {
+			return false
+		}
+		for _, char := range part {
+			if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '_') {
+				return false
+			}
+		}
 	}
 	return true
 }
@@ -1881,6 +2021,28 @@ func validateActivation(value map[string]any) bool {
 		return false
 	}
 	if analysisID, exists := value["analysisId"]; exists && !validateString(analysisID, 1, 128) {
+		return false
+	}
+	if worldID, exists := value["worldId"]; exists && !validateString(worldID, 1, 128) {
+		return false
+	}
+	if useDefault, exists := value["useDefaultWorld"]; exists {
+		if _, ok := useDefault.(bool); !ok {
+			return false
+		}
+	}
+	_, hasResource := value["worldResourceId"]
+	_, hasVersion := value["worldResourceVersion"]
+	if hasResource != hasVersion || (hasResource && (!validateString(value["worldResourceId"], 1, 128) || !validateString(value["worldResourceVersion"], 1, 128))) {
+		return false
+	}
+	choices := 0
+	for _, chosen := range []bool{value["worldId"] != nil, value["useDefaultWorld"] == true, hasResource} {
+		if chosen {
+			choices++
+		}
+	}
+	if choices > 1 {
 		return false
 	}
 	if mode == "llm_defined" && (!isObject(value["corePersona"]) || !isObject(value["developingSelf"]) || !validateInteger(value["schemaVersion"], 1)) {

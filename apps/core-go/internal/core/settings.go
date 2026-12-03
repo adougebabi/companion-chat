@@ -58,6 +58,9 @@ func (a *App) ReadSettings(ctx context.Context, actorID string) (map[string]any,
 	if _, exists := values[visionUnderstandingSettingKey]; !exists {
 		values[visionUnderstandingSettingKey] = defaultVisionUnderstandingSettings()
 	}
+	if _, exists := values[domainPluginsSettingKey]; !exists {
+		values[domainPluginsSettingKey] = defaultDomainPluginSettings()
+	}
 	values["ai.capability_status"] = a.replyVisionCapabilityStatus(ctx, values)
 	secretRows, err := reader.Query(ctx, `SELECT purpose FROM public.setting_secrets ORDER BY purpose`)
 	if err != nil {
@@ -118,6 +121,13 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			return nil, decodeErr
 		}
 		values[visionUnderstandingSettingKey] = config
+	}
+	if raw, exists := values[domainPluginsSettingKey]; exists {
+		config, decodeErr := decodeDomainPluginSettings(jsonBytes(raw))
+		if decodeErr != nil {
+			return nil, &SurfaceError{Status: 422, Code: "domain_plugins_config_invalid", Message: "图片和动态设置必须分别为 true 或 false", Details: map[string]any{"configuration_admission": "rejected"}}
+		}
+		values[domainPluginsSettingKey] = config
 	}
 	if raw, exists := values["kev"]; exists {
 		config, err := decodeKevConfig(jsonBytes(raw))
@@ -217,7 +227,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			return err
 		}
 		for key, value := range values {
-			if key != "product.notifications" && key != "kev" && key != "media.comfyui" && key != "product.autonomy" && key != "product.wakeup" && key != "product.goal_retry" && key != "product.summary" && key != "diagnostics.retention" && key != "media.h3" && key != "llm.queue" && key != conversationReplySettingKey && key != visionUnderstandingSettingKey {
+			if key != "product.notifications" && key != "kev" && key != "media.comfyui" && key != "product.autonomy" && key != "product.wakeup" && key != "product.goal_retry" && key != "product.summary" && key != "diagnostics.retention" && key != "media.h3" && key != "llm.queue" && key != conversationReplySettingKey && key != visionUnderstandingSettingKey && key != domainPluginsSettingKey {
 				return fmt.Errorf("unknown setting %s", key)
 			}
 			if key == "product.goal_retry" {
@@ -397,7 +407,7 @@ func (a *App) ProviderEndpoints(ctx context.Context, actorID string) ([]map[stri
 	if _, err := a.ReadSettings(ctx, actorID); err != nil {
 		return nil, err
 	}
-	rows, err := a.configurationReader(ctx).Query(ctx, `SELECT jsonb_build_object('id',e.id,'kind',e.kind,'base_url',e.base_url,'secret_purpose',e.secret_purpose,'capability_status',e.capability_status,'secret_configured',EXISTS(SELECT 1 FROM public.setting_secrets s WHERE s.purpose=e.secret_purpose),'revision',COALESCE((SELECT revision FROM public.configuration_revisions WHERE resource_key='endpoint:'||e.id),0),'roles',COALESCE((SELECT jsonb_agg(jsonb_build_object('role',r.role,'model_id',r.model_id) ORDER BY r.role) FROM public.model_roles r WHERE r.provider_endpoint_id=e.id AND r.role IN ('generic_llm','embedding','conversation_reply','vision_understanding')),'[]'::jsonb)) FROM public.provider_endpoints e ORDER BY e.id`)
+	rows, err := a.configurationReader(ctx).Query(ctx, `SELECT jsonb_build_object('id',e.id,'kind',e.kind,'base_url',e.base_url,'secret_purpose',e.secret_purpose,'capability_status',e.capability_status,'secret_configured',EXISTS(SELECT 1 FROM public.setting_secrets s WHERE s.purpose=e.secret_purpose),'revision',COALESCE((SELECT revision FROM public.configuration_revisions WHERE resource_key='endpoint:'||e.id),0),'roles',COALESCE((SELECT jsonb_agg(jsonb_build_object('role',r.role,'model_id',r.model_id) ORDER BY r.role) FROM public.model_roles r WHERE r.provider_endpoint_id=e.id AND (r.role IN ('generic_llm','embedding','conversation_reply','vision_understanding') OR r.role LIKE 'agent:%')),'[]'::jsonb)) FROM public.provider_endpoints e ORDER BY e.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +427,7 @@ func (a *App) ProviderBindings(ctx context.Context, actorID string) ([]map[strin
 	if _, err := a.ReadSettings(ctx, actorID); err != nil {
 		return nil, err
 	}
-	rows, err := a.configurationReader(ctx).Query(ctx, `SELECT r.role,r.provider_endpoint_id,r.model_id,r.token_budget,r.timeout_seconds,r.context_window_tokens,r.max_input_tokens,r.prompt_budget_policy_version,e.capability_status FROM public.model_roles r JOIN public.provider_endpoints e ON e.id=r.provider_endpoint_id WHERE r.role IN ('generic_llm','embedding','conversation_reply','vision_understanding') ORDER BY r.role`)
+	rows, err := a.configurationReader(ctx).Query(ctx, `SELECT r.role,r.provider_endpoint_id,r.model_id,r.token_budget,r.timeout_seconds,r.context_window_tokens,r.max_input_tokens,r.prompt_budget_policy_version,COALESCE(e.capability_status,'unavailable'),r.temperature,r.top_p FROM public.model_roles r LEFT JOIN public.provider_endpoints e ON e.id=r.provider_endpoint_id WHERE r.role IN ('generic_llm','embedding','conversation_reply','vision_understanding') OR r.role LIKE 'agent:%' ORDER BY r.role`)
 	if err != nil {
 		return nil, err
 	}
@@ -428,8 +438,12 @@ func (a *App) ProviderBindings(ctx context.Context, actorID string) ([]map[strin
 		var budget, timeout, contextWindowTokens, maxInputTokens int
 		var promptBudgetPolicyVersion string
 		var endpointStatus string
-		if err := rows.Scan(&role, &endpoint, &model, &budget, &timeout, &contextWindowTokens, &maxInputTokens, &promptBudgetPolicyVersion, &endpointStatus); err != nil {
+		var temperature, topP *float64
+		if err := rows.Scan(&role, &endpoint, &model, &budget, &timeout, &contextWindowTokens, &maxInputTokens, &promptBudgetPolicyVersion, &endpointStatus, &temperature, &topP); err != nil {
 			return nil, err
+		}
+		if strings.HasPrefix(role, "agent:") && !validAgentModelBindingRole(role) {
+			continue
 		}
 		margin, err := promptSafetyMargin(promptBudgetPolicyVersion)
 		if err != nil {
@@ -441,6 +455,7 @@ func (a *App) ProviderBindings(ctx context.Context, actorID string) ([]map[strin
 			"context_window_tokens": contextWindowTokens, "max_input_tokens": maxInputTokens,
 			"prompt_budget_policy_version": promptBudgetPolicyVersion, "safety_margin_tokens": margin,
 			"endpoint_status": endpointStatus,
+			"temperature":     temperature, "top_p": topP,
 		})
 	}
 	return out, nil
@@ -451,45 +466,111 @@ func (a *App) ConfigureProviderEndpoint(ctx context.Context, actorID string, pay
 		return err
 	}
 	id, kind, base, purpose := stringValue(payload["endpoint_id"]), stringValue(payload["kind"]), stringValue(payload["base_url"]), stringValue(payload["secret_purpose"])
-	if id == "" || kind == "" || base == "" || purpose == "" {
+	if id == "" || kind == "" || base == "" || purpose == "" || len([]rune(id)) > 128 || len([]rune(kind)) > 64 || len([]rune(base)) > 1<<20 || len([]rune(purpose)) > 128 {
 		return errors.New("provider_endpoint_invalid")
 	}
 	parsed, err := url.Parse(base)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return errors.New("provider_endpoint_invalid")
 	}
+	// This endpoint command may change only its own write-only credential.
+	// Omitted/empty/masked values retain it; clearing is always explicit.
+	plain, clearCredential := "", false
+	if raw, present := payload["secrets"]; present {
+		secrets, ok := raw.(map[string]any)
+		if !ok || len(secrets) > 1 {
+			return invalid("Invalid Provider credential mutation")
+		}
+		for key, value := range secrets {
+			if key != purpose {
+				return invalid("Invalid Provider credential purpose")
+			}
+			if value == nil {
+				continue
+			}
+			text, ok := value.(string)
+			if !ok || len([]rune(text)) > 64<<10 {
+				return invalid("Invalid Provider credential value")
+			}
+			if text != "configured" {
+				plain = text
+			}
+		}
+	}
+	if raw, present := payload["clear_secrets"]; present {
+		switch raw.(type) {
+		case []any, []string:
+		default:
+			return invalid("Invalid Provider credential clear")
+		}
+		clear := arrayValue(raw)
+		if len(clear) > 1 || len(clear) == 1 && clear[0] != purpose {
+			return invalid("Invalid Provider credential clear")
+		}
+		clearCredential = len(clear) == 1
+	}
+	if plain != "" && clearCredential {
+		return invalid("Cannot replace and clear the same credential")
+	}
+	base = strings.TrimRight(base, "/")
 	return withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('owner-configuration',0))`); err != nil {
 			return err
 		}
 		resources := []string{"endpoint:" + id}
-		rows, err := tx.Query(ctx, `SELECT role FROM public.model_roles WHERE provider_endpoint_id=$1 ORDER BY role`, id)
-		if err != nil {
+		var oldKind, oldBase, oldPurpose string
+		err := tx.QueryRow(ctx, `SELECT kind,base_url,secret_purpose FROM public.provider_endpoints WHERE id=$1`, id).Scan(&oldKind, &oldBase, &oldPurpose)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		for rows.Next() {
-			var role string
-			if err := rows.Scan(&role); err != nil {
-				rows.Close()
+		changed := errors.Is(err, pgx.ErrNoRows) || oldKind != kind || oldBase != base || oldPurpose != purpose
+		if plain != "" || clearCredential {
+			resources = append(resources, "secret:"+purpose)
+		}
+		if changed {
+			rows, err := tx.Query(ctx, `SELECT role FROM public.model_roles WHERE provider_endpoint_id=$1 ORDER BY role`, id)
+			if err != nil {
 				return err
 			}
-			resources = append(resources, "binding:"+role)
-		}
-		readErr := rows.Err()
-		rows.Close()
-		if readErr != nil {
-			return readErr
+			for rows.Next() {
+				var role string
+				if err := rows.Scan(&role); err != nil {
+					rows.Close()
+					return err
+				}
+				resources = append(resources, "binding:"+role)
+			}
+			readErr := rows.Err()
+			rows.Close()
+			if readErr != nil {
+				return readErr
+			}
 		}
 		receipt, replay, err := beginConfigurationCommandTx(ctx, tx, actorID, "provider_endpoint_update", payload, resources)
 		if err != nil || replay {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM public.model_roles WHERE provider_endpoint_id=$1`, id); err != nil {
-			return err
+		if changed {
+			if _, err := tx.Exec(ctx, `DELETE FROM public.model_roles WHERE provider_endpoint_id=$1`, id); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `INSERT INTO public.provider_endpoints (id,kind,base_url,secret_purpose,capability_status) VALUES ($1,$2,$3,$4,'unknown') ON CONFLICT (id) DO UPDATE SET kind=excluded.kind,base_url=excluded.base_url,secret_purpose=excluded.secret_purpose,capability_status='unknown',checked_at=NULL`, id, kind, base, purpose); err != nil {
+				return err
+			}
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO public.provider_endpoints (id,kind,base_url,secret_purpose,capability_status) VALUES ($1,$2,$3,$4,'unknown') ON CONFLICT (id) DO UPDATE SET kind=excluded.kind,base_url=excluded.base_url,secret_purpose=excluded.secret_purpose,capability_status='unknown',checked_at=NULL`, id, kind, strings.TrimRight(base, "/"), purpose)
-		if err != nil {
-			return err
+		if plain != "" {
+			encrypted, err := encryptSecret(a.SettingsKey, purpose, plain)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO public.setting_secrets(purpose,ciphertext,nonce,updated_at) VALUES($1,$2,$3,$4) ON CONFLICT(purpose) DO UPDATE SET ciphertext=excluded.ciphertext,nonce=excluded.nonce,updated_at=excluded.updated_at`, purpose, encrypted.ciphertext, encrypted.nonce, time.Now().UTC()); err != nil {
+				return err
+			}
+		}
+		if clearCredential {
+			if _, err := tx.Exec(ctx, `DELETE FROM public.setting_secrets WHERE purpose=$1`, purpose); err != nil {
+				return err
+			}
 		}
 		if receipt != nil {
 			return finishConfigurationCommandTx(ctx, tx, actorID, payload, receipt, "provider_endpoint_update")
@@ -502,17 +583,17 @@ func (a *App) ProviderModels(ctx context.Context, actorID, endpointID string) (m
 	if _, err := a.ReadSettings(ctx, actorID); err != nil {
 		return nil, err
 	}
-	var base, purpose string
-	if err := a.DB.Pool().QueryRow(ctx, `SELECT base_url,secret_purpose FROM public.provider_endpoints WHERE id=$1`, endpointID).Scan(&base, &purpose); err != nil {
+	endpoint, err := a.Provider.endpointCredentialSnapshot(ctx, endpointID)
+	if err != nil {
 		return nil, err
 	}
-	secret, err := a.Provider.secret(ctx, purpose)
+	secret, err := a.Provider.decryptEndpointCredential(endpoint)
 	if err != nil {
 		return nil, err
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, requestErr := http.NewRequestWithContext(requestCtx, http.MethodGet, strings.TrimRight(base, "/")+"/models", nil)
+	req, requestErr := http.NewRequestWithContext(requestCtx, http.MethodGet, strings.TrimRight(endpoint.BaseURL, "/")+"/models", nil)
 	if requestErr != nil {
 		return nil, errors.New("provider_endpoint_invalid")
 	}

@@ -60,7 +60,9 @@ func enumStringSchema(values ...string) map[string]any {
 }
 
 func unitNumberSchema() map[string]any {
-	return map[string]any{"type": "number", "minimum": 0, "maximum": 1}
+	// The description carries the range to providers whose strict wire
+	// schema drops minimum/maximum.
+	return map[string]any{"type": "number", "minimum": 0, "maximum": 1, "description": "0 to 1"}
 }
 
 func arraySchema(items map[string]any) map[string]any {
@@ -330,6 +332,27 @@ func scheduleResponseSchema() map[string]any {
 		"reschedule_policy": openObjectSchema(),
 		"new_places":        scheduleNewPlacesSchema(),
 	}, []string{"items", "reschedule_policy"}, false)
+}
+
+// Generation specifies each boundary once. Core derives interval starts from
+// the ordered preceding end, removing duplicate timestamp/date arithmetic from
+// the model contract. Stored schedules and replan/direct APIs keep timestamps.
+func scheduleGenerationResponseSchema() map[string]any {
+	result := scheduleResponseSchema()
+	item := mapValue(mapValue(mapValue(result["properties"])["items"])["items"])
+	properties := mapValue(item["properties"])
+	delete(properties, "start_at")
+	delete(properties, "end_at")
+	delete(properties, "status")
+	properties["end_minute"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 1440, "description": "Local clock minute after midnight: 08:00=480, 09:00=540, 24:00=1440. Must increase in item order; final item ends at 1440."}
+	required := []string{"end_minute"}
+	for _, raw := range arrayValue(item["required"]) {
+		if field := stringValue(raw); field != "start_at" && field != "end_at" && field != "status" {
+			required = append(required, field)
+		}
+	}
+	item["required"] = required
+	return result
 }
 
 func reflectionCandidateVariant(properties map[string]any, operation map[string]any, allowed, required []string) map[string]any {

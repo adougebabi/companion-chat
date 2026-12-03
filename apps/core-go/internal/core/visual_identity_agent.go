@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -63,6 +64,7 @@ type visualIdentityAgentState struct {
 	History                []map[string]any
 	ActionRequired         string
 	WaitingStage           string
+	modelProvenance        map[string]any
 }
 
 // visualIdentityPhysicalRequestPolicy keeps the final JSON grammar out of the
@@ -140,13 +142,44 @@ func (a *App) RunVisualIdentityAgent(ctx context.Context, input VisualIdentityAg
 	if state.ActionRequired == "" {
 		return visualIdentityAgentOutputFromState(state, ""), nil
 	}
+	runCtx := WithProviderCorrelation(ctx, "visual_identity:"+state.SessionID)
+	runCtx, err = a.withDomainPluginScope(runCtx)
+	if err != nil {
+		return VisualIdentityAgentOutput{}, err
+	}
+	if state.ActionRequired == visualIdentityGenerateCandidateCapabilityName && state.MediaIntentID != "" {
+		// A previously accepted media intent may be inspected/replayed even
+		// after Image is disabled; the effect boundary still rejects new work.
+		runCtx = context.WithValue(runCtx, domainPluginVisualReplayKey{}, true)
+	}
+	if !domainCapabilityEnabled(runCtx, state.ActionRequired) {
+		return VisualIdentityAgentOutput{}, domainPluginDisabledError()
+	}
+	runCtx = withAgentModelRoute(runCtx, FormalAgentVisualIdentity, visualModelVariant)
 
 	var imageContent map[string]any
 	var vision visionCapability
 	if state.ActionRequired == visualIdentityCommitReviewCapabilityName {
-		vision = a.resolveVisionCapability(ctx)
-		if vision.State != "ready" {
-			return a.pauseVisualIdentityReview(ctx, state, vision.Reason)
+		settings, version, settingErr := a.visionUnderstandingSettings(ctx)
+		if settingErr != nil {
+			return a.pauseVisualIdentityReview(ctx, state, "vision_config_invalid")
+		}
+		if !settings.Enabled {
+			return a.pauseVisualIdentityReview(ctx, state, "vision_disabled")
+		}
+		if settings.ModelRef == "" || a.Provider == nil {
+			return a.pauseVisualIdentityReview(ctx, state, "vision_model_unconfigured")
+		}
+		vision.Version = version
+		vision.Assignment, _, err = a.visualIdentityStageAssignment(runCtx, state, visualVisionModelStage, visionUnderstandingModelRole, vision.Version)
+		if err != nil {
+			if errors.Is(err, errVisualModelSnapshotInvalid) || strings.Contains(err.Error(), "visual_identity_model_snapshot") {
+				return VisualIdentityAgentOutput{}, err
+			}
+			if errors.Is(err, pgx.ErrNoRows) {
+				return a.pauseVisualIdentityReview(ctx, state, "vision_model_unconfigured")
+			}
+			return a.pauseVisualIdentityReview(ctx, state, "vision_binding_unavailable")
 		}
 		imageContent, err = a.visualIdentityImageContent(ctx, state.CandidateAssetID)
 		if err != nil {
@@ -175,15 +208,42 @@ func (a *App) RunVisualIdentityAgent(ctx context.Context, input VisualIdentityAg
 		actionID = state.SessionID + ":finalize"
 	}
 	operationID := visualIdentityAgentCheckpointOperationID(state)
-	runCtx := WithProviderCorrelation(ctx, "visual_identity:"+state.SessionID)
 	if state.ActionRequired == visualIdentityCommitReviewCapabilityName {
 		runCtx = withFrozenProviderAssignment(runCtx, "cognitive_assessment", vision.Assignment)
 		runCtx = context.WithValue(runCtx, visualInspectionAuthorityKey{}, visualInspectionAuthority{SessionID: state.SessionID, AssetID: state.CandidateAssetID, ModelID: vision.Assignment.ModelID, ConfigVersion: vision.Version})
+	} else {
+		assignment, _, assignmentErr := a.visualIdentityStageAssignment(runCtx, state, visualTextModelStage, "cognitive_assessment", 0)
+		if assignmentErr != nil {
+			if provider, providerErr := a.modelTaskProvider(); providerErr == nil {
+				diagnosticCtx := ensureProviderAttemptIdentity(WithProviderScenario(runCtx, "visual_identity_agent"))
+				diagnosticMessages := formalPromptMessages(FormalAgentVisualIdentity, formatProviderMessagesForRole(prompt.Messages, "cognitive_assessment"))
+				provider.recordProviderPreflightFailure(diagnosticCtx, providerAssignment{}, "cognitive_assessment", "visual_identity:"+state.SessionID, "assignment", diagnosticMessages, assignmentErr)
+			}
+			return VisualIdentityAgentOutput{}, assignmentErr
+		}
+		runCtx = withFrozenProviderAssignment(runCtx, "cognitive_assessment", assignment)
 	}
 
 	runCtx = withPhysicalModelRequestPolicy(runCtx, visualIdentityPhysicalRequestPolicy{
 		app: a, sessionID: state.SessionID, attempt: state.Attempt, expectedAction: state.ActionRequired,
 	})
+	traceSlots := []PromptSlotTrace{
+		{SlotID: "visual_session_state", Source: "visual_identity_session", SourceRefs: taskOptionalSourceRef("visual_session", state.SessionID), Reason: "current_visual_workflow_stage"},
+		{SlotID: "visual_identity_snapshot", Source: "visual_identity_attempt_snapshot", SourceRefs: taskOptionalSourceRef("visual_attempt", state.AttemptID), Reason: "frozen_identity_for_current_attempt"},
+	}
+	if len(state.History) > 0 {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "visual_attempt_history", Source: "visual_identity_attempts", Reason: "actual_previous_attempts"})
+	}
+	if len(visualIdentityPreviousReviewForModel(state.InputSnapshot)) > 0 {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "visual_previous_review", Source: "previous_visual_review", Reason: "review_feedback_for_next_attempt"})
+	}
+	if len(imageContent) > 0 {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "visual_candidate_image", Source: "authorized_media_asset", SourceRefs: taskOptionalSourceRef("asset", state.CandidateAssetID), Reason: "inspect_actual_candidate_image"})
+	}
+	runCtx = withTaskPromptSlots(runCtx, traceSlots...)
+	declared := taskPromptAssembly(runCtx, prompt.Messages)
+	declared.ResponseFormat = prompt.ResponseFormat
+	prompt = declared
 	run, err := a.RunFormalAgent(runCtx, FormalAgentVisualIdentity, FormalAgentRunInput{
 		Prompt: prompt, Definitions: stageDefinitions, SchemaName: "visual_identity_agent_response",
 		Capability: &ADKCapabilityRequest{
@@ -384,14 +444,18 @@ func validateVisualIdentityAgentToolProgress(expected string, trace *ADKCapabili
 
 func (a *App) loadVisualIdentityAgentState(ctx context.Context, sessionID string) (visualIdentityAgentState, error) {
 	var state visualIdentityAgentState
-	if err := a.DB.Pool().QueryRow(ctx, `SELECT s.id,s.fluctlight_id,f.created_by_actor_id,s.visual_identity_id,s.status,s.current_attempt,s.max_attempts,COALESCE(s.character_sheet_media_intent_id,''),COALESCE(v.canonical_asset_id,''),COALESCE(v.character_sheet_asset_id,'') FROM public.fluctlight_visual_identity_sessions AS s JOIN public.fluctlights AS f ON f.id=s.fluctlight_id JOIN public.fluctlight_visual_identities AS v ON v.id=s.visual_identity_id WHERE s.id=$1`, sessionID).Scan(
+	var modelProvenance []byte
+	if err := a.DB.Pool().QueryRow(ctx, `SELECT s.id,s.fluctlight_id,f.created_by_actor_id,s.visual_identity_id,s.status,s.current_attempt,s.max_attempts,COALESCE(s.character_sheet_media_intent_id,''),COALESCE(v.canonical_asset_id,''),COALESCE(v.character_sheet_asset_id,''),s.model_provenance FROM public.fluctlight_visual_identity_sessions AS s JOIN public.fluctlights AS f ON f.id=s.fluctlight_id JOIN public.fluctlight_visual_identities AS v ON v.id=s.visual_identity_id WHERE s.id=$1`, sessionID).Scan(
 		&state.SessionID, &state.FluctlightID, &state.OwnerActorID, &state.ProfileID, &state.SessionStatus, &state.Attempt, &state.MaxAttempts,
-		&state.CharacterMediaIntentID, &state.CanonicalAssetID, &state.CharacterSheetAssetID,
+		&state.CharacterMediaIntentID, &state.CanonicalAssetID, &state.CharacterSheetAssetID, &modelProvenance,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return state, ErrNotFound
 		}
 		return state, err
+	}
+	if err := json.Unmarshal(modelProvenance, &state.modelProvenance); err != nil || state.modelProvenance == nil {
+		state.modelProvenance = map[string]any{visualModelSnapshotContractKey: "invalid"}
 	}
 	if state.MaxAttempts < 1 {
 		state.MaxAttempts = visualIdentityMaxAttempts
@@ -410,7 +474,7 @@ func (a *App) loadVisualIdentityAgentState(ctx context.Context, sessionID string
 	state.RendererConstraints = decodeObject(constraints)
 
 	if state.MediaIntentID != "" {
-		if err := a.DB.Pool().QueryRow(ctx, `SELECT status FROM public.media_intents WHERE id=$1`, state.MediaIntentID).Scan(&state.MediaStatus); err != nil {
+		if err := a.DB.Pool().QueryRow(ctx, `SELECT CASE WHEN status='failed' AND renderer_submission_started AND COALESCE(provider_job_id,'')='' THEN 'submission_unknown' ELSE status END FROM public.media_intents WHERE id=$1`, state.MediaIntentID).Scan(&state.MediaStatus); err != nil {
 			return state, err
 		}
 		if state.MediaStatus == "completed" && state.CandidateAssetID == "" {
@@ -426,7 +490,7 @@ func (a *App) loadVisualIdentityAgentState(ctx context.Context, sessionID string
 		state.CandidateAssetReady = err == nil && owner == state.FluctlightID && status == "ready"
 	}
 	if state.CharacterMediaIntentID != "" {
-		if err := a.DB.Pool().QueryRow(ctx, `SELECT status FROM public.media_intents WHERE id=$1`, state.CharacterMediaIntentID).Scan(&state.CharacterMediaStatus); err != nil {
+		if err := a.DB.Pool().QueryRow(ctx, `SELECT CASE WHEN status='failed' AND renderer_submission_started AND COALESCE(provider_job_id,'')='' THEN 'submission_unknown' ELSE status END FROM public.media_intents WHERE id=$1`, state.CharacterMediaIntentID).Scan(&state.CharacterMediaStatus); err != nil {
 			return state, err
 		}
 		if state.CharacterMediaStatus == "completed" {
@@ -505,7 +569,7 @@ func classifyVisualIdentityAgentState(state *visualIdentityAgentState) error {
 		return nil
 	}
 	switch state.MediaStatus {
-	case "pending", "running", "retry":
+	case "pending", "running", "retry", "submitting", mediaSubmissionUnknownStatus:
 		state.WaitingStage = "image_" + state.MediaStatus
 		return nil
 	case "failed":

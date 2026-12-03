@@ -1,7 +1,9 @@
+import {publishOperationIssue,releaseOperationIssue} from '../src/approved-ui/operation-issue-store.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {URL as NodeURL} from 'node:url';
+import {errorRecord,errorRecordTitle} from '../src/v3/domain-presentation.mjs';
 import {configurationTestSummary,beijingFilterInput,diagnosticTimeFilter} from '../src/v3/configuration-feedback.mjs';
 
 const source=name=>readFileSync(new NodeURL(`../src/v3/proto/components/${name}.js`,import.meta.url),'utf8').replace(/^import .*;\s*$/gm,'').replace(/^export /gm,'');
@@ -28,14 +30,14 @@ test('diagnostic filters convert ordinary Beijing time and reject rollover or ma
 });
 test('initial cursor failure removes loading and can retry, later failure retains the last successful page',async()=>{
  let fail=true;const host=box(),message=()=> '读取失败，请重试';
- const mount=Function('get','subscribe','CursorPager','bindCursorPager','esc','errorMessage',source('cursor-records')+'\nreturn mountCursorRecords;')(()=>({actorId:'owner'}),()=>{},()=>'',()=>{},String,message);
+ const mount=Function('publishOperationIssue','releaseOperationIssue','get','subscribe','CursorPager','bindCursorPager','esc','readErrorMessage','errorRecord','errorRecordTitle',source('cursor-records')+'\nreturn mountCursorRecords;')(publishOperationIssue,releaseOperationIssue,()=>({actorId:'owner'}),()=>{},()=>'',()=>{},String,message,errorRecord,errorRecordTitle);
  const panel=mount(host,{read:async()=>{if(fail)throw Error('request_failed');return {items:['成功记录']};},render:String});
  await settle();assert.doesNotMatch(host.innerHTML,/正在读取/);assert.match(host.innerHTML,/读取失败/);
  fail=false;host.querySelector('[data-panel-retry]').onclick();await settle();assert.match(host.innerHTML,/成功记录/);
  fail=true;await panel.reload();assert.match(host.innerHTML,/成功记录/);assert.match(host.innerHTML,/读取失败/);panel.dispose();
 });
 test('async page error offers a business return without changing old read/paint arguments',async()=>{
- const host=box();const mount=Function('esc','errorMessage','JsonDetails',source('async-page')+'\nreturn asyncPage;')(String,()=> '暂时无法读取',()=>'<details>技术详情</details>');
+ const host=box();const mount=Function('publishOperationIssue','releaseOperationIssue','get','esc','readErrorMessage','errorRecord','errorRecordTitle',source('async-page')+'\nreturn asyncPage;')(publishOperationIssue,releaseOperationIssue,()=>({actorId:'owner'}),String,()=> '暂时无法读取',errorRecord,errorRecordTitle);
  mount(host,async()=>{throw Error('unavailable');},()=>{throw Error('must not paint');},{backHref:'#/inbox',backLabel:'返回收件箱'});
  await settle();assert.doesNotMatch(host.innerHTML,/正在读取/);assert.match(host.innerHTML,/href="#\/inbox"/);assert.match(host.innerHTML,/返回收件箱/);
 });
@@ -56,7 +58,7 @@ test('numeric edits compare values and an untouched editor cannot submit an unch
  const records=new Map(),nodes=new Map(),raw={type:'number',value:'10',dataset:{field:'limit'}};
  const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{value:'',checked:false,textContent:'',addEventListener(){}});return nodes.get(selector);};
  const host={isConnected:true,innerHTML:'',querySelector:node,querySelectorAll:selector=>selector==='[data-field]'?[raw]:[]};
- const mount=Function('get','studioDraftStorage','configurationCommand','Field','esc','JsonDetails',source('configuration-editor')+'\nreturn mountConfigurationEditor;')(()=>({actorId:'owner'}),()=>({getItem:key=>records.get(key),setItem:(key,value)=>records.set(key,value)}),()=>({pending:()=>null}),()=>'',String,()=> '');
+ const mount=Function('publishOperationIssue','releaseOperationIssue','get','studioDraftStorage','configurationCommand','Field','esc','JsonDetails',source('configuration-editor')+'\nreturn mountConfigurationEditor;')(publishOperationIssue,releaseOperationIssue,()=>({actorId:'owner'}),()=>({getItem:key=>records.get(key),setItem:(key,value)=>records.set(key,value)}),()=>({pending:()=>null}),()=>'',String,()=> '');
  mount(host,{slotKey:'numeric',fields:[{key:'limit',type:'number'}],initial:{limit:10}});
  assert.equal(node('[data-save]').disabled,true);
  raw.oninput();assert.equal(node('[data-save]').disabled,true);
@@ -64,11 +66,17 @@ test('numeric edits compare values and an untouched editor cannot submit an unch
  raw.value='10';raw.oninput();assert.equal(node('[data-save]').disabled,true);
 });
 test('an original-only recovery drawer without a pending identity cannot create an empty command',async()=>{
- let admitted=0;const host=box(),mount=Function('get','persistentCommand','studioDraftStorage','drawer','esc','subscribe',source('durable-command-drawer')+'\nreturn durableCommandDrawer;')(()=>({actorId:'owner'}),()=>({pending:()=>null,submit:async()=>{admitted++;}}),()=>({getItem:()=>null}),()=>({el:host,close(){}}),String,()=>()=>{});
+ let admitted=0;const host=box(),mount=Function('publishOperationIssue','releaseOperationIssue','get','persistentCommand','studioDraftStorage','drawer','esc','subscribe','errorRecord','errorRecordTitle',source('durable-command-drawer')+'\nreturn durableCommandDrawer;')(publishOperationIssue,releaseOperationIssue,()=>({actorId:'owner'}),()=>({pending:()=>null,submit:async()=>{admitted++;}}),()=>({getItem:()=>null}),()=>({el:host,close(){}}),String,()=>()=>{},errorRecord,errorRecordTitle);
  mount({slot:'original',title:'原提交',body:'',read:()=>({}),execute(){},originalOnly:true});
  assert.equal(host.querySelector('[data-command-send]').disabled,true);
  assert.equal(host.querySelector('[data-command-send]').hidden,true);
  assert.equal(host.querySelector('[data-command-retry]').hidden,true);
  assert.equal(host.querySelector('[data-command-error]').attributes['data-feedback-kind'],'information');
  await host.querySelector('[data-command-send]').onclick();assert.equal(admitted,0);
+});
+
+test('decision model connection test names a rejected Authorization token instead of a generic failure',()=>{
+ const summary=configurationTestSummary({call_status:'unavailable',policy_outcome:'original',decision_id:'d',config_version:1,error_code:'authorization_invalid'});
+ assert.equal(summary.state,'failed');assert.equal(summary.reason,'授权令牌缺失或无效');assert.match(summary.text,/授权令牌缺失或无效/);assert.match(summary.text,/决策模型（System 1）/);
+ assert.equal(configurationTestSummary({call_status:'unavailable',error_code:'http_error'}).reason,undefined);
 });

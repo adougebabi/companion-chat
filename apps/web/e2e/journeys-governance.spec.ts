@@ -1,0 +1,34 @@
+import {journey,test,expect,press,fid,type JourneyApp} from './support/journey';
+import type {Page} from '@playwright/test';
+const base='/api/fluctlights/'+fid;
+const read=async(page:Page,app:JourneyApp,path:string)=>(await(await page.request.get(app.origin+base+path)).json());
+async function command(page:Page,title:string,reason:string){const form=page.getByRole('dialog',{name:title,exact:true});await form.getByLabel('操作理由',{exact:true}).fill(reason);await press(page,form.getByRole('button',{name:'确认提交',exact:true}));await expect(form).toHaveCount(0);}
+async function propose(page:Page,app:JourneyApp,changes:unknown,reason:string){
+ await app.open('/c/'+fid+'/governance?tab=foundation');await press(page,page.getByRole('button',{name:'创建修订提议',exact:true}));const form=page.getByRole('dialog',{name:'创建身份核心修订提议',exact:true});await press(page,form.getByRole('button',{name:'使用高级 JSON',exact:true}));await form.getByLabel('字段变更（JSON）',{exact:true}).fill(JSON.stringify(changes));await form.getByLabel('提议理由',{exact:true}).fill(reason);
+ const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===base+'/foundation-revisions');await press(page,form.getByRole('button',{name:'保存提议（不立即应用）',exact:true}));const row=await(await response).json();await expect(form).toHaveCount(0);return row.id as string;
+}
+journey('foundation-review',async({page,app})=>{
+ const initial=await read(page,app,'/detail'),reason='旅程中的身份提议，先保存再审阅';const id=await propose(page,app,{identity:{name:'治理旅程中的林岚'}},reason);
+ expect((await read(page,app,'/detail')).identity.name).toBe(initial.identity.name);expect((await read(page,app,'/foundation-revisions/'+id)).status).toBe('proposed');
+ const row=page.locator('[data-slot="card"]').filter({hasText:reason});await press(page,row.getByRole('button',{name:'查看详情与审核',exact:true}));await press(page,page.getByRole('button',{name:'接受并应用',exact:true}));await command(page,'接受并应用','明确采用这次身份修订');expect((await read(page,app,'/detail')).identity.name).toBe('治理旅程中的林岚');await expect(page.getByText('明确采用这次身份修订',{exact:true}).first()).toBeVisible();
+ await app.open('/c/'+fid+'/governance?tab=foundation');const original=page.getByText('角色初始资料',{exact:true}).locator('xpath=ancestor::*[@data-slot="card"][1]');await press(page,original.getByRole('button',{name:'查看详情与审核',exact:true}));await press(page,page.getByRole('button',{name:'恢复此版身份内容',exact:true}));await command(page,'恢复此版身份内容','恢复最初明确保存的身份资料');
+ const restored=await read(page,app,'/detail');expect(restored.identity.name).toBe(initial.identity.name);expect(restored.current_revision).toBeGreaterThan(initial.current_revision);expect(restored.life_profile).toEqual(initial.life_profile);
+ const rejected=await propose(page,app,{identity:{nickname:'不采用的昵称'}},'旅程中另一条待拒绝提议');await press(page,page.locator('[data-slot="card"]').filter({hasText:'旅程中另一条待拒绝提议'}).getByRole('button',{name:'查看详情与审核',exact:true}));await press(page,page.getByRole('button',{name:'拒绝提议',exact:true}));await command(page,'拒绝提议','这次先保留当前昵称');expect((await read(page,app,'/foundation-revisions/'+rejected)).status).toBe('rejected');expect((await read(page,app,'/detail')).identity.nickname).toBe(initial.identity.nickname);
+});
+
+journey('capability-review',async({page,app})=>{
+ await app.open('/c/'+fid+'/governance?tab=capabilities');await press(page,page.getByRole('button',{name:'查看详情与审核',exact:true}));
+ for(const [label,status]of [['开始评估','reviewing'],['接受需求','accepted']]){await press(page,page.getByRole('button',{name:label,exact:true}));await command(page,label,'按真实能力需求核对 '+status);expect((await read(page,app,'/capability-requests/'+fid+'-capability-one')).status).toBe(status);}
+ await press(page,page.getByRole('button',{name:'编辑交付实现',exact:true}));await page.getByLabel('实际注册的能力版本',{exact:true}).fill('1.0-fixture');await press(page,page.getByRole('button',{name:'记录已交付实现',exact:true}));await command(page,'记录已交付实现','核对已注册的实现版本后记录交付');
+ const saved=await read(page,app,'/capability-requests/'+fid+'-capability-one');expect(saved.status).toBe('fulfilled');expect(saved.capability_version).toBe('1.0-fixture');await page.reload();await expect(page.getByText('已交付',{exact:true}).first()).toBeVisible();await expect(page.getByText('核对已注册的实现版本后记录交付',{exact:true}).first()).toBeVisible();
+});
+test.describe('capability explicit rejection',()=>{
+ journey('capability-review',async({page,app})=>{await app.open('/c/'+fid+'/governance?tab=capabilities');await press(page,page.getByRole('button',{name:'查看详情与审核',exact:true}));await press(page,page.getByRole('button',{name:'拒绝需求',exact:true}));await command(page,'拒绝需求','暂不采用这项能力需求');expect((await read(page,app,'/capability-requests/'+fid+'-capability-one')).status).toBe('rejected');});
+});
+
+journey('self-claims',async({page,app})=>{
+ const resource='/self-claims/'+fid+'-claim-one',before=await read(page,app,resource);await app.open('/c/'+fid+'/growth/self');await press(page,page.getByRole('button',{name:'查阅全部认识与历史',exact:true}));const card=page.locator('[data-slot="card"]').filter({hasText:before.claim});await press(page,card.getByRole('button',{name:'详情与修订',exact:true}));
+ await press(page,page.getByRole('button',{name:'复核认可',exact:true}));await command(page,'复核这条认识','已经读过这条认识并认可其含义');const reviewed=await read(page,app,resource);expect(reviewed.owner_review).toBeTruthy();expect(reviewed.confidence).toBe(before.confidence);await expect(page.getByText('复核意见：已经读过这条认识并认可其含义',{exact:true})).toBeVisible();
+ await press(page,page.getByRole('button',{name:'遗忘此认识',exact:true}));const forget=page.getByRole('dialog',{name:'遗忘这条认识',exact:true});await press(page,forget.getByRole('button',{name:'关闭',exact:true}));expect((await read(page,app,resource)).status).toBe('active');await press(page,page.getByRole('button',{name:'遗忘此认识',exact:true}));await command(page,'遗忘这条认识','本次先不把它作为当前认识');expect((await read(page,app,resource)).status).toBe('forgotten');
+ await press(page,page.getByRole('button',{name:'恢复此版本内容',exact:true}).first());await command(page,'恢复此版认识内容','恢复已经核对过的有效历史内容');const restored=await read(page,app,resource);expect(restored.status).toBe('active');expect(restored.claim).toBe(before.claim);expect(restored.value).toEqual(before.value);expect(restored.confidence).toBe(before.confidence);expect(restored.revision).toBeGreaterThan(before.revision);await page.reload();await expect(page.locator('[data-slot="card-title"]').filter({hasText:before.claim})).toBeVisible();await expect(page.locator('.workspace-page')).toContainText(/形成依据[：\s]*反思/);await press(page,page.getByRole('link',{name:'全部认识',exact:true}));await expect(page).toHaveURL(/governance\?tab=developing/);await press(page,page.locator('[data-slot="card"]').filter({hasText:before.claim}).getByRole('button',{name:'详情与修订',exact:true}));await expect(page).toHaveURL(new RegExp(fid+'-claim-one'));
+});

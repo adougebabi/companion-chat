@@ -2,6 +2,7 @@ import {Field,FieldLabel,FieldSet,FieldLegend,FieldGroup,FieldError} from '@/com
 import { useId } from "react";
 import {Slider} from '@/components/ui/slider';
 import {Input} from '@/components/ui/input';
+import {FormField} from '@/components/patterns';
 import { FieldInput, ChoiceSelect, Textarea, Label } from "../controls";
 import { autonomyActionChoices,configurationChoiceLabel,configurationPoints } from "@/v3/proto/components/configuration-fields.js";
 export default function SettingsField({ field }: any) {
@@ -11,6 +12,19 @@ export default function SettingsField({ field }: any) {
   const ValueControl=field.type==='number'?Input:FieldInput;
   const range=field.type==='number'&&((field._settingKey==='conversation.reply'&&['temperature','top_p'].includes(field._key))||(field._settingKey==='kev'&&['min_probability','min_margin'].includes(field._key)));
   if(range)return <Field data-setting-field={identity} data-invalid={!!field.validationError} className="settings-range"><div className="settings-range-head"><FieldLabel htmlFor={id}>{field.label}</FieldLabel><Input id={id} aria-label={field.label+'精确值'} type="number" min={field.min} max={field.max} step="any" value={field.value} placeholder="未设置" aria-invalid={!!field.validationError} aria-describedby={describedBy} onChange={event=>update(event.target.value===''?'':Number(event.target.value))}/></div><Slider aria-label={field.label} min={field.min} max={field.max} step={0.01} value={[field.value===''?field.min:Number(field.value)]} onValueChange={([value])=>update(value)}/>{field.validationError&&<FieldError id={validationId} data-feedback-kind="error">{field.validationError}</FieldError>}</Field>;
+  if(field.type==='secret'){
+   // Never echo a saved credential: show only configured/unconfigured, accept a
+   // replacement, or an explicit clear (mutually exclusive, checked on save).
+   const statusId=id+'-status',secretDescribedBy=[statusId,describedBy].filter(Boolean).join(' ');
+   return <Field data-setting-field={identity} data-invalid={!!field.validationError} className="min-w-0">
+    <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
+    <FieldInput id={id} type="password" autoComplete="new-password" aria-label={field.label} aria-invalid={!!field.validationError} aria-describedby={secretDescribedBy} placeholder={field.configured?'留空保留已保存的令牌':'可选：服务需要授权时填写'} value={field.value} disabled={!!field.clear} onChange={(event:any)=>update(event.target.value)}/>
+    <p id={statusId} className="settings-field-hint" data-secret-status={field.configured?'configured':'unconfigured'}>{field.configured?'已配置':'未配置'}{field.clear?' · 保存后清除':field.value?' · 保存后替换':''}</p>
+    {field.configured&&<Field orientation="horizontal"><FieldInput id={id+'-clear'} type="checkbox" aria-label="清除已保存的令牌" checked={!!field.clear} onChange={(event:any)=>{field.clear=event.target.checked;if(event.target.checked)field.value='';field.validationError='';}}/><FieldLabel htmlFor={id+'-clear'}>清除已保存的令牌</FieldLabel></Field>}
+    {hint&&<p id={hintId} className="settings-field-hint">{hint}</p>}
+    {field.validationError&&<FieldError id={validationId} data-feedback-kind="error">{field.validationError}</FieldError>}
+   </Field>;
+  }
   if(field.type==="boolean-map"){const values=field.value&&typeof field.value==='object'&&!Array.isArray(field.value)?field.value:{};return <FieldSet data-setting-field={identity} aria-invalid={!!field.validationError} aria-describedby={describedBy} className="full-field"><FieldLegend>{field.label}</FieldLegend><p className="text-sm text-muted-foreground">选择允许辅助判断的场景；世界事件审核关闭或不可用时，候选事件不会进入可执行事件库。</p><FieldGroup className="grid gap-3 sm:grid-cols-2">{[...new Set([...configurationPoints,...Object.keys(values)])].map((key,index)=><Field key={key} orientation="horizontal"><FieldInput id={id+index} type="checkbox" checked={values[key]??true} onChange={(event:any)=>update({...(typeof field.value==='object'?values:Object.fromEntries(configurationPoints.map(point=>[point,true]))),[key]:event.target.checked})}/><FieldLabel htmlFor={id+index}>{configurationChoiceLabel(key)}</FieldLabel></Field>)}</FieldGroup>{field.validationError&&<FieldError id={validationId} data-feedback-kind="error">{field.validationError}</FieldError>}</FieldSet>;}
   if (field.type === "action-types") {
     const choices = new Map<string, string>(
@@ -44,6 +58,9 @@ export default function SettingsField({ field }: any) {
       </FieldGroup>{field.validationError&&<FieldError id={validationId} data-feedback-kind="error">{field.validationError}</FieldError>}</FieldSet>
     );
   }
+  if (field.type === "checkbox") return <div data-setting-field={identity} data-invalid={!!field.validationError} className="min-w-0">
+    <FormField inline label={field.label} hint={hint} error={field.validationError}>{control=><FieldInput {...control} type="checkbox" aria-label={field.label} checked={!!field.value} onChange={(event:any)=>update(event.target.checked)}/>}</FormField>
+  </div>;
   return (
     <Field data-setting-field={identity} data-invalid={!!field.validationError} orientation={field.type === "checkbox" ? "horizontal" : "vertical"} className={field.type==='json'?'min-w-0 full-field':'min-w-0'}>
       <FieldLabel htmlFor={id}>{field.label}</FieldLabel>

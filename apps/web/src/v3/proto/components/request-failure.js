@@ -1,4 +1,4 @@
-import {JsonDetails} from './records.js';
+
 
 // Fixed system reasons from owner_life_requests.go settlement. Authored Chinese
 // decisions remain untouched; this is presentation only, never a DTO rewrite.
@@ -24,10 +24,8 @@ export function requestDecisionText(request={}){
  if(!reason)return '';
  return '原始处理说明已保留，实际结果请核对请求状态与关联来源。';
 }
-export function RequestDecisionSource(request){
- return request?JsonDetails(request,'请求原始状态、理由与时间'):'';
-}
+
 export function RequestFailureLink(request){
  if(request.status!=='failed'||request.result?.error_code!=='owner_life_assessment_failed')return '';
- return `<p><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="sm" href="#/diag/events?eventType=owner.life.request.assessment_failed&q=${encodeURIComponent(request.id)}">查看本次判断失败原因</a></p><p class="small muted">服务恢复后可重新发出建议；原请求的失败记录会保留。</p>`;
+ return `<p></p><p class="small muted">服务恢复后可重新发出建议；原请求的失败记录会保留。</p>`;
 }

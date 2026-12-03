@@ -41,7 +41,7 @@ type VisionUnderstandingSettings struct {
 }
 
 func defaultConversationReplySettings() ConversationReplySettings {
-	return ConversationReplySettings{Mode: "fact_only", ModelRef: conversationReplyModelRole, ExpressionVersion: factOnlyReplyPromptVersion,
+	return ConversationReplySettings{Mode: "direct", ModelRef: conversationReplyModelRole, ExpressionVersion: factOnlyReplyPromptVersion,
 		Temperature: 0.8, TopP: 0.9, TimeoutSeconds: 300,
 		Concurrency: 1, RetryLimit: 1, FailurePolicy: "error", MaxActionHandoffs: 2}
 }
@@ -74,7 +74,7 @@ func decodeConversationReplySettings(raw []byte) (ConversationReplySettings, err
 	if rawVersion, present := decodeObject(raw)["expression_version"]; present && strings.TrimSpace(stringValue(rawVersion)) == "" {
 		return value, errors.New("conversation_reply_config_invalid")
 	}
-	if (value.Mode != "legacy" && value.Mode != "fact_only") ||
+	if (value.Mode != "legacy" && value.Mode != "fact_only" && value.Mode != "direct") ||
 		(!replyUsesTextChatProtocol(value.ExpressionVersion) && value.ExpressionVersion != factOnlyReplyLegacyPromptVersion) ||
 		(value.ModelRef != "" && value.ModelRef != conversationReplyModelRole) ||
 		(value.FailurePolicy != "error" && value.FailurePolicy != "legacy_fallback") ||
@@ -138,17 +138,77 @@ func providerQueueBindingRole(role string) string {
 
 type frozenProviderAssignmentKey struct{}
 type frozenProviderAssignment struct {
-	role  string
-	value providerAssignment
+	role   string
+	value  providerAssignment
+	route  agentModelRoute
+	scoped bool
 }
 
 func withFrozenProviderAssignment(ctx context.Context, role string, value providerAssignment) context.Context {
-	return context.WithValue(ctx, frozenProviderAssignmentKey{}, frozenProviderAssignment{role: role, value: value})
+	route, scoped := ctx.Value(agentModelRouteKey{}).(agentModelRoute)
+	return context.WithValue(ctx, frozenProviderAssignmentKey{}, frozenProviderAssignment{role: role, value: value, route: route, scoped: scoped && route.agent != ""})
 }
 
 func providerAssignmentSnapshot(ctx context.Context, role string) (providerAssignment, bool) {
 	value, ok := ctx.Value(frozenProviderAssignmentKey{}).(frozenProviderAssignment)
-	return value.value, ok && value.role == role
+	if !ok || value.role != role {
+		return providerAssignment{}, false
+	}
+	if value.scoped {
+		route, ok := ctx.Value(agentModelRouteKey{}).(agentModelRoute)
+		if !ok || route != value.route {
+			return providerAssignment{}, false
+		}
+	}
+	return value.value, true
+}
+
+func restoredAssignmentSecretPurpose(assignment providerAssignment, currentBaseURL, currentPurpose string) (string, error) {
+	if assignment.SecretPurpose != "" {
+		return assignment.SecretPurpose, nil
+	}
+	// Old snapshots did not record the credential reference. Reusing the
+	// endpoint's current reference is safe only while the destination remains
+	// the same; otherwise a new credential could be sent to the old URL.
+	if strings.TrimRight(assignment.BaseURL, "/") == "" || strings.TrimRight(assignment.BaseURL, "/") != strings.TrimRight(currentBaseURL, "/") {
+		return "", errors.New("reply_snapshot_credential_source_unknown")
+	}
+	return currentPurpose, nil
+}
+
+func (a *App) restoreAssignmentCredential(ctx context.Context, assignment *providerAssignment) error {
+	// Read destination, credential and revision in one database snapshot. A
+	// changed destination must never receive a credential rotated for another
+	// endpoint under the same secret purpose.
+	var currentBaseURL, currentPurpose string
+	var ciphertext, nonce []byte
+	var endpointRevision, credentialRevision int64
+	err := a.DB.Pool().QueryRow(ctx, `SELECT e.base_url,COALESCE(e.secret_purpose,''),s.ciphertext,s.nonce,COALESCE((SELECT revision FROM public.configuration_revisions WHERE resource_key='endpoint:'||e.id),0),COALESCE((SELECT revision FROM public.configuration_revisions WHERE resource_key='secret:'||(CASE WHEN $2::text<>'' THEN $2::text ELSE e.secret_purpose END)),0) FROM public.provider_endpoints e LEFT JOIN public.setting_secrets s ON s.purpose=(CASE WHEN $2::text<>'' THEN $2::text ELSE e.secret_purpose END) WHERE e.id=$1`, assignment.EndpointID, assignment.SecretPurpose).Scan(&currentBaseURL, &currentPurpose, &ciphertext, &nonce, &endpointRevision, &credentialRevision)
+	if err != nil {
+		return err
+	}
+	purpose, err := restoredAssignmentSecretPurpose(*assignment, currentBaseURL, currentPurpose)
+	if err != nil {
+		return err
+	}
+	// An endpoint may have moved away and back since the snapshot. If both its
+	// revision and the credential changed, the current URL alone cannot prove
+	// that the new credential was intended for the frozen destination.
+	endpointChanged := strings.TrimRight(assignment.BaseURL, "/") != strings.TrimRight(currentBaseURL, "/") || assignment.SecretPurpose != currentPurpose || (assignment.EndpointRevision > 0 && assignment.EndpointRevision != endpointRevision)
+	if assignment.SecretPurpose != "" && endpointChanged {
+		if credentialRevision != assignment.CredentialRevision || (ciphertext != nil && assignment.CredentialRevision <= 0) {
+			return errors.New("provider_snapshot_credential_destination_changed")
+		}
+	}
+	secret := ""
+	if ciphertext != nil {
+		secret, err = decryptSecret(a.Provider.SettingsKey, purpose, nonce, ciphertext)
+		if err != nil {
+			return err
+		}
+	}
+	assignment.Secret, assignment.CredentialRevision = secret, credentialRevision
+	return nil
 }
 
 func providerSamplingFields(assignment providerAssignment) map[string]any {
@@ -162,6 +222,27 @@ func providerSamplingFields(assignment providerAssignment) map[string]any {
 	return fields
 }
 
+// Model configuration provenance is diagnostic metadata, never prompt input.
+// Legacy persisted assignments lack revisions and remain explicitly unknown.
+func providerAssignmentDiagnostics(assignment providerAssignment) map[string]any {
+	result := map[string]any{"binding_role": assignment.Role, "endpoint_id": assignment.EndpointID, "model_id": assignment.ModelID, "timeout_ms": assignment.Timeout.Milliseconds()}
+	if assignment.SourceBindingRole == "" {
+		result["source_status"] = "unrecorded_snapshot"
+	} else {
+		result["source_status"] = "recorded"
+		result["source_binding_role"] = assignment.SourceBindingRole
+	}
+	for key, revision := range map[string]int64{"binding_revision": assignment.BindingRevision, "endpoint_revision": assignment.EndpointRevision, "credential_revision": assignment.CredentialRevision} {
+		if revision > 0 {
+			result[key] = revision
+		}
+	}
+	for key, value := range providerSamplingFields(assignment) {
+		result[key] = value
+	}
+	return result
+}
+
 func (a *App) replyVisionCapabilityStatus(ctx context.Context, values map[string]any) map[string]any {
 	reply, replyErr := decodeConversationReplySettings(jsonBytes(values[conversationReplySettingKey]))
 	vision, visionErr := decodeVisionUnderstandingSettings(jsonBytes(values[visionUnderstandingSettingKey]))
@@ -172,7 +253,7 @@ func (a *App) replyVisionCapabilityStatus(ctx context.Context, values map[string
 		ref       string
 		configErr error
 	}{
-		{conversationReplyModelRole, reply.Mode == "fact_only", reply.ModelRef, replyErr},
+		{conversationReplyModelRole, reply.Mode == "fact_only" || reply.Mode == "direct", reply.ModelRef, replyErr},
 		{visionUnderstandingModelRole, vision.Enabled, vision.ModelRef, visionErr},
 	} {
 		status := map[string]any{"state": "disabled", "config_complete": false, "last_call_status": "not_called", "last_error": ""}

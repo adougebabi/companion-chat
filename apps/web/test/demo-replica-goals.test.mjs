@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { createServer } from "./support/module-server.mjs";
 import { fileURLToPath } from "node:url";
 import { proxy, snapshot, subscribe } from "valtio/vanilla";
 import { act, installDOM, mountReact } from "./helpers/react-dom.mjs";
@@ -364,7 +364,10 @@ test("unknown create survives reopen with equal body/key, and newer fields becom
     v = await mount(w);
     await v.click(button(v.host, "添加目标"));
     await v.click(button(dialog(), "同步资料，保留输入"));
-    assert.match(dialog().textContent, /核对最新对象与版本/);
+    assert.match(dialog().textContent, /核对最新资料/);
+    assert.match(dialog().textContent, /期望结果：原期待/);
+    assert.equal(button(dialog(), "最新记录与来源（诊断）"),undefined);
+    assert.doesNotMatch(dialog().textContent, /expectedRevision|criteria_version|idempotencyKey/);
     await v.click(button(dialog(), "已核对，采用最新基线"));
     await v.click(button(dialog(), "保存目标"));
     assert.equal(attempts, 2);
@@ -503,5 +506,39 @@ test('a state receipt with an older goal readback remains read-only recovery unt
   await open(v);await v.click(button(dialog(),'暂停'));await input(v,'目标操作原因','原版本读回确认前不重复暂停');await v.click(button(dialog(),'暂停目标'));
   assert.match(dialog().textContent,/目标版本或状态尚未完整读回/);assert.ok(button(dialog(),'只读恢复页面结果'));assert.equal(w.calls.filter(call=>call[0]==='pause').length,1);
   stale=false;await v.click(button(dialog(),'只读恢复页面结果'));assert.ok(button(dialog(),'继续'));assert.equal(w.rows.get('one').status,'paused');assert.equal(w.calls.filter(call=>call[0]==='pause').length,1);
+ }finally{await v.dispose();}
+});
+
+test('object route reads an unlisted target and never offers editing before its actual record is read',async()=>{
+ const w=workspace();let resolve;
+ w.client.goals=async()=>({items:[],next_cursor:''});
+ w.client.goalDetail=()=>new Promise(done=>resolve=done);
+ w.client.goalHistory=async()=>({items:[],next_cursor:''});
+ const route={fid:'A',feature:{native:'goal',params:{goalId:'outside'}},query:new URLSearchParams()};
+ const v=await mountReact(vite,Goals,{workspace:w,props:{route}});
+ try{
+  assert.match(dialog().textContent,/正在读取目标详情/);
+  assert.equal(button(dialog(),'编辑'),undefined);
+  await act(async()=>resolve(goal('outside','completed')));await v.flush();
+  assert.match(dialog().textContent,/完成outside的画作/);
+  assert.match(dialog().textContent,/尚无目标修订历史/);
+  assert.equal(button(dialog(),'目标修订历史'),undefined);
+  assert.equal(button(dialog(),'编辑'),undefined);
+  assert.equal(button(dialog(),'暂停'),undefined);
+  assert.equal(button(dialog(),'取消这个目标'),undefined);
+ }finally{await v.dispose();}
+});
+test('object route keeps a failed unread target readonly and can return to the goal list',async()=>{
+ const w=workspace(),moves=[];
+ w.client.goals=async()=>({items:[],next_cursor:''});
+ w.client.goalDetail=async()=>{throw Error('目标读取失败');};
+ w.navigatePath=path=>moves.push(path);
+ const route={fid:'A',feature:{native:'goal',params:{goalId:'missing'}},query:new URLSearchParams()};
+ const v=await mountReact(vite,Goals,{workspace:w,props:{route}});
+ try{
+  assert.ok(button(dialog(),'重新读取目标详情'));
+  assert.equal(button(dialog(),'编辑'),undefined);
+  await act(async()=>dialog().dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));await v.flush();
+  assert.equal(moves.at(-1),'/c/A/life/goals');
  }finally{await v.dispose();}
 });

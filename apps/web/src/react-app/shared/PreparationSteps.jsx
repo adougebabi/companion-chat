@@ -1,3 +1,5 @@
+import useOperationIssue from './useOperationIssue';
+import {useState} from "react";
 import { Trace, TraceLine, TraceTitle, TraceIcon } from "@/components/ui/trace";
 import { Spinner } from "@/components/ui/spinner";
 import { CheckIcon, CircleIcon, AlertCircleIcon } from "lucide-react";
@@ -14,7 +16,7 @@ function linkedTaskId(href) {
   try { return decodeURIComponent(match[1]) || null; } catch { return null; }
 }
 function StageActions({stage, props}) {
-  const taskId = linkedTaskId(stage.href);
+  useOperationIssue({needed:['failed','unknown'].includes(stage.state),title:stage.title+'：准备未完成',data:{...stage,task_id:linkedTaskId(stage.href)},persist:true});
   return (
     <div className="row">
       {stage.state === "failed" && stage.configSection ? (
@@ -52,38 +54,20 @@ function StageActions({stage, props}) {
         onClick={event => props.onSkip(stage, event.currentTarget)}>
         跳过此环节
       </ActionButton>}
-      {taskId && typeof props.onOpenTask === "function" ? (
-        <ActionButton variant="ghost" type="button"
-          onClick={(event) => props.onOpenTask(taskId, event.currentTarget)}>
-          {stage.linkLabel || "查看任务记录"}
-        </ActionButton>
-      ) : stage.href ? (
-        <ActionButton variant="ghost" asChild key={2}>
-          <a
-            key={2}
-            href={
-              (stage.href.startsWith('#/diag/task/')?'#/diag?view=tasks&taskId='+encodeURIComponent(stage.href.slice('#/diag/task/'.length)):stage.href) +
-              (stage.href.includes("?")||stage.href.startsWith('#/diag/task/') ? "&" : "?") +
-              "returnTo=" +
-              encodeURIComponent(
-                globalThis.location?.hash || "#/library",
-              )
-            }
-          >
-            {stage.linkLabel || (stage.href.startsWith('#/diag/task/')?'查看任务记录':'查看准备记录')}
-          </a>
-        </ActionButton>
-      ) : null}
+
+      {stage.href&&!stage.href.startsWith('#/diag')&&<ActionButton variant="ghost" asChild><a href={stage.href+(stage.href.includes('?')?'&':'?')+'returnTo='+encodeURIComponent(globalThis.location?.hash||'#/library')}>{stage.linkLabel||'查看准备记录'}</a></ActionButton>}
     </div>
   );
 }
 export default function PreparationSteps(input = {}) {
+  const [expanded,setExpanded]=useState(false);
   const __props = {
     stages: [],
     busy: false,
     ...input,
   };
   const blocker = __props.stages.find(stage => stage.state === 'failed') || __props.stages.find(stage => stage.state === 'blocked');
+  const visibleStages = __props.compact && !expanded ? __props.stages.filter(stage => stage.state !== "ready").slice(0,1) : __props.stages;
   const labels = {
     ready: "已完成",
     running: "进行中",
@@ -112,13 +96,14 @@ export default function PreparationSteps(input = {}) {
         {__props.stages.filter((stage) => stage.state === "ready").length} /{" "}
         {__props.stages.length} 个准备环节
       </p>}
+      {__props.compact && <><ActionButton variant="ghost" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起准备事项' : '全部准备事项'} · {__props.stages.filter(stage => stage.state === 'ready').length} / {__props.stages.length}</ActionButton>{!visibleStages.length && <p>生活已经准备就绪</p>}</>}
       <Trace
         className={__props.replica ? "preparation-list" : undefined}
         role="list"
         aria-label="准备相遇的实际进度"
       >
         <Fragment>
-          {listValues(__props.stages).map((stage) => {
+          {listValues(visibleStages).map((stage) => {
             return (
               <div
                 role="listitem"

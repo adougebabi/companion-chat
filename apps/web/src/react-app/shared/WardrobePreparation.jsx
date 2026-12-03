@@ -112,7 +112,7 @@ function createWardrobePreparationController(__props, context, lifecycle) {
           {stage.retryable && <ActionButton type="button" variant={stage.state === 'failed' ? 'default' : 'outline'} disabled={busy.value} onClick={recover}>{busy.value ? '处理中…' : stage.state === 'failed' ? '重试此环节' : '恢复原任务'}</ActionButton>}
           {stage.state === 'failed' && stage.configSection && <ActionButton variant="ghost" asChild><a href={'#/settings?section='+encodeURIComponent(stage.configSection)}>去配置中心</a></ActionButton>}
           <Disclosure title="准备记录与读取">
-            {stage.href && <ActionButton variant="ghost" asChild><a href={'#/diag?view=tasks&taskId='+encodeURIComponent(preparation.value.task_id)+'&returnTo='+encodeURIComponent(globalThis.location?.hash || '#/library')}>查看任务记录</a></ActionButton>}
+            {stage.href && null}
             <ActionButton variant="ghost" type="button" onClick={load}>重新读取准备状态</ActionButton>
           </Disclosure>
         </div>

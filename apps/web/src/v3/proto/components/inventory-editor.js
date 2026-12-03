@@ -1,6 +1,6 @@
 import {get,subscribe} from '../store.js';
 import {Field} from './forms.js';
-import {JsonDetails} from './records.js';
+
 import {beginDraftSubmission,settleDraftSubmission} from './draft-submission.js';
 import {drawer,confirm,toast} from '../ui.js';
 import {inventoryClient} from '../services.js';
@@ -18,6 +18,6 @@ export function inventoryEditor(fid,item,wardrobeRevision,onSaved){
  }
  paintFields();const save=d.el.querySelector('[data-save]'),rebase=d.el.querySelector('[data-rebase]');d.el.querySelector('[data-close]').onclick=()=>d.close();
  const settled=(error,saved,unchanged)=>{if(!d.el.isConnected)return;save.disabled=rebase.disabled=!!draft.pending.save;if(error){d.el.querySelector('[data-error]').textContent=error.message;rebase.hidden=error.status!==409;}else if(saved){if(unchanged)d.close();else{d.el.querySelector('[data-error]').textContent='原提交已保存，等待期间的新草稿保留，请核对新版本再保存。';rebase.hidden=false;}}else if(draft.pending.save)d.el.querySelector('[data-error]').textContent='原提交仍在处理中，可继续编辑；等待结果后再保存。';};draft.onSettled=settled;settled();
- rebase.onclick=async()=>{if(draft.pending.save)return;rebase.disabled=true;try{const [current,latest]=await Promise.all([inventoryClient.current(fid),item?inventoryClient.read(fid,item.id):Promise.resolve(null)]);if(!d.el.isConnected)return;d.el.querySelector('[data-latest]').innerHTML=JsonDetails({current,latest},'最新已保存内容（对照草稿）');if(await confirm({title:'采用最新物品与衣柜版本',text:'请对照最新内容再保存你的完整草稿；未提交输入保持。'})&&d.el.isConnected){draft.base=current.revision;draft.itemRevision=latest?.revision;rebase.hidden=true;}}catch(e){settled(e);}finally{if(d.el.isConnected)rebase.disabled=false;}};
+ rebase.onclick=async()=>{if(draft.pending.save)return;rebase.disabled=true;try{const [current,latest]=await Promise.all([inventoryClient.current(fid),item?inventoryClient.read(fid,item.id):Promise.resolve(null)]);if(!d.el.isConnected)return;d.el.querySelector('[data-latest]').innerHTML='';if(await confirm({title:'采用最新物品与衣柜版本',text:'请对照最新内容再保存你的完整草稿；未提交输入保持。'})&&d.el.isConnected){draft.base=current.revision;draft.itemRevision=latest?.revision;rebase.hidden=true;}}catch(e){settled(e);}finally{if(d.el.isConnected)rebase.disabled=false;}};
  save.onclick=async()=>{if(draft.pending.save||!d.el.querySelector('form').reportValidity())return;const submission=beginDraftSubmission(draft,'save',value());draft.onSettled?.();try{const result=item?await inventoryClient.update(fid,item.id,submission.value):await inventoryClient.create(fid,submission.value);if(drafts.get(key)!==draft)return;const acknowledged=settleDraftSubmission(draft,submission,value());if(!acknowledged)return;if(acknowledged.unchanged)drafts.delete(key);draft.onSettled?.(null,result,acknowledged.unchanged);toast('物品登记已保存');try{await onSaved(result);}catch(e){toast(`物品已保存；重读失败：${e.message}`,'err');}}catch(e){if(drafts.get(key)===draft){settleDraftSubmission(draft,submission,null);draft.onSettled?.(e);}}};return d;
 }

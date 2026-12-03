@@ -1,3 +1,4 @@
+import useOperationIssue from './useOperationIssue';
 import {
   useEffect,
   useMemo,
@@ -7,27 +8,29 @@ import {
   useRef,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { InlineForm } from "@/components/patterns";
 import { toast } from "sonner";
 import { createDomainCommand } from "@/state/domain-command.mjs";
 import { useWorkspace, afterPaint } from "../page";
 import WorkspaceDialog from "./WorkspaceDialog";
 import { InlineFeedback } from "./Presentation";
-import JsonDetails from "./JsonDetails";
+
 import ConfirmationFrame from "./ConfirmationFrame";
 import CommandSyncAction from './CommandSyncAction';
 import {
   AlertDialogAction,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
-function InlineCommand({ title, children, footer, className = "" }) {
+function InlineCommand({ title, children, footer, composer, className = "" }) {
   return (
     <section
       data-slot="workspace-command-inline"
+      data-layout={composer ? "composer" : undefined}
       className={"replica-inline-command lp-stack " + className}
       aria-label={title}
     >
       {children}
-      <div className="lp-action-row">{footer}</div>
+      {footer && <div className="lp-action-row">{footer}</div>}
     </section>
   );
 }
@@ -40,6 +43,7 @@ export default function WorkspaceCommandDialog({
     owner = w.state.session.actorId,
     formId = useId(),
     inline = action.presentation === "inline",
+    composer = inline && action.layout === "composer",
     Frame = inline ? InlineCommand : WorkspaceDialog;
   const model = useMemo(
     () =>
@@ -68,6 +72,8 @@ export default function WorkspaceCommandDialog({
         ? "请先同步并核对最新资料，当前输入仍会保留。"
         : "";
   const visibleError = state.error && state.error !== editedError ? state.error : "";
+  const recovering=!!(state.pending||state.review||state.readbackPending||state.needsRebase);
+  useOperationIssue({needed:recovering||!!state.error,title:action.title+'：待核对',identity:'command:'+owner+':'+action.identity,persist:true,data:{pending:state.pending,latest:state.review?.object,draft:state.draft,accepted:state.accepted,error:state.error}});
   const editDraft = (values) => {
     if (!state.pending && !state.readbackPending && !state.needsRebase)
       setEditedError(state.error);
@@ -106,6 +112,7 @@ export default function WorkspaceCommandDialog({
       });
   };
   const dismiss = () => {
+    if(recovering&&!inline&&!action.resetDraft){if(state.draft&&!model.persist())return;onClose();return;}
     let dirty = false;
     if (action.confirmDiscard) {
       try {
@@ -128,12 +135,18 @@ export default function WorkspaceCommandDialog({
     }
     discardAndClose();
   };
+  const submitButton = <Button
+    type="submit"
+    form={formId}
+    disabled={state.busy || !!state.pending || state.readbackPending || state.needsRebase || state.finished || action.disabled || (action.canSubmit && !action.canSubmit(state.draft))}
+  >{state.busy ? "正在处理…" : action.submitLabel || "确认提交"}</Button>;
   return (
     <>
       <Frame
         open
         wide={action.wide}
         className={action.className}
+        {...(inline ? {composer} : {})}
         returnFocus={returnFocus}
         onOpenChange={(open) => {
           if (!open) dismiss();
@@ -143,7 +156,7 @@ export default function WorkspaceCommandDialog({
           action.description ||
           "核对后提交；未确认的原请求和已接受的回执会保留。"
         }
-        footer={
+        footer={(!composer || visibleError || recoveryMessage || state.review) &&
           <div className="replica-command-footer">
             {(visibleError || recoveryMessage) && (
               <InlineFeedback kind={state.readbackPending||state.pending&&!state.pending.rejection?'action-required':state.needsRebase||state.pending?.rejection?'warning':'error'}>
@@ -160,7 +173,7 @@ export default function WorkspaceCommandDialog({
                   核对或重试原提交
                 </Button>
               )}
-              {syncAvailable&&<CommandSyncAction state={state} onReview={model.reviewLatest} placement={state.needsRebase||state.pending?.rejection?'recovery':'footer'}/>}
+              {syncAvailable&&(!composer||state.needsRebase||state.pending?.rejection)&&<CommandSyncAction state={state} onReview={model.reviewLatest} placement={state.needsRebase||state.pending?.rejection?'recovery':'footer'}/>}
               {state.readbackPending && (
                 <Button
                   variant="outline"
@@ -170,24 +183,10 @@ export default function WorkspaceCommandDialog({
                   只读恢复页面结果
                 </Button>
               )}
-              <Button variant="outline" onClick={dismiss}>
+              {!composer && <Button variant="outline" onClick={dismiss}>
                 {action.cancelLabel || "取消"}
-              </Button>
-              <Button
-                type="submit"
-                form={formId}
-                disabled={
-                  state.busy ||
-                  !!state.pending ||
-                  state.readbackPending ||
-                  state.needsRebase ||
-                  state.finished ||
-                  action.disabled ||
-                  (action.canSubmit && !action.canSubmit(state.draft))
-                }
-              >
-                {state.busy ? "正在处理…" : action.submitLabel || "确认提交"}
-              </Button>
+              </Button>}
+              {!composer && submitButton}
             </div>
           </div>
         }
@@ -198,7 +197,9 @@ export default function WorkspaceCommandDialog({
               {state.notice}
             </InlineFeedback>
           )}
-          {state.draft && (
+          {state.draft && (composer ? <InlineForm id={formId} actions={submitButton} onSubmit={event => {event.preventDefault(); void submitCommand();}}>
+            {action.fields(state.draft, editDraft)}
+          </InlineForm> :
             <form
               id={formId}
               className="lp-form"
@@ -210,13 +211,15 @@ export default function WorkspaceCommandDialog({
               {action.fields(state.draft, editDraft)}
             </form>
           )}
-          {state.pending && (
-            <JsonDetails value={state.pending.value} title="原提交内容" />
-          )}
+          {recovering&&<p className="text-sm text-muted-foreground">原提交、草稿与最新资料已保留。需要完整核对时，可先返回页面，再打开顶部的操作排查记录；返回后仍可继续原操作。</p>}
+          {state.pending&&action.pendingSummary?.(state.pending.value)}
           {state.review && (
             <section className="lp-stack">
-              <h3 ref={reviewHeading} tabIndex={-1}>核对最新对象与版本</h3>
-              <JsonDetails value={state.review.object} title="最新对象与来源" />
+              <h3 ref={reviewHeading} tabIndex={-1}>核对最新资料</h3>
+              {action.reviewSummary ? <>
+                {action.reviewSummary(state.review.object)}
+
+              </> : null}
               <Button
                 disabled={state.busy}
                 onClick={() => model.confirmLatest()}

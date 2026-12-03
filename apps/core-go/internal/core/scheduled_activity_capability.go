@@ -28,7 +28,7 @@ type scheduleActivityWriter interface {
 func scheduledActivityDefinition() CapabilityDefinition {
 	return CapabilityDefinition{
 		Name: scheduleActivityCapabilityName, Version: "v1", Type: CapabilityTypeAction,
-		Description:     "Active goal_ref: schedule action_plan. No goal_ref: request Planner, no action.",
+		Description:     "Put a real life activity on your schedule. To buy clothes: action_plan {kind:\"virtual_shopping\", duration_minutes:15-240, items:[{category, slot, description}]} with optional preferred_start_at; at that time you go to the shop and bought items enter your wardrobe. Also haircut (desired_hair_length) and hair_dye (desired_hair_color). goal_ref links an existing goal; without a concrete action_plan kind the wish only goes to goal planning.",
 		Surfaces:        []CapabilitySurface{CapabilitySurfaceConversation, CapabilitySurfaceWakeUp, CapabilitySurfaceNativeCognition},
 		FailurePolicy:   FailurePolicyRequiredForVisibleClaim,
 		RequiredContext: []ContextSlot{SlotCurrentLife, SlotAgency},
@@ -39,6 +39,7 @@ func scheduledActivityDefinition() CapabilityDefinition {
 			"expected_outcome":   map[string]any{"type": "string", "minLength": 1, "maxLength": 2000},
 			"action_plan":        map[string]any{"type": "object", "additionalProperties": true},
 			"preferred_start_at": map[string]any{"type": "string"},
+			"start_now":          map[string]any{"type": "boolean", "description": "true = go now (starts at once, you move there)."},
 			"reason":             map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
 		}, []string{"action", "expected_outcome", "action_plan", "reason"}, false),
 		OutputSchema: map[string]any{"anyOf": []any{objectSchema(map[string]any{
@@ -60,6 +61,17 @@ func (c scheduleActivityCapability) Execute(_ context.Context, invocation Capabi
 	return executeToolRequired(invocation)
 }
 
+// scheduledLifeActionConcrete reports a model request that names an executable
+// life action, so the character can put it on its own schedule.
+func scheduledLifeActionConcrete(args map[string]any) bool {
+	switch stringValue(mapValue(args["action_plan"])["kind"]) {
+	case "virtual_shopping", "haircut", "hair_dye":
+		return true
+	default:
+		return false
+	}
+}
+
 func scheduledActionPlanFromArguments(args map[string]any) (map[string]any, error) {
 	plan := cloneMap(mapValue(args["action_plan"]))
 	if plan == nil {
@@ -67,6 +79,11 @@ func scheduledActionPlanFromArguments(args map[string]any) (map[string]any, erro
 	}
 	plan["capability"] = lifeActivityStartCapabilityName
 	plan["reason"] = args["reason"]
+	if _, given := plan["duration_minutes"]; !given {
+		// A typical length, so "go shopping now" does not fail on a field the
+		// model had no reason to know about.
+		plan["duration_minutes"] = map[string]int{"virtual_shopping": 90, "haircut": 60, "hair_dye": 120}[stringValue(plan["kind"])]
+	}
 	if err := validateScheduledLifeActionPlan(plan); err != nil {
 		return plan, newCapabilityError("schedule_action_invalid", false, err)
 	}
@@ -81,7 +98,9 @@ func (c scheduleActivityCapability) Prepare(ctx context.Context, invocation Capa
 	if err != nil {
 		return invocation, err
 	}
-	if invocation.Metadata.Source != "direct" && stringValue(args["goal_ref"]) == "" {
+	// A concrete life action (shopping, haircut, dyeing) is scheduled directly
+	// even without an existing Goal; only a vague wish goes to the Planner.
+	if invocation.Metadata.Source != "direct" && stringValue(args["goal_ref"]) == "" && !scheduledLifeActionConcrete(args) {
 		if strings.TrimSpace(stringValue(args["goal"])) == "" {
 			return invocation, ErrInvalidArguments
 		}
@@ -103,6 +122,14 @@ func (c scheduleActivityCapability) Prepare(ctx context.Context, invocation Capa
 	// The read model is a schedule version; the immutable-history boundary is
 	// the time of this planning attempt, not a persisted schedule field.
 	current["completed_before"] = c.intents.now().Format(instantLayout)
+	preferredStart := args["preferred_start_at"]
+	startNow, _ := args["start_now"].(bool)
+	if startNow {
+		// Going now: the planning boundary and the slot both start this minute,
+		// and ExecuteTool starts the activity right after the commit.
+		boundary := c.intents.now().UTC().Truncate(time.Minute).Format(instantLayout)
+		current["completed_before"], preferredStart = boundary, boundary
+	}
 	resolved.Schedule = &ScheduleContext{Data: current}
 	if raw, found, err := capabilityPreparedData(invocation, "scheduled_activity_plan"); err != nil {
 		return invocation, err
@@ -114,8 +141,8 @@ func (c scheduleActivityCapability) Prepare(ctx context.Context, invocation Capa
 	}
 	planInput := SchedulePlanInput{FluctlightID: invocation.Metadata.FluctlightID, Intent: stringValue(args["action"]), PlannedAction: map[string]any{
 		"goal": args["goal"], "action": args["action"], "expected_outcome": args["expected_outcome"],
-		"kind": actionPlan["kind"], "duration_minutes": actionPlan["duration_minutes"], "preferred_start_at": args["preferred_start_at"],
-		"action_plan": actionPlan,
+		"kind": actionPlan["kind"], "duration_minutes": actionPlan["duration_minutes"], "preferred_start_at": preferredStart,
+		"start_now": startNow, "action_plan": actionPlan,
 	}, Schedule: current, CurrentLife: resolved.Life.Data, Agency: resolved.Agency.Data,
 		SourceFactID: invocation.SourceFactID, Timezone: stringValue(current["timezone"])}
 	planned, err := c.planner.Plan(ctx, planInput)
@@ -171,14 +198,20 @@ func scheduledAppointmentItem(plan, actionPlan, args map[string]any, at time.Tim
 		return nil, errors.New("schedule_action_slot_missing")
 	}
 	start, err := parseScheduleTime(stringValue(selected["start_at"]))
-	if err != nil || !start.After(at.Add(30*time.Second)) {
+	if startNow, _ := args["start_now"].(bool); startNow {
+		// Starts at the planning minute; the immediate start needs start <= now,
+		// and the planner call in between may take a while.
+		if err != nil || start.Before(at.Add(-5*time.Minute)) || start.After(at) {
+			return nil, errors.New("schedule_action_start_not_now")
+		}
+	} else if err != nil || !start.After(at.Add(30*time.Second)) {
 		return nil, errors.New("schedule_action_start_not_future")
 	}
 	end, err := parseScheduleTime(stringValue(selected["end_at"]))
 	if err != nil || end.Sub(start) < time.Duration(intValue(actionPlan["duration_minutes"]))*time.Minute {
 		return nil, errors.New("schedule_action_slot_too_short")
 	}
-	if preferred := strings.TrimSpace(stringValue(args["preferred_start_at"])); preferred != "" {
+	if preferred := strings.TrimSpace(stringValue(args["preferred_start_at"])); preferred != "" && args["start_now"] != true {
 		parsed, err := parseScheduleTime(preferred)
 		if err != nil || !parsed.Equal(start) {
 			return nil, errors.New("schedule_action_preferred_time_mismatch")
@@ -234,9 +267,20 @@ func (c scheduleActivityCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, in
 	if err != nil {
 		return failedCapabilityResult(invocation, "intention_profile_unavailable", true), err
 	}
-	created, err := c.intents.createIntentionTx(ctx, tx, invocation, profileID, args, stringValue(args["reason"]), []string{"tool-operation:" + stableDigest(fluctlightID+"\x1f"+capabilityOperationID(invocation))}, c.intents.now())
+	evidence := []string{"tool-operation:" + stableDigest(fluctlightID+"\x1f"+capabilityOperationID(invocation))}
+	created, err := c.intents.createIntentionTx(ctx, tx, invocation, profileID, args, stringValue(args["reason"]), evidence, c.intents.now())
 	if err != nil {
 		return failedCapabilityResult(invocation, "intention_create_failed", false), err
+	}
+	if retired, retireErr := c.retireStalePausedScheduledIntentionTx(ctx, tx, fluctlightID, profileID, created); retireErr != nil {
+		return failedCapabilityResult(invocation, "scheduled_intention_lookup_failed", true), retireErr
+	} else if retired {
+		// The old intention no longer blocks this action: create a fresh one
+		// (under the same still-open goal) for the new window.
+		created, err = c.intents.createIntentionTx(ctx, tx, invocation, profileID, args, stringValue(args["reason"]), evidence, c.intents.now())
+		if err != nil {
+			return failedCapabilityResult(invocation, "intention_create_failed", false), err
+		}
 	}
 	intentionID, goalID := stringValue(mapValue(created.Output)["intention_id"]), stringValue(mapValue(created.Output)["goal_id"])
 	if intentionID == "" || goalID == "" {
@@ -291,4 +335,30 @@ func (c scheduleActivityCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, in
 		"goal_id": goalID, "intention_id": intentionID, "schedule_id": result["id"], "schedule_item_id": itemID,
 		"start_at": item["start_at"], "status": "scheduled",
 	}, ProviderRequestID: invocation.ProviderRequestID, CorrelationID: fmt.Sprintf("schedule:%s", stringValue(result["id"]))}, nil
+}
+
+// retireStalePausedScheduledIntentionTx expires a reused intention that is
+// paused and no longer has any live schedule item. Such an intention can never
+// run again (its trigger workflow was cancelled when it paused, e.g. by an
+// older runtime after a missed window), so it must not block scheduling the
+// same action in a new window.
+func (c scheduleActivityCapability) retireStalePausedScheduledIntentionTx(ctx context.Context, tx pgx.Tx, fluctlightID, profileID string, created CapabilityResult) (bool, error) {
+	output := mapValue(created.Output)
+	if reused, _ := output["reused"].(bool); !reused || stringValue(output["status"]) != string(IntentionPaused) {
+		return false, nil
+	}
+	intentionID := stringValue(output["intention_id"])
+	var lastItemID string
+	var live bool
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT item.id FROM public.life_schedule_items item JOIN public.life_schedules s ON s.id=item.schedule_id WHERE item.intention_id=$1 AND s.fluctlight_id=$2 ORDER BY item.start_at DESC LIMIT 1),''),EXISTS(SELECT 1 FROM public.life_schedule_items item JOIN public.life_schedules s ON s.id=item.schedule_id WHERE item.intention_id=$1 AND s.fluctlight_id=$2 AND s.status='accepted' AND item.end_at>$3)`, intentionID, fluctlightID, c.intents.now()).Scan(&lastItemID, &live)
+	if err != nil {
+		return false, err
+	}
+	if live || lastItemID == "" {
+		return false, nil
+	}
+	if err := expireMissedScheduledIntentionTx(ctx, tx, fluctlightID, profileID, intentionID, lastItemID, c.intents.now()); err != nil {
+		return false, err
+	}
+	return true, nil
 }

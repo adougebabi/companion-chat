@@ -116,6 +116,10 @@ Go Worker（Temporal poller、intent dispatcher、outbox publisher）
   版本化执行。
 - **可观测与可恢复**：模型调用、Provider provenance、工作流管理和关键领域变更
   都可以关联到 correlation ID；失败不会替代或删除已落库的领域事实。
+- **常规读取与完整审计**：实例详情中的唤醒历史保留结果与单条诊断引用，不批量加载
+  执行上下文快照；基础修订保留提案与变更，完整人格从修订单条接口读取。聊天侧栏、
+  消息重试状态、任务状态和模型阶段装饰只查询各自需要的字段。完整 Owner 诊断仍按
+  既有权限与 debug-read 开关读取，原始数据库审计不因此删除或裁剪。
 
 ### 自我意识的双循环
 
@@ -212,6 +216,8 @@ Core 采用官方 CloudWeGo Eino 生态统一模型契约：
 - **人格演进与接管治理**：
   - [`docs/persona-takeover-architecture.md`](docs/persona-takeover-architecture.md)：Persona 接管架构设计。
   - [`docs/persona-takeover-delivery-report.md`](docs/persona-takeover-delivery-report.md)：Persona 接管落地交付报告。
+- **Web 技术详情与诊断入口**：
+  - [`docs/technical-entry-cleanup.md`](docs/technical-entry-cleanup.md)：UI18/UI19 的删除范围、三个必要条件入口、集中诊断与独立验收边界。
 - **架构治理与阶段审计**：
   - [`docs/architecture-responsibility-audit.md`](docs/architecture-responsibility-audit.md)：第七阶段模块职责、依赖方向与架构治理审计报告。
   - [`docs/verification/`](docs/verification/)：各阶段端到端测试与质量验证证据归档。

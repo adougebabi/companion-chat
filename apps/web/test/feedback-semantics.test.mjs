@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {installDOM,mountReact} from './helpers/react-dom.mjs';
 import {act,React} from './helpers/react-dom.mjs';
@@ -18,12 +18,11 @@ test('business feedback preserves error emphasis while ordinary notices do not a
  const view=await mountReact(vite,InlineFeedback,{props:{children:'实际读取失败'}});try{assert.equal(view.host.querySelector('[role=alert]').dataset.feedbackKind,'error');}finally{await view.dispose();}
 });
 test('recovery action executes only on explicit click and diagnostic disclosure stays separate from product copy',async()=>{
- let calls=0;const view=await mountReact(vite,Feedback,{props:{kind:'action-required',title:'有一份未完成资料',children:'上次输入已经保留。',actions:jsx(Button,{type:'button',onClick:()=>calls++,children:'继续创建'}),details:jsx('pre',{children:'原始诊断：storage_read_failed'})}});
+ let calls=0;const view=await mountReact(vite,Feedback,{props:{kind:'action-required',title:'有一份未完成资料',children:'上次输入已经保留。',actions:jsx(Button,{type:'button',onClick:()=>calls++,children:'继续创建'}),failure:'原始诊断：storage_read_failed'}});
  try{
   assert.equal(calls,0);assert.match(view.host.textContent,/上次输入已经保留/);assert.equal(view.host.querySelector('pre'),null);
   const buttons=()=>[...view.host.querySelectorAll('button')];await view.click(buttons().find(b=>b.textContent==='继续创建'));assert.equal(calls,1);
-  await view.click(buttons().find(b=>b.textContent.includes('查看技术详情')));assert.match(view.host.querySelector('pre').textContent,/storage_read_failed/);
-  await view.click(buttons().find(b=>b.textContent.includes('查看技术详情')));assert.equal(view.host.querySelector('pre'),null);assert.equal(calls,1);
+  assert.equal(buttons().some(b=>b.textContent.includes('查看技术详情')),false);assert.equal(view.host.querySelector('pre'),null);assert.equal(calls,1);
  }finally{await view.dispose();}
 });
 test('Library adds valid historical progress links when the real role directory arrives after mounting',async()=>{
@@ -52,7 +51,7 @@ test('accepted readback failure has one primary feedback and restores the real p
  const {ActionFeedback}=await vite.ssrLoadModule('/src/react-app/components.tsx');let reads=0;
  const state=proxy({session:{actorId:'feedback-action-owner'},selectedId:'A',operations:[{id:'original',fid:'A',label:'原操作',status:'success',requestStatus:'accepted',response:'请求已受理',readbackError:'原结果暂未读全',originalInput:'{"preserved":true}',refreshResult:()=>{reads++;state.operations[0].readbackError='';state.operations[0].originalInput='';}}]});
  const w={state,subscribe:fn=>subscribe(state,fn),getSnapshot:()=>snapshot(state)},view=await mountReact(vite,ActionFeedback,{workspace:w,props:{labels:['原操作'],showStatus:true}});
- try{assert.equal(view.host.querySelectorAll('[data-feedback-kind]').length,1);assert.equal(view.host.querySelector('[data-feedback-kind]').dataset.feedbackKind,'action-required');assert.doesNotMatch(view.host.textContent,/请求已受理/);await view.click([...view.host.querySelectorAll('button')].find(b=>b.textContent==='查看等待核对的原提交'));assert.match(view.host.querySelector('pre').textContent,/preserved/);await view.click([...view.host.querySelectorAll('button')].find(b=>b.textContent.trim()==='重新读取页面结果'));assert.equal(reads,1);assert.ok(view.host.querySelector('[data-feedback-kind=action-required]')===null);assert.match(view.host.textContent,/请求已受理/);}finally{await view.dispose();}
+ try{assert.equal(view.host.querySelectorAll('[data-feedback-kind]').length,1);assert.equal(view.host.querySelector('[data-feedback-kind]').dataset.feedbackKind,'action-required');assert.doesNotMatch(view.host.textContent,/请求已受理/);assert.equal(view.host.querySelector('pre'),null);await view.click([...view.host.querySelectorAll('button')].find(b=>b.textContent.trim()==='重新读取页面结果'));assert.equal(reads,1);assert.ok(view.host.querySelector('[data-feedback-kind=action-required]')===null);assert.match(view.host.textContent,/请求已受理/);}finally{await view.dispose();}
 });
 test('r18 checking a retained reply exposes a visible result and targets the original turn without replay',async()=>{
  const {default:TurnFeedback}=await vite.ssrLoadModule('/src/react-app/components/ChatTurnFeedback.tsx'),calls=[];
@@ -61,7 +60,7 @@ test('r18 checking a retained reply exposes a visible result and targets the ori
  try{
   const actions=view.host.querySelector('.replica-feedback-actions');
   assert.ok(actions,'status and details use the dedicated action row');
-  assert.deepEqual([...actions.querySelectorAll('button')].map(b=>b.textContent.trim()),['查看状态','查看技术详情']);
+  assert.deepEqual([...actions.querySelectorAll('button')].map(b=>b.textContent.trim()),['查看状态']);
   await view.click([...actions.querySelectorAll('button')].find(b=>b.textContent.trim()==='查看状态'));
   assert.deepEqual(calls,[[true,'original-turn']]);assert.match(view.host.textContent,/已核对：执行失败/);
   assert.doesNotMatch(view.host.textContent,/结束状态仍在核对/);
@@ -81,14 +80,12 @@ test('r18 a historical reply without a turn identity cannot trigger the general 
  try{assert.ok(![...view.host.querySelectorAll('button')].some(b=>b.textContent.trim()==='查看状态'));assert.match(view.host.textContent,/暂时无法单独核对状态/);assert.equal(reads,0);}finally{await view.dispose();}
 });
 test('the message diagnostic action keeps its own turn when a newer turn exists',async()=>{
- const {default:TurnFeedback}=await vite.ssrLoadModule('/src/react-app/components/ChatTurnFeedback.tsx'),opened=[];
+ const {default:TurnFeedback}=await vite.ssrLoadModule('/src/react-app/components/ChatTurnFeedback.tsx'),queries=[];
  const message={id:'old-message',turnId:'old-turn',turnStatus:'failed',turnRetryable:false,turnErrorCode:'agent_run_failed'};
  const store={sending:false,retrying:false,error:'',refreshActiveTurn:async()=>{},retryMessage(){throw Error('must not replay');}};
- const view=await mountReact(vite,TurnFeedback,{props:{message,messages:[{kind:'user',turnId:'old-turn'},{kind:'user',turnId:'new-turn'}],store,onOpenDiagnostic:id=>opened.push(id)}});
+ const workspace={state:{session:{actorId:'fixture'}},subscribe:()=>()=>{},getSnapshot:()=>workspace.state,services:{diagnosticsClient:{page:async(kind,options)=>{queries.push(options.correlationId);return {items:[],next_cursor:''};}}}};
+ const view=await mountReact(vite,TurnFeedback,{workspace,props:{message,messages:[{kind:'user',turnId:'old-turn'},{kind:'user',turnId:'new-turn'}],store}});
  try{
-  await view.click([...view.host.querySelectorAll('button')].find(b=>b.textContent.trim()==='查看技术详情'));
-  const link=[...document.querySelectorAll('[role=dialog] a')].find(a=>a.textContent.trim()==='查看关联运行记录');
-  assert.ok(link);assert.match(link.getAttribute('href'),/turn%3Aold-turn/);
-  await view.click(link);assert.deepEqual(opened,['old-turn']);
+  assert.equal([...view.host.querySelectorAll('button')].some(b=>b.textContent.trim()==='本轮详情'),false);assert.deepEqual(queries,[]);
  }finally{await view.dispose();}
 });

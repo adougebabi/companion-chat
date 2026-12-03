@@ -38,8 +38,9 @@ func lifeActivityOutputSchema() map[string]any {
 func lifeActivityStartDefinition() CapabilityDefinition {
 	return CapabilityDefinition{
 		Name: lifeActivityStartCapabilityName, Version: "v1", Type: CapabilityTypeAction,
-		Description:   "Start timed shopping/haircut/dye. Shopping: read wardrobe.inspect catalogue; use single fields OR items array, copy exact definition and place_id, omit unknown IDs. Wearables need slot. Set wear_after_acquisition=true only if you decide to wear the acquired clothes after completion. Accepted means started, not acquired; Core schedules the result at not_before. Haircut needs desired_hair_length; dye needs desired_hair_color and due intention.",
-		Surfaces:      []CapabilitySurface{CapabilitySurfaceConversation, CapabilitySurfaceWakeUp, CapabilitySurfaceNativeCognition},
+		Description: "Start timed shopping/haircut/dye. Shopping: read wardrobe.inspect catalogue; use single fields OR items array, copy exact definition and place_id, omit unknown IDs. Wearables need slot. Set wear_after_acquisition=true only if you decide to wear the acquired clothes after completion. Accepted means started, not acquired; Core schedules the result at not_before. Haircut needs desired_hair_length; dye needs desired_hair_color and due intention.",
+		Surfaces:    []CapabilitySurface{CapabilitySurfaceWakeUp, CapabilitySurfaceNativeCognition},
+		// Not on chat: going shopping now or later is intention.schedule (start_now), which runs this Tool through the scheduled trigger.
 		FailurePolicy: FailurePolicyOptionalInternal,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"kind", "reason"},
@@ -211,6 +212,12 @@ func (c lifeActivityStartCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, i
 		}
 		if itemEnd.Before(activeUntil) {
 			activeUntil = itemEnd
+		}
+		// The item is the trip's window. One that started at the top of the
+		// minute (go now) ends up to a minute before now+duration; finish a
+		// minute before the item ends instead of refusing to start.
+		if !notBefore.Before(activeUntil) && activeUntil.Sub(now) >= 15*time.Minute {
+			notBefore = activeUntil.Add(-time.Minute)
 		}
 		if placeID != "" && placeID != scheduledPlace {
 			return failedCapabilityResult(invocation, "scheduled_activity_place_mismatch", false), ErrConflict

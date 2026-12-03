@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {proxy,snapshot,subscribe} from 'valtio/vanilla';
 import {act,React,installDOM,mountReact} from './helpers/react-dom.mjs';
@@ -38,9 +38,9 @@ test('P1-3 leaving a pending chat then failing preflight keeps retry usable and 
  try{
   assert.match(v.host.textContent,/正在读取对话/);assert.equal(v.host.querySelector('.replica-chat-empty'),null);await v.dispose();assert.equal(s.loading,false);
   provider.client.session=async()=>{throw Error('会话前置读取失败');};v=await mountReact(vite,Chat,{workspace:w,props:{preview:false,onGo(){}}});
-  assert.match(v.host.textContent,/会话前置读取失败/);assert.doesNotMatch(v.host.textContent,/正在读取对话/);assert.equal(button(v.host,'重新读取对话').disabled,false);assert.equal(v.host.querySelector('.replica-chat-empty'),null);
+  assert.match(v.host.textContent,/暂时无法读取对话/);assert.doesNotMatch(v.host.textContent,/正在读取对话/);assert.equal(button(v.host,'重新读取').disabled,false);assert.equal(v.host.querySelector('.replica-chat-empty'),null);
   provider.client.session=async()=>({authenticated:true,actorId:'r23-chat'});BrowserClient.prototype.directConversation=async()=>conversationPage('A');BrowserClient.prototype.messages=async()=>({messages:[],nextBeforeSequence:null});
-  await v.click(button(v.host,'重新读取对话'));assert.ok(v.host.querySelector('.replica-chat-empty'));assert.doesNotMatch(v.host.textContent,/正在读取对话|会话前置读取失败/);
+  await v.click(button(v.host,'重新读取'));assert.ok(v.host.querySelector('.replica-chat-empty'));assert.doesNotMatch(v.host.textContent,/正在读取对话|会话前置读取失败/);
   pending.resolve(conversationPage('obsolete'));await v.flush();assert.equal(s.conversation.id,'previous');
  }finally{await v.dispose();BrowserClient.prototype.directConversation=original;provider.client.session=originalSession;provider.client.listFluctlights=originalList;BrowserClient.prototype.messages=originalMessages;s.$reset();}
 });
@@ -55,7 +55,7 @@ test('P2-1 quiet hours uses a labelled shadcn Switch row and preserves times whi
  const {default:Management}=await load('react-app/pages/ManagementPage.jsx'),w=workspace();
  w.services={configurationClient:{read:async()=>({effective_values:{'product.autonomy':{quiet_hours:{start:'22:00',end:'07:00',days:[1,2]}}},versions:{},endpoints:[],bindings:[]}),models:async()=>({models:[]}),catalog:async()=>({agents:[]})},diagnosticsClient:{page:async()=>({items:[],next_cursor:''})}};
  const v=await mountReact(vite,Management,{workspace:w});
- try{await v.click(button(v.host,'自主性与安静时段'));const control=v.host.querySelector('#quiet-enabled'),row=control.closest('[data-slot=field]');assert.equal(control.getAttribute('role'),'switch');assert.ok(row.classList.contains('replica-quiet-toggle'));assert.ok(row.querySelector('label[for=quiet-enabled]'));assert.equal(row.querySelector('[data-slot=input]'),null);assert.equal(control.getAttribute('aria-checked'),'true');await v.click(control);assert.equal(control.getAttribute('aria-checked'),'false');assert.ok(v.host.querySelector('.replica-quiet-card fieldset').disabled);await v.click(control);assert.equal(control.getAttribute('aria-checked'),'true');assert.ok([...v.host.querySelectorAll('.replica-quiet-card input')].some(n=>n.value==='22:00'));}finally{await v.dispose();}
+ try{await v.click(button(v.host,'自主性与安静时段'));const control=v.host.querySelector('.replica-quiet-card [role=switch]'),row=control.closest('[data-ui-form-field]'),label=control.closest('label');assert.equal(control.getAttribute('role'),'switch');assert.equal(row.dataset.inline,'true');assert.equal(label.htmlFor,control.id);assert.match(label.textContent,/启用安静时段/);assert.equal(row.querySelector('[data-slot=input]'),null);assert.equal(control.getAttribute('aria-checked'),'true');await v.click(control);assert.equal(control.getAttribute('aria-checked'),'false');assert.ok(v.host.querySelector('.replica-quiet-card fieldset').disabled);await v.click(control);assert.equal(control.getAttribute('aria-checked'),'true');assert.ok([...v.host.querySelectorAll('.replica-quiet-card input')].some(n=>n.value==='22:00'));}finally{await v.dispose();}
 });
 
 test('P2-2 character menu uses trigger width and selecting a role invokes the actual callback',async()=>{

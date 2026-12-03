@@ -6,7 +6,7 @@ export function readR12Layout(){
  const rect=node=>{const r=node.getBoundingClientRect();return {x:+r.x.toFixed(2),y:+r.y.toFixed(2),w:+r.width.toFixed(2),h:+r.height.toFixed(2),right:+r.right.toFixed(2)};};
  const all=selector=>[...document.querySelectorAll(selector)].filter(shown);
  const cards=selector=>all(selector).map(node=>({name:text(node.querySelector('[data-slot=card-title]')), ...rect(node)}));
- const actionNames=['继续创建与查看进度','重新读取准备状态','查看与规划日程','重新读取已有世界','创建世界设定','保留草稿并返回角色库','测试连接'];
+ const actionNames=['继续创建与查看进度','重新读取准备状态','查看约定与意向','重新读取已有世界','创建世界设定','保留草稿并返回角色库','测试连接'];
  const actions=all('[data-slot=button]').filter(node=>actionNames.some(name=>text(node).includes(name))).map(node=>({text:text(node),...rect(node),parentW:+node.parentElement.getBoundingClientRect().width.toFixed(2)}));
  const trigger=all('[aria-haspopup=menu][aria-expanded=true]')[0];
  const menu=all('[data-slot=dropdown-menu-content]')[0];

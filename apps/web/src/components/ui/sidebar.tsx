@@ -378,13 +378,20 @@ function SidebarSeparator({
   )
 }
 
-function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarContent({
+  className,
+  scrollbars = "hidden",
+  ...props
+}: React.ComponentProps<"div"> & { scrollbars?: "hidden" | "visible" }) {
   return (
     <div
       data-slot="sidebar-content"
       data-sidebar="content"
       className={cn(
-        "no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
+        "flex min-h-0 flex-1 flex-col gap-0 overflow-auto",
+        scrollbars === "hidden"
+          ? "no-scrollbar group-data-[collapsible=icon]:overflow-hidden"
+          : "[scrollbar-width:thin] [scrollbar-gutter:stable]",
         className
       )}
       {...props}

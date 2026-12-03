@@ -34,7 +34,7 @@ var surfaceRoutes = []surfaceRoute{
 	{http.MethodPost, "/api/configuration-commands/recover"},
 	{http.MethodPost, "/api/configuration-commands/cancel-unaccepted"},
 	{http.MethodGet, "/api/configuration-commands/by-key"},
-	{http.MethodGet, "/api/configuration-catalog"}, {http.MethodPost, "/api/settings/media/test-connection"},
+	{http.MethodGet, "/api/configuration-catalog"}, {http.MethodPost, "/api/settings/media/test-connection"}, {http.MethodPost, "/api/settings/moment/test-health"},
 	{http.MethodGet, "/api/moment-suggestions"},
 	{http.MethodGet, "/api/moment-feed/:momentId/npc-interactions"}, {http.MethodGet, "/api/moment-feed/:momentId/npc-interactions/:interactionId"}, {http.MethodPost, "/api/moment-feed/:momentId/npc-interactions/:interactionId/retry"},
 	{http.MethodGet, "/api/moment-feed"}, {http.MethodGet, "/api/moment-feed/:momentId"}, {http.MethodGet, "/api/moment-feed/:momentId/comments"},
@@ -60,6 +60,7 @@ var surfaceRoutes = []surfaceRoute{
 	{http.MethodPost, "/api/studio/jobs"},
 	{http.MethodGet, "/api/studio/jobs/:jobId"},
 	{http.MethodPost, "/api/studio/jobs/:jobId/retry"},
+	{http.MethodPost, "/api/studio/jobs/:jobId/resume-reviewed"},
 	{http.MethodPost, "/api/studio/jobs/:jobId/discard"},
 	{http.MethodPost, "/api/studio/jobs/:jobId/save-material"},
 	{http.MethodGet, "/api/studio/materials"},
@@ -93,6 +94,7 @@ var surfaceRoutes = []surfaceRoute{
 	{http.MethodDelete, "/api/fluctlights/:fluctlightId/inventory/items/:itemId"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/inventory/items/:itemId/history"},
 	{http.MethodPost, "/api/fluctlights/:fluctlightId/visual-sessions/:sessionId/review"},
+	{http.MethodPost, "/api/fluctlights/:fluctlightId/visual-sessions/:sessionId/resume-reviewed"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/visual-identity/timeline"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/visual-brief"},
 	{http.MethodPut, "/api/fluctlights/:fluctlightId/visual-brief"},
@@ -112,6 +114,16 @@ var surfaceRoutes = []surfaceRoute{
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/diary"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/shared-experiences"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/shared-experiences/overview"},
+	{http.MethodGet, "/api/fluctlights/:fluctlightId/shared-experiences/items/:experienceId"},
+	{http.MethodGet, "/api/fluctlights/:fluctlightId/expression-learning"},
+	{http.MethodGet, "/api/fluctlights/:fluctlightId/expression-learning/sources"},
+	{http.MethodGet, "/api/fluctlights/:fluctlightId/expression-learning/sources/:messageId"},
+	{http.MethodPut, "/api/fluctlights/:fluctlightId/expression-learning/settings"},
+	{http.MethodPost, "/api/fluctlights/:fluctlightId/expression-learning/extractions"},
+	{http.MethodGet, "/api/fluctlights/:fluctlightId/expression-learning/extractions/by-key"},
+	{http.MethodPost, "/api/fluctlights/:fluctlightId/expression-learning/candidates/:candidateId/enable"},
+	{http.MethodPost, "/api/fluctlights/:fluctlightId/expression-learning/candidates/:candidateId/disable"},
+	{http.MethodPost, "/api/fluctlights/:fluctlightId/expression-learning/candidates/:candidateId/revoke"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/self-claims"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/self-claims/:claimId"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/self-claims/:claimId/revisions"},
@@ -318,6 +330,10 @@ func (s *Server) dispatchSurface(response http.ResponseWriter, request *http.Req
 			writeError(response, 400, "invalid_request", "Invalid self governance command")
 			return
 		}
+		if strings.Contains(request.URL.Path, "/expression-learning/") && !validExpressionLearningBody(request.Method, request.URL.Path, parsed) {
+			writeError(response, 400, "invalid_request", "Invalid expression learning command")
+			return
+		}
 		if strings.Contains(request.URL.Path, "/capability-requests/") && !validateCapabilityRequestReview(parsed) {
 			writeError(response, 400, "invalid_request", "Invalid capability review")
 			return
@@ -330,7 +346,11 @@ func (s *Server) dispatchSurface(response http.ResponseWriter, request *http.Req
 			writeError(response, 400, "invalid_request", "Invalid visual generation request")
 			return
 		}
-		if strings.Contains(request.URL.Path, "/visual-sessions/") && !validManualVisualReview(parsed) {
+		if strings.Contains(request.URL.Path, "/visual-sessions/") && strings.HasSuffix(request.URL.Path, "/resume-reviewed") && !validVisualSubmissionRecovery(parsed) {
+			writeError(response, 400, "invalid_request", "Invalid visual submission recovery")
+			return
+		}
+		if strings.Contains(request.URL.Path, "/visual-sessions/") && strings.HasSuffix(request.URL.Path, "/review") && !validManualVisualReview(parsed) {
 			writeError(response, 400, "invalid_request", "Invalid manual visual review")
 			return
 		}

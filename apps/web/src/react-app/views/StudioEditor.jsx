@@ -1,3 +1,7 @@
+import useOperationIssue from '../shared/useOperationIssue';
+import {useState} from 'react';
+import {useIsMobile} from '../hooks/use-mobile';
+import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import {
   ArrowLeft,
   ChevronRight,
@@ -26,14 +30,17 @@ import { InlineFeedback } from "../shared/Presentation";
 import StudioDefinitionForm from "../shared/StudioDefinitionForm";
 import StudioLifecycle from "../shared/StudioLifecycle";
 import StudioApply from "../shared/StudioApply";
-import JsonDetails from "../shared/JsonDetails";
+
 import {
   studioKindNames,
   studioVersion,
   studioTargetHref,
 } from "@/approved-ui/studio-presentation.mjs";
 export default function StudioEditorView({ model: m }) {
+  const [mobileSection,setMobileSection]=useState(m.initialSection || "edit");
+  const narrow=useIsMobile(1001);
   const { w, controller: c, state: s, d, r, readOnly, changes, jobs } = m;
+  useOperationIssue({needed:!!s.pending||!!s.rebaseReview||!!s.error,title:'创作资源：待核对',persist:true,data:{pending:s.pending,latest:s.rebaseReview?.resource,error:s.error,draft:d}});
   const creating = m.resourceId === "new";
   return (
     <div className="replica-studio resource-page" data-testid="studio-editor">
@@ -52,8 +59,8 @@ export default function StudioEditorView({ model: m }) {
       <WorkspacePageHeader
         eyebrow={
           m.sandbox
-            ? "STUDIO / A SMALL EXPERIMENT"
-            : "STUDIO / MAKE IT YOUR OWN"
+            ? "创作的小实验"
+            : "慢慢补全想法"
         }
         title={
           m.sandbox
@@ -87,6 +94,8 @@ export default function StudioEditorView({ model: m }) {
           </>
         }
       />
+      <Tabs className="mobile-only studio-mobile-tabs" value={m.sandbox ? 'sandbox' : mobileSection} onValueChange={value => {if(value==='sandbox'){if(!m.sandbox)m.changeMode();}else{setMobileSection(value);if(m.sandbox)m.changeMode(value);}}}><TabsList><TabsTrigger value="edit">编辑内容</TabsTrigger><TabsTrigger value="publish">发布与使用</TabsTrigger><TabsTrigger value="sandbox">创作沙盒</TabsTrigger></TabsList></Tabs>
+      {!m.sandbox && <div className="mobile-only studio-mobile-save"><span>{c.dirty() ? '有未保存修改' : '当前草稿已读取'}</span><Button disabled={!d || readOnly || s.busy || !!s.pending || s.readbackPending} onClick={m.save}>保存草稿</Button></div>}
       {s.error && (
         <InlineFeedback role="alert">
           {s.error}
@@ -115,7 +124,7 @@ export default function StudioEditorView({ model: m }) {
                   重试原提交
                 </Button>
               )}
-              <JsonDetails value={s.pending.value} title="原提交内容" />
+
             </WorkspaceInfo>
           )}
           {s.readbackPending && (
@@ -133,7 +142,7 @@ export default function StudioEditorView({ model: m }) {
           {m.sandbox ? (
             <>{jobs}</>
           ) : (
-            <div className="r-studio-editor">
+            <div className="r-studio-editor" data-mobile-section={mobileSection}>
               <div className="r-form-stack">
                 <Surface className="panel r-padded">
                   <div className="r-section-heading">
@@ -298,15 +307,12 @@ export default function StudioEditorView({ model: m }) {
                         尚未读到运行引用。发布、应用和实际使用分别记录。
                       </p>
                     )}
-                    <JsonDetails
-                      value={changes}
-                      title="保存版本与当前工作草稿的完整差异"
-                    />
+
                   </Surface>
                 )}
               </div>
-              <div className="r-form-stack">
-                <Surface className="panel r-padded r-sticky-panel">
+              <aside className="r-form-stack">
+                <Surface className={'panel r-padded'+(narrow?'':' r-sticky-panel')}>
                   <h2 className="r-inline-title">保存与发布</h2>
                   <div className="studio-key-value">
                     <span>保存版本</span>
@@ -428,7 +434,7 @@ export default function StudioEditorView({ model: m }) {
                     historyReturnFocus={() => m.dialogTriggers.current.history}
                   />
                 )}
-              </div>
+              </aside>
             </div>
           )}
         </>
@@ -462,7 +468,7 @@ export default function StudioEditorView({ model: m }) {
           </>
         }
       >
-        <JsonDetails value={s.rebaseReview?.resource} title="最新资源与版本" />
+
       </WorkspaceDialog>
       <WorkspaceDialog
         open={!!s.publishReview}

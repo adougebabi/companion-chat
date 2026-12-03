@@ -218,6 +218,16 @@ type PromptAssemblyDecision struct {
 	Reason     string             `json:"reason"`
 }
 
+type PromptSlotTrace struct {
+	SlotID       PromptSlotID       `json:"slot_id"`
+	Position     PromptSlotPosition `json:"position"`
+	MessageIndex int                `json:"message_index"`
+	Source       string             `json:"source"`
+	SourceRefs   []string           `json:"source_refs,omitempty"`
+	Reason       string             `json:"reason"`
+	FragmentKind PromptFragmentKind `json:"fragment_kind,omitempty"`
+}
+
 type PromptAssemblyTrace struct {
 	ResponseFormatOmitted     bool                     `json:"response_format_omitted,omitempty"`
 	PolicyVersion             string                   `json:"policy_version"`
@@ -236,6 +246,7 @@ type PromptAssemblyTrace struct {
 	SectionChars              map[string]int           `json:"section_chars"`
 	Selected                  []PromptAssemblyDecision `json:"selected"`
 	Dropped                   []PromptAssemblyDecision `json:"dropped"`
+	Slots                     []PromptSlotTrace        `json:"slots"`
 }
 
 type PromptAssemblyResult struct {
@@ -244,6 +255,23 @@ type PromptAssemblyResult struct {
 	ResponseFormat map[string]any      `json:"response_format"`
 	Trace          PromptAssemblyTrace `json:"trace"`
 	Diagnostics    map[string]any      `json:"-"`
+	// Origins are owned by the assembler, never derived from message text and
+	// never sent to the Provider. They remain aligned with Messages.
+	messageOrigins []promptMessageOrigin
+	// The assignment selected while assembling this request is process-local.
+	// It may contain a credential and must never be serialized or diagnosed.
+	providerBinding *promptProviderBinding
+}
+
+type promptMessageOrigin struct {
+	Source     string
+	SourceRefs []string
+	Reason     string
+}
+
+type promptProviderBinding struct {
+	role       string
+	assignment providerAssignment
 }
 
 type promptOptionalCandidate struct {
@@ -385,9 +413,10 @@ func AssemblePromptContext(input PromptAssemblyInput) (PromptAssemblyResult, err
 	}
 	selected = orderedPromptCandidates(selected)
 	for _, candidate := range selected {
-		trace.Selected = append(trace.Selected, promptAssemblyDecision(candidate.fragment, "selected"))
+		trace.Selected = append(trace.Selected, promptAssemblyDecision(candidate.fragment, promptFragmentSelectionReason(candidate.fragment)))
 	}
-	messages := assemblePromptMessagesForSurface(surface, system, stable, current, selected)
+	messages, origins := assemblePromptMessagesForSurfaceWithOrigins(surface, system, stable, current, selected)
+	trace.Slots = promptAssemblySlots(input, surface, selected, origins, wireFormat)
 	total := estimatePromptWireInput(messages, input.Tools, wireFormat)
 	trace.EstimatedInputTokens = total
 	trace.SectionTokens = promptAssemblySectionTokens(system, stable, current, selected, input.Tools, wireFormat)
@@ -397,7 +426,76 @@ func AssemblePromptContext(input PromptAssemblyInput) (PromptAssemblyResult, err
 	}
 	trace.TokenEstimateMethod = "utf8_max_runes_or_bytes_div3_times1.25_plus_image_allowance"
 	trace.CountMode = "estimated"
-	return PromptAssemblyResult{Messages: messages, Tools: cloneMapSlice(input.Tools), ResponseFormat: cloneMap(input.ResponseFormat), Trace: trace}, nil
+	return PromptAssemblyResult{Messages: messages, Tools: cloneMapSlice(input.Tools), ResponseFormat: cloneMap(input.ResponseFormat), Trace: trace, messageOrigins: origins}, nil
+}
+
+func promptFragmentSelectionReason(fragment PromptFragment) string {
+	if fragment.Required {
+		return "required_by_task"
+	}
+	switch fragment.Kind {
+	case PromptFragmentRuntimeFact:
+		return "selected_scoped_runtime_fact"
+	case PromptFragmentRecentMessage:
+		return "whole_turn_not_covered"
+	default:
+		return "selected_working_memory"
+	}
+}
+
+func promptAssemblySlots(input PromptAssemblyInput, surface ProviderContextSurface, selected []promptOptionalCandidate, origins []promptMessageOrigin, wireFormat map[string]any) []PromptSlotTrace {
+	indices := map[string][]int{}
+	for index, origin := range origins {
+		indices[origin.Source] = append(indices[origin.Source], index)
+	}
+	indexOf := func(source string) int {
+		if len(indices[source]) == 0 {
+			return -1
+		}
+		return indices[source][0]
+	}
+	result := []PromptSlotTrace{{SlotID: PromptSlotOperation, Position: PromptSlotSystem, MessageIndex: indexOf("trusted_task_configuration"), Source: "task_protocol", Reason: "required_by_task"}}
+	if len(filterCorePersona(input.CorePersona)) > 0 {
+		result = append(result, PromptSlotTrace{SlotID: PromptSlotCorePersona, Position: PromptSlotSystem, MessageIndex: indexOf("trusted_task_configuration"), Source: "selected_working_persona", Reason: "supplied_by_task"})
+	}
+	if index := indexOf("stable_task_context"); index >= 0 {
+		result = append(result, PromptSlotTrace{SlotID: PromptSlotID("stable_task_context"), Position: PromptSlotPosition("stable_task_context"), MessageIndex: index, Source: "task_stable_context", Reason: "supplied_by_task"})
+	}
+	recentIndex := 0
+	for _, candidate := range selected {
+		fragment := candidate.fragment
+		slotID, position, index := PromptSlotMemory, PromptSlotRuntime, indexOf("scoped_runtime_projection")
+		switch fragment.Kind {
+		case PromptFragmentRuntimeFact:
+			slotID = PromptSlotRuntimeFact
+		case PromptFragmentRecentMessage:
+			slotID = PromptSlotRecentTurns
+			if surface != ProviderContextSurfaceWakeUp && surface != ProviderContextSurfaceMomentReply {
+				position = PromptSlotRecent
+				index = -1
+				if recentIndex < len(indices["historical_message"]) {
+					index = indices["historical_message"][recentIndex]
+				}
+				recentIndex++
+			}
+		}
+		if fragment.SlotID != "" {
+			slotID = fragment.SlotID
+		}
+		result = append(result, PromptSlotTrace{SlotID: slotID, Position: position, MessageIndex: index, Source: "working_memory." + string(fragment.Kind), SourceRefs: append([]string(nil), fragment.SourceRefs...), Reason: promptFragmentSelectionReason(fragment), FragmentKind: fragment.Kind})
+	}
+	currentSource := "caller_current_input"
+	if input.CurrentInputIsTaskEvent {
+		currentSource = "caller_task_event"
+	}
+	result = append(result, PromptSlotTrace{SlotID: PromptSlotCurrent, Position: PromptSlotCurrentInput, MessageIndex: indexOf("current_task_input"), Source: currentSource, Reason: "required_by_task"})
+	if len(input.Tools) > 0 {
+		result = append(result, PromptSlotTrace{SlotID: PromptSlotToolCatalog, Position: PromptSlotTools, MessageIndex: -1, Source: "task_tool_catalog", Reason: "supplied_by_task"})
+	}
+	if len(wireFormat) > 0 {
+		result = append(result, PromptSlotTrace{SlotID: PromptSlotSchema, Position: PromptSlotResponseSchema, MessageIndex: -1, Source: "task_output_contract", Reason: "supplied_by_task"})
+	}
+	return result
 }
 
 func orderedPromptCandidates(candidates []promptOptionalCandidate) []promptOptionalCandidate {
@@ -472,6 +570,11 @@ func assemblePromptMessages(system, stable, current map[string]any, selected []p
 }
 
 func assemblePromptMessagesForSurface(surface ProviderContextSurface, system, stable, current map[string]any, selected []promptOptionalCandidate) []map[string]any {
+	messages, _ := assemblePromptMessagesForSurfaceWithOrigins(surface, system, stable, current, selected)
+	return messages
+}
+
+func assemblePromptMessagesForSurfaceWithOrigins(surface ProviderContextSurface, system, stable, current map[string]any, selected []promptOptionalCandidate) ([]map[string]any, []promptMessageOrigin) {
 	runtimeContext := map[string]any{}
 	snapshotValue := boundedSnapshotValue
 	factOnly := surface == ProviderContextSurfaceFactOnlyCognition || surface == ProviderContextSurfaceFactOnlyReply || surface == ProviderContextSurfaceMomentReply
@@ -479,8 +582,13 @@ func assemblePromptMessagesForSurface(surface ProviderContextSurface, system, st
 		snapshotValue = factOnlyCopyValue
 	}
 	recent := make([]map[string]any, 0)
+	recentOrigins := make([]promptMessageOrigin, 0)
+	runtimeRefs := make([]string, 0)
 	for _, candidate := range selected {
 		fragment := candidate.fragment
+		if fragment.Kind != PromptFragmentRecentMessage || surface == ProviderContextSurfaceWakeUp || surface == ProviderContextSurfaceMomentReply {
+			runtimeRefs = append(runtimeRefs, fragment.SourceRefs...)
+		}
 		switch fragment.Kind {
 		case PromptFragmentRecentMessage:
 			if surface == ProviderContextSurfaceWakeUp || surface == ProviderContextSurfaceMomentReply {
@@ -500,6 +608,7 @@ func assemblePromptMessagesForSurface(surface ProviderContextSurface, system, st
 				}
 				recent = append(recent, item)
 			}
+			recentOrigins = append(recentOrigins, promptMessageOrigin{Source: "historical_message", SourceRefs: append([]string(nil), fragment.SourceRefs...), Reason: "selected conversation history"})
 		case PromptFragmentRuntimeFact:
 			fact := mapValue(fragment.Content)
 			kind := stringValue(fact["kind"])
@@ -525,10 +634,13 @@ func assemblePromptMessagesForSurface(surface ProviderContextSurface, system, st
 			"messages":           cloneMapSlice(recent),
 		}
 		recent = recent[:0]
+		recentOrigins = recentOrigins[:0]
 	}
 	messages := []map[string]any{cloneMap(system)}
+	origins := []promptMessageOrigin{{Source: "trusted_task_configuration", Reason: "task protocol and authorized persona"}}
 	if stable != nil {
 		messages = append(messages, cloneMap(stable))
+		origins = append(origins, promptMessageOrigin{Source: "stable_task_context", Reason: "task-owned stable context"})
 	}
 	if len(runtimeContext) > 0 {
 		formatted := formatRuntimeContextTimes(runtimeContext)
@@ -544,11 +656,21 @@ func assemblePromptMessagesForSurface(surface ProviderContextSurface, system, st
 		if factOnly {
 			rendered = renderFactOnlyRuntimeContext(formatted)
 		}
+		if chatMarkdownSurface(surface) {
+			view := formatted
+			if factOnly {
+				view = factOnlyRuntimeView(formatted)
+			}
+			rendered = renderChatRuntimeMarkdown(view)
+		}
 		messages = append(messages, map[string]any{"role": "user", "content": "[RUNTIME CONTEXT]\n" + rendered + "\n[/RUNTIME CONTEXT]"})
+		origins = append(origins, promptMessageOrigin{Source: "scoped_runtime_projection", SourceRefs: sortedUniqueStrings(runtimeRefs), Reason: "selected scoped context fragments"})
 	}
 	messages = append(messages, recent...)
+	origins = append(origins, recentOrigins...)
 	messages = append(messages, cloneMap(current))
-	return messages
+	origins = append(origins, promptMessageOrigin{Source: "current_task_input", Reason: "current task input"})
+	return messages, origins
 }
 
 // renderProviderRuntimeContext keeps slow-changing facts ahead of the clock,
@@ -605,6 +727,14 @@ func formatRuntimeContextTimeValue(value any, key string, zone *time.Location) a
 	case map[string]any:
 		result := make(map[string]any, len(typed))
 		for childKey, childValue := range typed {
+			if childKey == "goals" || childKey == "related_goals" {
+				result[childKey] = formatRuntimeGoalTimes(childValue, zone)
+				continue
+			}
+			if childKey == "world_environment" || promptOpaqueDataField(childKey, childValue) {
+				result[childKey] = copyPromptData(childValue)
+				continue
+			}
 			result[childKey] = formatRuntimeContextTimeValue(childValue, childKey, zone)
 		}
 		return result
@@ -635,6 +765,19 @@ func formatRuntimeContextTimeValue(value any, key string, zone *time.Location) a
 	default:
 		return value
 	}
+}
+
+// Only execution is a known Core envelope inside each Goal. Goal definitions
+// and their original criteria are business data, not time-formatting targets.
+func formatRuntimeGoalTimes(value any, zone *time.Location) any {
+	result := copyPromptData(value)
+	for _, raw := range arrayValue(result) {
+		goal := mapValue(raw)
+		if execution, ok := goal["execution"]; ok {
+			goal["execution"] = formatRuntimeContextTimeValue(execution, "execution", zone)
+		}
+	}
+	return result
 }
 
 func estimatePromptWireInput(messages, tools []map[string]any, responseFormat map[string]any) int {

@@ -1,3 +1,6 @@
+import {pendingInboxPath} from '@/approved-ui/inbox-location.mjs';
+import {modelRouteLabel} from '@/approved-ui/model-route-presentation.mjs';
+import {normalizeSettingsSection} from '@/approved-ui/settings-sections.mjs';
 import {configurationTestSummary} from '@/v3/configuration-feedback.mjs';
 
 import { useController, afterPaint } from "@/react-app/page";
@@ -11,10 +14,11 @@ import { diagnosticProjection as baseDiagnosticProjection } from "@/approved-ui/
 import { catalogLabel } from "@/v3/runtime-catalog.mjs";
 import ModelDirectory from "@/react-app/shared/ModelDirectory";
 import SettingsField from "@/react-app/shared/SettingsField";
-import { configurationFields, conversationReplyDisplayValue } from "@/v3/proto/components/configuration-fields.js";
+import { configurationFields, configurationSecretFields, conversationReplyDisplayValue } from "@/v3/proto/components/configuration-fields.js";
 import {
   acknowledgeConfiguration,
   clearAcknowledgedCredentials,
+  acknowledgeSettingSecrets,
 } from "@/approved-ui/configuration-ack.mjs";
 import { persistentCommand } from "@/v3/providers/persistent-command.mjs";
 import { configurationPlan } from "@/approved-ui/configuration-plan.mjs";
@@ -25,7 +29,7 @@ import {
   restoreConnectionDraft,
   connectionIsSaved,
 } from "@/approved-ui/configuration-draft.mjs";
-import { errorMessage, domainName, stateLabel, feedbackDiagnostic } from "@/v3/domain-presentation.mjs";
+import { errorMessage, domainName, stateLabel, feedbackDiagnostic, errorRecord, readErrorMessage } from "@/v3/domain-presentation.mjs";
 import { randomId } from "@/random-id.mjs";
 import { userInstant } from "@/v3/presentation-time.mjs";
 import {diagnosticInstant,diagnosticDateLabel} from "@/approved-ui/task-presentation.mjs";
@@ -40,6 +44,7 @@ function diagnosticProjection(record,index,characters){
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const groupSpecs = [
   ["图片（ComfyUI）", ["media.comfyui"]],
+  ["能力插件", ["plugins.domains"]],
   ["聊天回复", ["conversation.reply"]],
   ["看图理解", ["vision.understanding"]],
   ["角色自主与主动联系", ["product.autonomy"]],
@@ -102,7 +107,34 @@ function uiField(settingKey, field, values) {
     _initial: raw,
   };
 }
-function editableConfiguration(settings,endpoints,bindings,quiet){const value=field=>{if(field.type==='json'){try{return JSON.parse(field.value);}catch{return field.value;}}if(field.type==='number'&&field.value!=='')return Number(field.value);if(field.type==='select')return field._choices?.find(choice=>choice.label===field.value)?.value??field.value;return field.value;};return JSON.stringify({settings:settings.map(group=>group.fields.map(value)),endpoints:endpoints.map(e=>[e.id,e.name,e.protocol,e.url.replace(/\/+$/,''),e.secret,e.clearSecret]).sort((a,b)=>a[0].localeCompare(b[0])),bindings:bindings.map(b=>[b.role,b.endpoint,b.model,b.timeout]).sort((a,b)=>a[0].localeCompare(b[0])),quiet:[quiet.enabled,quiet.start,quiet.end,quiet.days,quiet.character,quiet.behavior]});}
+// Credential fields never carry a saved value: the draft holds only a new
+// token or an explicit clear, and the catalog says whether one is configured.
+function secretField(settingKey, field, configuredSecrets) {
+  return {label:field.label,value:'',clear:false,type:'secret',configured:(configuredSecrets||[]).includes(field.purpose),_key:field.key,_settingKey:settingKey,_definition:field,_secretPurpose:field.purpose,_initial:undefined};
+}
+function editableConfiguration(settings,endpoints,bindings,quiet){const value=field=>{if(field.type==='secret')return [field.value||'',!!field.clear];if(field.type==='json'){try{return JSON.parse(field.value);}catch{return field.value;}}if(field.type==='number'&&field.value!=='')return Number(field.value);if(field.type==='select')return field._choices?.find(choice=>choice.label===field.value)?.value??field.value;return field.value;};return JSON.stringify({settings:settings.map(group=>group.fields.map(value)),endpoints:endpoints.map(e=>[e.id,e.name,e.protocol,e.url.replace(/\/+$/,''),e.secret,e.clearSecret]).sort((a,b)=>a[0].localeCompare(b[0])),bindings:bindings.map(b=>[b.role,b.endpoint,b.model,b.timeout,b.temperature??'',b.topP??'',!!b.clearOverride]).sort((a,b)=>a[0].localeCompare(b[0])),quiet:[quiet.enabled,quiet.start,quiet.end,quiet.days,quiet.character,quiet.behavior]});}
+
+function modelBindingRows(snapshot) {
+  const roles = [
+    ...Object.entries(roleNames).map(([role, name]) => ({role, name})),
+    ...(snapshot.agent_model_routes || []).filter(route => route.writable && route.key).map(route => ({role:route.key, name:modelRouteLabel(route), route})),
+  ];
+  return roles.map(({role, name, route}) => {
+    const saved = snapshot.bindings.find(binding => binding.role === role);
+    return {name, role, endpoint:saved?.endpoint_id || '', model:saved?.model_id || '', timeout:saved?.timeout_seconds ?? '', temperature:saved?.temperature ?? '', topP:saved?.top_p ?? '', _source:saved, _route:route};
+  });
+}
+
+function reconcileClearedOverride(binding) {
+  if (binding.clearOverride && !binding._source) {
+    binding.endpoint = '';
+    binding.model = '';
+    binding.timeout = '';
+    binding.temperature = '';
+    binding.topP = '';
+    binding.clearOverride = false;
+  }
+}
 
 function createManagementPageController(props, context, lifecycle) {
   const w = lifecycle.workspace,
@@ -112,7 +144,9 @@ function createManagementPageController(props, context, lifecycle) {
   let active = true,
     catalog = null,
     versions = {},
-    loaded = false;
+    loaded = false,
+    testReadEpoch = 0;
+  const pluginTestEpoch={media:0,moment:0};
   const live = () => active && w.state.session?.actorId === scope;
   const tab = selector({
       get: () => w.state.managementTab,
@@ -138,8 +172,8 @@ function createManagementPageController(props, context, lifecycle) {
     validationPending=lifecycle.cell(false),
     error = lifecycle.cell(""),
     reference = lifecycle.cell(""),
-    testResult = lifecycle.cell(""),testRaw=lifecycle.cell(null),testKind=lifecycle.cell('information'),
-    currentSection=lifecycle.cell("服务地址");
+    testResult = lifecycle.cell(""),testRaw=lifecycle.cell(null),testKind=lifecycle.cell('information'),pluginHealthReset=lifecycle.cell(0),
+    currentSection=lifecycle.cell("服务地址"),selectedAgentRoute=lifecycle.cell(''),agentModelRoutes=lifecycle.cell([]),domainPlugins=lifecycle.cell([]);
   const catalogLoading=lifecycle.cell(true),catalogReady=lifecycle.cell(false);
   const settings = lifecycle.cell([]),
     endpoints = lifecycle.cell([]),
@@ -158,6 +192,38 @@ function createManagementPageController(props, context, lifecycle) {
     pending = new Map(),
     recovery = lifecycle.cell(null);
   const configForm = lifecycle.cell(null);
+  const packSuggestion=lifecycle.cell(null);
+  let packReadEpoch=0;
+  const packId=()=>new URLSearchParams((globalThis.location?.hash||'').split('?')[1]||'').get('pack')||'';
+  async function readPackSuggestion(force=false){
+    const id=packId();if(!id){packReadEpoch++;packSuggestion.value=null;return;}
+    if(!force&&packSuggestion.value?.id===id&&packSuggestion.value.status==='ready')return;
+    const epoch=++packReadEpoch;packSuggestion.value={id,status:'loading',preferences:{},error:''};
+    try{
+      const pack=await w.client.resourcePack(id);if(!live()||epoch!==packReadEpoch||packId()!==id)return;
+      if(pack.id!==id)throw Error('导入包的读取范围已经变化，请重新打开。');
+      const raw=pack.preferences?.['product.notifications'];
+      const preferences={};
+      if(raw!=null){
+        if(typeof raw!=='object'||Array.isArray(raw))throw Error('包内通知偏好格式不正确，请回到导入草稿核对。');
+        for(const key of ['messages','goals','media'])if(Object.hasOwn(raw,key)){
+          if(typeof raw[key]!=='boolean')throw Error('包内通知偏好缺少明确的开启或关闭值。');
+          preferences[key]=raw[key];
+        }
+      }
+      packSuggestion.value={id,status:Object.keys(preferences).length?'ready':'empty',preferences,error:''};
+    }catch(cause){if(live()&&epoch===packReadEpoch&&packId()===id)packSuggestion.value={id,status:'error',preferences:{},error:errorMessage(cause,'包内通知建议暂未读到，请重新读取。')};}
+  }
+  function canAdoptPackSuggestion(){return live()&&catalogReady.value&&!catalogLoading.value&&!saving.value&&!recovery.value&&!policyRecovery.value&&!pending.size&&!configurationStorageProblem.value&&packSuggestion.value?.id===packId()&&packSuggestion.value?.status==='ready';}
+  function adoptPackSuggestion(){
+    if(!canAdoptPackSuggestion())return;
+    const preferences=packSuggestion.value.preferences;
+    settings.value=settings.value.map(group=>({...group,fields:group.fields.map(field=>field._settingKey==='product.notifications'&&Object.hasOwn(preferences,field._key)?{...field,value:preferences[field._key],validationError:''}:field)}));
+    saveKind.value='information';saveStatus.value='已采用包内通知偏好到草稿，尚未保存；核对后请点击保存设置。';
+  }
+  const packRouteChanged=()=>void readPackSuggestion();
+  lifecycle.onStart(()=>{window.addEventListener('hashchange',packRouteChanged);packRouteChanged();});
+  lifecycle.onDispose(()=>{packReadEpoch++;window.removeEventListener('hashchange',packRouteChanged);});
   let sectionObserver=null;
   function observeSections(){sectionObserver?.disconnect();}
   lifecycle.onDispose(()=>sectionObserver?.disconnect());
@@ -244,7 +310,7 @@ function createManagementPageController(props, context, lifecycle) {
       ["后台任务", "workflow-intents"],
       ["生命周期", "lifecycle"],
       ["回合诊断", "turns"],
-      ["Kev 决策", "kev"],
+      ["决策模型（System 1）", "kev"],
       ["世界事件生成与审核","world-event-generations"],
       ["系统事件与主动触达", "events"],
       ["重试耗尽的后台任务", "workflow-intents"],
@@ -274,7 +340,7 @@ function createManagementPageController(props, context, lifecycle) {
           (!filters.value.who || filters.value.who === r.character) &&
           (!filters.value.status ||
             filters.value.status === statusLabel(r.status)) &&
-          [r.label, r.searchTerms, r.correlationId, r._record?.data?.parent_run_id, r.input, r.character, r.model, r.reason, r.response]
+          [r.label, r.searchTerms, r.correlationId, r._record?.data?.logical_run_id, r._record?.data?.metrics?.run_id, r._record?.data?.parent_run_id, r.input, r.character, r.model, r.reason, r.response]
             .join(" ")
             .toLowerCase()
             .includes(search.value.trim().toLowerCase()),
@@ -319,6 +385,7 @@ function createManagementPageController(props, context, lifecycle) {
   ]);
   const sectionId = (value) => "config-" + value;
   const scrollTo = async (value, focus = true, reveal = false) => {
+    value=normalizeSettingsSection(value);
     currentSection.value=value;
     const node = document.getElementById(sectionId(value));
     const trigger = node?.querySelector("[data-slot=collapsible-trigger]");
@@ -355,8 +422,14 @@ function createManagementPageController(props, context, lifecycle) {
       )
       .map((a) => catalogLabel("agent", a.name, a.description)),
   );
-  function confirmedEditable(){if(!catalog)return '';const hours=quiet.value._source||catalog.effective_values['product.autonomy']?.quiet_hours||{};return editableConfiguration(settings.value.map(group=>({...group,fields:group.fields.map(field=>uiField(field._settingKey,field._definition,catalog.effective_values[field._settingKey]))})),catalog.endpoints.map(endpoint=>({id:endpoint.id,name:endpoint.id,protocol:endpoint.kind,url:endpoint.base_url,secret:'',clearSecret:false})),Object.entries(roleNames).map(([role])=>{const saved=catalog.bindings.find(binding=>binding.role===role);return {role,endpoint:saved?.endpoint_id||'',model:saved?.model_id||'',timeout:saved?.timeout_seconds??''};}),{...quiet.value,enabled:!!hours.start,start:hours.start||'',end:hours.end||'',days:(hours.days||[0,1,2,3,4,5,6]).map(day=>weekdays[day])});}
+  function confirmedEditable(){if(!catalog)return '';const hours=quiet.value._source||catalog.effective_values['product.autonomy']?.quiet_hours||{};return editableConfiguration(settings.value.map(group=>({...group,fields:group.fields.map(field=>uiField(field._settingKey,field._definition,catalog.effective_values[field._settingKey]))})),catalog.endpoints.map(endpoint=>({id:endpoint.id,name:endpoint.id,protocol:endpoint.kind,url:endpoint.base_url,secret:'',clearSecret:false})),modelBindingRows(catalog),{...quiet.value,enabled:!!hours.start,start:hours.start||'',end:hours.end||'',days:(hours.days||[0,1,2,3,4,5,6]).map(day=>weekdays[day])});}
+  function invalidateConfigurationTests(){
+    testReadEpoch++;pluginTestEpoch.media++;pluginTestEpoch.moment++;
+    pluginHealthReset.value++;
+    testResult.value='';testRaw.value=null;testKind.value='information';
+  }
   async function readCatalog() {
+    invalidateConfigurationTests();
     catalogLoading.value=true;
     const snapshot = await config.read();
     if (!live()) return;
@@ -373,7 +446,8 @@ function createManagementPageController(props, context, lifecycle) {
       fields: keys.flatMap((key) =>
         (configurationFields[key] || [])
           .filter((f) => !["model_ref", "quiet_hours"].includes(f.key))
-          .map((f) => uiField(key, f, snapshot.effective_values[key])),
+          .map((f) => uiField(key, f, snapshot.effective_values[key]))
+          .concat((configurationSecretFields[key] || []).map((f) => secretField(key, f, snapshot.configured_secrets))),
       ),
     }));
     endpoints.value = snapshot.endpoints.map((e) => ({
@@ -387,17 +461,9 @@ function createManagementPageController(props, context, lifecycle) {
       status: e.secret_configured ? "已保存凭据" : "已保存",
       _source: e,
     }));
-    bindings.value = Object.entries(roleNames).map(([role, name]) => {
-      const b = snapshot.bindings.find((v) => v.role === role);
-      return {
-        name,
-        role,
-        endpoint: b?.endpoint_id || "",
-        model: b?.model_id || "",
-        timeout: b?.timeout_seconds ?? "",
-        _source: b,
-      };
-    });
+    agentModelRoutes.value = snapshot.agent_model_routes || [];
+    domainPlugins.value = snapshot.domain_plugins || [];
+    bindings.value = modelBindingRows(snapshot);
     const restored = restoreConnectionDraft(
       sessionStorage.getItem(connectionDraftKey(scope)),
       snapshot,
@@ -407,6 +473,7 @@ function createManagementPageController(props, context, lifecycle) {
       for (const binding of bindings.value) {
         const saved = restored.bindings.find((b) => b.role === binding.role);
         if (saved) Object.assign(binding, saved);
+        reconcileClearedOverride(binding);
       }
       versions = {
         ...restored.versions,
@@ -468,7 +535,7 @@ function createManagementPageController(props, context, lifecycle) {
     const projected = [];
     for (const [index, result] of [models, media].entries()) {
       if (result.status === "rejected") {
-        const pageState=diagnosticPages.value[index?"媒体调用":"模型调用"];pageState.loading=false;pageState.error=errorMessage(result.reason);
+        const pageState=diagnosticPages.value[index?"媒体调用":"模型调用"];pageState.loading=false;pageState.error=readErrorMessage(result.reason);pageState.failure=errorRecord(result.reason);
         projected.push(...records.value.filter(record=>record.kind===(index?"媒体调用":"模型调用")));
         continue;
       }
@@ -485,7 +552,7 @@ function createManagementPageController(props, context, lifecycle) {
     if(!state.ready&&state.error){await loadDiagnostics();return;}if(state.loading||!cursor)return;state.loading=true;state.error='';
     const current=()=>live()&&token===diagnosticEpoch&&correlationId===diagnosticCorrelation.value;
     try{const page=await diagnostics.page(selectedKind==='模型调用'?'model-runs':'media-prompts',{limit:20,cursor,...(correlationId?{correlationId}:{}),...diagnosticQueryFilter.value});if(!current())return;const seen=new Set(records.value.filter(record=>record.kind===selectedKind).map(record=>record.id));records.value=[...records.value,...page.items.filter(record=>!seen.has(record.ref)).map(record=>diagnosticProjection(record,selectedKind==='媒体调用'?1:0,characters.value))];state.cursor=page.next_cursor||'';}
-    catch(cause){if(current())state.error=errorMessage(cause);}finally{if(current())state.loading=false;}
+    catch(cause){if(current()){state.error=readErrorMessage(cause);state.failure=errorRecord(cause);}}finally{if(current())state.loading=false;}
   }
   function searchHistory(){diagnosticQuery.value=historySearch.value.trim();diagnosticQueryFilter.value=callPurposeSearchQuery(historySearch.value);selectedId.value=null;records.value=[];clear();for(const state of Object.values(diagnosticPages.value))Object.assign(state,{loading:true,ready:false,error:'',cursor:''});return loadDiagnostics();}
   function diagnosticRouteChanged(){const value=new URLSearchParams((globalThis.location?.hash||'').split('?')[1]||'').get('correlationId')||'';if(value===diagnosticCorrelation.value)return;diagnosticCorrelation.value=value;historySearch.value='';diagnosticQuery.value='';diagnosticQueryFilter.value={};selectedId.value=null;reference.value='';referenceEpoch++;referenceDetailEpoch++;referenceRecord.value=null;for(const section of referenceSections.value)Object.assign(section,{rows:[],nextCursor:'',loading:false,error:'',failedMore:false});records.value=[];clear();for(const state of Object.values(diagnosticPages.value))Object.assign(state,{loading:true,ready:false,error:'',cursor:''});void loadDiagnostics();}
@@ -542,8 +609,10 @@ function createManagementPageController(props, context, lifecycle) {
       };
       throw Error("原配置提交结果待核对，当前新草稿已保留。");
     }
+    let submitted = false;
     try {
       await run(value.body, value.key);
+      submitted = true;
       if (!live()) throw Error("设置范围已经变化");
       let receipt = await config.command(value.key);
       if (receipt.wake_rearm_required)
@@ -553,6 +622,11 @@ function createManagementPageController(props, context, lifecycle) {
       sessionStorage.removeItem(keyName);
       return receipt;
     } catch (cause) {
+      if (!submitted && cause.status === 422 && cause.details?.configuration_admission === 'rejected') {
+        pending.delete(kind);
+        sessionStorage.removeItem(keyName);
+        throw cause;
+      }
       recovery.value = {
         key: value.key,
         keyName,
@@ -597,24 +671,32 @@ function createManagementPageController(props, context, lifecycle) {
       error.value = "原角色设置结果尚未确认，请先重试原角色设置";
       return;
     }
+    invalidateConfigurationTests();
     recoveringConfiguration.value=true;error.value='';saveKind.value='progress';saveStatus.value='正在读取最新基线，当前输入保留…';
     try {
       const next = await config.read();
       if (!live()) return;
       catalog = next;
+      agentModelRoutes.value = next.agent_model_routes || [];
+      domainPlugins.value = next.domain_plugins || [];
       versions = {
         ...next.versions,
       };
       for (const group of settings.value)
-        for (const field of group.fields)
+        for (const field of group.fields) {
           field._initial =
             next.effective_values[field._settingKey]?.[field._key];
+          if (field.type === 'secret') field.configured = (next.configured_secrets || []).includes(field._secretPurpose);
+        }
       for (const endpoint of endpoints.value)
         endpoint._source = next.endpoints.find(
           (e) => e.id === (endpoint._source?.id || endpoint.name),
         );
-      for (const binding of bindings.value)
+      for (const binding of bindings.value) {
         binding._source = next.bindings.find((b) => b.role === binding.role);
+        binding._route = agentModelRoutes.value.find(route => route.key === binding.role);
+        reconcileClearedOverride(binding);
+      }
       if (quiet.value.character !== "全部角色" && quiet.value._policy) {
         const fid = quiet.value._policy.fluctlight_id,
           policy = await w.client.autonomyPolicy(fid);
@@ -670,9 +752,15 @@ function createManagementPageController(props, context, lifecycle) {
         };
         if (operation.operation === "endpoint")
           body.expectedVersions["endpoint:" + body.endpointId] ??= 0;
+        if (operation.operation === "endpoint" || operation.operation === "settings")
+          for (const purpose of [...Object.keys(body.secrets || {}), ...(body.clearSecrets || [])])
+            body.expectedVersions['secret:' + purpose] ??= 0;
         if (operation.operation === "binding") {
-          body.expectedVersions["binding:" + body.role] ??= 0;
-          body.expectedVersions["endpoint:" + body.endpointId] ??= 0;
+          if (body.clearOverride) body.expectedVersions = {['binding:' + body.role]: versions['binding:' + body.role] ?? 0};
+          else {
+            body.expectedVersions["binding:" + body.role] ??= 0;
+            body.expectedVersions["endpoint:" + body.endpointId] ??= 0;
+          }
         }
         let result;
         if (operation.operation === "autonomy") {
@@ -707,13 +795,34 @@ function createManagementPageController(props, context, lifecycle) {
           operation,
           result,
         );
-        testReadEpoch++;testResult.value='';testRaw.value=null;testKind.value='information';
+        invalidateConfigurationTests();
         clearAcknowledgedCredentials(
           endpoints.value,
           submitted.endpoints,
           operation.body,
         );
+        if (operation.operation === "settings")
+          acknowledgeSettingSecrets(catalog, settings.value, submitted.settings, operation.body);
         completed++;
+      }
+      if (plan.some(operation => operation.operation === 'binding' || operation.operation === 'endpoint' || operation.operation === 'settings' && (operation.body.values?.['plugins.domains'] || operation.body.values?.['media.comfyui']))) {
+        let latest;
+        try { latest = await config.read(); }
+        catch (cause) {
+          // The commands above already have receipts. Do not present a stale
+          // inheritance view as current or repeat an accepted write.
+          needsBaselineReview.value = true;
+          const modelChanged=plan.some(operation=>operation.operation==='binding'||operation.operation==='endpoint');
+          const pluginChanged=plan.some(operation=>operation.operation==='settings'&&(operation.body.values?.['plugins.domains']||operation.body.values?.['media.comfyui']));
+          const label=modelChanged&&pluginChanged?'模型与插件配置':pluginChanged?'插件配置':'模型配置';
+          throw Error(label+'已保存，但生效来源读取失败；请读取最新基线。', {cause});
+        }
+        if (!live()) return;
+        catalog.agent_model_routes = latest.agent_model_routes || [];
+        agentModelRoutes.value = catalog.agent_model_routes;
+        catalog.domain_plugins = latest.domain_plugins || [];
+        domainPlugins.value = catalog.domain_plugins;
+        for (const binding of bindings.value) binding._route = agentModelRoutes.value.find(route => route.key === binding.role);
       }
       if (live()) {
         saveKind.value=plan.length?'success':'information';
@@ -743,10 +852,10 @@ function createManagementPageController(props, context, lifecycle) {
       if (live()) saving.value = false;
     }
   }
-  let testReadEpoch=0;
   async function test(target) {
     const endpoint = typeof target === "object" ? target : null;
     const name = endpoint ? endpoint.name || "新服务" : target,token=endpoint?(endpoint.modelsEpoch=(endpoint.modelsEpoch||0)+1):++testReadEpoch;
+    const pluginKey=endpoint?'':name==='图片（ComfyUI）'?'media':name==='动态（Moment）'?'moment':'',pluginToken=pluginKey?++pluginTestEpoch[pluginKey]:0;
     if(!endpoint)testRaw.value=null;
     testResult.value = endpoint ? "" : name + "：测试中…";
     if(!endpoint)testKind.value='progress';
@@ -762,11 +871,12 @@ function createManagementPageController(props, context, lifecycle) {
       const result = endpoint
         ? await config.models(endpoint._source.id)
         : await config.test(
-            name === "高级" ? "kev" : name === "看图理解" ? "vision" : "media",
+            name === "高级" ? "kev" : name === "看图理解" ? "vision" : name === "动态（Moment）" ? "moment" : "media",
           );
       if (live()) {
         if(endpoint&&token!==endpoint.modelsEpoch)return;
-        if(!endpoint&&token!==testReadEpoch)return;
+        if(!endpoint&&pluginKey&&pluginToken!==pluginTestEpoch[pluginKey])return;
+        if(!endpoint&&!pluginKey&&token!==testReadEpoch)return;
         if (
           endpoint &&
           (!connectionIsSaved(endpoint) || endpoint._source !== source)
@@ -782,7 +892,21 @@ function createManagementPageController(props, context, lifecycle) {
             "已读取模型目录 " + endpoint.models.length + " 项";
           return;
         }
+        if(pluginKey&&token!==testReadEpoch)return result;
         testRaw.value=result;
+        if(name==='图片（ComfyUI）'&&(result?.state==='configuration_changed'||(typeof result?.config_version==='number'&&result.config_version!==Number(versions['media.comfyui']??0)))){
+          testKind.value='warning';testResult.value=name+'：配置已变化，请重新检查已保存配置。';return result;
+        }
+        if(name==='动态（Moment）'){
+          const version=Number(versions['plugins.domains']??0),plugin=domainPlugins.value.find(item=>item.id==='moment');
+          if(result?.state==='configuration_changed'||(typeof result?.config_version==='number'&&result.config_version!==version)||(typeof result?.plugin_enabled==='boolean'&&plugin&&result.plugin_enabled!==plugin.enabled)){
+            testKind.value='warning';testResult.value=name+'：配置已变化，请重新检查已保存配置。';return result;
+          }
+          const ready=result?.state==='ready'&&result.registry_checked===true&&result.data_read_tested===true&&result.publication_tested===false&&result.model_tested===false&&result.config_version===version&&plugin&&result.plugin_enabled===plugin.enabled;
+          testKind.value=ready?'success':result?.state==='unavailable'||result?.status==='failed'?'error':'warning';
+          testResult.value=name+'：'+(ready?'动态列表可读取，未验证发布和模型。':testKind.value==='error'?'动态能力检查未通过。':'检查回执未确认，请重新检查。');
+          return result;
+        }
         const summary=configurationTestSummary(result);
         testKind.value=summary.state==='success'?'success':summary.state==='failed'?'error':'warning';
         testResult.value =
@@ -797,7 +921,7 @@ function createManagementPageController(props, context, lifecycle) {
       if (live()) {
         if(endpoint&&token!==endpoint.modelsEpoch)return;
         if (endpoint){endpoint.feedback = "";endpoint.modelsStatus="error";endpoint.modelsError=errorMessage(cause);}
-        else if(token===testReadEpoch){testRaw.value={status:"failed",reason:errorMessage(cause)};testKind.value='error';testResult.value = name + "：" + errorMessage(cause);return testRaw.value;}
+        else if(pluginKey?pluginToken===pluginTestEpoch[pluginKey]:token===testReadEpoch){const failure={status:"failed",reason:errorMessage(cause)};if(token===testReadEpoch){testRaw.value=failure;testKind.value='error';testResult.value = name + "：" + errorMessage(cause);}return failure;}
       }
     }
   }
@@ -897,6 +1021,7 @@ function createManagementPageController(props, context, lifecycle) {
   lifecycle.onDispose(() => {
     active = false;
     for (const endpoint of endpoints.value) endpoint.secret = "";
+    for (const group of settings.value) for (const field of group.fields) if (field.type === "secret") field.value = "";
   });
   const currentReturnTo=()=>new URLSearchParams((globalThis.location?.hash || "").split("?")[1] || "").get("returnTo") || "";
   const navigationQuery=initial=>{const query=new URLSearchParams(initial),returnTo=currentReturnTo();if(/^#?\/(?!\/)/.test(returnTo))query.set('returnTo',returnTo);return query;};
@@ -914,8 +1039,9 @@ function createManagementPageController(props, context, lifecycle) {
         loadMoreReference:()=>readReference(reference.value,true),
         retryReference:()=>readReference(reference.value,referenceSections.value.find(section=>section.title===reference.value)?.failedMore||false),
         referenceTitle:record=>record.kind==='world-event-generations'?(record.data?.world_name?record.data.world_name+' · ':'')+(record.data?.title||'世界事件生成'):domainName(record.data?.event_type||record.data?.intent_type||record.data?.agent_id||record.data?.boundary,({"agent-runs":"逻辑执行记录",events:"系统事件",links:"关联信息",kev:"辅助决策",harm:"安全拦截"})[record.kind]||"后台运行记录"),
-        referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待 Kev 审核',awaiting_kev:'待 Kev 审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
+        referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待决策模型审核',awaiting_kev:'待决策模型审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
         currentSection,
+        packSuggestion,adoptPackSuggestion,canAdoptPackSuggestion:selector(canAdoptPackSuggestion),retryPackSuggestion:()=>void readPackSuggestion(true),
         dirty:selector(()=>loaded&&confirmedEditable()!==editableConfiguration(settings.value,endpoints.value,bindings.value,quiet.value)),
         canDiscard:selector(()=>!saving.value&&!recovery.value&&!policyRecovery.value&&!pending.size&&!configurationStorageProblem.value),
         discard:async()=>{if(saving.value||recovery.value||policyRecovery.value||pending.size||configurationStorageProblem.value||!inspectConfigurationRecords()||recovery.value||policyRecovery.value)return;validationPending.value=false;loaded=false;try{sessionStorage.removeItem(connectionDraftKey(scope));await readCatalog();saveKind.value='information';saveStatus.value="已放弃未保存修改";}catch(cause){if(live()){loaded=true;error.value=errorMessage(cause);}}},
@@ -938,7 +1064,9 @@ function createManagementPageController(props, context, lifecycle) {
           }),
         endpoints,
         test,
-        bindings,
+        bindings,selectedAgentRoute,agentModelRoutes,domainPlugins,
+        mediaHealthScope:()=>({owner:w.state.session?.actorId||'',version:Number(versions['media.comfyui']??0),reset:pluginHealthReset.value}),
+        momentHealthScope:()=>({owner:w.state.session?.actorId||'',version:Number(versions['plugins.domains']??0),reset:pluginHealthReset.value}),
         quiet,
         characters,
         settings,
@@ -996,7 +1124,7 @@ function createManagementPageController(props, context, lifecycle) {
         sharedScenarios,
         ModelDirectory,
         SettingsField,
-        openTaskDiagnostics: () => w.navigatePath("/diag/pending"),
+        openTaskDiagnostics: () => w.navigatePath(pendingInboxPath()),
       }}
     />
   );

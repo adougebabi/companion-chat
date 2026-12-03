@@ -105,13 +105,20 @@ func (c factOnlyReplyCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx,
 	if err := json.Unmarshal(jsonBytes(data["draft"]), &draft); err != nil {
 		return failedCapabilityResult(invocation, "reply_prepared_invalid", false), err
 	}
-	if len(draft.MediaRequests) > 0 {
-		return c.acceptMediaTx(ctx, tx, invocation, target, draft, stringValue(data["draft_ref"]))
-	}
 	if draft.FactsRevision != "" {
 		if err := c.service.app.requireCurrentFactsRevisionTx(ctx, tx, target.FluctlightID, draft.FactsRevision); err != nil {
 			return failedCapabilityResult(invocation, "reply_context_stale", false), newCapabilityError("reply_context_stale", false, err)
 		}
+	}
+	// A suggestion changed by the owner meanwhile is dropped, not a failure.
+	current, err := validateExpressionSuggestionsTx(ctx, tx, target.AuthorizationActorID, target.FluctlightID, firstString(invocation.Metadata.SubjectActorID, target.AuthorizationActorID), target.ConversationID, draft.ExpressionSuggestions)
+	if err != nil {
+		code, retryable := capabilityErrorInfo(err, "reply_expression_check_failed", true)
+		return failedCapabilityResult(invocation, code, retryable), err
+	}
+	draft.ExpressionSuggestions = current
+	if len(draft.MediaRequests) > 0 {
+		return c.acceptMediaTx(ctx, tx, invocation, target, draft, stringValue(data["draft_ref"]))
 	}
 	args := decodeObject(invocation.Arguments)
 	publicationPurpose := factOnlyReplyPublicationPurpose
@@ -150,7 +157,7 @@ func (c factOnlyReplyCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx,
 		}
 		committedMetadata = decodeObject(messageMetadata)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE public.conversation_reply_drafts SET status='published',result_message_id=$2,payload=payload||jsonb_build_object('committed_text',$5::text,'committed_metadata',$6::jsonb),updated_at=now() WHERE id=$1 AND fluctlight_id=$3 AND conversation_id=$4`, stringValue(data["draft_ref"]), resource.ID, target.FluctlightID, target.ConversationID, draft.Text, jsonBytes(committedMetadata)); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE public.conversation_reply_drafts SET status='published',result_message_id=$2,payload=(payload-'expression_suggestions')||jsonb_build_object('committed_text',$5::text,'committed_metadata',$6::jsonb)||CASE WHEN jsonb_array_length($7::jsonb)>0 THEN jsonb_build_object('expression_suggestions',$7::jsonb) ELSE '{}'::jsonb END,updated_at=now() WHERE id=$1 AND fluctlight_id=$3 AND conversation_id=$4`, stringValue(data["draft_ref"]), resource.ID, target.FluctlightID, target.ConversationID, draft.Text, jsonBytes(committedMetadata), jsonBytes(nonNilExpressionBindings(draft.ExpressionSuggestions))); err != nil {
 		return failedCapabilityResult(invocation, "reply_draft_commit_failed", true), err
 	}
 	if resumed, _ := ctx.Value(replyContinuationKey{}).(string); resumed != "" {
@@ -211,6 +218,13 @@ func (s *factOnlyReplyService) prepare(ctx context.Context, invocation Capabilit
 		if err := json.Unmarshal(payload, &stored); err != nil {
 			return stored, ref, err
 		}
+		if status != "published" {
+			current, err := s.app.validateExpressionSuggestions(ctx, invocation.Metadata.AuthorizationActorID, invocation.Metadata.FluctlightID, firstString(invocation.Metadata.SubjectActorID, invocation.Metadata.AuthorizationActorID), invocation.Metadata.ConversationID, stored.ExpressionSuggestions)
+			if err != nil {
+				return stored, ref, err
+			}
+			stored.ExpressionSuggestions = current
+		}
 		if stored.ExpressionVersion == "" {
 			stored.ExpressionVersion = factOnlyReplyLegacyPromptVersion
 		}
@@ -257,7 +271,7 @@ func (s *factOnlyReplyService) prepare(ctx context.Context, invocation Capabilit
 		return ReplyDraft{}, ref, newCapabilityError(run.AssignmentError.Error(), false, run.AssignmentError)
 	}
 	// Reconcile optional hints before acquiring a durable generation lease.
-	projection, evidenceFacts, err := s.resolveReplyEvidence(ctx, invocation, run, args.EvidenceRefs)
+	projection, evidenceFacts, _, err := s.resolveReplyEvidence(ctx, invocation, run, args.EvidenceRefs)
 	if err != nil {
 		return ReplyDraft{}, ref, err
 	}
@@ -265,6 +279,9 @@ func (s *factOnlyReplyService) prepare(ctx context.Context, invocation Capabilit
 	safeAssignment := run.Assignment
 	safeAssignment.Secret = ""
 	binding := map[string]any{"assignment": safeAssignment, "endpoint_id": run.Assignment.EndpointID, "model_id": run.Assignment.ModelID, "binding_role": run.Assignment.Role, "run_id": currentRunID}
+	if cognition, ok := replyCognitionSnapshotFromContext(ctx); ok {
+		binding[replyCognitionSnapshotKey] = cognition
+	}
 	contract, contractErr := replyExpressionContract(run.Settings.ExpressionVersion)
 	if contractErr != nil {
 		return ReplyDraft{}, ref, contractErr
@@ -328,7 +345,7 @@ func (s *factOnlyReplyService) prepare(ctx context.Context, invocation Capabilit
 	return draft, ref, nil
 }
 
-func (s *factOnlyReplyService) resolveReplyEvidence(ctx context.Context, invocation CapabilityInvocation, run *privateReplyRun, evidenceRefs []string) (ContextProjection, []map[string]any, error) {
+func (s *factOnlyReplyService) resolveReplyEvidence(ctx context.Context, invocation CapabilityInvocation, run *privateReplyRun, evidenceRefs []string) (ContextProjection, []map[string]any, []ContextReference, error) {
 	memoryMode := MemoryConversationExact
 	if invocation.Metadata.ConversationID == "" {
 		memoryMode = MemoryConversationGlobalOnly
@@ -338,7 +355,7 @@ func (s *factOnlyReplyService) resolveReplyEvidence(ctx context.Context, invocat
 		FluctlightID: invocation.Metadata.FluctlightID, ConversationID: invocation.Metadata.ConversationID, WorkingProfileID: invocation.Metadata.WorkingProfileID,
 		CurrentUserText: run.CurrentInput, MemoryOperation: MemoryForConversation, MemoryConversationMode: memoryMode})
 	if err != nil {
-		return ContextProjection{}, nil, err
+		return ContextProjection{}, nil, nil, err
 	}
 	entries, report := reconcileReplyEvidence(invocation, projection, evidenceRefs)
 	report["surface"], report["capability_name"] = invocation.Metadata.Surface, invocation.CapabilityName
@@ -351,21 +368,31 @@ func (s *factOnlyReplyService) resolveReplyEvidence(ctx context.Context, invocat
 		s.app.recordDiagnosticEvent(ctx, "reply.evidence.reconciled", severity, invocation.Metadata.FluctlightID, invocation.SourceFactID, invocation.Metadata.CorrelationID, report)
 	}
 	var toolFacts []map[string]any
+	var includedEntries []ContextReference
 	for _, entry := range entries {
 		if invocation.CapabilityName == "moment.publish" {
-			fact := decodeObject(entry.Snapshot)
-			if stringValue(fact["assertion_type"]) == "inference" || entry.Kind == ContextReferenceMemory || entry.Kind == ContextReferenceIntention || entry.Kind == ContextReferenceDevelopingSelf {
-				continue
+			var fact map[string]any
+			if entry.Kind == ContextReferenceAppearance {
+				fact, err = s.appearanceEvidenceFact(ctx, entry, projection)
+				if err != nil {
+					return ContextProjection{}, nil, nil, err
+				}
+			} else {
+				fact = momentReplyEvidenceFact(entry, projection)
 			}
-			toolFacts = append(toolFacts, map[string]any{"kind": string(entry.Kind), "value": replySemanticValue(fact), "certainty": "仅按对应类型的权威状态/真实消息解释，引用本身不证明事件发生"})
+			if fact != nil {
+				toolFacts = append(toolFacts, fact)
+				includedEntries = append(includedEntries, entry)
+			}
 			continue
 		}
 		if fact := factOnlyReplyEvidenceFact(entry, projection); fact != nil {
 			toolFacts = append(toolFacts, fact)
+			includedEntries = append(includedEntries, entry)
 		}
 	}
 	toolFacts = append(toolFacts, s.currentActionFacts(ctx, invocation)...)
-	return projection, toolFacts, nil
+	return projection, toolFacts, includedEntries, nil
 }
 
 // Optional hints grant no authority. Keep the exact offered/live match, exclude
@@ -395,7 +422,7 @@ func reconcileReplyEvidence(inv CapabilityInvocation, live ContextProjection, re
 }
 
 func (s *factOnlyReplyService) generate(ctx context.Context, invocation CapabilityInvocation, run *privateReplyRun, ref string, evidenceRefs []string) (ReplyDraft, error) {
-	projection, facts, err := s.resolveReplyEvidence(ctx, invocation, run, evidenceRefs)
+	projection, facts, _, err := s.resolveReplyEvidence(ctx, invocation, run, evidenceRefs)
 	if err != nil {
 		return ReplyDraft{}, err
 	}
@@ -430,6 +457,7 @@ func (s *factOnlyReplyService) generateFromProjection(ctx context.Context, invoc
 	if err != nil {
 		return draft, err
 	}
+	draft.ExpressionSuggestions = append([]expressionSuggestionBinding(nil), input.ExpressionSuggestions...)
 	draft.LifeRevision = projection.LifeContextRevision
 	draft.FactsRevision = projection.CurrentFactsRevision
 	if len(draft.MediaRequests) > 0 {
@@ -477,6 +505,7 @@ func (s *factOnlyReplyService) writerTaskInput(ctx context.Context, invocation C
 		projection = privateTextChatProjection(projection)
 	}
 	current := firstString(run.CurrentInput, projection.CurrentUserText)
+	actualCurrent := current
 	if run.Scope.Surface == CapabilitySurfaceWakeUp && scene != replySceneMoment {
 		// WakeUp has no current user message; the Writer assembles its own typed
 		// task event without forwarding an old message or an internal instruction.
@@ -490,6 +519,29 @@ func (s *factOnlyReplyService) writerTaskInput(ctx context.Context, invocation C
 			current += "\n" + run.CurrentInput
 		}
 	}
+	var suggestions []expressionSuggestionBinding
+	if scene != replySceneMoment {
+		run.mu.Lock()
+		frozen := run.ExpressionSuggestionsFrozen
+		suggestions = append(suggestions, run.ExpressionSuggestions...)
+		run.mu.Unlock()
+		if !frozen {
+			if run.Scope.Surface != CapabilitySurfaceWakeUp {
+				suggestions, err = s.app.selectExpressionSuggestions(ctx, invocation.Metadata.AuthorizationActorID, invocation.Metadata.FluctlightID, firstString(invocation.Metadata.SubjectActorID, invocation.Metadata.AuthorizationActorID), invocation.Metadata.ConversationID, actualCurrent)
+				if err != nil {
+					return ConversationReplyTaskInput{}, err
+				}
+			}
+			run.mu.Lock()
+			if !run.ExpressionSuggestionsFrozen {
+				run.ExpressionSuggestions = append([]expressionSuggestionBinding(nil), suggestions...)
+				run.ExpressionSuggestionsFrozen = true
+			} else {
+				suggestions = append([]expressionSuggestionBinding(nil), run.ExpressionSuggestions...)
+			}
+			run.mu.Unlock()
+		}
+	}
 	vision, _, err := s.app.visionUnderstandingSettings(ctx)
 	if err != nil {
 		return ConversationReplyTaskInput{}, err
@@ -499,6 +551,7 @@ func (s *factOnlyReplyService) writerTaskInput(ctx context.Context, invocation C
 		visionState = "configured_separately_no_observation_yet"
 	}
 	_, imageRegistered := s.app.capabilityRegistryForContext(ctx).Definition("media.image.generate")
+	imageRegistered = imageRegistered && domainCapabilityEnabled(ctx, "media.image.generate")
 	if scene == replySceneMoment {
 		imageRegistered = false
 	}
@@ -506,10 +559,10 @@ func (s *factOnlyReplyService) writerTaskInput(ctx context.Context, invocation C
 	if err != nil {
 		return ConversationReplyTaskInput{}, err
 	}
-	input := ConversationReplyTaskInput{Context: ReplyContextInput{Scene: scene, Proactive: run.Scope.Surface == CapabilitySurfaceWakeUp, ExpressionVersion: firstString(run.Expression.Version, run.Settings.ExpressionVersion), Projection: projection, WorkingPersona: persona, CurrentInput: current, ToolFacts: toolFacts, Summaries: summaries,
+	input := ConversationReplyTaskInput{Context: ReplyContextInput{Scene: scene, Proactive: run.Scope.Surface == CapabilitySurfaceWakeUp, ExpressionVersion: firstString(run.Expression.Version, run.Settings.ExpressionVersion), Projection: projection, WorkingPersona: persona, CurrentInput: current, ToolFacts: toolFacts, Summaries: summaries, ExpressionSuggestions: expressionSuggestionPromptData(suggestions),
 		PersonaSource:   map[string]any{"source_kind": "stored_compiled_working_persona", "profile_id": compiled.ProfileID, "source_revision": compiled.SourceRevision, "source_hash": compiled.SourceHash, "canonical_persona_hash": stableDigest(jsonString(projection.CorePersona)), "overlay_revision": compiled.OverlayRevision, "compiler_version": compiled.RulesVersion},
 		CapabilityFacts: map[string]any{"image_generation_registered": imageRegistered, "persona_detail_registered": scene != replySceneMoment, "media_requires_real_tool_result": true, "sticker_attachments": false, "vision_understanding": visionState}},
-		DraftRef: ref, Assignment: run.Assignment, ConfigVersion: run.ConfigVersion, CorrelationID: "reply:" + stableDigest(ref+invocation.ProviderRequestID), ParentRunID: providerCorrelation(ctx), Concurrency: run.Settings.Concurrency}
+		DraftRef: ref, Assignment: run.Assignment, ConfigVersion: run.ConfigVersion, CorrelationID: "reply:" + stableDigest(ref+invocation.ProviderRequestID), ParentRunID: providerCorrelation(ctx), Concurrency: run.Settings.Concurrency, ExpressionSuggestions: suggestions}
 	input.ClaimStyleRepair = func(ctx context.Context, trace ReplyStyleTrace) error {
 		run.mu.Lock()
 		owner := run.GenerationOwner

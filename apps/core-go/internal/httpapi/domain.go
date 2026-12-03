@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -129,6 +130,10 @@ func (s *Server) configureProviderRole(w http.ResponseWriter, r *http.Request) {
 		s.opError(w, err, providerRoleErrorCode(err))
 		return
 	}
+	if body["clear_override"] == true {
+		writeJSON(w, http.StatusOK, map[string]any{"role": body["role"], "available": false, "cleared": true})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"role": body["role"], "available": true, "capability_version": "models-v1"})
 }
 
@@ -140,6 +145,7 @@ func providerRoleErrorCode(err error) string {
 		"provider_endpoint_not_found",
 		"provider_endpoint_invalid",
 		"provider_role_invalid",
+		"provider_sampling_invalid",
 		"provider_prompt_budget_invalid",
 		"prompt_budget_policy_unknown",
 		"provider_preflight_failed",
@@ -505,12 +511,22 @@ func (s *Server) commentMoment(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
-	value, err := s.app.CommentMoment(r.Context(), actor, r.PathValue("momentID"), stringValue(body["text"]))
+	value, err := s.commentMomentValues(r.Context(), actor, r.PathValue("momentID"), body)
 	if err != nil {
 		s.opError(w, err, "moment_comment_failed")
 		return
 	}
 	writeJSON(w, http.StatusOK, value)
+}
+func (s *Server) commentMomentValues(ctx context.Context, actor, momentID string, body map[string]any) (map[string]any, error) {
+	if raw, present := body["idempotency_key"]; present {
+		key, valid := raw.(string)
+		if !valid {
+			return nil, core.ErrInvalidArguments
+		}
+		return s.app.CommentMoment(ctx, actor, momentID, stringValue(body["text"]), key)
+	}
+	return s.app.CommentMoment(ctx, actor, momentID, stringValue(body["text"]))
 }
 func (s *Server) reactMoment(w http.ResponseWriter, r *http.Request) {
 	actor, ok := s.authorizeHuman(w, r)
@@ -595,6 +611,11 @@ func (s *Server) lifecycleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	}
 	value, err := s.app.LifecycleDiagnostics(r.Context(), actor, lifecycleDiagnosticsFilter(r, 100))
 	if err != nil {
+		var surface *core.SurfaceError
+		if errors.As(err, &surface) {
+			s.opError(w, err, surface.Code)
+			return
+		}
 		if errors.Is(err, core.ErrDiagnosticsFilterInvalid) {
 			s.opErrorWithDetails(w, err, "diagnostics_filter_invalid", diagnosticsFilterDetails())
 			return
@@ -682,6 +703,11 @@ func (s *Server) exportDiagnostics(w http.ResponseWriter, r *http.Request) {
 	}
 	value, err := s.app.DiagnosticsExportFiltered(r.Context(), actor, lifecycleDiagnosticsFilter(r, 500))
 	if err != nil {
+		var surface *core.SurfaceError
+		if errors.As(err, &surface) {
+			s.opError(w, err, surface.Code)
+			return
+		}
 		if errors.Is(err, core.ErrDiagnosticsFilterInvalid) {
 			s.opErrorWithDetails(w, err, "diagnostics_filter_invalid", diagnosticsFilterDetails())
 			return

@@ -16,6 +16,7 @@ export function createDiaryProvider(client:BrowserClient){
   reply:(fid:string,id:string,text:string,expectedRevision:number)=>write([fid,id,'reply',text,expectedRevision],key=>client.replyToDiary(fid,id,{text,expectedRevision,idempotencyKey:key})),
   overview:(fid:string)=>client.storyOverview(fid),
   shared:(fid:string,cursor='')=>client.sharedExperiences(fid,cursor),
+  async sharedDetail(fid:string,id:string){const result=await client.sharedExperience(fid,id);if(result.id!==id||result.kind!=='conversation_segment')throw new Error('共同经历归属不匹配');return result;},
  };
 }
 export function installDiaryProvider(client:BrowserClient){const diary=createDiaryProvider(client);configureDomainService('diary',diary);return diary;}

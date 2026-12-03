@@ -4,10 +4,9 @@ package core
 // Named disclosure preserves Definition.Description and the complete schema.
 // Do not shorten factual tool results or provider/native instructions here.
 var capabilityDirectoryPurposes = map[string]string{
-	"promise.propose":                    "Record a new Owner appointment proposal; accepted real promises enter their date schedule.",
+	"promise.propose":                    "Agree to and record an appointment with them (time, place); it enters that day's schedule.",
 	"moment.inspect":                     "Read your previously published Moments and exact text; creates no new post.",
 	"capability.catalog":                 "List available tools; request named tool details.",
-	"capability.discover":                "Load selected tool schemas for the next request.",
 	"capability.request":                 "Request a missing capability for Owner review.",
 	"conversation.reply":                 "Send a private message and finish the turn.",
 	"moment.publish":                     "Create a NEW Moment in the shared feed; use moment.inspect to read prior posts.",

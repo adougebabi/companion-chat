@@ -81,6 +81,37 @@ type queuedToolCallingChatModel struct {
 	toolCallFallback          *schema.Message
 }
 
+// Retries share a Provider idempotency key, but each actual request records
+// its effective model configuration separately. Diagnostics remain best effort.
+func (m *queuedToolCallingChatModel) recordPhysicalAttempt(ctx context.Context, requestID string, sequence uint64, attempt int, transport, successStatus string, elapsed time.Duration, attemptErr error) {
+	if m.provider == nil || m.provider.DB == nil {
+		return
+	}
+	diagnostics := providerPromptDiagnostics(ctx)
+	payload := map[string]any{
+		"run_id": firstString(stringValue(diagnostics["run_id"]), m.correlationID), "model_call_id": requestID,
+		"physical_attempt_id": randomID("physical_attempt_"), "sequence": sequence, "attempt": attempt, "transport": transport,
+		"model_configuration": providerAssignmentDiagnostics(m.assignment),
+		"prompt_slots":        diagnostics["prompt_slots"], "source_map": mapValue(diagnostics["context_projection"])["source_map"],
+	}
+	severity := "info"
+	if attemptErr != nil {
+		payload["status"] = providerRunStatusForError(attemptErr)
+		payload["error_code"] = providerRunErrorCode(attemptErr)
+		var response *providerHTTPResponseError
+		if errors.As(attemptErr, &response) && response.StatusCode >= 400 && response.StatusCode <= 599 {
+			payload["http_status"] = response.StatusCode
+		}
+		severity = "warning"
+	} else {
+		payload["status"] = successStatus
+	}
+	payload["duration_ms"] = elapsed.Milliseconds()
+	support, diagnosticCtx := m.provider.runtimeSupport(), context.WithoutCancel(ctx)
+	fluctlightID, correlationID := stringValue(diagnostics["fluctlight_id"]), m.correlationID
+	go support.RecordDiagnosticEvent(diagnosticCtx, "provider.physical_attempt", severity, fluctlightID, requestID, correlationID, payload)
+}
+
 func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
 	if terminal, ok := visibleReplyEndsTurn(ctx, input); ok {
 		return terminal, nil
@@ -136,6 +167,7 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 	}
 	started := time.Now()
 	result, err := runProviderQueued(m.provider, callCtx, m.role, m.scenario, m.priority, callDiagnosticID, func(runCtx context.Context) (*schema.Message, error) {
+		attempt := 0
 		generate := func() (*schema.Message, error) {
 			attemptCtx := runCtx
 			if gate := kevPersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
@@ -147,7 +179,15 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 			if err := m.provider.guardVisionInput(attemptCtx, m.assignment, input); err != nil {
 				return nil, err
 			}
-			return m.inner.Generate(attemptCtx, input, opts...)
+			attempt++
+			started := time.Now()
+			result, err := m.inner.Generate(attemptCtx, input, opts...)
+			status := "completed"
+			if err == nil && result == nil {
+				status = "empty"
+			}
+			m.recordPhysicalAttempt(attemptCtx, callRequestID, sequence, attempt, "generate", status, time.Since(started), err)
+			return result, err
 		}
 		if !upstreamModelRetryEnabled(runCtx, m.scenario) {
 			return generate()
@@ -188,9 +228,11 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 		if correctionErr := validateConversationPublicationCorrection(ctx, result); correctionErr != nil {
 			return nil, correctionErr
 		}
-		if conversationPublicationOmission(result) && m.publicationCorrectionUsed != nil && m.publicationCorrectionUsed.CompareAndSwap(false, true) {
+		if conversationPublicationOmission(ctx, result) && m.publicationCorrectionUsed != nil && m.publicationCorrectionUsed.CompareAndSwap(false, true) {
 			correctionCtx := context.WithValue(ctx, conversationPublicationCorrectionKey{}, true)
-			return m.Generate(correctionCtx, conversationPublicationCorrectionInput(originalInput), originalOpts...)
+			corrected := conversationPublicationCorrectionInput(ctx, originalInput)
+			correctionCtx = withContinuationPromptSlots(correctionCtx, PromptSlotTrace{SlotID: "publication_correction_feedback", Position: PromptSlotCurrentInput, MessageIndex: len(corrected) - 1, Source: "core_publication_check", Reason: "missing_publication_correction"})
+			return m.Generate(correctionCtx, corrected, originalOpts...)
 		}
 	}
 
@@ -201,11 +243,8 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 		result = m.toolCallFallback
 	}
 	result = canonicalizeModelToolNames(result)
-	if adkContext, ok := adkCapabilityContext(ctx); ok && result != nil {
-		adkContext.Refresh.noteModelToolCalls(sequence, result.ToolCalls)
-		if adkContext.Trace != nil {
-			adkContext.Trace.RecordModelToolCalls(callRequestID, sequence, result.ToolCalls)
-		}
+	if result != nil {
+		recordEinoNativeToolCalls(ctx, callRequestID, sequence, result.ToolCalls)
 	}
 
 	return result, err
@@ -274,6 +313,7 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 		m.recordUsageComparison(callCtx, full)
 	})
 	stream, err := runProviderQueuedStream(m.provider, callCtx, m.role, m.scenario, m.priority, callDiagnosticID, func(runCtx context.Context) (*schema.StreamReader[*schema.Message], error) {
+		attempt := 0
 		open := func() (*schema.StreamReader[*schema.Message], error) {
 			attemptCtx := runCtx
 			if gate := kevPersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
@@ -282,13 +322,21 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 			if err := m.provider.guardVisionInput(attemptCtx, m.assignment, input); err != nil {
 				return nil, err
 			}
-			return m.inner.Stream(attemptCtx, input, opts...)
+			attempt++
+			started := time.Now()
+			stream, err := m.inner.Stream(attemptCtx, input, opts...)
+			status := "opened"
+			if err == nil && stream == nil {
+				status = "empty"
+			}
+			m.recordPhysicalAttempt(attemptCtx, callRequestID, sequence, attempt, "stream", status, time.Since(started), err)
+			return stream, err
 		}
 		if !upstreamModelRetryEnabled(runCtx, m.scenario) {
 			return open()
 		}
 		return retryUpstreamModelCall(runCtx, m.scenario, open)
-	}, observer.observe)
+	}, observer.observe, newConversationCandidateObserver(callCtx))
 	if err != nil || stream == nil {
 		return stream, err
 	}
@@ -337,14 +385,16 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 			if err := validateConversationPublicationCorrection(ctx, candidate); err != nil {
 				return nil, err
 			}
-			if conversationPublicationOmission(candidate) && m.publicationCorrectionUsed != nil && m.publicationCorrectionUsed.CompareAndSwap(false, true) {
-				return m.Stream(context.WithValue(ctx, conversationPublicationCorrectionKey{}, true), conversationPublicationCorrectionInput(originalInput), originalOpts...)
+			if conversationPublicationOmission(ctx, candidate) && m.publicationCorrectionUsed != nil && m.publicationCorrectionUsed.CompareAndSwap(false, true) {
+				correctionCtx := context.WithValue(ctx, conversationPublicationCorrectionKey{}, true)
+				corrected := conversationPublicationCorrectionInput(ctx, originalInput)
+				correctionCtx = withContinuationPromptSlots(correctionCtx, PromptSlotTrace{SlotID: "publication_correction_feedback", Position: PromptSlotCurrentInput, MessageIndex: len(corrected) - 1, Source: "core_publication_check", Reason: "missing_publication_correction"})
+				return m.Stream(correctionCtx, corrected, originalOpts...)
 			}
 		}
 		candidate = canonicalizeModelToolNames(candidate)
-		if bridge, ok := adkCapabilityContext(ctx); ok && bridge.Trace != nil {
-			bridge.Refresh.noteModelToolCalls(sequence, candidate.ToolCalls)
-			bridge.Trace.RecordModelToolCalls(callRequestID, sequence, candidate.ToolCalls)
+		if candidate != nil {
+			recordEinoNativeToolCalls(ctx, callRequestID, sequence, candidate.ToolCalls)
 		}
 		reader, writer := schema.Pipe[*schema.Message](1)
 		writer.Send(candidate, nil)
@@ -368,6 +418,21 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 	}), nil
 }
 
+func recordEinoNativeToolCalls(ctx context.Context, requestID string, sequence uint64, calls []schema.ToolCall) {
+	bridge, ok := adkCapabilityContext(ctx)
+	if !ok || len(calls) == 0 {
+		return
+	}
+	bridge.Refresh.noteModelToolCalls(sequence, calls)
+	// The tool callback runs in the parent Runner context. Keep the validated
+	// physical correction phase with its native call until execution.
+	if correcting, _ := ctx.Value(conversationPublicationCorrectionKey{}).(bool); correcting {
+		bridge.Trace.RecordPublicationCorrectionToolCalls(requestID, sequence, calls)
+		return
+	}
+	bridge.Trace.RecordModelToolCalls(requestID, sequence, calls)
+}
+
 func (m *queuedToolCallingChatModel) preparePhysicalInput(ctx context.Context, input []*schema.Message) ([]*schema.Message, error) {
 	if adkContext, ok := adkCapabilityContext(ctx); ok && adkContext.Refresh != nil {
 		if bridge, ok := adkContext.Invoker.(*appADKCapabilityInvoker); ok && adkContext.Refresh.base.KevContextSelected {
@@ -389,7 +454,11 @@ func (m *queuedToolCallingChatModel) preparePhysicalInput(ctx context.Context, i
 }
 
 func (m *queuedToolCallingChatModel) finishPhysicalInput(ctx context.Context, input []*schema.Message) ([]*schema.Message, error) {
-	return cloneWireToolNames(factOnlyPhaseInput(ctx, input)), nil
+	input = cloneWireToolNames(directImageReplyPhaseInput(ctx, factOnlyPhaseInput(ctx, input)))
+	if bridge, ok := adkCapabilityContext(ctx); ok && bridge.Refs != nil {
+		bridge.Refs.noteOfferedInfluenceRefs(input)
+	}
+	return input, nil
 }
 
 func (m *queuedToolCallingChatModel) enforcePhysicalInputBudget(ctx context.Context, input []*schema.Message) error {
@@ -485,13 +554,156 @@ func (m *queuedToolCallingChatModel) withPhysicalPromptBudgetDiagnostics(ctx con
 	}
 	tools := RenderCapabilityTools(m.definitions)
 	diagnostics := providerPromptDiagnostics(ctx)
+	projection := cloneMap(mapValue(diagnostics["context_projection"]))
+	mapping := physicalModelSourceMap(input, arrayValue(projection["source_map"]))
+	var refreshed *modelContextRefreshContent
+	if len(projection) > 0 {
+		if bridge, ok := adkCapabilityContext(ctx); ok && bridge.Refresh != nil {
+			if refreshed = bridge.Refresh.latestPromptOrigins(); refreshed != nil {
+				applyRefreshedPromptOrigins(mapping, *refreshed)
+				// The original fragment decisions also contain historical turns,
+				// which are not replaced by a runtime refresh. Do not present
+				// that initial list as the refreshed selection.
+				projection["selection_status"] = "initial_assembly_only_after_refresh"
+			}
+		}
+		projection["source_map"] = mapping
+		projection["source_map_stage"] = "physical"
+		diagnostics["context_projection"] = projection
+	}
+	diagnostics["prompt_slots"] = physicalPromptSlots(arrayValue(projection["slots"]), mapping, refreshed, tools, m.responseFormat)
 	if logical := mapValue(diagnostics["prompt_budget"]); len(logical) > 0 {
 		diagnostics["logical_prompt_budget"] = cloneMap(logical)
 	}
 	estimate := estimatePromptWireInput(messages, tools, m.responseFormat)
-	diagnostics["prompt_budget"] = mergeProviderPromptBudgetDiagnostics(nil, messages, tools, m.responseFormat, m.assignment, estimate)
+	diagnostics["prompt_budget"] = mergeProviderPromptBudgetDiagnostics(nil, messages, tools, m.responseFormat, m.assignment, estimate, arrayValue(mapValue(diagnostics["context_projection"])["source_map"]))
 	mapValue(diagnostics["prompt_budget"])["request_stage"] = "physical"
 	return WithPromptDiagnostics(ctx, diagnostics)
+}
+
+func physicalPromptSlots(logical []any, mapping []map[string]any, refreshed *modelContextRefreshContent, tools []map[string]any, responseFormat map[string]any) []map[string]any {
+	slots := make([]map[string]any, 0, len(logical)+len(mapping)+2)
+	for _, raw := range logical {
+		slot := cloneMap(mapValue(raw))
+		position := stringValue(slot["position"])
+		if position == string(PromptSlotTools) || position == string(PromptSlotResponseSchema) || refreshed != nil && (position == string(PromptSlotSystem) || position == string(PromptSlotRuntime)) {
+			continue
+		}
+		slots = append(slots, slot)
+	}
+	messageIndex := func(source string) int {
+		for _, item := range mapping {
+			if stringValue(item["source"]) == source {
+				return intValue(item["index"])
+			}
+		}
+		return -1
+	}
+	if refreshed != nil {
+		found := map[PromptSlotPosition]bool{}
+		for _, slot := range refreshed.BudgetTrace.Slots {
+			if slot.Position != PromptSlotSystem && slot.Position != PromptSlotRuntime {
+				continue
+			}
+			if slot.Position == PromptSlotSystem {
+				slot.MessageIndex = messageIndex("trusted_task_configuration")
+			} else {
+				slot.MessageIndex = messageIndex("scoped_runtime_projection")
+			}
+			found[slot.Position] = true
+			slots = append(slots, promptSlotTraceMap(slot))
+		}
+		for _, entry := range []struct {
+			position PromptSlotPosition
+			source   string
+		}{{PromptSlotSystem, "trusted_task_configuration"}, {PromptSlotRuntime, "scoped_runtime_projection"}} {
+			if index := messageIndex(entry.source); index >= 0 && !found[entry.position] {
+				slots = append(slots, map[string]any{"slot_id": "unknown", "position": entry.position, "message_index": index, "source": "unknown", "reason": "refresh_slot_trace_unavailable"})
+			}
+		}
+	}
+	covered := make(map[int]bool)
+	for _, slot := range slots {
+		if index := intValue(slot["message_index"]); index >= 0 {
+			covered[index] = true
+		}
+	}
+	for _, item := range mapping {
+		source := stringValue(item["source"])
+		if source == "agent_tool_call" || source == "tool_result" || covered[intValue(item["index"])] {
+			continue
+		}
+		reason := "physical_message_not_declared"
+		if len(logical) == 0 {
+			reason = "caller_did_not_declare_slot"
+		}
+		slots = append(slots, map[string]any{"slot_id": "unknown", "position": "message", "message_index": item["index"], "source": "unknown", "reason": reason})
+	}
+	for _, item := range mapping {
+		source := stringValue(item["source"])
+		if source == "agent_tool_call" || source == "tool_result" {
+			slot := map[string]any{"slot_id": source, "position": PromptSlotRecent, "message_index": item["index"], "source": source, "reason": "native_tool_transcript"}
+			if callID := stringValue(item["tool_call_id"]); callID != "" {
+				slot["tool_call_id"] = callID
+			}
+			slots = append(slots, slot)
+		}
+	}
+	if len(tools) > 0 {
+		names := make([]string, 0, len(tools))
+		for _, tool := range tools {
+			if name := stringValue(mapValue(tool["function"])["name"]); name != "" {
+				names = append(names, name)
+			}
+		}
+		slots = append(slots, map[string]any{"slot_id": PromptSlotToolCatalog, "position": PromptSlotTools, "message_index": -1, "source": "effective_tool_catalog", "reason": "physical_request_policy", "tool_names": names})
+	}
+	if len(responseFormat) > 0 {
+		slots = append(slots, map[string]any{"slot_id": PromptSlotSchema, "position": PromptSlotResponseSchema, "message_index": -1, "source": "task_output_contract", "reason": "effective_physical_response_format"})
+	}
+	return slots
+}
+
+func promptSlotTraceMap(slot PromptSlotTrace) map[string]any {
+	result := map[string]any{"slot_id": slot.SlotID, "position": slot.Position, "message_index": slot.MessageIndex, "source": slot.Source, "reason": slot.Reason}
+	if len(slot.SourceRefs) > 0 {
+		result["source_refs"] = append([]string(nil), slot.SourceRefs...)
+	}
+	if slot.FragmentKind != "" {
+		result["fragment_kind"] = slot.FragmentKind
+	}
+	return result
+}
+
+// Only the system and runtime messages are replaced by the refresh path;
+// historical and current-message origins still describe the original input.
+func applyRefreshedPromptOrigins(mapping []map[string]any, refreshed modelContextRefreshContent) {
+	for _, item := range mapping {
+		var origin promptMessageOrigin
+		switch stringValue(item["source"]) {
+		case "trusted_task_configuration":
+			origin = refreshed.SystemOrigin
+		case "scoped_runtime_projection":
+			origin = refreshed.RuntimeOrigin
+		default:
+			continue
+		}
+		delete(item, "source_refs")
+		delete(item, "reason")
+		delete(item, "source_refs_status")
+		if origin.Source == "" {
+			item["source_refs_status"] = "unavailable_after_refresh"
+			item["source_status"] = "unavailable_after_refresh"
+			continue
+		}
+		item["source_status"] = "declared_by_assembler"
+		if len(origin.SourceRefs) > 0 {
+			item["source_refs"] = append([]string(nil), origin.SourceRefs...)
+		}
+		if origin.Reason != "" {
+			item["reason"] = origin.Reason
+		}
+	}
 }
 
 func recordEinoModelInputDiagnostic(ctx context.Context, provider *ProviderClient, role, correlationID string, sequence uint64, input []*schema.Message) {
@@ -532,7 +744,7 @@ func recordEinoModelInputDiagnostic(ctx context.Context, provider *ProviderClien
 		runID = correlationID
 	}
 	modelCallID := stringValue(diagnostics["model_call_id"])
-	sourceMap := physicalModelSourceMap(input)
+	sourceMap := physicalModelSourceMap(input, arrayValue(mapValue(diagnostics["context_projection"])["source_map"]))
 	versions := mapValue(mapValue(diagnostics["context_projection"])["versions"])
 	sectionTokens := mapValue(mapValue(diagnostics["prompt_budget"])["section_tokens"])
 	if adkContext, ok := adkCapabilityContext(ctx); ok && adkContext.Refresh != nil {
@@ -555,35 +767,56 @@ func recordEinoModelInputDiagnostic(ctx context.Context, provider *ProviderClien
 		"message_count": messageCount, "tool_result_ids": boundedDiagnosticStrings(toolResults, 32),
 		"tool_result_pair_count": matched, "tool_result_pair_status": map[bool]string{true: "present", false: "absent"}[matched > 0],
 		"source_map": sourceMap, "context_versions": versions, "section_tokens": sectionTokens,
+		"prompt_slots": diagnostics["prompt_slots"],
 	})
 }
 
-func physicalModelSourceMap(input []*schema.Message) []map[string]any {
+func physicalModelSourceMap(input []*schema.Message, logical []any) []map[string]any {
 	lastUser := -1
 	for index, message := range input {
-		if message != nil && message.Role == schema.User && !isRuntimeContextMessage(message) {
+		if message != nil && message.Role == schema.User {
 			lastUser = index
 		}
 	}
-	mapping := make([]map[string]any, 0, min(len(input), 64))
+	mapping := make([]map[string]any, 0, len(input))
 	for index, message := range input {
-		if message == nil || len(mapping) >= 64 {
+		if message == nil {
 			continue
 		}
 		source := "historical_message"
+		origin := map[string]any{}
+		if index < len(logical) && stringValue(mapValue(logical[index])["role"]) == string(message.Role) {
+			origin = mapValue(logical[index])
+		}
 		switch {
 		case message.Role == schema.System:
 			source = "trusted_task_configuration"
-		case isRuntimeContextMessage(message):
-			source = "scoped_runtime_projection"
 		case message.Role == schema.Tool:
 			source = "tool_result"
 		case message.Role == schema.Assistant && len(message.ToolCalls) > 0:
 			source = "agent_tool_call"
+		case stringValue(origin["source"]) != "":
+			source = stringValue(origin["source"])
 		case index == lastUser:
 			source = "current_task_input"
 		}
 		item := map[string]any{"index": index, "role": string(message.Role), "source": source, "estimated_tokens": estimateProviderMessageTokens(einoMessageRaw(message))}
+		if status := stringValue(origin["source_status"]); status != "" {
+			item["source_status"] = status
+		} else if source == "tool_result" || source == "agent_tool_call" {
+			item["source_status"] = "native_tool_protocol"
+		} else {
+			item["source_status"] = "inferred_from_message_shape"
+		}
+		if refs := origin["source_refs"]; refs != nil {
+			item["source_refs"] = refs
+		}
+		if reason := stringValue(origin["reason"]); reason != "" {
+			item["reason"] = reason
+		}
+		if status := stringValue(origin["source_refs_status"]); status != "" {
+			item["source_refs_status"] = status
+		}
 		if message.Role == schema.Tool && strings.TrimSpace(message.ToolCallID) != "" {
 			item["tool_call_id"] = message.ToolCallID
 		}
@@ -1068,7 +1301,17 @@ func (p *ProviderClient) generateWithADK(ctx context.Context, call EinoModelCall
 	// ADK itself owns the model/tool/result loop. Upstream transport retries
 	// stay inside each physical Generate/Stream and reuse that call's request
 	// identity, so a retry cannot execute tools again.
-	loopResult, runErr = RunADKLoop(ctx, ADKLoopConfig{
+	const ownerLifeSchema = "owner_life_request_decision"
+	kind, _ := ctx.Value(ownerLifeRequestKindKey{}).(string)
+	var ownerRecoveryAction string
+	loopCtx := ctx
+	if call.SchemaName == ownerLifeSchema {
+		ownerRecoveryAction = ownerLifeRequiredRecoveryAction(kind)
+		if ownerRecoveryAction != "" {
+			loopCtx = withPhysicalModelRequestPolicy(ctx, ownerLifePhysicalRequestPolicy(adkContext.Trace, ""))
+		}
+	}
+	loopResult, runErr = RunADKLoop(loopCtx, ADKLoopConfig{
 		Name: call.Agent.Name, Description: call.Agent.Description,
 		Model: chat, Tools: tools, MaxIterations: call.Agent.MaxIterations,
 		EnableStreaming: call.EnableStreaming,
@@ -1081,6 +1324,71 @@ func (p *ProviderClient) generateWithADK(ctx context.Context, call EinoModelCall
 		return einoModelResponse{}, errors.New("adk_final_message_missing")
 	}
 	final := loopResult.FinalMessage
+	var initialOwnerDecision string
+	if ownerRecoveryAction != "" {
+		initialOwnerDecision = ownerLifeExplicitDecision(final.Content)
+	}
+	ownerExecutionContinued := false
+	continueOwnerExecution := func() error {
+		ownerExecutionContinued = true
+		continuationCtx := ctx
+		instruction := "No authoritative execution receipt fulfills this Owner request yet. If you accept, use capability.catalog to load the required capability if needed, then invoke it for the exact requested target and consume its receipt before returning accepted. Catalog and inspection alone do not fulfill the request. Do not repeat committed actions. You may instead reject or defer with an honest public reason. Return the supplied final JSON contract; never describe an uncommitted action as completed."
+		if ownerRecoveryAction != "" {
+			var err error
+			continuationCtx, err = ownerLifeRequiredExecutionContext(ctx, adkContext.Trace, ownerRecoveryAction)
+			if err != nil {
+				return err
+			}
+			instruction = "You accepted this Owner request. Invoke the supplied function through the native tool-call channel, using its schema and the exact target above. Do not write tool syntax in the reply. Read the real receipt before reporting the result. Do not repeat a committed action. Finish with decision and a short public reason."
+		}
+		continuationInput := append([]*schema.Message(nil), input...)
+		maxAttempts := 1
+		for _, message := range loopResult.Messages {
+			// The decision is already known. Copy native exchanges, not an
+			// unfulfilled assistant draft that can teach the model to emit
+			// the same textual pseudo-call in the action-only request.
+			if ownerRecoveryAction == "" || message.Role != schema.Assistant || len(message.ToolCalls) > 0 {
+				continuationInput = append(continuationInput, message)
+			}
+		}
+		if ownerRecoveryAction != "" {
+			maxAttempts = 2
+		}
+		feedback := PromptSlotTrace{SlotID: "owner_life_execution_feedback", Position: PromptSlotCurrentInput, MessageIndex: len(continuationInput), Source: "core_owner_life_execution_validation", Reason: "required_execution_receipt_missing"}
+		continuationCtx = withContinuationPromptSlots(continuationCtx, feedback)
+		for attempt := 0; attempt < maxAttempts; attempt++ {
+			if attempt > 0 {
+				instruction = "The previous attempt did not produce an execution receipt. You already accepted this request. Use the provided function through the native tool-call channel for the exact Owner target. Do not write a call, XML or tool syntax in assistant text. Read the receipt, then return decision and reason."
+			}
+			messages := append(continuationInput, schema.UserMessage(renderProviderJSON(map[string]any{
+				"required_capabilities": ownerLifeActionNames(kind),
+				"instruction":           instruction,
+			})))
+			continuation, continuationErr := RunADKLoop(continuationCtx, ADKLoopConfig{
+				Name: call.Agent.Name + "-owner-execution", Description: "Complete an Owner request using authoritative tools",
+				Model: chat, Tools: tools, MaxIterations: call.Agent.MaxIterations, EnableStreaming: call.EnableStreaming,
+			}, messages)
+			loopResult.Messages = append(loopResult.Messages, continuation.Messages...)
+			loopResult.ToolCalls = append(loopResult.ToolCalls, continuation.ToolCalls...)
+			loopResult.ToolResults = append(loopResult.ToolResults, continuation.ToolResults...)
+			loopResult.FinalMessage = continuation.FinalMessage
+			preservePhysicalResponseMetadata(continuation.FinalMessage, unboundChat)
+			if continuationErr != nil {
+				return continuationErr
+			}
+			if continuation.FinalMessage != nil && !ownerLifeExecutionMissing(ctx, adkContext.Trace, continuation.FinalMessage.Content) {
+				final = continuation.FinalMessage
+				return nil
+			}
+		}
+		return errOwnerLifeExecutionMissing
+	}
+	if call.SchemaName == ownerLifeSchema && ownerLifeExecutionMissing(ctx, adkContext.Trace, final.Content) &&
+		(ownerRecoveryAction == "" || initialOwnerDecision == "accepted") {
+		if err := continueOwnerExecution(); err != nil {
+			return einoModelResponse{}, err
+		}
+	}
 	if conversationPublicationPolicyEnabled(ctx) && !conversationHasAuthoritativeOutput(adkContext.Trace) {
 		// A Provider may ignore tool_choice=required and return a final answer.
 		// Final text is never converted into a private message, and the tool-free
@@ -1102,16 +1410,21 @@ func (p *ProviderClient) generateWithADK(ctx context.Context, call EinoModelCall
 				return einoModelResponse{}, validationErr
 			}
 			// A second, tool-free model call can correct a malformed final DTO.
-			// The original Tool effects are already committed, so the repair loop
-			// must not receive the Tool catalog or execute another ToolCall.
+			// Missing Owner execution was handled separately above. Keep this
+			// format-only repair tool-free so it cannot repeat committed effects.
 			correctionInput := append([]*schema.Message(nil), input...)
+			repairSlots := make([]PromptSlotTrace, 0)
 			for _, message := range loopResult.Messages {
 				if message == nil {
 					continue
 				}
+				if message.Role == schema.Assistant && len(message.ToolCalls) == 0 {
+					repairSlots = append(repairSlots, PromptSlotTrace{SlotID: "final_repair_candidate", Position: PromptSlotRecent, MessageIndex: len(correctionInput), Source: "previous_model_output", Reason: "final_contract_validation_failed"})
+				}
 				correctionInput = append(correctionInput, message)
 			}
 			correctionInput = append(correctionInput, schema.UserMessage(renderProviderJSON(map[string]any{"validation_feedback": validationErr.Error(), "instruction": "Correct the final response contract. Return one complete JSON object matching the supplied response schema, with every required field and no undeclared fields. Preserve valid values from the previous output; use only context references shown in this run. Do not call tools or describe an uncommitted action as completed."})))
+			repairSlots = append(repairSlots, PromptSlotTrace{SlotID: "final_validation_feedback", Position: PromptSlotCurrentInput, MessageIndex: len(correctionInput) - 1, Source: "core_final_contract_validation", Reason: "final_contract_validation_failed"})
 			repairModel := unboundChat
 			if queued, ok := unboundChat.(*queuedToolCallingChatModel); ok {
 				copyModel := *queued
@@ -1121,7 +1434,7 @@ func (p *ProviderClient) generateWithADK(ctx context.Context, call EinoModelCall
 			// Final repair is deliberately tool-free. A task-owned request policy
 			// governs the native business loop only; carrying it into this unbound
 			// model could emit tool_choice without a Tool catalog.
-			repairCtx := finalRepairContext(ctx)
+			repairCtx := withContinuationPromptSlots(finalRepairContext(ctx), repairSlots...)
 			correction, correctionErr := RunADKLoop(repairCtx, ADKLoopConfig{Name: call.Agent.Name + "-final-repair", Description: "Correct a final response without tools", Model: repairModel, MaxIterations: 1, EnableStreaming: call.EnableStreaming}, correctionInput)
 			preservePhysicalResponseMetadata(correction.FinalMessage, repairModel)
 			if correctionErr == nil && correction.FinalMessage != nil && len(correction.ToolCalls) == 0 {
@@ -1141,6 +1454,17 @@ func (p *ProviderClient) generateWithADK(ctx context.Context, call EinoModelCall
 			}
 		}
 	}
+	if call.SchemaName == ownerLifeSchema && ownerLifeExecutionMissing(ctx, adkContext.Trace, final.Content) {
+		if ownerRecoveryAction == "" || ownerExecutionContinued || initialOwnerDecision == "rejected" || initialOwnerDecision == "deferred" || ownerLifeExplicitDecision(final.Content) != "accepted" {
+			return einoModelResponse{}, errOwnerLifeExecutionMissing
+		}
+		if err := continueOwnerExecution(); err != nil {
+			return einoModelResponse{}, err
+		}
+		if err := validateADKFinalContractForSchema(final, call.Role, call.SchemaName, call.ResponseSchema, adkContext.Refs); err != nil {
+			return einoModelResponse{}, err
+		}
+	}
 	// Final output and executed calls are separate contracts. Intermediate
 	// calls remain in the execution trace and must never be copied onto the
 	// final assistant message, where they could bypass the final output schema.
@@ -1148,8 +1472,16 @@ func (p *ProviderClient) generateWithADK(ctx context.Context, call EinoModelCall
 	if final.ResponseMeta != nil && strings.TrimSpace(final.ResponseMeta.FinishReason) != "" {
 		finishReason = strings.TrimSpace(final.ResponseMeta.FinishReason)
 	}
+	var executedTools []schema.ToolCall
+	for _, toolCall := range loopResult.ToolCalls {
+		// When an Owner action already completed, a tool-free terminal
+		// response can discard a raw model callback call before execution.
+		if _, invoked := adkContext.Trace.FindResult(toolCall.ID); ownerRecoveryAction == "" || invoked {
+			executedTools = append(executedTools, toolCall)
+		}
+	}
 	return einoModelResponse{
-		Message: final, ExecutedToolCalls: append([]schema.ToolCall(nil), loopResult.ToolCalls...),
+		Message: final, ExecutedToolCalls: executedTools,
 		Usage: einoUsage(final), FinishReason: finishReason,
 	}, nil
 }
@@ -1234,6 +1566,12 @@ func recordADKTerminationDiagnostic(ctx context.Context, provider *ProviderClien
 func adkTerminationReason(err error) string {
 	if err == nil {
 		return "final_message"
+	}
+	var capabilityFailure *CapabilityError
+	if errors.As(err, &capabilityFailure) {
+		if code := safeStreamTurnErrorCode(capabilityFailure.Code); code != "" {
+			return code
+		}
 	}
 	if errors.Is(err, errProviderRequestFailed) {
 		return providerRunErrorCode(err)
@@ -1592,7 +1930,7 @@ func capabilityToolInfos(definitions []CapabilityDefinition) ([]*schema.ToolInfo
 		}
 		var params *schema.ParamsOneOf
 		if len(definition.InputSchema) > 0 {
-			encoded, err := json.Marshal(capabilitycontract.StrictModelSchema(definition.InputSchema))
+			encoded, err := json.Marshal(capabilitycontract.ModelToolSchema(definition))
 			if err != nil {
 				return nil, fmt.Errorf("eino_tool_schema_encode: %w", err)
 			}
@@ -1759,7 +2097,11 @@ func einoInputParts(parts []any) ([]schema.MessageInputPart, string, error) {
 	return result, text.String(), nil
 }
 
-func conversationPublicationCorrectionInput(input []*schema.Message) []*schema.Message {
+func conversationPublicationCorrectionInput(ctx context.Context, input []*schema.Message) []*schema.Message {
 	corrected := append([]*schema.Message(nil), input...)
-	return append(corrected, schema.UserMessage(renderProviderJSON(map[string]any{"validation_feedback": "private_reply_not_published", "instruction": "The previous response ended without publishing a private reply. Publish the reply now through the native conversation.reply Tool using the authorized conversation context and real Tool results. Generate its arguments yourself. Do not return final prose or cognition JSON in this request."})))
+	instruction := "The previous response ended without publishing a private reply. Publish the reply now through the native conversation_reply Tool using the authorized conversation context and real Tool results. Generate its arguments yourself. Do not return final prose or cognition JSON in this request."
+	if run := replyRunFromContext(ctx); run != nil && run.Settings.Mode == "direct" {
+		instruction += ` Put the character's natural reply in text. Use tool receipts internally and keep processing language out of the reply. Report delivery only with real delivery evidence. Supply decision with action_type="reply", a short response_intent and influences=[]. Omit extra fields.`
+	}
+	return append(corrected, schema.UserMessage(renderProviderJSON(map[string]any{"validation_feedback": "private_reply_not_published", "instruction": instruction})))
 }

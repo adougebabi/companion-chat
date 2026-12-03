@@ -59,7 +59,7 @@ func (a *App) decorateFeedMoment(ctx context.Context, owner string, row map[stri
 			return err
 		}
 	default:
-		err := a.DB.Pool().QueryRow(ctx, `SELECT n.name FROM public.world_npcs n JOIN public.life_worlds w ON w.id=n.world_id WHERE n.actor_id=$1 AND w.fluctlight_id=$2`, author, fid).Scan(&name)
+		err := a.DB.Pool().QueryRow(ctx, `SELECT n.name FROM public.world_npcs n JOIN public.life_worlds w ON w.id=n.world_id JOIN public.fluctlights f ON f.id=$2 AND f.created_by_actor_id=w.owner_actor_id WHERE n.actor_id=$1 LIMIT 1`, author, fid).Scan(&name)
 		if err == nil {
 			kind = "npc"
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -256,11 +256,40 @@ func (a *App) linkMomentMediaTx(ctx context.Context, tx pgx.Tx, owner, fid, id s
 		if asset["readable"] != true {
 			return &SurfaceError{Status: 409, Code: "moment_media_unavailable", Message: "发布素材当前不可读取，请核对原任务和权限"}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO public.media_references(id,asset_id,owner_fluctlight_id,target_type,target_id) VALUES($1,$2,$3,'moment',$4) ON CONFLICT(id) DO NOTHING`, "moment_ref_"+stableDigest(id+":"+assetID), assetID, fid, id); err != nil {
+		if err := recordMediaPublicationTx(ctx, tx, "moment_ref_"+stableDigest(id+":"+assetID), assetID, fid, "moment", id, true); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Image claims and photo placeholders require an actual readable image, not
+// merely a nonempty selection that could contain only audio or video.
+func (a *App) selectedMomentMedia(ctx context.Context, q lifeContextQuerier, owner string, ids []any, lock bool) ([]map[string]any, bool, error) {
+	ordered := append([]any{}, ids...)
+	sort.Slice(ordered, func(i, j int) bool { return stringValue(ordered[i]) < stringValue(ordered[j]) })
+	assets := make([]map[string]any, 0)
+	hasImage := false
+	seen := map[string]bool{}
+	for _, raw := range ordered {
+		id, ok := raw.(string)
+		if !ok || strings.TrimSpace(id) == "" || len(id) > 128 || seen[id] {
+			return nil, false, invalid("Invalid or duplicate media asset ID")
+		}
+		seen[id] = true
+		asset, err := a.ownerMediaAssetWith(ctx, q, owner, id, lock)
+		if err != nil {
+			return nil, false, err
+		}
+		if asset["readable"] != true {
+			return nil, false, &SurfaceError{Status: 409, Code: "moment_media_unavailable", Message: "发布素材当前不可读取，请核对原任务和权限"}
+		}
+		if asset["kind"] == "image" && strings.HasPrefix(strings.ToLower(stringValue(asset["mime_type"])), "image/") {
+			hasImage = true
+		}
+		assets = append(assets, map[string]any{"id": id, "kind": asset["kind"], "version": asset["version"], "revision": asset["asset_revision"], "sha256": asset["sha256"], "mime_type": asset["mime_type"]})
+	}
+	return assets, hasImage, nil
 }
 
 func (a *App) publishOwnerFeedMoment(ctx context.Context, owner string, body map[string]any) (map[string]any, error) {
@@ -287,6 +316,9 @@ func (a *App) publishOwnerFeedMoment(ctx context.Context, owner string, body map
 	command["reason"] = "用户以自己的交流身份发布动态"
 	ctx = context.WithValue(ctx, ownerCommandAuditActionKey{}, "moment_publish")
 	return a.worldCommand(ctx, owner, stringValue(body["world_id"]), "owner-moment-publish", command, func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+		if err := requireDomainPluginEnabledTx(ctx, tx, "moment"); err != nil {
+			return nil, err
+		}
 		fid, id := stringValue(body["world_id"]), randomID("moment_")
 		if err := a.linkMomentMediaTx(ctx, tx, owner, fid, id, media); err != nil {
 			return nil, err
@@ -311,6 +343,11 @@ func (a *App) ownerMomentInteraction(ctx context.Context, owner, id, op string, 
 	}
 	ctx = context.WithValue(ctx, ownerCommandAuditActionKey{}, "moment_"+op)
 	return a.worldCommand(ctx, owner, "", "moment:"+id+":"+op, body, func(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
+		if op == "comments" || op == "reaction" {
+			if err := requireDomainPluginEnabledTx(ctx, tx, "moment"); err != nil {
+				return nil, err
+			}
+		}
 		row, err := readMomentWith(ctx, tx, owner, id, true)
 		if err != nil {
 			return nil, err
@@ -420,7 +457,11 @@ func (a *App) publishInvocationMomentTx(ctx context.Context, tx pgx.Tx, inv Capa
 		return publishedResource{}, err
 	}
 	media := stringList(mapValue(request["payload"])["media_ids"])
-	text, err = momentPublicationText(text, len(media) > 0)
+	_, hasImage, err := a.selectedMomentMedia(ctx, tx, target.AuthorizationActorID, media, true)
+	if err != nil {
+		return publishedResource{}, err
+	}
+	text, err = momentPublicationText(text, hasImage)
 	if err != nil {
 		return publishedResource{}, err
 	}

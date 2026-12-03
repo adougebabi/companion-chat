@@ -20,7 +20,7 @@ func (a *App) modelRunsFiltered(ctx context.Context, actorID string, limit int, 
 	return rows, err
 }
 func (a *App) modelRunsQuery(ctx context.Context, actorID string, limit int, correlationID, runID string, cursor *diagnosticPageCursor) ([]map[string]any, error) {
-	if err := a.requireOwner(ctx, actorID); err != nil {
+	if err := a.requireDiagnosticDebugRead(ctx, actorID); err != nil {
 		return nil, err
 	}
 	if limit < 1 {
@@ -63,7 +63,9 @@ func (a *App) modelRunsQuery(ctx context.Context, actorID string, limit int, cor
 		WHERE NOT (adk_physical_count > 0 AND COALESCE(metrics->>'model_call_id','') = '' AND COALESCE(metrics->>'provider_attempt_id','') NOT IN ('','legacy'))`
 	query += `
  )
- SELECT id,role,binding_role,scenario,priority,endpoint_id,model_id,prompt,response,status,error_code,correlation_id,created_at,queued_at,started_at,completed_at,metrics,round_count,physical_sequence,queue_pending_count,queue_position
+ SELECT id,role,binding_role,scenario,priority,endpoint_id,model_id,prompt,response,status,error_code,correlation_id,created_at,queued_at,started_at,completed_at,
+ jsonb_build_object('run_id',metrics->'run_id','parent_run_id',metrics->'parent_run_id','model_call_id',metrics->'model_call_id','provider_attempt_id',metrics->'provider_attempt_id','tools',metrics->'tools'),
+ round_count,physical_sequence,queue_pending_count,queue_position
  FROM runs WHERE true`
 	query, args = appendDiagnosticCursorConditions(query, args, cursor, "created_at", "id")
 	args = append(args, limit)
@@ -171,7 +173,10 @@ func (a *App) decorateModelRunRounds(ctx context.Context, runs []map[string]any)
 	if len(callIDs) == 0 {
 		return nil
 	}
-	rows, err := a.DB.Pool().Query(ctx, `SELECT event_type,payload FROM public.diagnostic_events WHERE event_type IN ('adk.model.input','adk.model.output','adk.tool.requested','adk.tool.dispatched','adk.tool.rejected','adk.tool.result') AND payload->>'model_call_id'=ANY($1::text[]) ORDER BY created_at,id LIMIT 4096`, callIDs)
+	rows, err := a.DB.Pool().Query(ctx, `SELECT event_type,jsonb_build_object(
+		'model_call_id',payload->'model_call_id','sequence',payload->'sequence','tool_call_ids',payload->'tool_call_ids',
+		'status',payload->'status','call_id',payload->'call_id','capability',payload->'capability','error_code',payload->'error_code')
+		FROM public.diagnostic_events WHERE event_type IN ('adk.model.input','adk.model.output','adk.tool.requested','adk.tool.dispatched','adk.tool.rejected','adk.tool.result') AND payload->>'model_call_id'=ANY($1::text[]) ORDER BY created_at,id LIMIT 4096`, callIDs)
 	if err != nil {
 		return err
 	}

@@ -1,4 +1,6 @@
 import {featureRoute} from './feature-routes.mjs';
+import {legacySettingsSection} from './settings-sections.mjs';
+import {inboxViewPath} from './inbox-location.mjs';
 export const lifePages = [
   "此刻",
   "日程",
@@ -48,10 +50,23 @@ export function approvedRoute(hash) {
   const autonomy=/^\/c\/([^/]+)\/settings\/autonomy$/.exec(path);
   if(autonomy){path='/settings';query.set('fid',decodeURIComponent(autonomy[1]));query.set('section','角色自主与主动联系');}
   if(path.startsWith('/studio/media/'))path='/media/'+path.slice('/studio/media/'.length);
+  let redirectHash;
+  if(path==='/diag/pending'){
+    path='/inbox';query.set('mode','pending');query.set('charId',query.get('charId')||'');
+    redirectHash='#'+inboxViewPath({mode:'pending',fid:query.get('charId')},query);
+  }
   if(path.startsWith('/settings/')){
-    const section=path.slice('/settings/'.length);
-    query.set('section',({models:'服务地址','reply-vision':'聊天回复','media-workflows':'图片（ComfyUI）',runtime:'角色自主与主动联系',outreach:'角色自主与主动联系',notifications:'通知',owner:'所有者与会话',capabilities:'能力与权限',kev:'高级'})[section]||section);
+    query.set('section',legacySettingsSection(path));
     path='/settings';
+    redirectHash='#/settings?'+query.toString();
+  }
+  const oldPlanning=/^\/c\/([^/]+)\/life\/schedule\/planning$/.exec(path),oldScheduleSection=/^\/c\/([^/]+)\/life\/schedule$/.exec(path);
+  if(oldPlanning||oldScheduleSection&&query.has('section')){
+    const section=query.get('section'),current=query.get('tab');
+    path='/c/'+(oldPlanning||oldScheduleSection)[1]+'/life/schedule';
+    query.set('tab',section==='today'?'timeline':section==='habits'?'habits':['promises','intentions','upcoming'].includes(section)?'promises':['timeline','suggestions','habits','promises'].includes(current)?current:'promises');
+    query.delete('section');
+    redirectHash='#'+path+'?'+query.toString();
   }
   if(path==='/auth')return {page:'登录',auth:true,path,query};
   if(path==='/media')return {page:'媒体',path,query,fid:null,global:true};
@@ -66,7 +81,7 @@ export function approvedRoute(hash) {
     return {page:modules[suffix],fid:decodeURIComponent(match[1]),path,query};
   }
   if (match && modules[match[2]])
-    return { page: modules[match[2]], fid: decodeURIComponent(match[1]), path, query };
+    return { page: modules[match[2]], fid: decodeURIComponent(match[1]), path, query, ...(redirectHash?{redirectHash}:{}) };
   const global = {
     "/feed": "动态",
     "/inbox": "通知与待处理",
@@ -83,6 +98,7 @@ export function approvedRoute(hash) {
       fid: query.get("fid"),
       query,
       diagnostics: path === "/diag",
+      ...(redirectHash ? {redirectHash} : {}),
     };
   try {
     const feature=featureRoute(path,query);

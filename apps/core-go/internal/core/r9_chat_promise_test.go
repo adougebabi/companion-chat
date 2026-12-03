@@ -1,39 +1,56 @@
 package core
 
 import (
-	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestR9ChatProposalUsesOriginalMessageThenActualAcceptanceAndCalendar(t *testing.T) {
+// Calling promise.propose in chat is the character's acceptance: the promise,
+// its standing goal, commitment and intention exist in the same transaction,
+// and the day schedule later gets the appointment at the agreed place.
+func TestR9ChatPromiseIsAcceptedAndScheduledAtItsPlace(t *testing.T) {
 	f := seedWardrobeToolFixture(t)
-	title := "明天晚上七点一起在西湖边散步，你记一下。"
-	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.conversation_messages(id,conversation_id,sequence,author_actor_id,kind,text,attachment_refs,idempotency_key) VALUES('r9-invite',$1,1,$2,'user',$3,'[]','r9-invite')`, f.conversationID, f.ownerID, title); err != nil {
-		t.Fatal(err)
-	}
 	zone, err := readLifeContextTimezoneWith(f.ctx, f.repository.Pool(), f.fluctlightID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.life_worlds(id,owner_actor_id,timezone,name) VALUES('r9-world',$1,$2,'r9 world')`, f.ownerID, zone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.fluctlight_world_bindings(fluctlight_id,world_id) VALUES($1,'r9-world') ON CONFLICT(fluctlight_id) DO UPDATE SET world_id=EXCLUDED.world_id`, f.fluctlightID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.world_places(id,world_id,name) VALUES('r9-square','r9-world','中央广场'),('r9-cafe','r9-world','街角咖啡馆')`); err != nil {
+		t.Fatal(err)
+	}
+	title := "明天下午两点去广场会面，你记一下。"
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.conversation_messages(id,conversation_id,sequence,author_actor_id,kind,text,attachment_refs,idempotency_key) VALUES('r9-invite',$1,1,$2,'user',$3,'[]','r9-invite')`, f.conversationID, f.ownerID, title); err != nil {
+		t.Fatal(err)
+	}
 	loc, _ := time.LoadLocation(zone)
 	tomorrow := f.app.now().In(loc).AddDate(0, 0, 1)
-	start := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 19, 0, 0, 0, loc)
+	start := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 14, 0, 0, 0, loc)
 	end := start.Add(time.Hour)
-	args := map[string]any{"starts_at": start.Format(time.RFC3339Nano), "due_at": end.Format(time.RFC3339Nano), "reason": "保留原话，提出明确时间的约定"}
+	args := map[string]any{"starts_at": start.Format(time.RFC3339Nano), "due_at": end.Format(time.RFC3339Nano), "activity": "在广场见面", "place": "广场", "reason": "答应了明天在广场见面"}
 	request := f.request(chatPromiseCapabilityName, "r9-chat-proposal", args)
 	request.Surface = CapabilitySurfaceConversation
 	request.EvidenceID = "r9-invite"
 	admitted, err := f.app.ExecuteTool(f.ctx, request)
-	if err != nil || admitted.Result.Status != "accepted" || mapValue(admitted.Result.Output)["accepted_by_character"] != false || mapValue(admitted.Result.Output)["scheduled"] != false {
+	output := mapValue(admitted.Result.Output)
+	if err != nil || admitted.Result.Status != "accepted" || output["accepted_by_character"] != true || output["promise_status"] != "accepted" || output["place"] != "中央广场" || output["place_matched"] != true {
 		t.Fatal(admitted, err)
 	}
-	id := stringValue(mapValue(admitted.Result.Output)["promise_request_id"])
+	id := stringValue(output["promise_request_id"])
 	p, err := f.app.OwnerPromise(f.ctx, f.ownerID, f.fluctlightID, id)
-	if err != nil || p["title"] != title || p["accepted_at"] != nil {
-		t.Fatal("proposal invented acceptance or rewrote owner", p, err)
+	if err != nil || p["title"] != title || p["lifecycle"] != "accepted" || p["intention_id"] == nil || p["commitment_id"] == nil || p["expected_result"] != "在广场见面" {
+		t.Fatal("chat promise was not accepted", p, err)
 	}
-	repeat := f.request(chatPromiseCapabilityName, "r9-chat-proposal-again", map[string]any{"starts_at": args["starts_at"], "due_at": args["due_at"], "reason": "相同提议重新核对"})
+	var inbox, goalOutcome string
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT COALESCE(r.payload->>'source_fact_id',''),g.desired_outcome FROM public.owner_surface_records r JOIN public.owner_promise_links l ON l.request_id=r.id JOIN public.fluctlight_goals g ON g.id=l.goal_id WHERE r.id=$1`, id).Scan(&inbox, &goalOutcome); err != nil || inbox != "" || goalOutcome != chatPromiseGoalOutcome {
+		t.Fatal("chat promise queued a second decision or used the wrong goal", inbox, goalOutcome, err)
+	}
+	repeat := f.request(chatPromiseCapabilityName, "r9-chat-proposal-again", args)
 	repeat.Surface = CapabilitySurfaceConversation
 	repeat.EvidenceID = request.EvidenceID
 	again, err := f.app.ExecuteTool(f.ctx, repeat)
@@ -47,53 +64,40 @@ func TestR9ChatProposalUsesOriginalMessageThenActualAcceptanceAndCalendar(t *tes
 	if err != nil || notAdmitted.Result.Status != "handled" || mapValue(notAdmitted.Result.Output)["warning_code"] != "promise_source_required" {
 		t.Fatal("unbound source accepted", notAdmitted, err)
 	}
-	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 0 {
-		t.Fatal("unaccepted proposal scheduled", count, err)
-	}
-	var inbox string
-	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT payload->>'source_fact_id' FROM public.owner_surface_records WHERE id=$1`, id).Scan(&inbox); err != nil {
+
+	// A second promise reuses the standing goal instead of adding goals.
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.conversation_messages(id,conversation_id,sequence,author_actor_id,kind,text,attachment_refs,idempotency_key) VALUES('r9-invite-2',$1,2,$2,'user','明晚七点一起喝咖啡','[]','r9-invite-2')`, f.conversationID, f.ownerID); err != nil {
 		t.Fatal(err)
 	}
-	router := newFakeProviderRouter().otherwise(func(payload map[string]any) fakeProviderResult {
-		if payloadHasToolResult(payload) {
-			return fakeProviderResult{Structured: map[string]any{"decision": "accepted", "reason": "先请求规划后接受明确提议"}}
-		}
-		return fakeProviderResult{ToolCalls: []map[string]any{nativePersonaToolCall("r9-promise-intention", intentionDecideCapabilityName, map[string]any{"operation": "create", "goal": "履行已讨论的散步约定", "action": title, "expected_outcome": "按约定进行散步并有实际结果", "reason": "愿意接受并安排"})}}
-	})
-	f.app.Provider.HTTP = &http.Client{Transport: router}
-	seedCognitiveProviderRole(t, f.ctx, f.repository, "r9-promise-provider")
-	result, err := f.app.ProcessCognitionInbox(f.ctx, inbox)
-	if err != nil || result["status"] != "awaiting_goal" {
-		t.Fatal(result, err)
+	second := f.request(chatPromiseCapabilityName, "r9-chat-proposal-2", map[string]any{"starts_at": start.Add(5 * time.Hour).Format(time.RFC3339Nano), "due_at": start.Add(6 * time.Hour).Format(time.RFC3339Nano), "place": "火星", "reason": "答应了喝咖啡"})
+	second.Surface = CapabilitySurfaceConversation
+	second.EvidenceID = "r9-invite-2"
+	secondResult, err := f.app.ExecuteTool(f.ctx, second)
+	if err != nil || mapValue(secondResult.Result.Output)["place_matched"] != false {
+		t.Fatal("unknown place must be kept as text only", secondResult, err)
 	}
-	p, err = f.app.OwnerPromise(f.ctx, f.ownerID, f.fluctlightID, id)
-	if err != nil {
+	var goals int
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT count(*) FROM public.fluctlight_goals WHERE fluctlight_id=$1 AND desired_outcome=$2`, f.fluctlightID, chatPromiseGoalOutcome).Scan(&goals); err != nil || goals != 1 {
+		t.Fatal("standing promise goal duplicated", goals, err)
+	}
+	secondID := stringValue(mapValue(secondResult.Result.Output)["promise_request_id"])
+
+	// The accepted promise reaches its day's schedule at the agreed place.
+	day, _ := scheduleDay(start.In(loc).Format("2006-01-02"), zone)
+	life := currentLifeForTest(t, f.ctx, f.app, f.fluctlightID, f.app.now())
+	if _, err := f.app.AcceptSchedule(f.ctx, f.ownerID, f.fluctlightID, fullDaySchedulePayloadForTest(day.Add(12*time.Hour), "r9-baseline", stringValue(life["context_revision"]))); err != nil {
 		t.Fatal(err)
 	}
-	run := plannerRecoveryRun(t, f)
-	snapshot := plannerSnapshot(t, f)
-	command := plannerRecoveryRequest(t, f, run, "r9-bind", map[string]any{"expected_version": snapshot["revision"], "expected_facts_revision": snapshot["facts_revision"], "idempotency_key": "r9-bind", "reason": "绑定真实目标和约定", "changes": []any{map[string]any{"id": "r9-meet-goal", "operation": "create", "activate": true, "desired_outcome": "履行已讨论的散步约定", "success_criteria": []string{"按约定进行散步并有实际结果"}, "motivation": "真实聊天提议"}}, "promise_bindings": []any{map[string]any{"request_id": id, "goal_id": "r9-meet-goal", "expected_revision": p["revision"]}}})
-	accepted, err := f.app.ExecuteTool(f.ctx, command)
-	if err != nil || accepted.Result.Status != "completed" {
-		t.Fatal(accepted, err)
+	item := func(from, to time.Time, activity string) map[string]any {
+		return map[string]any{"start_at": from.Format(time.RFC3339), "end_at": to.Format(time.RFC3339), "activity": activity, "scene": "城里", "item_type": "planned", "status": "planned", "priority": 0.5, "flexibility": 0.5, "interruption_cost": 0.5}
 	}
-	p, err = f.app.OwnerPromise(f.ctx, f.ownerID, f.fluctlightID, id)
-	if err != nil || p["lifecycle"] != "accepted" {
-		t.Fatal(p, err)
-	}
-	// A worker returning after the beginning of a window must leave the old
-	// promise untouched and continue sweeping, rather than erroring each tick.
-	if _, err := f.repository.Pool().Exec(f.ctx, `UPDATE public.owner_promise_links SET window_start=now()-interval '5 minutes',window_end=now()+interval '30 minutes' WHERE request_id=$1`, id); err != nil {
-		t.Fatal(err)
-	}
-	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 0 {
-		t.Fatal("stale appointment blocks scanner", count, err)
-	}
-	if _, err := f.repository.Pool().Exec(f.ctx, `UPDATE public.owner_promise_links SET window_start=$2,window_end=$3 WHERE request_id=$1`, id, start, end); err != nil {
-		t.Fatal(err)
-	}
+	slot := item(start, end, "随便写的")
+	slot["planned_action_slot"] = true
+	calls := 0
+	f.app.Schedule.SetPlanner(fakeSchedulePlanner{calls: &calls, plan: map[string]any{"reschedule_policy": map[string]any{}, "items": []any{item(day, start, "日常生活"), slot, item(end, day.AddDate(0, 0, 1), "休息")}}})
+	// One schedule request per day runs at a time; the later promise waits.
 	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 1 {
-		t.Fatal("accepted appointment never reached calendar request", count, err)
+		t.Fatal("accepted promise never reached the calendar", count, err)
 	}
 	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 0 {
 		t.Fatal("calendar request duplicated", count, err)
@@ -102,28 +106,104 @@ func TestR9ChatProposalUsesOriginalMessageThenActualAcceptanceAndCalendar(t *tes
 	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT id FROM public.owner_schedule_requests WHERE fluctlight_id=$1 AND payload->>'promise_id'=$2`, f.fluctlightID, id).Scan(&scheduleRequest); err != nil {
 		t.Fatal(err)
 	}
-	day, _ := scheduleDay(start.In(loc).Format("2006-01-02"), zone)
-	item := func(from, to time.Time, activity string) map[string]any {
-		return map[string]any{"start_at": from.Format(time.RFC3339Nano), "end_at": to.Format(time.RFC3339Nano), "activity": activity, "scene": "湖边", "item_type": "planned", "status": "planned", "priority": 0.5, "flexibility": 0.5, "interruption_cost": 0.5}
-	}
-	appointment := item(start, end, title)
-	appointment["promise_request_id"] = id
-	proposal := map[string]any{"local_date": day.Format("2006-01-02"), "timezone": zone, "reschedule_policy": map[string]any{}, "items": []any{item(day, start, "日常生活"), appointment, item(end, day.AddDate(0, 0, 1), "休息")}}
-	// This is a durable validated-proposal recovery fixture, not live model
-	// quality evidence. Core must still validate/apply all real associations.
-	if _, err := f.repository.Pool().Exec(f.ctx, `UPDATE public.owner_schedule_requests SET proposal=$2 WHERE id=$1`, scheduleRequest, jsonBytes(proposal)); err != nil {
-		t.Fatal(err)
-	}
 	scheduled, err := f.app.ProcessOwnerScheduleRequest(f.ctx, scheduleRequest)
 	if err != nil || scheduled["disposition"] != "scheduled" {
 		t.Fatal(scheduled, err)
 	}
-	var promiseID string
-	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT promise_request_id FROM public.life_schedule_items WHERE id=$1`, scheduled["schedule_item_id"]).Scan(&promiseID); err != nil || promiseID != id {
-		t.Fatal("calendar did not retain actual promise", promiseID, err)
+	var promiseID, placeID, activity string
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT promise_request_id,COALESCE(place_id,''),activity FROM public.life_schedule_items WHERE id=$1`, scheduled["schedule_item_id"]).Scan(&promiseID, &placeID, &activity); err != nil || promiseID != id || placeID != "r9-square" || activity != "在广场见面" {
+		t.Fatal("calendar lost the promise, place or activity", promiseID, placeID, activity, err)
 	}
 	p, err = f.app.OwnerPromise(f.ctx, f.ownerID, f.fluctlightID, id)
-	if err != nil || p["lifecycle"] != "accepted" {
-		t.Fatal("scheduling fabricated fulfillment", p, err)
+	if err != nil || p["lifecycle"] != "accepted" || len(arrayValue(p["scheduled_items"])) != 1 {
+		t.Fatal("scheduling fabricated fulfillment or lost the link", p, err)
+	}
+
+	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 1 {
+		t.Fatal("the waiting promise was not requested after the day freed up", count, err)
+	}
+	// A failed attempt is retried after the cooldown, a bounded number of times.
+	fail := func() {
+		t.Helper()
+		if _, err := f.repository.Pool().Exec(f.ctx, `UPDATE public.owner_schedule_requests SET status='failed',updated_at=now()-interval '1 hour' WHERE fluctlight_id=$1 AND payload->>'promise_id'=$2 AND status IN ('queued','running')`, f.fluctlightID, secondID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for attempt := 1; attempt < chatPromiseScheduleAttempts; attempt++ {
+		fail()
+		if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 1 {
+			t.Fatal("failed promise schedule was not retried", attempt, count, err)
+		}
+	}
+	fail()
+	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 0 {
+		t.Fatal("retries are not bounded", count, err)
+	}
+	// Moving the window starts a fresh round for the new time.
+	if _, err := f.repository.Pool().Exec(f.ctx, `UPDATE public.owner_promise_links SET window_start=window_start+interval '1 hour',window_end=window_end+interval '1 hour' WHERE request_id=$1`, secondID); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 1 {
+		t.Fatal("rescheduled promise was not placed again", count, err)
+	}
+	// Showing up at the agreed place inside the window fulfills the promise,
+	// and the later deadline pass no longer reports it as missed.
+	f.app.Clock = func() time.Time { return start.Add(10 * time.Minute) }
+	if _, err := f.app.EnsureScheduledArrivals(f.ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	p, err = f.app.OwnerPromise(f.ctx, f.ownerID, f.fluctlightID, id)
+	if err != nil || p["lifecycle"] != "fulfilled" || len(arrayValue(p["evaluations"])) == 0 {
+		t.Fatal("arrival at the promise place was not recorded as fulfillment", p["lifecycle"], p["evaluations"], err)
+	}
+	f.app.Clock = func() time.Time { return end.Add(time.Minute) }
+	if _, err := f.app.RepairOwnerPromiseDeadlines(f.ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = f.app.OwnerPromise(f.ctx, f.ownerID, f.fluctlightID, id); err != nil || p["lifecycle"] != "fulfilled" {
+		t.Fatal("deadline repair overrode the arrival fulfillment", p["lifecycle"], err)
+	}
+}
+
+// A promise whose window already opened is scheduled from now, not skipped.
+func TestR9ChatPromiseWithOpenWindowIsScheduledFromNow(t *testing.T) {
+	f := seedWardrobeToolFixture(t)
+	zone, err := readLifeContextTimezoneWith(f.ctx, f.repository.Pool(), f.fluctlightID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation(zone)
+	local := f.app.now().In(loc)
+	if local.Hour() >= 22 {
+		t.Skip("the open window must end on the same local day")
+	}
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.conversation_messages(id,conversation_id,sequence,author_actor_id,kind,text,attachment_refs,idempotency_key) VALUES('r9-open',$1,1,$2,'user','现在就来见我吧','[]','r9-open')`, f.conversationID, f.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	start := local.Add(-10 * time.Minute)
+	end := time.Date(local.Year(), local.Month(), local.Day(), 23, 30, 0, 0, loc)
+	request := f.request(chatPromiseCapabilityName, "r9-open-proposal", map[string]any{"starts_at": start.Format(time.RFC3339Nano), "due_at": end.Format(time.RFC3339Nano), "reason": "答应了现在见面"})
+	request.Surface = CapabilitySurfaceConversation
+	request.EvidenceID = "r9-open"
+	admitted, err := f.app.ExecuteTool(f.ctx, request)
+	if err != nil || admitted.Result.Status != "accepted" || !strings.Contains(stringValue(mapValue(admitted.Result.Output)["detail"]), "already started") {
+		t.Fatal(admitted, err)
+	}
+	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 1 {
+		t.Fatal("an open promise window was never scheduled", count, err)
+	}
+	var requested time.Time
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT (payload->>'start_at')::timestamptz FROM public.owner_schedule_requests WHERE fluctlight_id=$1 AND payload->>'promise_id'=$2`, f.fluctlightID, mapValue(admitted.Result.Output)["promise_request_id"]).Scan(&requested); err != nil || !requested.After(f.app.now()) {
+		t.Fatal("open window was not requested from now", requested, err)
+	}
+	if count, err := f.app.EnsureAcceptedChatPromiseSchedules(f.ctx, 50); err != nil || count != 0 {
+		t.Fatal("open-window request duplicated", count, err)
+	}
+}
+
+func TestChatTimeViewShowsYearWeekdayAndOffset(t *testing.T) {
+	text := renderChatTimeView(map[string]any{"actor_self_local_time": "2026-12-06T14:05:00+08:00", "reference_timezone": "Asia/Shanghai"})
+	if !strings.Contains(text, "2026年12月6日 周日 14:05（UTC+08:00）（Asia/Shanghai）") {
+		t.Fatalf("time view lacks year/offset: %s", text)
 	}
 }

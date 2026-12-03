@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -288,6 +289,53 @@ func TestNativeArgumentRejectionIsTracedAndCannotReuseChangedCall(t *testing.T) 
 	}
 }
 
+func TestNativeRetryableToolFailureRemainsFailureOnTraceReplay(t *testing.T) {
+	app := &App{}
+	registry, err := NewCapabilityRegistry(builtinCapabilities(app)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Capabilities = registry
+	trace := &ADKCapabilityTrace{}
+	trace.RecordModelToolCalls("physical-request", 1, []schema.ToolCall{{ID: "retryable-call"}})
+	// Outside chat a dependency failure still ends the run (chat side
+	// actions report it to the model instead; see the test below).
+	request := ADKCapabilityRequest{OperationID: "test-run", AuthorizationActorID: "fixture-owner", FluctlightID: "fixture-character", SourceFactID: "fixture-source", Projection: nativeGoalTestProjection(), Surface: CapabilitySurfaceNativeCognition}
+	invoker := newAppADKCapabilityInvoker(app, request, trace).(ADKCapabilityInvokerWithID)
+	first, firstErr := invoker.ExecuteWithID(context.Background(), "retryable-call", "goal.inspect", `{"operation":"list"}`)
+	var firstFailure *agentRunFailure
+	if !errors.As(firstErr, &firstFailure) || firstFailure.stage != "tool" || firstFailure.code != "tool_execution_failed" || !strings.Contains(first, `"retryable":true`) {
+		t.Fatalf("first dependency failure was not recorded: result=%s err=%v", first, firstErr)
+	}
+	replayed, replayErr := invoker.ExecuteWithID(context.Background(), "retryable-call", "goal.inspect", `{"operation":"list"}`)
+	var replayFailure *agentRunFailure
+	if !errors.As(replayErr, &replayFailure) || replayFailure.stage != firstFailure.stage || replayFailure.code != firstFailure.code || replayed != first {
+		t.Fatalf("replay lost the original failure: result=%s err=%v", replayed, replayErr)
+	}
+	invocations, results := trace.Snapshot()
+	if len(invocations) != 1 || len(results) != 1 {
+		t.Fatalf("replay duplicated the tool execution trace: %#v %#v", invocations, results)
+	}
+}
+
+func TestNativeRetryableReceiptWithoutRunFailureStillReplaysAsResult(t *testing.T) {
+	app := &App{}
+	registry, err := NewCapabilityRegistry(builtinCapabilities(app)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Capabilities = registry
+	trace := &ADKCapabilityTrace{}
+	trace.RecordModelToolCalls("physical-request", 1, []schema.ToolCall{{ID: "retryable-result"}})
+	trace.Append(CapabilityInvocation{CallID: "retryable-result", CapabilityName: "goal.inspect", Arguments: json.RawMessage(`{"operation":"list"}`)}, CapabilityResult{CallID: "retryable-result", CapabilityName: "goal.inspect", Status: "failed", Retryable: true, ErrorCode: "retryable_result"})
+	request := ADKCapabilityRequest{OperationID: "test-run", AuthorizationActorID: "fixture-owner", FluctlightID: "fixture-character", SourceFactID: "fixture-source", Projection: nativeGoalTestProjection()}
+	invoker := newAppADKCapabilityInvoker(app, request, trace).(ADKCapabilityInvokerWithID)
+	result, err := invoker.ExecuteWithID(context.Background(), "retryable-result", "goal.inspect", `{"operation":"list"}`)
+	if err != nil || !strings.Contains(result, `"retryable":true`) || !strings.Contains(result, `"error_code":"retryable_result"`) {
+		t.Fatalf("receipt without execution error was promoted to a run failure: %s %v", result, err)
+	}
+}
+
 func TestNativeGoalInspectPreservesScopedPagination(t *testing.T) {
 	c := goalCapability{name: "goal.inspect"}
 	args := jsonBytes(map[string]any{"operation": "list", "cursor": 10, "include_closed": true})
@@ -297,5 +345,42 @@ func TestNativeGoalInspectPreservesScopedPagination(t *testing.T) {
 	output := mapValue(c.NativeOutput(map[string]any{"goals": []any{}, "has_more": true, "next_cursor": 20}, nativeGoalTestProjection()))
 	if output["has_more"] != true || intValue(output["next_cursor"]) != 20 {
 		t.Fatal(output)
+	}
+}
+
+func TestChatSideActionFailureIsReportedNotFatal(t *testing.T) {
+	app := &App{}
+	registry, err := NewCapabilityRegistry(builtinCapabilities(app)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Capabilities = registry
+	trace := &ADKCapabilityTrace{}
+	trace.RecordModelToolCalls("physical-request", 1, []schema.ToolCall{{ID: "chat-side-call"}})
+	request := ADKCapabilityRequest{OperationID: "test-run", AuthorizationActorID: "fixture-owner", FluctlightID: "fixture-character", SourceFactID: "fixture-source", Projection: nativeGoalTestProjection(), Surface: CapabilitySurfaceConversation}
+	invoker := newAppADKCapabilityInvoker(app, request, trace).(ADKCapabilityInvokerWithID)
+	result, err := invoker.ExecuteWithID(context.Background(), "chat-side-call", "goal.inspect", `{"operation":"list"}`)
+	if err != nil || !strings.Contains(result, "changed nothing") {
+		t.Fatalf("chat side action failure should come back as a result: result=%s err=%v", result, err)
+	}
+}
+
+func TestTextOnlyChatReplyGetsADefaultDecision(t *testing.T) {
+	definition := (directMainReplyCapability{}).Definition()
+	for _, raw := range []string{`{"text":"好的"}`, `{"text":"好的","decision":"答应对方"}`} {
+		normalized, err := normalizeNativeModelArguments(json.RawMessage(raw), definition)
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		if err := validateCapabilitySchemaValue(decodeObject(normalized), definition.InputSchema); err != nil {
+			t.Fatalf("%s normalized to an invalid reply: %s %v", raw, normalized, err)
+		}
+	}
+	plain := conversationReplyCapabilityDefinition()
+	if _, has := mapValue(plain.InputSchema["properties"])["decision"]; !has {
+		normalized, err := normalizeNativeModelArguments(json.RawMessage(`{"text":"好的"}`), plain)
+		if err != nil || strings.Contains(string(normalized), "decision") {
+			t.Fatalf("decision added to a reply tool without one: %s %v", normalized, err)
+		}
 	}
 }

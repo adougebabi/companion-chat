@@ -241,14 +241,44 @@ func (a *App) CompileWorkingPersona(ctx context.Context, input PersonaCompilatio
 		{"role": "system", "content": personaCompilationInstruction},
 		{"role": "user", "content": promptTaskData(personaCompilationModelPayload(input, source))},
 	})
+	// A semantic correction is another request for this same compilation,
+	// not a new task that should silently adopt a changed model binding.
+	runCtx := WithProviderScenario(withoutPhysicalModelRequestPolicy(ctx), "persona_compilation")
+	runCtx = withAgentModelRoute(runCtx, FormalAgentPersonaCompilation, "persona_compilation_response")
+	provider, err := a.modelTaskProvider()
+	if err != nil {
+		return CompiledWorkingPersona{}, err
+	}
+	var assignment providerAssignment
+	if intentID, ok := runCtx.Value(personaPreparationModelIntentKey{}).(string); ok && intentID != "" {
+		assignment, err = a.personaPreparationAssignment(runCtx, intentID)
+	} else {
+		assignment, err = provider.assignment(runCtx, "initialization")
+	}
+	if err != nil {
+		diagnosticCtx := ensureProviderAttemptIdentity(runCtx)
+		diagnosticMessages := formalPromptMessages(FormalAgentPersonaCompilation, formatProviderMessagesForRole(messages, "initialization"))
+		correlation := firstString(providerCorrelation(runCtx), diagnosticCorrelation(diagnosticMessages, ""))
+		provider.recordProviderPreflightFailure(diagnosticCtx, providerAssignment{}, "initialization", correlation, "assignment", diagnosticMessages, err)
+		return CompiledWorkingPersona{}, err
+	}
+	runCtx = withFrozenProviderAssignment(runCtx, "initialization", assignment)
 	for attempt := 0; attempt < 2; attempt++ {
 		// Compilation is an independent Tool-free model task. Parent publication
 		// constraints must not force a conversation Tool into this request.
-		runCtx := WithProviderScenario(withoutPhysicalModelRequestPolicy(ctx), "persona_compilation")
+		attemptCtx := runCtx
 		if attempt > 0 {
-			runCtx = WithProviderCorrelation(runCtx, firstString(providerCorrelation(ctx), "persona-compilation")+":repair")
+			attemptCtx = WithProviderCorrelation(attemptCtx, firstString(providerCorrelation(ctx), "persona-compilation")+":repair")
 		}
-		run, runErr := a.runFormalStructuredTask(runCtx, FormalAgentPersonaCompilation, messages, nil, "persona_compilation_response", personaCompilationResponseSchema(), false, nil)
+		traceSlots := []PromptSlotTrace{{SlotID: "persona_compilation_source", Source: "selected_persona_profile", SourceRefs: []string{"profile:" + strings.TrimSpace(input.ProfileID)}, Reason: "compile_authorized_profile"}}
+		if attempt > 0 {
+			traceSlots = append(traceSlots,
+				PromptSlotTrace{SlotID: "persona_previous_output", Position: PromptSlotRecent, MessageIndex: 2, Source: "previous_model_output", Reason: "validation_repair"},
+				PromptSlotTrace{SlotID: "persona_validation_feedback", MessageIndex: 3, Source: "core_validation", Reason: "validation_repair"},
+			)
+		}
+		attemptCtx = withTaskPromptSlots(attemptCtx, traceSlots...)
+		run, runErr := a.runFormalStructuredTask(attemptCtx, FormalAgentPersonaCompilation, messages, nil, "persona_compilation_response", personaCompilationResponseSchema(), false, nil)
 		if runErr != nil {
 			return CompiledWorkingPersona{}, runErr
 		}

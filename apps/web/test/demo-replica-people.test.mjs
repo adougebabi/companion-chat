@@ -1,6 +1,7 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { createServer } from "./support/module-server.mjs";
 import { fileURLToPath } from "node:url";
 import { act, installDOM, mountReact } from "./helpers/react-dom.mjs";
 import { peopleFixture } from "./fixtures/people-fixture.mjs";
@@ -815,10 +816,7 @@ test("About-you keeps full context off the page and preserves untouched unknown 
     assert.match(dialog().textContent, /当前角色范围|修改含义|记录时间|保留未知扩展/);
     assert.match(dialog().textContent, /结构化资料/);
     assert.doesNotMatch(dialog().textContent, /future_extension|context_version|owner-command/);
-    const download = dialog().querySelector('[data-slot="sheet-footer"] a[download]');
-    const raw = JSON.parse(decodeURIComponent(download.getAttribute("href").split(",")[1]));
-    assert.deepEqual(raw.background.future_extension, actor.background.future_extension);
-    assert.deepEqual(raw.history.at(-1), actor.history.at(-1));
+    assertBusinessRecordMoved(dialog(),{background:actor.background,history:actor.history});
     assert.equal(f.writes().length, 0);
     await f.v.click(dialog().querySelector('[aria-label="关闭"]'));
     assert.equal(dialog(), undefined);

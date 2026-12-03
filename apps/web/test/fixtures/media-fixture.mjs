@@ -6,11 +6,16 @@ export function mediaFixture({
   onAvatar,
   externalWorld = false,
   externalInventory = false,
+  readInventoryItem,
+  readPlace,
+  journeys = false,
 } = {}) {
   const clone = (v) => JSON.parse(JSON.stringify(v)),
     calls = [],
     stores = new Map(),
     assets = new Map(),
+    uploads = new Map(),
+    uploadedBytes = new Map(),
     receipts = new Map(),
     grants = new Map(),
     deletions = new Map(),
@@ -216,7 +221,15 @@ export function mediaFixture({
     return g;
   };
   if (scenario !== "empty") addGrant("replica-landscape");
-  async function handler({ path, method, body = {}, url, json, res }) {
+  async function handler({ path, method, body = {}, url, json, res, photoItem }) {
+    const photo=path.match(/^\/api\/fluctlights\/([^/]+)\/wardrobe\/items\/([^/]+)\/photos$/);
+    if(photo&&method==='POST'&&readInventoryItem){
+      const fid=decodeURIComponent(photo[1]),item=readInventoryItem(fid,decodeURIComponent(photo[2]));
+      if(!item||item.archived_at){json(res,{code:'inventory_item_not_found',message:'原图片物品不可读取'},404);return true;}
+      if(body.expectedItemRevision!==item.revision){json(res,{code:'revision_conflict',message:'原图片物品版本已变化'},409);return true;}
+      const target='/api/fluctlights/'+encodeURIComponent(fid)+'/media-generations';
+      return handler({path:target,method,body:{...body,itemId:item.id},url:new URL(target,url),json,res,photoItem:item.id});
+    }
     const scoped = path.match(
         /^\/api\/fluctlights\/([^/]+)\/(visual-brief|visual-identity|visual-sessions|visual-assets|display-avatar|media-generations)(?:\/(.*))?$/,
       ),
@@ -282,7 +295,7 @@ export function mediaFixture({
     }
     if (
       !scoped &&
-      !/^\/api\/(media-library|media-assets\/|media-reference-grants|media-deletions\/|media-uploads\/)/.test(
+      !/^\/api\/(media$|media-library|media-assets\/|media-reference-grants|media-deletions\/|media-uploads\/)/.test(
         path,
       )
     )
@@ -313,6 +326,23 @@ export function mediaFixture({
           ? error("idempotency_conflict")
           : send(p.result);
     };
+    if(path==='/api/media-uploads/by-key'&&method==='GET'){
+      const record=uploads.get(url.searchParams.get('key'));
+      return record?send({...record,asset:assets.get(record.asset_id)}):error('media_upload_not_found',404);
+    }
+    if(path==='/api/media'&&method==='POST'){
+      const file=body.file,key=body.idempotencyKey;
+      if(!key||!file?.bytes||file.size<=0||file.size>64*1024*1024)return error('media_upload_invalid',422);
+      const previous=uploads.get(key);
+      if(previous&&(previous.filename!==file.name||previous.sha256!==file.sha256||previous.byte_size!==file.size))return error('media_upload_key_reused');
+      let row=previous&&assets.get(previous.asset_id);
+      if(!row){row=asset('uploaded-'+ ++seq,file.name,'owner_upload',null,String(body.mime||file.type).split('/')[0]);
+        Object.assign(row,{source_filename:file.name,mime_type:body.mime||file.type,sha256:file.sha256,byte_size:file.size,created_at:new Date().toISOString()});
+        uploadedBytes.set(row.id,{bytes:file.bytes,mime:row.mime_type});
+        uploads.set(key,{id:'upload-'+seq,status:'ready',asset_id:row.id,filename:file.name,mime_type:row.mime_type,byte_size:row.byte_size,sha256:row.sha256,revision:1,error_code:null,created_at:row.created_at,asset_status:'ready'});
+      }
+      return send({upload_id:uploads.get(key).id,asset_id:row.id,url:row.url,status:'ready',origin:'owner_upload',version:row.version,kind:row.kind,mime_type:row.mime_type,byte_size:row.byte_size,sha256:row.sha256,factual:false,uploaded_by:'owner',label:row.label,replayed:!!previous});
+    }
     const accept = (value, type) => {
       receipts.set(body.idempotencyKey, {
         path,
@@ -807,6 +837,11 @@ export function mediaFixture({
               "avatar-history",
             ),
           );
+        const pendingAvatar=s.visual.generated_reviews?.avatar;
+        if(journeys&&pendingAvatar?.status==='generating'){
+          const key='avatar:'+pendingAvatar.id,count=(reads.get(key)||0)+1;reads.set(key,count);
+          if(count>=3){const a=asset(fid+'-generated-avatar-'+pendingAvatar.id,'独立生成头像','fluctlight',fid);Object.assign(pendingAvatar,{candidate_asset_id:a.id,status:'awaiting_review',media_status:'completed',revision:1});}
+        }
         if (s.avatar.mode === "canonical") {
           const image = assets.get(s.generatedAvatarAssetId);
           s.avatar.avatar = image?.readable
@@ -893,10 +928,11 @@ export function mediaFixture({
             id: "intent-" + tail,
             status: "completed",
             workflow_id: "workflow-" + tail,
-            source: {
-              item: r.request.payload.itemId || null,
-              place: r.request.payload.placeId || null,
-            },
+            source: journeys ? {
+              item: r.item || null,
+              requested_scene: r.place || null,
+              reference_asset: r.reference || null,
+            } : {item:r.request.payload.itemId||null,place:r.request.payload.placeId||null},
           };
           r.asset = asset(
             "replica-generated-" + tail,
@@ -904,6 +940,7 @@ export function mediaFixture({
             "fluctlight",
             fid,
           );
+          if(journeys)r.asset.source_snapshot={request_id:r.request.id,item:r.item||null,place:r.place||null,reference_asset:r.reference||null};
         } else if (scenario === "generation-failure") {
           r.request.status = "failed";
           r.request.decision_reason = "图片服务暂时不可用。";
@@ -917,11 +954,15 @@ export function mediaFixture({
       }
       const hit = replay();
       if (hit) return hit;
+      const item=body.itemId&&readInventoryItem?.(fid,body.itemId),place=body.placeId&&readPlace?.(fid,body.placeId),reference=body.referenceAsset&&grants.get(body.referenceAsset.grantId);
+      if(journeys&&body.itemId&&readInventoryItem&&(!item||item.revision!==body.expectedItemRevision))return error('revision_conflict');
+      if(journeys&&body.placeId&&readPlace&&(!place||place.status!=='active'||place.revision!==body.expectedPlaceRevision))return error('revision_conflict');
+      if(journeys&&body.referenceAsset&&(!reference||reference.status!=='active'||reference.target_scope!=='fluctlight'||reference.target_id!==fid||reference.revision!==body.referenceAsset.grantRevision||reference.asset_id!==body.referenceAsset.assetId||reference.purpose!==body.referenceAsset.purpose))return error('media_reference_authorization_changed');
       const id = "media-request-" + ++seq,
         request = {
           id,
           fluctlight_id: fid,
-          kind: "media_generation",
+          kind: photoItem ? "item_photo" : "media_generate",
           status: "pending",
           revision: 1,
           payload: clone(body),
@@ -937,10 +978,13 @@ export function mediaFixture({
         factual: false,
         label: "生成图·非事实",
         reads: 0,
+        item: item?clone(item):null,
+        place: place?clone(place):null,
+        reference: reference?clone(reference):null,
       });
       return accept({ request, audit_id: "media-audit" }, "generation");
     }
     return false;
   }
-  return { handler, calls, state, assets, grants, deletions, receipts };
+  return { handler, calls, state, assets, grants, deletions, receipts, uploadedBytes };
 }

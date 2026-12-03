@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/jsonvalue"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -83,12 +84,17 @@ type ContextProjection struct {
 	TriggerPreferences     []map[string]any              `json:"trigger_preferences"`
 	VisualIdentity         map[string]any                `json:"visual_identity"`
 	EffectiveAppearance    map[string]any                `json:"effective_appearance,omitempty"`
-	GoalPolicy             map[string]any                `json:"goal_policy,omitempty"`
-	Goals                  []map[string]any              `json:"goals,omitempty"`
-	Intentions             []map[string]any              `json:"intentions,omitempty"`
-	RecentOutcomes         []map[string]any              `json:"recent_outcomes,omitempty"`
-	ActiveActivities       []map[string]any              `json:"active_activities,omitempty"`
-	ReferenceIndex         ContextReferenceIndex         `json:"context_reference_index"`
+	// Wardrobe lists owned, non-archived items so chat can tell what exists.
+	Wardrobe []map[string]any `json:"wardrobe,omitempty"`
+	// SharedExperiences are the latest summarized conversation stretches with
+	// the Owner; chat surfaces show them as 共同经历.
+	SharedExperiences []map[string]any      `json:"shared_experiences,omitempty"`
+	GoalPolicy        map[string]any        `json:"goal_policy,omitempty"`
+	Goals             []map[string]any      `json:"goals,omitempty"`
+	Intentions        []map[string]any      `json:"intentions,omitempty"`
+	RecentOutcomes    []map[string]any      `json:"recent_outcomes,omitempty"`
+	ActiveActivities  []map[string]any      `json:"active_activities,omitempty"`
+	ReferenceIndex    ContextReferenceIndex `json:"context_reference_index"`
 }
 
 // A refreshed model view can contain newer refs, while the settlement chain
@@ -110,7 +116,7 @@ func contextProjectionFromValue(value any) (ContextProjection, bool) {
 		return ContextProjection{}, false
 	}
 	var projection ContextProjection
-	if err := json.Unmarshal(data, &projection); err != nil || projection.FluctlightID == "" {
+	if err := jsonvalue.Unmarshal(data, &projection); err != nil || projection.FluctlightID == "" {
 		return ContextProjection{}, false
 	}
 	if projection.SchemaVersion == "fluctlight.context.v3" {
@@ -344,7 +350,11 @@ func (a *App) BuildContextProjectionFor(ctx context.Context, request ContextProj
 	if err != nil {
 		return ContextProjection{}, err
 	}
-	fluctlightDisplayName := firstString(fluctlight.Identity["name"], firstString(fluctlight.Identity["display_name"], "摇光"))
+	wardrobe, err := readOwnedWardrobeSummary(ctx, a.DB.Pool(), fluctlightID)
+	if err != nil {
+		return ContextProjection{}, err
+	}
+	fluctlightDisplayName := firstString(fluctlight.Identity["name"], firstString(fluctlight.Identity["display_name"], "角色"))
 	relationshipActorIDs := make([]string, 0, len(relationships))
 	for _, relationship := range relationships {
 		if target := strings.TrimSpace(stringValue(relationship["target_actor_id"])); target != "" {
@@ -436,8 +446,13 @@ func (a *App) BuildContextProjectionFor(ctx context.Context, request ContextProj
 		ResidentMemories: residentMemories, ResidentMemoryTrace: residentResult.Trace,
 		Hypotheses:   hypotheses,
 		Capabilities: capabilityDefinitionMaps(a.capabilityRegistry().Definitions()),
-		DriveSlots:   driveSlots, PreferenceSlots: preferenceSlots, TriggerPreferences: triggerPreferences, VisualIdentity: visualIdentity, EffectiveAppearance: effectiveAppearance,
+		DriveSlots:   driveSlots, PreferenceSlots: preferenceSlots, TriggerPreferences: triggerPreferences, VisualIdentity: visualIdentity, EffectiveAppearance: effectiveAppearance, Wardrobe: wardrobe,
 		GoalPolicy: goalPolicy, Goals: goals, Intentions: intentions, RecentOutcomes: recentOutcomes, ActiveActivities: activeActivities,
+	}
+	if conversationID != "" {
+		if projection.SharedExperiences, err = a.sharedExperiencesForChat(ctx, projection); err != nil {
+			return ContextProjection{}, err
+		}
 	}
 	if presence, ok := lifeContext["presence"].(map[string]any); ok {
 		projection.Presence = presence
@@ -554,7 +569,7 @@ func selectActiveProfileRelationships(values []map[string]any, activeProfileID s
 }
 
 func (a *App) buildActorProjection(ctx context.Context, selfActorID, speakerActorID, selfDisplayName string, messages []map[string]any, extraActorIDs []string) ([]map[string]any, map[string]any, map[string]any) {
-	self := map[string]any{"ref": "actor_self", "actor_id": selfActorID, "type": "fluctlight", "display_name": firstString(selfDisplayName, "摇光")}
+	self := map[string]any{"ref": "actor_self", "actor_id": selfActorID, "type": "fluctlight", "display_name": firstString(selfDisplayName, "角色")}
 	actors := []map[string]any{self}
 	refs := map[string]map[string]any{selfActorID: self}
 	add := func(actorID, ref, fallbackType string) {
@@ -723,7 +738,7 @@ func tokenize(value string) []string {
 }
 
 func (a *App) readActiveHypotheses(ctx context.Context, fluctlightID string) ([]map[string]any, error) {
-	rows, err := a.DB.Pool().Query(ctx, `SELECT id,source_fact_id,claim_type,content,evidence_refs,confidence,repetition_key,status,expires_at,created_at FROM public.cognition_claims WHERE fluctlight_id=$1 AND status IN ('active','uncertain') AND (expires_at IS NULL OR expires_at > now()) ORDER BY confidence DESC,created_at DESC LIMIT 50`, fluctlightID)
+	rows, err := a.DB.Pool().Query(ctx, `SELECT c.id,c.source_fact_id,c.claim_type,c.content,c.evidence_refs,c.confidence,COALESCE((SELECT e.original_repetition_key FROM public.cognition_claim_evaluations e WHERE e.claim_id=c.id AND e.applied ORDER BY e.version DESC LIMIT 1),c.repetition_key),c.status,c.expires_at,c.created_at FROM public.cognition_claims c WHERE c.fluctlight_id=$1 AND c.status IN ('active','uncertain') AND (c.expires_at IS NULL OR c.expires_at > now()) ORDER BY c.confidence DESC,c.created_at DESC LIMIT 50`, fluctlightID)
 	if err != nil {
 		return nil, err
 	}
@@ -985,6 +1000,51 @@ func evaluateOutputPreferenceAction(value map[string]any, action string, calls [
 	return result
 }
 
+// A preference is a proposed channel, not an action receipt. Reconcile it
+// with this turn's actual native results before recording the settlement.
+func settledOutputPreference(value map[string]any, action string, calls []CapabilityInvocation, results []CapabilityResult, registry *CapabilityRegistry) map[string]any {
+	if stringValue(value["status"]) == "unsupported" {
+		return mapValue(copyPromptData(value))
+	}
+	byCall := make(map[string]CapabilityResult, len(results))
+	for _, result := range results {
+		byCall[result.CallID] = result
+	}
+	accepted := make([]CapabilityInvocation, 0, len(calls))
+	var acceptedMediaStatus, failedMediaStatus string
+	for _, call := range calls {
+		result, found := byCall[call.CallID]
+		if !found || result.CapabilityName != call.CapabilityName {
+			continue
+		}
+		media := false
+		if registry != nil {
+			if definition, ok := registry.Definition(call.CapabilityName); ok && definition.OutputRole == "media" && definition.IsDeferredOutput() {
+				media = true
+			}
+		}
+		if result.Status == "completed" || result.Status == "accepted" {
+			accepted = append(accepted, call)
+			if media {
+				acceptedMediaStatus = result.Status
+			}
+			continue
+		}
+		if media {
+			failedMediaStatus = result.Status
+		}
+	}
+	settled := evaluateOutputPreferenceAction(value, action, accepted, registry)
+	if stringValue(settled["channel"]) == "image" && settled["matched"] == true && stringValue(settled["status"]) == "authorized" && acceptedMediaStatus != "" {
+		settled["capability_status"] = acceptedMediaStatus
+	}
+	if stringValue(settled["channel"]) == "image" && settled["matched"] == true && stringValue(settled["status"]) == "matched_without_capability_request" && failedMediaStatus != "" {
+		settled["status"] = "capability_request_not_accepted"
+		settled["capability_status"] = failedMediaStatus
+	}
+	return settled
+}
+
 func validateResponsePlan(plan map[string]any) error {
 	version := stringValue(plan["schema_version"])
 	if version != "fluctlight.response-plan.v1" {
@@ -1003,13 +1063,14 @@ func validateResponsePlan(plan map[string]any) error {
 }
 
 func evaluateClaims(rawClaims []any, sourceFactID string, context ContextProjection) ([]any, []any, []any, error) {
-	active := make(map[string]map[string]any, len(context.Hypotheses))
+	active := make(map[string][]map[string]any, len(context.Hypotheses))
 	allowedEvidence := map[string]struct{}{sourceFactID: {}}
 	for _, entry := range context.ReferenceIndex.ByRef {
 		allowedEvidence[entry.EntityID] = struct{}{}
 	}
 	for _, hypothesis := range context.Hypotheses {
-		active[stringValue(hypothesis["repetition_key"])] = hypothesis
+		key := stringValue(hypothesis["repetition_key"])
+		active[key] = append(active[key], hypothesis)
 		allowedEvidence[stringValue(hypothesis["id"])] = struct{}{}
 		allowedEvidence[stringValue(hypothesis["source_fact_id"])] = struct{}{}
 	}
@@ -1059,7 +1120,14 @@ func evaluateClaims(rawClaims []any, sourceFactID string, context ContextProject
 			omitted = append(omitted, claim)
 			continue
 		}
-		if existing := active[repetitionKey]; existing != nil && sameEvidence(refs, arrayValue(existing["evidence_refs"])) {
+		repeated := false
+		for _, existing := range active[repetitionKey] {
+			if sameClaimContent(existing, content) && sameEvidence(refs, arrayValue(existing["evidence_refs"])) {
+				repeated = true
+				break
+			}
+		}
+		if repeated {
 			claim["reason_code"] = "repeated_without_new_evidence"
 			omitted = append(omitted, claim)
 			continue
@@ -1123,24 +1191,5 @@ func sameEvidence(left, right []any) bool {
 }
 
 func persistClaimsTx(ctx context.Context, tx pgx.Tx, fluctlightID, sourceFactID string, plan map[string]any, businessAt time.Time) error {
-	for _, raw := range append(arrayValue(plan["approved_claims"]), append(arrayValue(plan["uncertain_claims"]), arrayValue(plan["omitted_claims"])...)...) {
-		claim := mapValue(raw)
-		kind := firstString(claim["kind"], "")
-		status := "active"
-		if kind == ClaimUnsupportedSelf || stringValue(claim["reason_code"]) != "" {
-			status = "rejected"
-		} else if kind == ClaimUncertainHypothesis {
-			status = "uncertain"
-		}
-		id := "claim_" + stableDigest(fluctlightID+":"+firstString(claim["repetition_key"], repetitionKeyFor(stringValue(claim["content"]))))
-		var expires any
-		if status == "uncertain" || kind == ClaimSupportedHypothesis {
-			expires = businessAt.UTC().Add(7 * 24 * time.Hour)
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO public.cognition_claims(id,fluctlight_id,source_fact_id,claim_type,content,evidence_refs,confidence,repetition_key,status,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(fluctlight_id,repetition_key) DO NOTHING`, id, fluctlightID, sourceFactID, kind, stringValue(claim["content"]), jsonBytes(arrayValue(claim["evidence_refs"])), boundedNumber(claim["confidence"], 0), firstString(claim["repetition_key"], repetitionKeyFor(stringValue(claim["content"]))), status, expires)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return persistClaimAssessmentsTx(ctx, tx, fluctlightID, sourceFactID, plan, businessAt)
 }

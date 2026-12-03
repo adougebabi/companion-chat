@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,6 +12,46 @@ import (
 )
 
 const conversationDailyMemorySchemaVersion = "conversation-daily-memory.v1"
+
+var errConversationDailyCorrectedSource = errors.New("conversation_daily_memory_corrected_source")
+var errConversationDailyGenerationChanged = errors.New("conversation_daily_memory_generation_changed")
+
+// Daily conversation episodes are retired. A conversation reaches the chat and
+// the Owner as shared experiences (conversation segments), not as a Memory that
+// retells it. Existing daily memories stay readable; only new generation stops.
+// Tests of the legacy pipeline switch it back on.
+var conversationDailyMemoryEnabled = false
+
+const conversationDailyMemoryRetired = "conversation_daily_memory_retired"
+
+// Old Temporal histories and intents without this field belong to generation
+// zero only; they must never follow a stable intent into a later generation.
+func conversationDailyGeneration(raw []byte) (int64, error) {
+	var payload struct {
+		SourceGeneration *int64 `json:"source_generation"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return 0, errors.New("conversation_daily_memory_generation_invalid")
+	}
+	if payload.SourceGeneration == nil {
+		return 0, nil
+	}
+	if *payload.SourceGeneration < 0 {
+		return 0, errors.New("conversation_daily_memory_generation_invalid")
+	}
+	return *payload.SourceGeneration, nil
+}
+
+func requireConversationDailyGeneration(raw []byte, expected int64) error {
+	generation, err := conversationDailyGeneration(raw)
+	if err != nil {
+		return err
+	}
+	if expected < 0 || generation != expected {
+		return errConversationDailyGenerationChanged
+	}
+	return nil
+}
 
 type conversationDailyEpisodeResponse struct {
 	SchemaVersion string `json:"schema_version"`
@@ -28,6 +69,9 @@ type conversationDailySource struct {
 }
 
 func (a *App) enqueueConversationDailyMemoryTx(ctx context.Context, tx pgx.Tx, fluctlightID, conversationID, localDate, timezone string) error {
+	if !conversationDailyMemoryEnabled {
+		return nil
+	}
 	blocked, blockErr := autonomousEnqueueBlocked(ctx, tx, fluctlightID)
 	if blockErr != nil || blocked {
 		return blockErr
@@ -46,11 +90,29 @@ func (a *App) enqueueConversationDailyMemoryTx(ctx context.Context, tx pgx.Tx, f
 	}
 	identity := stableDigest(fluctlightID + "\x1f" + conversationID + "\x1f" + localDate + "\x1f" + timezone)
 	intentID := "conversation_daily_memory_intent:" + identity
-	payload := map[string]any{"intent_id": intentID, "fluctlight_id": fluctlightID, "conversation_id": conversationID, "local_date": localDate, "timezone": timezone, "day_start_utc": day.UTC().Format(time.RFC3339Nano), "day_end_utc": day.AddDate(0, 0, 1).UTC().Format(time.RFC3339Nano)}
-	_, err = tx.Exec(ctx, `INSERT INTO public.platform_workflow_intents(intent_id,workflow_id,task_queue,intent_type,payload,status,next_attempt_at)
+	payload := map[string]any{"intent_id": intentID, "fluctlight_id": fluctlightID, "conversation_id": conversationID, "local_date": localDate, "timezone": timezone, "day_start_utc": day.UTC().Format(time.RFC3339Nano), "day_end_utc": day.AddDate(0, 0, 1).UTC().Format(time.RFC3339Nano), "source_generation": 0, conversationDailyModelContractKey: workflowModelSnapshotVersion}
+	var insertedPayload []byte
+	err = tx.QueryRow(ctx, `INSERT INTO public.platform_workflow_intents(intent_id,workflow_id,task_queue,intent_type,payload,status,next_attempt_at)
 		VALUES($1,$2,'lifecycle','conversation.daily_memory',$3,'pending',$4)
-		ON CONFLICT(intent_id) DO UPDATE SET status=CASE WHEN public.platform_workflow_intents.status IN ('completed','failed','dead_letter') THEN 'retry' ELSE public.platform_workflow_intents.status END,
-		 next_attempt_at=LEAST(COALESCE(public.platform_workflow_intents.next_attempt_at,excluded.next_attempt_at),excluded.next_attempt_at)`, intentID, "conversation_daily_memory:"+identity, jsonBytes(payload), due)
+		ON CONFLICT(intent_id) DO UPDATE SET
+		 payload=public.platform_workflow_intents.payload || jsonb_build_object('source_generation',
+		  CASE WHEN COALESCE(public.platform_workflow_intents.payload->>'source_generation','') ~ '^[0-9]{1,17}$' THEN (public.platform_workflow_intents.payload->>'source_generation')::bigint+1 ELSE 1 END,$5::text,$6::text),
+		 last_error=NULL,completed_at=NULL,status='retry',
+		 next_attempt_at=LEAST(COALESCE(public.platform_workflow_intents.next_attempt_at,excluded.next_attempt_at),excluded.next_attempt_at)
+		 WHERE public.platform_workflow_intents.status IN ('completed','failed','dead_letter') RETURNING payload`, intentID, "conversation_daily_memory:"+identity, jsonBytes(payload), due, conversationDailyModelContractKey, workflowModelSnapshotVersion).Scan(&insertedPayload)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Re-enqueuing an active generation must not recreate a missing binding.
+		_, err = tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET next_attempt_at=LEAST(COALESCE(next_attempt_at,$2),$2) WHERE intent_id=$1`, intentID, due)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	generation, err := conversationDailyGeneration(insertedPayload)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO public.conversation_daily_model_snapshots(intent_id,source_generation) VALUES($1,$2)`, intentID, generation)
 	return err
 }
 
@@ -83,6 +145,13 @@ func readConversationDailySources(ctx context.Context, tx pgx.Tx, fluctlightID, 
 		if length < 1 || length > conversationSummaryMaxMessages {
 			return nil, errors.New("conversation_daily_memory_source_window_invalid")
 		}
+		corrected, err := summaryContainsCorrectedMemorySource(ctx, tx, fluctlightID, conversationID, item.FromSequence, item.ToSequence)
+		if err != nil {
+			return nil, err
+		}
+		if corrected {
+			return nil, errConversationDailyCorrectedSource
+		}
 		messages, err := readConversationSummaryMessages(ctx, tx, conversationID, item.FromSequence, item.ToSequence, length)
 		if err != nil {
 			return nil, err
@@ -102,10 +171,45 @@ func dailySourceFingerprint(sources []conversationDailySource) string {
 	return stableDigest(strings.Join(parts, "\x1f"))
 }
 
+func dailyMemoryReplay(lastError string) map[string]any {
+	if lastError == errConversationDailyCorrectedSource.Error() {
+		return map[string]any{"status": "blocked", "reason": "corrected_memory_source", "replayed": true}
+	}
+	if lastError == conversationDailyMemoryRetired {
+		return map[string]any{"status": "retired", "replayed": true}
+	}
+	return map[string]any{"status": "completed", "replayed": true}
+}
+
+// A corrected source is a durable, quiet outcome for this run. A new segment
+// can reopen the stable intent; it must recheck the whole day before sending.
+func markDailyMemoryCorrectedSourceTx(ctx context.Context, tx pgx.Tx, intentID string) (map[string]any, error) {
+	if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now(),next_attempt_at=NULL,last_error=$2 WHERE intent_id=$1`, intentID, errConversationDailyCorrectedSource.Error()); err != nil {
+		return nil, err
+	}
+	return map[string]any{"status": "blocked", "reason": "corrected_memory_source"}, nil
+}
+
 func (a *App) ProcessConversationDailyMemoryIntent(ctx context.Context, intentID string) (map[string]any, error) {
-	var status string
 	var raw []byte
-	if err := a.DB.Pool().QueryRow(ctx, `SELECT status,payload FROM public.platform_workflow_intents WHERE intent_id=$1 AND intent_type='conversation.daily_memory'`, intentID).Scan(&status, &raw); err != nil {
+	if err := a.DB.Pool().QueryRow(ctx, `SELECT payload FROM public.platform_workflow_intents WHERE intent_id=$1 AND intent_type='conversation.daily_memory'`, intentID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	generation, err := conversationDailyGeneration(raw)
+	if err != nil {
+		return nil, err
+	}
+	return a.ProcessConversationDailyMemoryIntentAt(ctx, intentID, generation)
+}
+
+// The caller supplies the generation captured when the workflow was started.
+func (a *App) ProcessConversationDailyMemoryIntentAt(ctx context.Context, intentID string, generation int64) (map[string]any, error) {
+	var status, lastError string
+	var raw []byte
+	if err := a.DB.Pool().QueryRow(ctx, `SELECT status,payload,COALESCE(last_error,'') FROM public.platform_workflow_intents WHERE intent_id=$1 AND intent_type='conversation.daily_memory'`, intentID).Scan(&status, &raw, &lastError); err != nil {
+		return nil, err
+	}
+	if err := requireConversationDailyGeneration(raw, generation); err != nil {
 		return nil, err
 	}
 	payload := decodeObject(raw)
@@ -114,16 +218,37 @@ func (a *App) ProcessConversationDailyMemoryIntent(ctx context.Context, intentID
 	if fluctlightID == "" || conversationID == "" || localDate == "" || timezone == "" {
 		return nil, errors.New("conversation_daily_memory_intent_invalid")
 	}
+	if status == "completed" {
+		return dailyMemoryReplay(lastError), nil
+	}
 	if blocked, life, blockErr := a.autonomousActivityBlocked(ctx, fluctlightID); blockErr != nil {
 		return nil, blockErr
 	} else if blocked {
+		// The activity may finish while the dispatcher is recovering an accepted
+		// start whose ledger still says pending. Settle that exact source set so
+		// it does not spin after the Temporal run has completed.
+		tag, err := a.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now(),last_error=NULL WHERE intent_id=$1 AND status IN ('pending','retry','started') AND payload=$2::jsonb`, intentID, raw)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 0 {
+			var currentStatus, currentError string
+			var currentPayload []byte
+			if err := a.DB.Pool().QueryRow(ctx, `SELECT status,payload,COALESCE(last_error,'') FROM public.platform_workflow_intents WHERE intent_id=$1 AND intent_type='conversation.daily_memory'`, intentID).Scan(&currentStatus, &currentPayload, &currentError); err != nil {
+				return nil, err
+			}
+			if err := requireConversationDailyGeneration(currentPayload, generation); err != nil {
+				return nil, err
+			}
+			if currentStatus == "completed" {
+				return dailyMemoryReplay(currentError), nil
+			}
+			return nil, ErrConflict
+		}
 		return map[string]any{"intent_id": intentID, "fluctlight_id": fluctlightID, "status": "inactive", "reason": autonomousStopReason(life)}, nil
 	}
-	if status == "completed" {
-		return map[string]any{"status": "completed", "replayed": true}, nil
-	}
 	return a.runConversationDailyMemoryIntentWork(ctx, fluctlightID, func(runCtx context.Context) (map[string]any, error) {
-		return a.processConversationDailyMemoryIntent(runCtx, intentID, fluctlightID)
+		return a.processConversationDailyMemoryIntent(runCtx, intentID, fluctlightID, generation)
 	})
 }
 
@@ -131,10 +256,13 @@ func (a *App) runConversationDailyMemoryIntentWork(ctx context.Context, owner st
 	return a.runBackgroundLogicalWork(ctx, owner, "conversation_daily_memory", work)
 }
 
-func (a *App) processConversationDailyMemoryIntent(ctx context.Context, intentID, expectedFluctlightID string) (map[string]any, error) {
-	var status string
+func (a *App) processConversationDailyMemoryIntent(ctx context.Context, intentID, expectedFluctlightID string, generation int64) (map[string]any, error) {
+	var status, lastError string
 	var raw []byte
-	if err := a.DB.Pool().QueryRow(ctx, `SELECT status,payload FROM public.platform_workflow_intents WHERE intent_id=$1 AND intent_type='conversation.daily_memory'`, intentID).Scan(&status, &raw); err != nil {
+	if err := a.DB.Pool().QueryRow(ctx, `SELECT status,payload,COALESCE(last_error,'') FROM public.platform_workflow_intents WHERE intent_id=$1 AND intent_type='conversation.daily_memory'`, intentID).Scan(&status, &raw, &lastError); err != nil {
+		return nil, err
+	}
+	if err := requireConversationDailyGeneration(raw, generation); err != nil {
 		return nil, err
 	}
 	payload := decodeObject(raw)
@@ -144,7 +272,14 @@ func (a *App) processConversationDailyMemoryIntent(ctx context.Context, intentID
 		return nil, errors.New("conversation_daily_memory_intent_invalid")
 	}
 	if status == "completed" {
-		return map[string]any{"status": "completed", "replayed": true}, nil
+		return dailyMemoryReplay(lastError), nil
+	}
+	if !conversationDailyMemoryEnabled {
+		// An intent queued before retirement settles quietly without writing.
+		if _, err := a.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now(),next_attempt_at=NULL,last_error=$2 WHERE intent_id=$1 AND status<>'completed'`, intentID, conversationDailyMemoryRetired); err != nil {
+			return nil, err
+		}
+		return map[string]any{"intent_id": intentID, "status": "retired"}, nil
 	}
 	dayEnd, err := time.Parse(time.RFC3339Nano, stringValue(payload["day_end_utc"]))
 	if err != nil {
@@ -154,9 +289,34 @@ func (a *App) processConversationDailyMemoryIntent(ctx context.Context, intentID
 		return nil, errors.New("conversation_daily_memory_day_open")
 	}
 	var sources []conversationDailySource
+	var earlyResult map[string]any
 	err = withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
+		var locked, liveStatus, liveError string
+		// Memory mutations lock the owner. Hold the same lock through the
+		// source check so a committed correction cannot race this decision.
+		if err := tx.QueryRow(ctx, `SELECT id FROM public.fluctlights WHERE id=$1 FOR NO KEY UPDATE`, fluctlightID).Scan(&locked); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT id FROM public.conversations WHERE id=$1 FOR UPDATE`, conversationID).Scan(&locked); err != nil {
+			return err
+		}
+		var livePayload []byte
+		if err := tx.QueryRow(ctx, `SELECT status,COALESCE(last_error,''),payload FROM public.platform_workflow_intents WHERE intent_id=$1 FOR UPDATE`, intentID).Scan(&liveStatus, &liveError, &livePayload); err != nil {
+			return err
+		}
+		if err := requireConversationDailyGeneration(livePayload, generation); err != nil {
+			return err
+		}
+		if liveStatus == "completed" {
+			earlyResult = dailyMemoryReplay(liveError)
+			return nil
+		}
 		var err error
 		sources, err = readConversationDailySources(ctx, tx, fluctlightID, conversationID, localDate, timezone)
+		if errors.Is(err, errConversationDailyCorrectedSource) {
+			earlyResult, err = markDailyMemoryCorrectedSourceTx(ctx, tx, intentID)
+			return err
+		}
 		if err != nil {
 			return err
 		}
@@ -168,27 +328,45 @@ func (a *App) processConversationDailyMemoryIntent(ctx context.Context, intentID
 		if pending {
 			return errors.New("conversation_daily_memory_segment_pending")
 		}
+		if len(sources) > 64 {
+			return errors.New("conversation_daily_memory_source_limit")
+		}
+		if len(sources) == 0 {
+			if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now(),last_error=NULL WHERE intent_id=$1`, intentID); err != nil {
+				return err
+			}
+			earlyResult = map[string]any{"status": "no_source"}
+			return nil
+		}
+		var priorFingerprint string
+		err = tx.QueryRow(ctx, `SELECT source_fingerprint FROM public.conversation_daily_memories WHERE owner_fluctlight_id=$1 AND conversation_id=$2 AND local_date=$3::date AND timezone=$4`, fluctlightID, conversationID, localDate, timezone).Scan(&priorFingerprint)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil && priorFingerprint == dailySourceFingerprint(sources) {
+			if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now(),last_error=NULL WHERE intent_id=$1`, intentID); err != nil {
+				return err
+			}
+			earlyResult = map[string]any{"status": "completed", "replayed": true}
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(sources) == 0 {
-		return map[string]any{"status": "no_source"}, nil
-	}
-	if len(sources) > 64 {
-		return nil, errors.New("conversation_daily_memory_source_limit")
-	}
-	var priorFingerprint string
-	if err := a.DB.Pool().QueryRow(ctx, `SELECT source_fingerprint FROM public.conversation_daily_memories WHERE owner_fluctlight_id=$1 AND conversation_id=$2 AND local_date=$3::date AND timezone=$4`, fluctlightID, conversationID, localDate, timezone).Scan(&priorFingerprint); err == nil && priorFingerprint == dailySourceFingerprint(sources) {
-		return map[string]any{"status": "completed", "replayed": true}, nil
-	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
+	if earlyResult != nil {
+		return earlyResult, nil
 	}
 	if a.Provider == nil {
 		return nil, errors.New("conversation_daily_memory_provider_unavailable")
 	}
-	response, err := a.RunConversationDailyEpisodeTask(WithProviderCorrelation(ctx, "conversation-daily:"+intentID+":"+dailySourceFingerprint(sources)), localDate, timezone, sources)
+	modelCtx := withAgentModelRoute(ctx, FormalAgentConversationSummary, conversationDailyModelVariant)
+	assignment, err := a.conversationDailyAssignment(modelCtx, intentID, generation)
+	if err != nil {
+		return nil, err
+	}
+	modelCtx = withFrozenProviderAssignment(modelCtx, conversationDailyModelRole, assignment)
+	response, err := a.RunConversationDailyEpisodeTask(WithProviderCorrelation(modelCtx, "conversation-daily:"+intentID+":"+dailySourceFingerprint(sources)), localDate, timezone, sources)
 	if err != nil {
 		return nil, err
 	}
@@ -198,18 +376,29 @@ func (a *App) processConversationDailyMemoryIntent(ctx context.Context, intentID
 	var result map[string]any
 	err = withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
 		var locked string
+		if err := tx.QueryRow(ctx, `SELECT id FROM public.fluctlights WHERE id=$1 FOR NO KEY UPDATE`, fluctlightID).Scan(&locked); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `SELECT id FROM public.conversations WHERE id=$1 FOR UPDATE`, conversationID).Scan(&locked); err != nil {
 			return err
 		}
-		var liveStatus string
-		if err := tx.QueryRow(ctx, `SELECT status FROM public.platform_workflow_intents WHERE intent_id=$1 FOR UPDATE`, intentID).Scan(&liveStatus); err != nil {
+		var liveStatus, liveError string
+		var livePayload []byte
+		if err := tx.QueryRow(ctx, `SELECT status,COALESCE(last_error,''),payload FROM public.platform_workflow_intents WHERE intent_id=$1 FOR UPDATE`, intentID).Scan(&liveStatus, &liveError, &livePayload); err != nil {
+			return err
+		}
+		if err := requireConversationDailyGeneration(livePayload, generation); err != nil {
 			return err
 		}
 		if liveStatus == "completed" {
-			result = map[string]any{"status": "completed", "replayed": true}
+			result = dailyMemoryReplay(liveError)
 			return nil
 		}
 		live, err := readConversationDailySources(ctx, tx, fluctlightID, conversationID, localDate, timezone)
+		if errors.Is(err, errConversationDailyCorrectedSource) {
+			result, err = markDailyMemoryCorrectedSourceTx(ctx, tx, intentID)
+			return err
+		}
 		if err != nil {
 			return err
 		}
@@ -267,7 +456,7 @@ func (a *App) processConversationDailyMemoryIntent(ctx context.Context, intentID
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now() WHERE intent_id=$1`, intentID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now(),last_error=NULL WHERE intent_id=$1`, intentID); err != nil {
 			return err
 		}
 		result = map[string]any{"status": "completed", "memory_id": applied.MemoryID, "source_count": len(sources)}

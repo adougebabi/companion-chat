@@ -1,3 +1,5 @@
+import { ResponsiveTabsList, ResponsiveSheet, FormField } from '@/components/patterns';
+import { useIsMobile } from '../hooks/use-mobile';
 import { useEffect, useId, useRef, useState } from "react";
 import {
   CameraIcon,
@@ -13,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   AlertDialogCancel,
   AlertDialogAction,
@@ -30,15 +32,68 @@ import { useWorkspace } from "../page";
 import { readValue, jsonValueSnapshot } from "@/state/view-model";
 import { garmentView, slots } from "@/state/workspace.mjs";
 import { errorMessage } from "@/v3/domain-presentation.mjs";
+import { isInternalId } from "@/v3/internal-id.mjs";
+import { userInstant } from "@/v3/presentation-time.mjs";
+import {
+  clothingSeasons,
+  clothingTypeOf,
+  clothingTypeOptions,
+  wardrobeAvailabilityOptions,
+  wardrobeCategoryLabel,
+  wardrobeOwnershipOptions,
+} from "@/lib/wardrobe-form";
 import WorkspacePageHeader from "../shared/WorkspacePageHeader";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import WardrobeItemArt from "../shared/WardrobeItemArt";
 import { mediaClient } from "@/v3/proto/services.js";
 import WearingSummary from "../shared/WearingSummary";
 import ConfirmationFrame from "../shared/ConfirmationFrame";
-import JsonDetails from "../shared/JsonDetails";
+
 import LoadingState from "../shared/LoadingState";
-import { EmptyState, InlineFeedback } from "../shared/Presentation";
+import { EmptyState, Feedback, InlineFeedback } from "../shared/Presentation";
+import { currentReadError } from "@/approved-ui/read-feedback.mjs";
+import { serviceUnavailableNotice, settingsHref } from "@/approved-ui/service-unavailable.mjs";
+// Keep the page shell (header, tabs, filters) and explain a failed read inside the content area.
+function WardrobeReadNotice({ w, error, cause, ready }) {
+  const notice = serviceUnavailableNotice(cause, error),
+    retry = (
+      <Button
+        type="button"
+        variant="outline"
+        disabled={!!w.state.loading?.wardrobe}
+        onClick={() => void w.loadWardrobe().catch(() => {})}
+      >
+        重新读取
+      </Button>
+    ),
+    settings = (
+      <Button asChild variant={ready ? "ghost" : "default"}>
+        <a href={settingsHref(notice.configSection)}>前往管理中心</a>
+      </Button>
+    );
+  if (ready)
+    return (
+      <Feedback
+        kind="warning"
+        className="mb-4"
+        title="衣柜暂未更新"
+        actions={<>{retry}{settings}</>}
+      >
+        <p>{notice.reason}</p>
+        <p>上次确认的衣服和方案仍保留。</p>
+      </Feedback>
+    );
+  return (
+    <EmptyState variant="page" role="alert" data-testid="wardrobe-read-error">
+      <h3>衣柜暂时没有读到</h3>
+      <p>{notice.reason}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {retry}
+        {settings}
+      </div>
+    </EmptyState>
+  );
+}
 const tabKeys = {
   全部衣服: "garments",
   方案库: "outfits",
@@ -64,6 +119,83 @@ const field = (label, control, group = false) => {
   );
 };
 const art = (g, showStatus = false, allowRetry = false) => <WardrobeItemArt type={types[g.type] || g.type} name={g.name} media={g._source?.media || g.media} urlForAsset={mediaClient.url} showStatus={showStatus} allowRetry={allowRetry} />;
+
+function recordText(value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (isInternalId(text) || /^(?:outfit|inventory|wardrobe|item|profile)_[a-z0-9_-]+$/i.test(text)) return "";
+  return text ? value : "";
+}
+
+function recordTime(value) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? userInstant(value) : "";
+}
+
+function RecordFacts({ facts, title }) {
+  const visible = facts.filter(([, value]) => value);
+  if (!visible.length) return null;
+  return (
+    <div className="r-muted">
+      {title && <h4>{title}</h4>}
+      {visible.map(([label, value]) => <p key={label}>{label}：{value}</p>)}
+    </div>
+  );
+}
+
+
+
+const clothingCategory = value => value?.category && recordText(wardrobeCategoryLabel(value.category));
+
+function revisionFacts(value, kind) {
+  if (!value) return [];
+  if (kind === "outfit") {
+    const tags = Array.isArray(value.tags) ? value.tags.map(recordText).filter(Boolean) : [];
+    const members = Array.isArray(value.items)
+      ? value.items.map((item) => recordText(item?.description) || recordText(item?.name)).filter(Boolean)
+      : [];
+    return [
+      ["方案名称", recordText(value.name)],
+      ["场景", tags.join("、")],
+      ["搭配成员", members.join("、")],
+    ];
+  }
+  const clothingType = clothingTypeOf(value);
+  const seasons = Array.isArray(value.seasons)
+    ? clothingSeasons.filter(({ value: season }) => value.seasons.includes(season)).map(({ label }) => label)
+    : [];
+  return [
+    ["服装描述", recordText(value.description) || recordText(value.name)],
+    ["服装分类", clothingCategory(value)],
+    ["服装类型", clothingTypeOptions.find(({ value: type }) => type === clothingType)?.label],
+    ["适合季节", seasons.join("、")],
+    ["拥有关系", wardrobeOwnershipOptions.find(({ value: state }) => state === value.ownership)?.label],
+    ["可用状态", wardrobeAvailabilityOptions.find(({ value: state }) => state === value.availability)?.label],
+    ["归档时间", recordTime(value.archived_at)],
+    ["使用活动", recordText(value.activity)],
+  ];
+}
+
+function WardrobeRevision({ item, kind }) {
+  const useEvent = item.kind === "use_event";
+  const reason = recordText(item.reason);
+  const auditReason = recordText(item.owner_audit?.reason);
+  const usageLabel = item.operation === "start" ? "开始使用" : item.operation === "stop" ? "结束使用" : "使用记录";
+  const title = useEvent ? usageLabel : kind === "outfit" ? "方案修订" : "服装修订";
+  return (
+    <article>
+      <h4>{title}</h4>
+      <RecordFacts facts={[
+        [useEvent ? "发生时间" : "修订时间", recordTime(item.occurred_at) || recordTime(item.created_at)],
+        ["修订原因", reason || auditReason],
+        ["修正说明", reason && reason !== auditReason ? auditReason : ""],
+        ["使用活动", useEvent ? recordText(item.payload?.activity) : ""],
+      ]} />
+      <RecordFacts title="变更前" facts={revisionFacts(item.before_value, kind)} />
+      <RecordFacts title="变更后" facts={revisionFacts(item.after_value, kind)} />
+
+    </article>
+  );
+}
+
 function RecordHistory({ fid, id, kind }) {
   const w = useWorkspace(),
     scope = w.currentScope(),
@@ -125,12 +257,8 @@ function RecordHistory({ fid, id, kind }) {
           </Button>
         </InlineFeedback>
       )}
-      {page.items.map((item, index) => (
-        <JsonDetails
-          key={item.id || index}
-          value={item}
-          title={item.reason || "修订记录"}
-        />
+      {page.items.map((item, index) => item && Object.keys(item).length > 0 && (
+        <WardrobeRevision key={item.id || index} item={item} kind={kind} />
       ))}
       {page.ready && !page.items.length && !error && (
         <p className="r-muted">当前读取范围没有修订记录。</p>
@@ -148,13 +276,18 @@ function RecordHistory({ fid, id, kind }) {
   );
 }
 export function WardrobePageView({ view, route, preparation = null }) {
+  const mobile = useIsMobile(), [filtersOpen, setFiltersOpen] = useState(false);
+  useEffect(() => {if (!mobile) setFiltersOpen(false);}, [mobile]);
   const w = useWorkspace(),
     c = readValue(view.character),
     fid = c.id,
     scope = w.currentScope(),
     ready = !!c._wardrobe,
+    readError = currentReadError(w.state, "wardrobe", scope),
     readonly = ["retired", "archived", "已退休", "已归档"].includes(c.status),
     formId = useId();
+  const [composeStep,setComposeStep] = useState(1);
+  useEffect(() => {setComposeStep(1);}, [view.tab.value, view.editingId.value]);
   const [search, setSearch] = useState(""),
     [archived, setArchived] = useState(false),
     [archivedPage, setArchivedPage] = useState({
@@ -278,14 +411,28 @@ export function WardrobePageView({ view, route, preparation = null }) {
     };
   }, [scope]);
   useEffect(() => {
-    if (archived) void readArchived();
-  }, [archived, c._wardrobe?.catalog?.revision]);
+    if (archived && ready) void readArchived();
+  }, [archived, ready, c._wardrobe?.catalog?.revision]);
   const clear = () => {
     setSearch("");
     view.type.value = "";
     view.season.value = "";
     setArchived(false);
   };
+  const resetFilters = () => {
+    view.type.value = "";
+    view.season.value = "";
+    setArchived(false);
+  };
+  const typeFilter = (props = {}) => <ChoiceSelect {...props} aria-label="按类型筛选" value={view.type.value} onChange={event => view.type.value = event.target.value}>
+    <option value="">所有类型</option>{slots.map(slot => <option key={slot}>{slot}</option>)}
+  </ChoiceSelect>;
+  const seasonFilter = (props = {}) => <ChoiceSelect {...props} aria-label="按季节筛选" value={view.season.value} onChange={event => view.season.value = event.target.value}>
+    <option value="">所有季节</option>{["春", "夏", "秋", "冬"].map(season => <option key={season} value={season}>{season}季</option>)}
+  </ChoiceSelect>;
+  const filterCount = [view.type.value, view.season.value, archived].filter(Boolean).length;
+  const resultLabel = !ready || (archived && !archivedPage.ready) ? '查看衣物'
+    : archived && archivedPage.cursor ? `查看已读 ${filtered.length} 件衣物` : `查看 ${filtered.length} 件衣物`;
   const requestWear = (o) => {
     view.confirm(
       "请" + c.name + "换上「" + o.name + "」？",
@@ -294,10 +441,22 @@ export function WardrobePageView({ view, route, preparation = null }) {
       "发送换装请求",
     );
   };
+  const readNotice = readError ? (
+    <WardrobeReadNotice
+      w={w}
+      error={readError}
+      cause={w.state.errorCauses?.wardrobe}
+      ready={ready}
+    />
+  ) : null;
+  const archiveFeedback = <>
+    {archiveBusy && <LoadingState label="正在读取已归档衣服…"/>}
+    {archiveError && <Feedback kind="error" actions={<Button type="button" variant="outline" size={mobile?'lg':'default'} onClick={()=>archiveRetry.current?.()}>重新读取归档衣服</Button>}>{archiveError}</Feedback>}
+  </>;
   return (
     <div className="replica-resource replica-wardrobe replica-life">
       <WorkspacePageHeader
-        eyebrow="WARDROBE / WORN WITH A STORY"
+        eyebrow="衣物与日常"
         title={c.name + "的衣柜"}
         description="喜欢的衣服，合适的搭配，还有今天的自己。"
         actions={
@@ -329,10 +488,10 @@ export function WardrobePageView({ view, route, preparation = null }) {
           <ShirtIcon size={25} strokeWidth={1.3} />
         </div>
         <div>
-          <span className="r-tiny-label">TODAY'S OUTFIT</span>
+          <span className="r-tiny-label">今天的穿着</span>
           <h3>今天穿着</h3>
-          <WearingSummary character={c} />
-          {preparation}
+          <WearingSummary character={c} error={readError} loading={w.state.loading.wardrobe} />
+          {(!readError || ready) && preparation}
         </div>
         <Badge variant="outline">
           {Array.isArray(worn) ? "当前穿着" : "待读取"}
@@ -346,7 +505,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
           );
         }}
       >
-        <TabsList variant="line" className="replica-segment-tabs">
+        <ResponsiveTabsList value={tabKeys[view.tab.value] || "garments"} variant="line">
           <TabsTrigger value="garments">
             全部衣服 <span>{ready ? c.garments.length : "…"}</span>
           </TabsTrigger>
@@ -354,7 +513,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
             穿搭方案 <span>{ready ? c.outfits.length : "…"}</span>
           </TabsTrigger>
           <TabsTrigger value="compose">搭配工作台</TabsTrigger>
-        </TabsList>
+        </ResponsiveTabsList>
         <TabsContent value="garments">
           <div className="r-toolbar r-wrap wardrobe-filters">
             <div className="r-search">
@@ -366,49 +525,28 @@ export function WardrobePageView({ view, route, preparation = null }) {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <ChoiceSelect
-              aria-label="按类型筛选"
-              value={view.type.value}
-              onChange={(e) => (view.type.value = e.target.value)}
-            >
-              <option value="">所有类型</option>
-              {slots.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </ChoiceSelect>
-            <ChoiceSelect
-              aria-label="按季节筛选"
-              value={view.season.value}
-              onChange={(e) => (view.season.value = e.target.value)}
-            >
-              <option value="">所有季节</option>
-              {["春", "夏", "秋", "冬"].map((s) => (
-                <option key={s} value={s}>
-                  {s}季
-                </option>
-              ))}
-            </ChoiceSelect>
-            <label className="r-inline-check">
+            {!mobile && <>{typeFilter()}{seasonFilter()}<label className="r-inline-check">
               <Checkbox
                 checked={archived}
                 onCheckedChange={(value) => setArchived(!!value)}
               />
               已归档
-            </label>
+            </label></>}
+            <ResponsiveSheet mobileMode="sheet" open={mobile && filtersOpen} onOpenChange={setFiltersOpen}
+              title="筛选衣柜" description="按类型、季节与归档状态找到衣物。"
+              trigger={mobile ? <Button type="button" variant="outline" aria-label="筛选衣柜"><SlidersHorizontalIcon size={15}/>筛选{filterCount > 0 && <Badge variant="secondary">{filterCount}</Badge>}</Button> : undefined}
+              footer={<><Button type="button" variant="outline" onClick={resetFilters}>重置</Button><Button type="button" onClick={() => setFiltersOpen(false)}>{resultLabel}</Button></>}>
+              <div className="ui-stack">
+                <FormField label="服装类型">{props => typeFilter(props)}</FormField>
+                <FormField label="适合季节">{props => seasonFilter(props)}</FormField>
+                <FormField inline label="查看已归档衣物">{props => <Checkbox {...props} checked={archived} onCheckedChange={value => setArchived(!!value)}/>}</FormField>
+                {archived && archivedPage.cursor && <p className="text-sm text-muted-foreground">筛选当前已读入的归档衣物；回到列表后可继续加载更早记录。</p>}
+                {readNotice}{archiveFeedback}
+              </div>
+            </ResponsiveSheet>
           </div>
-          {archiveBusy && <LoadingState label="正在读取已归档衣服…" />}
-          {archiveError && (
-            <InlineFeedback role="alert">
-              {archiveError}
-              <Button
-                variant="outline"
-                onClick={() => archiveRetry.current?.()}
-              >
-                重新读取归档衣服
-              </Button>
-            </InlineFeedback>
-          )}
-          <div className="r-garment-grid garment-grid">
+          {(!mobile||!filtersOpen)&&<>{readNotice}{archiveFeedback}</>}
+          {ready && <div className="r-garment-grid garment-grid">
             {filtered.map((g) => (
               <Surface key={g.id} className="r-garment-card">
                 <Button
@@ -455,8 +593,8 @@ export function WardrobePageView({ view, route, preparation = null }) {
                 </div>
               </Surface>
             ))}
-          </div>
-          {ready && !w.state.errors.wardrobe &&
+          </div>}
+          {ready && !readError &&
             (!archived || archivedPage.ready) &&
             !filtered.length &&
             !archiveBusy &&
@@ -495,6 +633,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
             </div>
             <Button
               variant="ghost"
+              disabled={!ready || readonly}
               onClick={(event) => {
                 trigger.current = event.currentTarget;
                 setTagsOpen(true);
@@ -514,7 +653,8 @@ export function WardrobePageView({ view, route, preparation = null }) {
               搭配新方案
             </Button>
           </div>
-          <div className="r-outfit-grid">
+          {readNotice}
+          {ready && <div className="r-outfit-grid">
             {c.outfits
               .filter(
                 (o) =>
@@ -531,8 +671,8 @@ export function WardrobePageView({ view, route, preparation = null }) {
                       .map((id) => {
                         const g = c.garments.find((g) => g.id === id) || {
                           name:
-                            o._source?.items?.find((g) => g.id === id)
-                              ?.description || "衣物名称待读取",
+                            recordText(o._source?.items?.find((g) => g.id === id)
+                              ?.description) || "衣物名称待读取",
                           type: "配饰",
                         };
                         return (
@@ -552,8 +692,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
                   <div className="r-card-body">
                     <h3>{o.name}</h3>
                     <p>
-                      {Object.values(o.items).flat().length} 件服装 · v
-                      {o._source?.revision ?? "待核对"}
+                      {Object.values(o.items).flat().length} 件服装
                     </p>
                     {!validOutfit(o) && (
                       <small className="r-warning">
@@ -590,8 +729,8 @@ export function WardrobePageView({ view, route, preparation = null }) {
                   </div>
                 </Surface>
               ))}
-          </div>
-          {ready && !w.state.errors.wardrobe &&
+          </div>}
+          {ready && !readError &&
             !c.outfits.filter(
               (o) =>
                 activeTag === "all" ||
@@ -610,10 +749,12 @@ export function WardrobePageView({ view, route, preparation = null }) {
             )}
         </TabsContent>
         <TabsContent value="compose">
-          <div className="r-compose-layout">
+          {readNotice}
+          {ready && <><nav className="mobile-compose-steps" aria-label="搭配步骤"><Button variant={composeStep===1?'secondary':'ghost'} onClick={() => setComposeStep(1)}>1 选择衣物</Button><Button variant={composeStep===2?'secondary':'ghost'} disabled={!selected.length} onClick={() => setComposeStep(2)}>2 命名与保存</Button></nav><div className="r-compose-layout" data-compose-step={composeStep}>
             <Surface className="r-padded">
               <h2>挑选今天的灵感</h2>
               <p className="r-muted">每个部位选一件，配饰可以多选。</p>
+              <div className="mobile-only"><ChoiceSelect aria-label="挑选衣物的场景" value={view.tag.value} onChange={e => view.tag.value=e.target.value}>{c.outfitTags.map(t => <option key={t} value={t}>{view.tagLabel(t)}</option>)}</ChoiceSelect></div>
               <div className="r-slot-list">
                 {slots.map((slot) => {
                   const group = c.garments.filter((g) => g.type === slot);
@@ -676,7 +817,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={"移除" + (g?.name || id)}
+                        aria-label={"移除" + (g?.name || "这件衣物")}
                         onClick={() =>
                           (view.items.value[slot] = view.items.value[
                             slot
@@ -772,7 +913,7 @@ export function WardrobePageView({ view, route, preparation = null }) {
                 </Button>
               </form>
             </Surface>
-          </div>
+          </div><div className="mobile-compose-actions"><Button variant="outline" onClick={() => {setComposeStep(composeStep===1?2:1);document.querySelector('.workspace-page')?.scrollTo({top:0});}} disabled={composeStep===1 && !selected.length}>{composeStep===1 ? `下一步 · 已选 ${selected.length} 件` : '返回选择衣物'}</Button></div></>}
         </TabsContent>
       </Tabs>
       <WorkspaceDialog
@@ -897,8 +1038,15 @@ export function WardrobePageView({ view, route, preparation = null }) {
             </div>
             {draft._source && (
               <>
+                <RecordFacts facts={[
+                  ["服装描述", draft._source.description !== draft.name ? recordText(draft._source.description) : ""],
+                  ["登记时间", recordTime(draft._source.acquired_at)],
+                  ["最近修改", recordTime(draft._source.updated_at)],
+                  ["归档时间", recordTime(draft._source.archived_at)],
+                ]} />
                 <RecordHistory fid={fid} id={draft.id} kind="garment" />
-                <JsonDetails value={draft._source} title="完整服装与来源" />
+                <RecordFacts facts={[["服装分类", clothingCategory(draft._source)]]} />
+
                 {draft._source.archived_at ? (
                   <p className="r-muted">
                     这件衣服已归档，历史和方案引用仍保留。
@@ -965,8 +1113,8 @@ export function WardrobePageView({ view, route, preparation = null }) {
                       <span>
                         <b>
                           {g?.name ||
-                            preview._source?.items?.find((g) => g.id === id)
-                              ?.description ||
+                            recordText(preview._source?.items?.find((g) => g.id === id)
+                              ?.description) ||
                             "衣物名称待读取"}
                         </b>
                         <small>{g?.type || "当前目录未找到"}</small>
@@ -1008,8 +1156,13 @@ export function WardrobePageView({ view, route, preparation = null }) {
               </Button>
             </div>
             <view.ActionFeedback labels={["衣柜", "换装"]} />
+            <RecordFacts facts={[
+              ["场景", preview.tags?.slice(1).map((tag) => recordText(view.tagLabel(tag))).filter(Boolean).join("、")],
+              ["保存时间", recordTime(preview._source?.created_at)],
+              ["最近修改", recordTime(preview._source?.updated_at)],
+            ]} />
             <RecordHistory fid={fid} id={preview.id} kind="outfit" />
-            <JsonDetails value={preview._source} title="完整方案与来源" />
+
           </div>
         )}
       </WorkspaceDialog>

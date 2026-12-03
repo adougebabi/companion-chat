@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { createServer } from "./support/module-server.mjs";
 import { fileURLToPath } from "node:url";
 import { act, installDOM, mountReact } from "./helpers/react-dom.mjs";
 import { creationFixture, validAnalysis } from "./support/creation-fixture.mjs";
@@ -76,6 +76,46 @@ async function selectTab(f, name) {
   );
   await f.v.flush();
 }
+test('creation save notices remain unconfirmed until the actual draft write recovers',async()=>{
+ const f=await preview(),setItem=f.saved.setItem;
+ try{
+  f.c.draft.bio='保存失败时仍在本页的原输入';f.c.step.value='person';
+  f.saved.setItem=()=>{throw Error('quota exceeded');};
+  await f.c.analyze();
+  Object.assign(f.m,{step:f.c.step.value,currentStep:1,error:f.c.error.value,feedback:f.c.feedback.value,draftSaveError:f.c.draftSaveError.value});
+  await f.v.update({model:f.m});
+  assert.equal(f.c.draftSaveError.value,true);
+  assert.match(f.v.host.textContent,/草稿保存状态暂未确认/);
+  assert.doesNotMatch(f.v.host.textContent,/草稿自动保留|每一步都会保存|草稿与原请求按当前账号保留|返回与切换页面，保留这次输入/);
+  assert.equal(f.c.draft.bio,'保存失败时仍在本页的原输入');
+  assert.equal(f.calls.length,0);
+  f.saved.setItem=setItem;f.c.persist();
+  assert.equal(f.c.draftSaveError.value,false);
+  assert.equal(f.c.error.value,'','成功重新保存后清理同一份已解决的保存错误');
+  Object.assign(f.m,{error:f.c.error.value,draftSaveError:false});await f.v.update({model:f.m});
+  assert.match(f.v.host.textContent,/草稿自动保留/);
+  f.c.error.value='另一项仍需核对的资料错误';f.saved.setItem=()=>{throw Error('quota exceeded');};
+  assert.throws(()=>f.c.persist());f.saved.setItem=setItem;f.c.persist();
+  assert.equal(f.c.error.value,'另一项仍需核对的资料错误','恢复草稿保存不能抹去其他未解决的反馈');
+ }finally{f.saved.setItem=setItem;await f.v.dispose();f.c.dispose();}
+});
+test('creation timezone fields show a Chinese alias label and emit the original IANA choice',async()=>{
+  const {default:ProfileField}=await vite.ssrLoadModule('/src/react-app/shared/ProfileField.tsx');
+  const field={path:['identity','timezone'],label:'生活时区',kind:'text',value:'US/Eastern'},changes=[];
+  const onValueChange=value=>{changes.push(value);field.value=value;};
+  const v=await mountReact(vite,ProfileField,{props:{field,onValueChange,creation:true}});
+  try{
+    const trigger=v.host.querySelector('[role=combobox]');
+    assert.match(trigger.textContent,/\p{Script=Han}/u);assert.doesNotMatch(trigger.textContent,/US\/Eastern/);
+    assert.equal(field.value,'US/Eastern');assert.deepEqual(changes,[]);
+    await v.click(trigger);
+    const option=[...document.querySelectorAll('[role=option]')].find(node=>node.textContent==='北京时间');
+    assert.ok(option);await v.click(option);
+    assert.deepEqual(changes,['Asia/Shanghai']);
+    await v.update({field,onValueChange,creation:true});
+    assert.equal(v.host.querySelector('[role=combobox]').textContent,'北京时间');
+  }finally{await v.dispose();}
+});
 test("model array recovery is visible and preserved original values can be reviewed", async () => {
   const f = await preview();
   try {
@@ -107,6 +147,96 @@ test("model array recovery is visible and preserved original values can be revie
     assert.match(notice.textContent, /布尔值：false/);
     assert.equal(notice.querySelector('script'), null);
     assert.equal(f.c.previewDefinition().extensions.recovered_fields["core_persona.life_profile.relationship_seeds[0]"], "独居 <script>不执行</script>");
+  } finally {await f.v.dispose();f.c.dispose();}
+});
+test('analysis failures offer real recovery and copyable diagnostics without developer mode', async () => {
+  const f=await preview();
+  const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  let attempts=0,copied='';
+  f.directory.analyze=async()=>{
+    attempts++;
+    throw Object.assign(Error('PRIVATE_PROVIDER_BODY'),{status:422,code:'initialization_persona_invalid',details:{
+      correlation_id:'initialization-analysis:04667e330d87576820a04f4b53909155',retryable:false,
+      validation_error:{path:'core_persona.life_profile.relationship_seeds[0]',type:'type_invalid'},provider_body:'PRIVATE_PROVIDER_BODY',
+    }});
+  };
+  const update=async()=>{
+    Object.assign(f.m,{step:f.c.step.value,currentStep:f.c.step.value==='preview'?2:1,error:f.c.error.value,
+      feedback:f.c.feedback.value,busy:f.c.busy.value,draftSaveError:f.c.draftSaveError.value,previewFields:f.c.previewFields.value});
+    await f.v.update({model:f.m});
+  };
+  try {
+    f.c.step.value='person';f.c.persist();await f.c.analyze();await update();
+    const alert=f.v.host.querySelector('[role=alert]');
+    assert.match(alert.textContent,/模型整理.*人物关系.*第 1 条/);
+    assert.doesNotMatch(alert.textContent,/relationship_seeds|PRIVATE_PROVIDER_BODY/);
+    assert.equal(document.activeElement,alert.parentElement);
+    assert.ok(button(alert,'重新整理'));assert.ok(button(alert,'返回编辑描述'));
+    assert.ok(button(alert,'继续审阅上次预览'));
+    assert.equal(f.v.host.querySelector('[aria-label="本次整理的排查信息"]'),null);
+    assert.equal(button(alert,'查看问题排查信息'),undefined);
+    await f.v.click(button(alert,'返回编辑描述'));assert.equal(f.c.error.value,'');assert.equal(f.c.step.value,'person');
+    await f.c.analyze();await update();
+    await f.v.click(button(f.v.host,'继续审阅上次预览'));assert.equal(f.c.step.value,'preview');assert.equal(attempts,2);
+    await update();assert.equal(f.v.host.querySelector('[role=alert]'),null);
+    f.c.step.value='person';await f.c.analyze();await update();
+    const previous=attempts;await f.v.click(button(f.v.host,'重新整理'));await f.v.flush();
+    assert.equal(attempts,previous+1);assert.equal(f.c.feedback.value.retryable,false);
+  } finally {
+    if(clipboard)Object.defineProperty(navigator,'clipboard',clipboard);else delete navigator.clipboard;
+    await f.v.dispose();f.c.dispose();
+  }
+});
+test('configuration failures lead to model settings without a futile re-run and use matching edit wording', async () => {
+  const f=await preview();
+  const sync=async()=>{Object.assign(f.m,{step:f.c.step.value,currentStep:1,error:f.c.error.value,fieldErrors:f.c.fieldErrors.value,
+    feedback:f.c.feedback.value,busy:f.c.busy.value,draftSaveError:f.c.draftSaveError.value});await f.v.update({model:f.m});};
+  try {
+    f.directory.analyze=async()=>{throw Object.assign(Error('PRIVATE'),{status:422,code:'initialization_prompt_budget_invalid',
+      details:{retryable:false,validation_error:{type:'configuration',path:'provider_prompt_budget'}}});};
+    f.c.step.value='person';f.c.persist();await f.c.analyze();await sync();
+    const alert=f.v.host.querySelector('[role=alert]');
+    assert.match(alert.textContent,/模型窗口设置需要核对/);
+    assert.equal(button(alert,'重新整理'),undefined);
+    assert.ok(alert.querySelector('[data-testid=creation-analysis-settings]'));
+    assert.ok(button(alert,'返回编辑描述'));assert.match(alert.textContent,/请先到模型设置处理/);
+    f.directory.analyze=async()=>{throw Object.assign(Error('too large'),{status:413,code:'initialization_description_too_large'});};
+    f.c.changeMode('json');f.c.draft.json='{"core_persona":{"identity":{"name":"林"}}}';await f.c.analyze();await sync();
+    const edit=f.v.host.querySelector('[role=alert]');
+    assert.equal(button(edit,'重新检查资料'),undefined);assert.ok(button(edit,'返回编辑 JSON'));
+    assert.match(edit.textContent,/请返回编辑 JSON/);assert.doesNotMatch(edit.textContent,/返回编辑资料/);
+  } finally {await f.v.dispose();f.c.dispose();}
+});
+test('local input errors stay on their field and offer the matching step instead of a model failure', async () => {
+  const f=await preview();
+  let calls=0;f.directory.analyze=async()=>{calls++;throw Error('must not run');};
+  const steps=[];f.m.goStep=i=>steps.push(i);
+  const sync=async()=>{Object.assign(f.m,{step:f.c.step.value,currentStep:1,error:f.c.error.value,fieldErrors:f.c.fieldErrors.value,
+    feedback:f.c.feedback.value,busy:f.c.busy.value});await f.v.update({model:f.m});};
+  try {
+    f.c.step.value='person';f.c.draft.useDefaultWorld=false;f.c.draft.worldResourceId='';f.c.persist();
+    await f.c.analyze();await sync();
+    const world=f.v.host.querySelector('[data-testid=creation-field-error-world]');
+    assert.match(world.textContent,/生活世界/);assert.doesNotMatch(f.v.host.textContent,/人物资料暂未整理完成|模型/);
+    await f.v.click(button(world,'返回选择世界'));assert.deepEqual(steps,[0]);
+    f.c.selectWorld(null);f.c.changeMode('json');f.c.draft.json='{broken';await f.c.analyze();await sync();
+    const input=f.v.host.querySelector('#create-json');
+    assert.equal(input.getAttribute('aria-invalid'),'true');
+    assert.match(f.v.host.querySelector('#create-json-error').textContent,/JSON 格式不正确/);
+    assert.equal(f.v.host.querySelector('[data-testid=creation-analysis-retry]'),null);
+    assert.equal(calls,0);
+  } finally {await f.v.dispose();f.c.dispose();}
+});
+test('using the kept copy as JSON input submits the Owner edits to that copy', async () => {
+  const f=await preview();
+  try {
+    // The current preview is still present: switching mode would archive it
+    // over the copy unless the Owner's edited copy wins.
+    f.c.step.value='person';assert.ok(f.c.draft.analysis);
+    const edited='{"core_persona":{"identity":{"name":"副本改名"}}}';f.c.draft.rejectedPreviewText=edited;f.c.persist();
+    Object.assign(f.m,{step:'person',currentStep:1});await f.v.update({model:f.m});
+    await f.v.click(button(f.v.host,'使用副本作为 JSON 输入'));
+    assert.equal(f.c.draft.mode,'json');assert.equal(f.c.draft.json,edited);assert.equal(f.c.draft.rejectedPreviewText,edited);
   } finally {await f.v.dispose();f.c.dispose();}
 });
 test("policy fields follow their actual types without rewriting legacy analysis", () => {

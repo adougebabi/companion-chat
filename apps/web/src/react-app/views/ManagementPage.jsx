@@ -1,12 +1,19 @@
+import {useIsMobile} from '../hooks/use-mobile';
+import {ChevronLeft,ChevronRight} from 'lucide-react';
+import {modelCallGroups} from '@/approved-ui/task-model-call-presentation.mjs';
+import {modelRouteGroups,modelRouteLabel} from '@/approved-ui/model-route-presentation.mjs';
+import {Select,SelectTrigger,SelectValue,SelectContent,SelectGroup,SelectLabel,SelectItem} from '@/components/ui/select';
 import SettingsSections from '../shared/SettingsSections';
 import DiagnosticsWorkspace from "@/react-app/shared/DiagnosticsWorkspace";
-import {useRef,useState,useEffect} from 'react';
+import {useRef,useState,useEffect,useContext} from 'react';
 import WorkspaceDialog from '../shared/WorkspaceDialog';
 import WorkspacePageHeader from "@/react-app/shared/WorkspacePageHeader";
-import {Server,MessageSquare,ImageIcon,Leaf,Bell,Activity,Database,SlidersHorizontal} from "lucide-react";
+import {managementCategories as categories} from '@/approved-ui/management-navigation.mjs';
+import {Server} from 'lucide-react';
 import RecordView from '@/react-app/shared/RecordView';
 import CursorControls from '@/react-app/shared/CursorControls';
 import {Field,FieldLabel} from '@/components/ui/field';
+import {FormField,FormSection} from '@/components/patterns';
 import {Input} from '@/components/ui/input';
 import {Switch} from '@/components/ui/switch';
 import {Button} from '@/components/ui/button';
@@ -16,13 +23,14 @@ import {InlineFeedback as OperationStatus} from "@/react-app/shared/Presentation
 import {Feedback,InlineFeedback} from "@/react-app/shared/Presentation";
 import ModelCallDetails from '@/react-app/shared/ModelCallDetails';
 import {Collapsible,CollapsibleContent,CollapsibleTrigger} from '@/components/ui/collapsible';
-import JsonDetails from '@/react-app/shared/JsonDetails';
+import { DeveloperDetailsContext } from '@/react-app/shared/JsonDetails';
 import {ScrollArea} from '@/components/ui/scroll-area';
 import {ToggleGroup,ToggleGroupItem} from '@/components/ui/toggle-group';
 import DiagnosticRecords from '@/react-app/shared/DiagnosticRecords';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { readValue, elementRef } from "@/state/view-model";
 import { cn } from "@/lib/utils";
+import {resetWorkspaceScroll} from '@/approved-ui/page-scroll.mjs';
 import {
   ActionButton,
   Surface,
@@ -40,25 +48,24 @@ import {
 } from "@/react-app/render-helpers";
 const Yi = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 export function ManagementPageView({ view: view }) {
+  const developer=useContext(DeveloperDetailsContext);
+  const mobile=useIsMobile(), [directory,setDirectory]=useState(() => !new URLSearchParams(location.hash.split('?')[1] || '').has('section'));
+  useEffect(() => {const sync=()=>setDirectory(!new URLSearchParams(location.hash.split('?')[1] || '').has('section'));window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync);},[]);
   const recordTrigger=useRef(null),managementNav=useRef(null),[callTechnicalTarget,setCallTechnicalTarget]=useState(null);
-  const categories = [
-    {id:'models',label:'模型服务与用途',icon:Server,sections:['服务地址','模型用途']},
-    {id:'conversation',label:'聊天与视觉',icon:MessageSquare,sections:['聊天回复','看图理解']},
-    {id:'media',label:'图片生成',icon:ImageIcon,sections:['图片（ComfyUI）']},
-    {id:'autonomy',label:'自主性与安静时段',icon:Leaf,sections:['角色自主与主动联系','安静时段']},
-    {id:'runtime',label:'通知与后台',icon:Bell,sections:['通知','作息与后台节奏','资源与预算']},
-    {id:'diagnostics',label:'诊断与任务',icon:Activity,sections:[]},
-    {id:'data',label:'数据管理',icon:Database,sections:[]},
-    {id:'advanced',label:'高级设置',icon:SlidersHorizontal,sections:['高级']},
-  ];
+  const callGroup=view.selected.value?modelCallGroups(view.rows.value.map(record=>record._record)).find(group=>group.records.some(record=>record.ref===view.selected.value._record?.ref&&record.kind===view.selected.value._record?.kind)):null;
+  const callPeers=(callGroup?.records||[]).map(record=>view.rows.value.find(row=>row._record?.ref===record.ref&&row._record?.kind===record.kind)).filter(Boolean);
+  const callIndex=callPeers.findIndex(record=>record.id===view.selected.value?.id);
+  const selectPeer=offset=>{const record=callPeers[callIndex+offset];if(record)view.selectRecord(record);};
   const category=readValue(view.tab)==='运行诊断'?'diagnostics':categories.find(c=>c.sections.includes(view.currentSection.value))?.id||'models';
   useEffect(()=>{const align=()=>{const nav=managementNav.current,active=nav?.querySelector('[aria-current=page]');if(!nav||!active||nav.scrollWidth<=nav.clientWidth)return;const box=nav.getBoundingClientRect(),item=active.getBoundingClientRect();if(item.left<box.left)nav.scrollLeft+=item.left-box.left;else if(item.right>box.right)nav.scrollLeft+=item.right-box.right;};align();window.addEventListener('resize',align);return()=>window.removeEventListener('resize',align);},[category]);
   const show=title=>categories.find(c=>c.id===category)?.sections.includes(title)&&(category!=='models'||view.currentSection.value===title);
-  const choose=id=>{const item=categories.find(c=>c.id===id);if(id==='data'){view.openData();return;}if(id==='diagnostics'){view.openDiagnostics();return;}view.tab.value='配置中心';view.openSettings(item.sections[0]);if(item.sections.length)void view.scrollTo(item.sections[0],false).then(()=>{document.querySelector('.replica-management-main')?.scrollTo({top:0,left:0,behavior:'instant'});});};
+  const choose=id=>{setDirectory(false);const item=categories.find(c=>c.id===id);if(id==='data'){view.openData();return;}if(id==='diagnostics'){view.openDiagnostics();return;}view.tab.value='配置中心';view.openSettings(item.sections[0]);if(item.sections.length)void view.scrollTo(item.sections[0],false).then(()=>resetWorkspaceScroll(managementNav.current?.closest('.workspace-page')));};
   return (
     <Tabs className="replica-management" value={view.tab.value} onValueChange={value=>view.tab.value=value}>
-      <WorkspacePageHeader eyebrow="PREFERENCES / MAKE IT YOURS" title="管理中心" description="让每一次相处，按你喜欢的方式发生。" actions={view.accountActions()}/>
-      <div className="replica-management-layout">
+      <WorkspacePageHeader eyebrow="偏好与设置" title={readValue(view.tab)==='运行诊断'?'诊断与任务':'管理中心'} description={readValue(view.tab)==='运行诊断'?undefined:'让每一次相处，按你喜欢的方式发生。'} actions={readValue(view.tab)==='运行诊断'?undefined:view.accountActions()}/>
+      {mobile && directory && readValue(view.tab)!=='运行诊断' && <div className="mobile-settings-directory">{[['偏好与连接',categories.filter(item => !['diagnostics','data','advanced'].includes(item.id))],['管理与维护',categories.filter(item => ['diagnostics','data','advanced'].includes(item.id))]].map(([label,items]) => <section key={label}><h2>{label}</h2>{items.map(item => <Button key={item.id} variant="ghost" onClick={() => choose(item.id)}><span className="lp-icon-box"><item.icon/></span><span>{item.label}</span><ChevronRight/></Button>)}</section>)}</div>}
+      {mobile && !directory && <Button className="mobile-settings-back" variant="ghost" onClick={() => {setDirectory(true);location.hash='#/settings';}}><ChevronLeft/>全部设置</Button>}
+      <div className="replica-management-layout" hidden={mobile && directory && readValue(view.tab)!=='运行诊断'}>
         <nav ref={managementNav} className="replica-management-nav" aria-label="管理中心设置目录" data-testid="config-section-nav">{categories.map(item=><ActionButton key={item.id} variant={category===item.id?'secondary':'ghost'} aria-current={category===item.id?'page':undefined} type="button" onClick={()=>choose(item.id)} data-testid={'config-anchor-'+item.sections[0]}><item.icon size={16}/>{item.label}</ActionButton>)}</nav>
         <div className="replica-management-main">
       <TabsContent value={view.tab.value} className="min-w-0">
@@ -71,9 +78,12 @@ export function ManagementPageView({ view: view }) {
               onSubmit={eventModifiers(view.save, ["prevent"])}
             >
               <div className="replica-management-section-header">
-              <div className="replica-settings-head"><div><h2>{categories.find(c=>c.id===category)?.label}</h2><p>{category==='models'?'先连接服务，再为每一种能力选择合适的模型。':'修改正式配置；保存后读取实际回执。'}</p></div>{category==='models'&&<small className="replica-model-summary">{view.catalogReady.value?view.endpoints.value.length+' 个服务 · '+view.bindings.value.length+' 个用途':'正在读取服务与用途'}</small>}{categories.filter(item=>item.id===category&&category!=='models').map(item=><item.icon key={item.id} size={25} className="replica-settings-section-icon"/>)}</div>
-              {category==='models'&&<Tabs value={view.currentSection.value} onValueChange={value=>void view.scrollTo(value,false).then(()=>document.querySelector('.replica-management-main')?.scrollTo({top:0,behavior:'instant'}))}><TabsList variant="line"><TabsTrigger value="服务地址">模型服务 <Badge variant="secondary">{view.endpoints.value.length}</Badge></TabsTrigger><TabsTrigger value="模型用途">用途分配 <Badge variant="secondary">{view.bindings.value.length}</Badge></TabsTrigger></TabsList></Tabs>}
+              <div className="replica-settings-head"><div><h2>{categories.find(c=>c.id===category)?.label}</h2><p>{category==='models'?'先连接服务，再为每一种能力选择合适的模型。':'修改正式配置；保存后读取实际回执。'}</p></div>{category==='models'&&<small className="replica-model-summary">{view.catalogReady.value?view.endpoints.value.length+' 个服务 · '+view.bindings.value.filter(binding=>!binding.role.startsWith('agent:')).length+' 个默认用途':'正在读取服务与用途'}</small>}{categories.filter(item=>item.id===category&&category!=='models').map(item=><item.icon key={item.id} size={25} className="replica-settings-section-icon"/>)}</div>
+              {category==='models'&&<Tabs value={view.currentSection.value} onValueChange={value=>void view.scrollTo(value,false).then(()=>resetWorkspaceScroll(managementNav.current?.closest('.workspace-page')))}><TabsList variant="line"><TabsTrigger value="服务地址">模型服务 <Badge variant="secondary">{view.endpoints.value.length}</Badge></TabsTrigger><TabsTrigger value="模型用途">用途分配 <Badge variant="secondary">{view.bindings.value.filter(binding=>!binding.role.startsWith('agent:')).length}</Badge></TabsTrigger></TabsList></Tabs>}
               </div>
+              {category==='advanced'&&developer.setEnabled&&<FormSection title="显示偏好" description="只影响当前窗口的显示，切换后立即生效。">
+                <FormField label="在业务页面显示开发者详情" inline>{attrs=><Switch {...attrs} type="button" data-testid="business-developer-details" checked={developer.enabled} onCheckedChange={developer.setEnabled}/>}</FormField>
+              </FormSection>}
               {view.catalogLoading.value&&<p role="status" data-feedback-kind="progress">正在读取正式配置…</p>}
               {!view.catalogReady.value&&view.error.value&&<InlineFeedback role="alert">{view.error.value}<ActionButton type="button" variant="outline" onClick={view.retryCatalog}>重新读取配置</ActionButton></InlineFeedback>}
               <Surface
@@ -190,25 +200,44 @@ export function ManagementPageView({ view: view }) {
                 <h2>{"为每种能力选择模型"}</h2>
                 <p className="muted" id="model-role-timeout-hint">
                   {
-                    "多个用途可以共用同一个服务，也可以分别配置。未使用的用途可以留空；请求超时留空时使用 120 秒。"
+                    "多个用途可以共用同一个服务，也可以分别配置。未使用的用途可以留空；请求超时留空时使用 120 秒。私聊、主动私聊和动态仍受回复设置中的总时限约束。"
                   }
                 </p>
+                <Disclosure className="management-block" title="按 Agent 或任务变体覆盖">
+                  <p className="muted">未设置覆盖时使用展示的继承来源。保存后只影响新任务，视觉输入继续使用独立配置。</p>
+                  <label>选择任务
+                    <Select value={view.selectedAgentRoute.value || 'unselected'} onValueChange={value=>view.selectedAgentRoute.value=value==='unselected'?'':value}>
+                      <SelectTrigger aria-label="选择 Agent 模型任务" className="w-full min-w-0"><SelectValue placeholder="请选择任务"/></SelectTrigger>
+                      <SelectContent position="popper" align="start" className="max-w-[calc(100vw-2rem)]">
+                        <SelectItem value="unselected">请选择任务</SelectItem>
+                        {modelRouteGroups(view.agentModelRoutes.value).map(group=><SelectGroup key={group.label}>
+                          <SelectLabel>{group.label}</SelectLabel>
+                          {group.options.map(option=><SelectItem key={option.key} value={option.key}>{option.label}</SelectItem>)}
+                        </SelectGroup>)}
+                      </SelectContent>
+                    </Select>
+                  </label>
+                  {view.agentModelRoutes.value.some(route=>!route.writable)&&<Disclosure title="视觉任务的现有绑定">{view.agentModelRoutes.value.filter(route=>!route.writable).map(route=><p className="muted" key={route.agent_id}>{modelRouteLabel(route)} · 按阶段或视觉配置确定 · {route.state==='unavailable'?'当前不可用':'能力待验证'}</p>)}</Disclosure>}
+                </Disclosure>
                 <Fragment>
-                  {listValues(view.bindings.value).map((h) => {
+                  {listValues(view.bindings.value).filter(h=>!h.role.startsWith('agent:')||h.role===view.selectedAgentRoute.value).sort((a,b)=>Number(b.role.startsWith('agent:'))-Number(a.role.startsWith('agent:'))).map((h) => {
                     var b;
                     const required =
                       !!h._source ||
                       !!h.endpoint ||
                       !!h.model ||
-                      (h.timeout != null && h.timeout !== "");
+                      (h.timeout != null && h.timeout !== "") ||
+                      (h.temperature != null && h.temperature !== "") ||
+                      (h.topP != null && h.topP !== "");
                     return (
                       <section key={h.role} className="management-block replica-model-role" aria-label={h.name}>
-                        <div className="replica-role-heading"><h3>{h.name}</h3><p>{({generic_llm:'规划日程、理解描述、整理记忆',conversation_reply:'组织语言，回应每次对话',vision_understanding:'理解聊天中分享的照片',embedding:'检索已经保存的记忆'})[h.role]||'为这项能力选择已连接的模型服务。'}</p></div>
+                        <div className="replica-role-heading"><h3>{h.name}</h3><p>{({generic_llm:'规划日程、理解描述、整理记忆',conversation_reply:'组织语言，回应每次对话',vision_understanding:'理解聊天中分享的照片',embedding:'检索已经保存的记忆'})[h.role]||'为这项任务选择已连接的模型服务。'}</p>{h._route&&<p data-testid="agent-model-source">生效来源：{({variant:'任务变体覆盖',agent:'Agent 覆盖',default:'默认用途',legacy:'旧用途绑定',unconfigured:'尚未配置'})[h._route.source]||'来源待确认'}；模型：{h._route.model_id||'未配置'}；{h._route.state==='unavailable'?'当前绑定不可用':h._route.state==='configured'?'能力兼容性尚未验证':'等待配置'}。</p>}{h._source&&h.role.startsWith('agent:')&&<ActionButton type="button" variant="outline" disabled={view.saving.value} onClick={()=>h.clearOverride=!h.clearOverride}>{h.clearOverride?'撤销恢复继承':'恢复继承'}</ActionButton>}{h.clearOverride&&<p role="status">已加入恢复继承的草稿，保存后生效。</p>}</div>
                         <div className="form-grid">
                           <label>
                             {"模型服务"}
                             <ChoiceSelect
                               required={required}
+                              disabled={!!h.clearOverride}
                               aria-label="模型服务"
                               value={h.endpoint}
                               onChange={(event) => {
@@ -236,13 +265,14 @@ export function ManagementPageView({ view: view }) {
                           </label>
                           <label>
                             {"模型标识"}
-                            <Input aria-label="模型标识" required={required} list={'role-models-'+h.role} value={h.model} placeholder="填写模型标识" onChange={event=>h.model=event.target.value}/>
+                            <Input aria-label="模型标识" required={required} disabled={!!h.clearOverride} list={'role-models-'+h.role} value={h.model} placeholder="填写模型标识" onChange={event=>h.model=event.target.value}/>
                             <datalist id={'role-models-'+h.role}>{(view.endpoints.value.find(endpoint=>endpoint.id===h.endpoint)?.models||[]).map(model=>typeof model==='string'?model:model.id||model.name).filter(Boolean).map(model=><option key={model} value={model}/>)}</datalist>
                           </label>
                           <label>
                             {"请求超时（秒，可选）"}
                             <Input
                               type="number"
+                              disabled={!!h.clearOverride}
                               min="1"
                               placeholder="默认 120 秒"
                               aria-label="请求超时（秒，可选）"
@@ -255,6 +285,8 @@ export function ManagementPageView({ view: view }) {
                               }}
                             />
                           </label>
+                          {h.role !== 'embedding' && <label>温度（可选）<Input type="number" min="0" max="2" step="any" disabled={!!h.clearOverride} aria-label="温度（可选）" value={h.temperature ?? ''} placeholder="沿用任务默认" onChange={event=>h.temperature=numberInput(event.target.value)}/></label>}
+                          {h.role !== 'embedding' && <label>Top P（可选）<Input type="number" min="0" max="1" step="any" disabled={!!h.clearOverride} aria-label="Top P（可选）" value={h.topP ?? ''} placeholder="沿用任务默认" onChange={event=>h.topP=numberInput(event.target.value)}/></label>}
                         </div>
                       </section>
                     );
@@ -294,7 +326,7 @@ export function ManagementPageView({ view: view }) {
               >
                 <h2>{"安静时段"}</h2>
                 <div className="form-grid">
-                  <Field orientation="horizontal" className="replica-quiet-toggle"><FieldLabel htmlFor="quiet-enabled">启用安静时段</FieldLabel><Switch id="quiet-enabled" checked={view.quiet.value.enabled} onCheckedChange={value=>view.quiet.value.enabled=value}/></Field>
+                  <FormField inline label="启用安静时段">{control=><Switch {...control} checked={view.quiet.value.enabled} onCheckedChange={value=>view.quiet.value.enabled=value}/>}</FormField>
                   <label>
                     {"适用角色"}
                     <ChoiceSelect
@@ -381,9 +413,9 @@ export function ManagementPageView({ view: view }) {
                   {displayText(view.testResult.value)}
                 </OperationStatus>
               ) : null}
-              {view.testRaw.value&&<JsonDetails value={view.testRaw.value} title="测试回执与实际状态"/>}
+              {view.testRaw.value&&null}
               {view.catalogReady.value&&<div className="settings-save-bar" data-testid="config-save-bar">
-                {view.hasRecovery.value ? <Feedback kind={view.recoveringConfiguration.value?'progress':view.configurationStorageProblem.value?'error':view.recovery.value?.status===409?'warning':[400,403,422].includes(view.recovery.value?.status)?'error':'action-required'} title={view.recoveringConfiguration.value?'正在核对设置':view.configurationStorageProblem.value?'本机提交记录暂时无法读取':view.needsBaselineReview.value&&!view.recovery.value?'请核对最新配置':view.recovery.value?.status===409?'设置版本已变化':[400,403,422].includes(view.recovery.value?.status)?'设置未能保存':'原设置提交结果待核对'} details={(view.configurationStorageProblem.value||view.recovery.value?.failure)&&<pre>{JSON.stringify(view.configurationStorageProblem.value||view.recovery.value.failure,null,2)}</pre>}>
+                {view.hasRecovery.value ? <Feedback kind={view.recoveringConfiguration.value?'progress':view.configurationStorageProblem.value?'error':view.recovery.value?.status===409?'warning':[400,403,422].includes(view.recovery.value?.status)?'error':'action-required'} title={view.recoveringConfiguration.value?'正在核对设置':view.configurationStorageProblem.value?'本机提交记录暂时无法读取':view.needsBaselineReview.value&&!view.recovery.value?'请核对最新配置':view.recovery.value?.status===409?'设置版本已变化':[400,403,422].includes(view.recovery.value?.status)?'设置未能保存':'原设置提交结果待核对'} failure={view.configurationStorageProblem.value || view.recovery.value?.failure}>
                   <p>{view.error.value||view.saveStatus.value||'原设置提交仍需核对，当前输入会保留。'}</p><view.RecoveryActions/>
                 </Feedback> : view.error.value ? (
                   <InlineFeedback key={0} role="alert" >
@@ -406,11 +438,11 @@ export function ManagementPageView({ view: view }) {
           </div>
         ) : (
           <DiagnosticsWorkspace view={view}>
-            <Surface as="section" className="replica-model-calls-surface">
-              <header className="replica-model-calls-heading"><h2>{view.kind.value==='媒体调用'?'最近的媒体调用':'最近的模型调用'}</h2><p>记录包含用途、耗时与可展开的请求结果。</p></header>
+            <section className="replica-model-calls-surface">
+              <header className="replica-model-calls-heading"><h2>{view.kind.value==='媒体调用'?'最近的媒体调用':'最近的模型调用'}</h2><p>逐次查看请求、返回与错误。</p></header>
               {view.diagnosticPages.value[view.kind.value].ready&&<DiagnosticRecords view={{...view,selectRecord:(record,trigger)=>{recordTrigger.current=trigger;view.selectRecord(record);}}}/>}
-              <CursorControls label="调用" append={{hasContent:view.rows.value.length>0,loading:view.diagnosticPages.value[view.kind.value].loading,hasMore:!!view.diagnosticPages.value[view.kind.value].cursor,loadMore:view.loadMoreDiagnostics,error:view.diagnosticPages.value[view.kind.value].error,retry:view.loadMoreDiagnostics}}/>
-            </Surface>
+              <CursorControls label="调用" append={{hasContent:view.rows.value.length>0,loading:view.diagnosticPages.value[view.kind.value].loading,hasMore:!!view.diagnosticPages.value[view.kind.value].cursor,loadMore:view.loadMoreDiagnostics,error:view.diagnosticPages.value[view.kind.value].error,failure:view.diagnosticPages.value[view.kind.value].failure,retry:view.loadMoreDiagnostics}}/>
+            </section>
             <Collapsible className="replica-model-calls-secondary">
               <CollapsibleTrigger asChild><ActionButton type="button" variant="ghost">筛选与更多运行记录</ActionButton></CollapsibleTrigger>
               <CollapsibleContent className="replica-model-calls-options">
@@ -433,12 +465,14 @@ export function ManagementPageView({ view: view }) {
                 title={view.selected.value.label}
                 className="replica-model-call-dialog"
                 description={view.selected.value.kind+" · "+view.recordTime(view.selected.value)}
-                footer={<><div ref={setCallTechnicalTarget} className="replica-model-call-technical-target"/><Button variant="outline" type="button" onClick={()=>view.selectedId.value=null}>关闭</Button></>}
+                headerAction={<div ref={setCallTechnicalTarget}/>}
+                footer={<div className="flex w-full min-w-0 items-center justify-end gap-2">{callPeers.length>1&&<nav aria-label="同组调用" className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"><Button variant="outline" disabled={callIndex===0} onClick={()=>selectPeer(-1)}>上一条调用</Button><span role="status" className="text-xs text-center text-muted-foreground" aria-label={'同组已读取 '+callPeers.length+' 次，当前查看第 '+(callIndex+1)+' 条'}>{callIndex+1} / {callPeers.length}</span><Button variant="outline" disabled={callIndex===callPeers.length-1} onClick={()=>selectPeer(1)}>下一条调用</Button></nav>}<Button className={callPeers.length>1?'':'flex-1 sm:flex-none'} variant="outline" type="button" onClick={()=>view.selectedId.value=null}>关闭</Button></div>}
                 testId="diagnostic-drawer"
                 returnFocus={()=>recordTrigger.current}
                 onOpenChange={open=>{if(!open)view.selectedId.value=null;}}
               >
-                <ModelCallDetails technicalTarget={callTechnicalTarget} record={view.selected.value} onRecover={view.selected.value.status==='error'?()=>view.retry(view.selected.value):undefined} onOpenMedia={view.openMediaAsset}/>
+
+                <ModelCallDetails key={view.selected.value.kind+':'+view.selected.value.id} technicalTarget={callTechnicalTarget} record={view.selected.value} onRecover={view.selected.value.status==='error'?()=>view.retry(view.selected.value):undefined} onOpenMedia={view.openMediaAsset}/>
               </WorkspaceDialog>
             ) : null}
 

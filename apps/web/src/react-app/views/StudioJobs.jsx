@@ -1,5 +1,8 @@
+import useOperationIssue from '../shared/useOperationIssue';
 import { Wand2, BookOpen, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {Checkbox} from '@/components/ui/checkbox';
+import {FormField} from '@/components/patterns';
 import {
   Surface,
   Badge,
@@ -13,7 +16,7 @@ import WorkspaceInfo from "../shared/WorkspaceInfo";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import LoadingState from "../shared/LoadingState";
 import { InlineFeedback } from "../shared/Presentation";
-import JsonDetails from "../shared/JsonDetails";
+
 import MediaPreview from "../shared/MediaPreview";
 import CursorControls from "../shared/CursorControls";
 import MaterialRetention from "../shared/MaterialRetention";
@@ -48,7 +51,9 @@ export default function StudioJobsView({ model: m }) {
     proposal,
   } = m;
   const complete = job?.status === "completed",
-    running = ["queued", "running"].includes(job?.status);
+    uncertain = job?.status !== "discarded" && (job?.error_code === "media_submission_ambiguous" || job?.submission_uncertain === true),
+    running = !uncertain && ["queued", "running"].includes(job?.status);
+  useOperationIssue({needed:!!pending||!!error||!!detailError||uncertain||job?.status==='failed',title:'创作任务：待核对',persist:true,data:{pending,job,error,detail_error:detailError,draft:m.readDraft()}});
   return (
     <div className="r-sandbox-layout">
       <div className="r-form-stack">
@@ -191,7 +196,7 @@ export default function StudioJobsView({ model: m }) {
           {pending && (
             <WorkspaceInfo>
               原任务提交尚未确认，当前新输入单独保留。
-              <JsonDetails value={pending.value} title="原任务提交" />
+
               {pending.rejection ? (
                 <Button
                   variant="outline"
@@ -219,7 +224,7 @@ export default function StudioJobsView({ model: m }) {
               </Button>
             </WorkspaceInfo>
           )}
-          <JsonDetails value={m.readDraft()} title="当前工作草稿完整输入" />
+
         </Surface>
         <Surface className="panel r-padded">
           <h2 className="r-inline-title">创作记录</h2>
@@ -241,7 +246,9 @@ export default function StudioJobsView({ model: m }) {
                 </small>
               </span>
               <Badge variant="outline" data-status={entry.status}>
-                {entry.result?.disposition === "needs_input"
+                {entry.status !== "discarded" && (entry.error_code === "media_submission_ambiguous" || entry.submission_uncertain === true)
+                  ? "接单状态待人工核对"
+                  : entry.result?.disposition === "needs_input"
                   ? "需要补充输入"
                   : jobStatusLabel(entry.status)}
               </Badge>
@@ -259,7 +266,9 @@ export default function StudioJobsView({ model: m }) {
             <h2>预览与建议</h2>
             {job && (
               <Badge variant="outline" data-status={job.status}>
-                {out.disposition === "needs_input"
+                {uncertain
+                  ? "接单状态待人工核对"
+                  : out.disposition === "needs_input"
                   ? "需要补充输入"
                   : jobStatusLabel(job.status)}
               </Badge>
@@ -283,6 +292,14 @@ export default function StudioJobsView({ model: m }) {
                   <p>写下方向，看看这份设定还能长出什么。</p>
                 </>
               )}
+            </div>
+          ) : uncertain ? (
+            <div className="studio-result-empty">
+              <h3>生成任务已暂停</h3>
+              <p>生成服务可能已接单，请人工核对原任务；系统不会自动再次提交。</p>
+              <Button variant="outline" disabled={reading} onClick={() => void m.observe()}>读取原任务进度</Button>
+              {m.reviewableMedia ? <Button variant="outline" disabled={busy || reading || !!pending || !!m.receipt} onClick={() => void m.operate("resume-reviewed")}>核对后恢复已有图片</Button> : <p>尚未找到可核对的同源就绪图片，请保持暂停。</p>}
+              <Button variant="outline" disabled={busy || !!pending || !!m.receipt} onClick={() => void m.operate("discard")}>核对后丢弃此任务</Button>
             </div>
           ) : running ? (
             <div className="r-generation-loading">
@@ -390,32 +407,20 @@ export default function StudioJobsView({ model: m }) {
                   丢弃结果
                 </Button>
               </div>
-              <JsonDetails value={job.snapshot} title="这次创作的冻结输入" />
+
             </div>
           )}
           {job && (
             <>
-              <JsonDetails
-                value={job.attempts || []}
-                title="实际执行尝试与工作流状态"
-              />
-              <JsonDetails value={job} title="任务永久标识与完整记录" />
+
+
             </>
           )}
         </Surface>
         <Surface className="panel r-padded">
           <div className="r-sandbox-material-heading"><h2 className="r-inline-title">已保存的创作素材</h2>
           {ui && (
-            <Label className="r-inline-check">
-              <FieldInput
-                type="checkbox"
-                checked={!!ui.materialReleased}
-                onChange={(event) =>
-                  m.edit({ materialReleased: event.target.checked })
-                }
-              />
-              查看已取消保留
-            </Label>
+            <FormField inline label="查看已取消保留">{control=>(<Checkbox {...control} checked={!!ui.materialReleased} onCheckedChange={checked=>m.edit({materialReleased:!!checked})}/>)}</FormField>
           )}
           </div><div className="r-material-grid">
             {materials.items.map((item) => (
@@ -480,7 +485,7 @@ export default function StudioJobsView({ model: m }) {
         description="保留原任务、来源和状态修订"
         className="replica-studio"
       >
-        <StudioMaterialPage id={m.materialId} embedded />
+        {m.materialId&&<StudioMaterialPage key={m.materialId} id={m.materialId} embedded />}
       </WorkspaceDialog>
     </div>
   );

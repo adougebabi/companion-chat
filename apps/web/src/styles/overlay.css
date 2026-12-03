@@ -1,0 +1,328 @@
+/*
+ * Fluctlight shared overlay + form layout patterns.
+ *
+ * This file owns the geometry of ResponsiveSheet and the reusable responsive
+ * form patterns. It is imported LAST by react.css so the rules here win over
+ * legacy replica/business styles. Business CSS must not redefine width,
+ * height, padding, overflow or position of `[data-responsive-sheet]` or its
+ * parts. Change tokens here (with a design review) instead. See .impeccable.md.
+ */
+:root {
+  /* Breakpoints (documented; CSS media queries cannot read custom properties):
+     phone < 640px, tablet 640–1023px, desktop >= 1024px. */
+  --overlay-sheet-width: 540px;
+  --overlay-mobile-translate: 0px 0px;
+  --overlay-sheet-width-wide: 860px;
+  --overlay-pad-x: 24px;
+  --overlay-pad-x-compact: 20px;
+  --overlay-pad-y: 20px;
+  --control-height: 40px;
+  --control-height-primary: 44px;
+  --touch-target: 44px;
+  --form-gap: 12px;
+  --form-section-gap: 20px;
+}
+
+/* ---------------------------------------------------------------- Sheet -- */
+[data-slot="sheet-content"][data-responsive-sheet] {
+  width: min(var(--overlay-sheet-width), 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  gap: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* The sheet carries .react-workspace, whose stable gutter would reserve an
+     empty strip on a container that never scrolls. */
+  scrollbar-gutter: auto;
+  outline: none;
+}
+[data-slot="sheet-content"][data-responsive-sheet][data-size="wide"] {
+  width: min(var(--overlay-sheet-width-wide), 100vw);
+}
+[data-responsive-sheet] > [data-responsive-sheet-part="header"] {
+  flex: none;
+  min-width: 0;
+  padding: var(--overlay-pad-y) calc(var(--overlay-pad-x) + var(--touch-target)) 16px var(--overlay-pad-x);
+  border-bottom: 1px solid var(--border);
+}
+[data-responsive-sheet] > [data-responsive-sheet-part="header"] [data-slot="sheet-title"] {
+  overflow-wrap: anywhere;
+}
+[data-responsive-sheet] > [data-responsive-sheet-part="body"] {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--overlay-pad-y) var(--overlay-pad-x) calc(var(--overlay-pad-y) + env(safe-area-inset-bottom, 0px));
+  overflow-wrap: anywhere;
+  /* Column so short content still pins its footer to the sheet bottom. */
+  display: flex;
+  flex-direction: column;
+}
+/* Only the legacy drawer wrapper fills the body (to pin its footer). Other
+   content keeps its natural height: stretching a grid would spread the free
+   space between its rows and open blank gaps. */
+[data-responsive-sheet] > [data-responsive-sheet-part="body"] > * {
+  flex: none;
+}
+[data-responsive-sheet] > [data-responsive-sheet-part="body"] > :has(> .domain-overlay-content) {
+  flex: 1 0 auto;
+}
+[data-responsive-sheet] > [data-responsive-sheet-part="body"] > * > .domain-overlay-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+[data-responsive-sheet] .domain-overlay-content > .body {
+  flex: 1 0 auto;
+  padding-bottom: var(--form-section-gap);
+}
+[data-responsive-sheet] > [data-responsive-sheet-part="footer"] {
+  flex: none;
+  margin-top: 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px var(--overlay-pad-x) calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--popover);
+}
+/* Close button: 44px hit area at every viewport. */
+[data-responsive-sheet] > [data-slot="sheet-close"] {
+  top: 12px;
+  right: 12px;
+  width: var(--touch-target);
+  height: var(--touch-target);
+}
+/* Legacy drawer() content keeps its own <footer>; pin it to the bottom of the
+   only scroller so primary actions stay reachable while the form scrolls. */
+[data-responsive-sheet] .domain-overlay-content > footer {
+  position: sticky;
+  /* Chromium insets sticky bounds by the scroller's padding; offset by it so
+     the footer meets the sheet's bottom edge. */
+  bottom: calc(-1 * (var(--overlay-pad-y) + env(safe-area-inset-bottom, 0px)));
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: var(--form-section-gap) calc(-1 * var(--overlay-pad-x)) calc(-1 * (var(--overlay-pad-y) + env(safe-area-inset-bottom, 0px)));
+  margin-top: auto;
+  padding: 12px var(--overlay-pad-x) calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--popover);
+}
+
+@media (width < 640px) {
+  /* Touch targets inside sheets: >= --control-height. Radix triggers rename
+     data-slot, so match the shadcn button variant attribute instead. Icon
+     buttons get their 44px hit plane from react.css. */
+  [data-responsive-sheet] :is(button, a)[data-variant]:not([data-size^="icon"]):not([data-day]),
+  [data-responsive-sheet] [role="combobox"],
+  [data-responsive-sheet] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, [data-slot="select-trigger"]) {
+    min-height: var(--control-height);
+  }
+  [data-slot="sheet-content"][data-responsive-sheet],
+  [data-slot="sheet-content"][data-responsive-sheet][data-size="wide"] {
+    width: 100vw;
+    border-left: 0;
+  }
+  [data-responsive-sheet] {
+    --overlay-pad-x: var(--overlay-pad-x-compact);
+    --overlay-pad-y: 16px;
+  }
+  [data-responsive-sheet] > [data-responsive-sheet-part="footer"],
+  [data-responsive-sheet] .domain-overlay-content > footer {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  [data-responsive-sheet] > [data-responsive-sheet-part="footer"]:not([data-footer-layout="reading"]) :is(button, a)[data-variant],
+  [data-responsive-sheet] .domain-overlay-content > footer :is(button, a)[data-variant] {
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------ Form section -- */
+.ui-stack {
+  display: grid;
+  gap: var(--form-gap);
+  min-width: 0;
+}
+.ui-stack > * {
+  min-width: 0;
+}
+
+/* ------------------------------------------------- Responsive form row -- */
+/* A field (or field group) followed by its actions. Wraps to one column on
+   phones; the field never shrinks below a usable width. */
+.ui-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--form-gap);
+  min-width: 0;
+}
+.ui-form-row > .ui-form-row__field {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.ui-form-row > .ui-form-row__field > * {
+  width: 100%;
+}
+
+/* ------------------------------------------------------ Action group -- */
+/* Wrapping group of buttons/links. Items never overflow the container; on
+   phones every item gets at least the touch target height. */
+.ui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ui-actions > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.ui-actions :is(button, a)[data-variant] {
+  max-width: 100%;
+}
+@media (width < 640px) {
+  .ui-actions--stretch > * {
+    flex: 1 1 auto;
+  }
+  .ui-actions--stretch :is(button, a)[data-variant] {
+    width: 100%;
+  }
+}
+
+/* --------------------------------------------------- Responsive tabs -- */
+/* One utility action next to Close. Callers provide content, never absolute
+   positioning in a business footer. Reserve the title width and keep the
+   two 44px hit areas separate at every viewport. */
+[data-workspace-dialog][data-has-header-action] > [data-slot="dialog-header"] {
+  padding-right: calc(2 * var(--touch-target));
+}
+[data-workspace-dialog][data-has-header-action] > [data-slot="dialog-close"],
+[data-workspace-dialog-part="header-action"] {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  width: var(--touch-target);
+  height: var(--touch-target);
+  min-height: var(--touch-target);
+}
+[data-workspace-dialog][data-has-header-action] > [data-slot="dialog-close"] {
+  right: calc(var(--overlay-pad-x) / 2);
+  padding: 0;
+}
+[data-workspace-dialog-part="header-action"] {
+  position: absolute;
+  right: calc(var(--overlay-pad-x) / 2 + var(--touch-target) + 8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-workspace-dialog-part="header-action"] :is(button, a) {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0;
+}
+@media (width < 640px) {
+  [data-workspace-dialog][data-has-header-action] > [data-slot="dialog-header"] {
+    padding-right: calc(2 * var(--touch-target) + var(--overlay-pad-x) + 10px);
+  }
+}
+
+/* Single scrollable row. The active tab is scrolled into view by the
+   component; edges fade only while more tabs are hidden in that direction. */
+[data-responsive-tabs] {
+  max-width: 100%;
+  overflow-x: auto;
+  /* Indicators/rounding can add a 1px vertical range. An implicit auto Y axis
+     then captures a vertical touch gesture before the page can scroll. */
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 8px;
+  scrollbar-width: none;
+}
+[data-responsive-tabs]::-webkit-scrollbar {
+  display: none;
+}
+[data-responsive-tabs][data-overflow-start="true"][data-overflow-end="true"] {
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+[data-responsive-tabs][data-overflow-start="true"][data-overflow-end="false"] {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+[data-responsive-tabs][data-overflow-start="false"][data-overflow-end="true"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+[data-responsive-tabs] [data-slot="tabs-trigger"] {
+  min-height: var(--control-height);
+}
+/* The list scrolls (and therefore clips); keep the focus ring inside it. */
+[data-responsive-tabs] [data-slot="tabs-trigger"]:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 2026-11-26 approved mobile Demo: shared presentation variants. Both native
+   sheets and existing workspace dialogs use the same header/body/footer rules. */
+@media (width < 640px) {
+  :is([data-responsive-sheet], [data-workspace-dialog]) {
+    --overlay-pad-x: var(--overlay-pad-x-compact);
+    --overlay-pad-y: 22px;
+  }
+  [data-slot="sheet-content"][data-responsive-sheet],
+  [data-slot="dialog-content"][data-workspace-dialog] {
+    position: fixed; inset: var(--app-viewport-top, 0px) 0 auto; transform: none;
+    /* Keep the individual translate reset opaque to CSS optimisation. A
+       literal `translate:none` + `transform:none` can be folded into only
+       transform, leaving the Dialog primitive's -50% translate active. */
+    translate: var(--overlay-mobile-translate); width: 100%; max-width: 100%;
+    height: var(--app-viewport-height, 100dvh); max-height: var(--app-viewport-height, 100dvh);
+    min-height: 0; display: flex; flex-direction: column; gap: 0;
+    padding: 0; border: 0; border-radius: 0; overflow: hidden; animation: none;
+  }
+  [data-responsive-sheet] > [data-responsive-sheet-part="header"],
+  [data-workspace-dialog] > [data-slot="dialog-header"] {
+    flex: none; min-width: 0; text-align: left;
+    padding: calc(20px + env(safe-area-inset-top, 0px)) 64px 17px var(--overlay-pad-x);
+    border-bottom: 1px solid var(--border); background: var(--mobile-surface); gap: 7px;
+  }
+  :is([data-responsive-sheet], [data-workspace-dialog]) :is([data-slot="sheet-title"], [data-slot="dialog-title"]) {
+    font-size: 20px; line-height: 1.4; overflow-wrap: anywhere;
+  }
+  :is([data-responsive-sheet], [data-workspace-dialog]) :is([data-slot="sheet-description"], [data-slot="dialog-description"]) {font-size: 13px; line-height: 1.65;}
+  [data-workspace-dialog] > .replica-dialog-body {
+    flex: 1 1 auto; min-height: 0; min-width: 0; max-height: none;
+    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+    padding: 22px var(--overlay-pad-x) calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  [data-responsive-sheet] > [data-responsive-sheet-part="footer"],
+  [data-workspace-dialog] > [data-slot="dialog-footer"] {
+    flex: none; margin: 0; display: flex; flex-direction: row; flex-wrap: wrap;
+    padding: 14px var(--overlay-pad-x) calc(14px + env(safe-area-inset-bottom, 0px));
+    gap: 10px; border-top: 1px solid var(--border); background: var(--popover);
+  }
+  :is([data-responsive-sheet], [data-workspace-dialog]) > :is([data-responsive-sheet-part="footer"], [data-slot="dialog-footer"]) > [data-slot="button"] {flex: 1; min-width: 0; white-space: normal;}
+  :is([data-responsive-sheet], [data-workspace-dialog]) > :is([data-slot="sheet-close"], [data-slot="dialog-close"]) {top: calc(12px + env(safe-area-inset-top, 0px)); right: 10px; width: 44px; height: 44px;}
+  [data-slot][data-mobile-mode="sheet"]:is([data-responsive-sheet], [data-workspace-dialog]) {
+    inset: auto 0 var(--app-viewport-bottom, 0px); height: auto;
+    max-height: min(88dvh, var(--app-viewport-height, 100dvh)); border-radius: var(--mobile-sheet-radius) var(--mobile-sheet-radius) 0 0;
+  }
+  [data-slot][data-mobile-mode="dialog"]:is([data-responsive-sheet], [data-workspace-dialog]) {
+    inset: calc(var(--app-viewport-top, 0px) + var(--app-viewport-height, 100dvh) / 2) auto auto 50%;
+    transform: translate(-50%, -50%); height: auto; width: calc(100% - 36px);
+    max-height: min(85dvh, var(--app-viewport-height, 100dvh)); border-radius: var(--mobile-dialog-radius);
+  }
+  [data-mobile-mode="sheet"] > :is([data-responsive-sheet-part="header"], [data-slot="dialog-header"]) {padding-top: 24px;}
+  [data-mobile-mode="dialog"] > :is([data-responsive-sheet-part="header"], [data-slot="dialog-header"]) {padding-top: 22px;}
+}

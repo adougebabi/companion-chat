@@ -518,7 +518,7 @@ func (a *App) setFoundationDecisionExpected(ctx context.Context, actorID, fluctl
 					return err
 				}
 			} else {
-				if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(corePersona), compiledWorkingPersonas); err != nil {
+				if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(corePersona), compiledWorkingPersonas, a.now()); err != nil {
 					return err
 				}
 				if err := verifyCompiledBudgetTx(ctx, tx, compiledWorkingPersonas); err != nil {
@@ -662,7 +662,7 @@ func (a *App) RollbackFoundation(ctx context.Context, actorID, fluctlightID stri
 		if _, err := tx.Exec(ctx, `UPDATE public.fluctlights SET current_revision=$2,core_persona=$3,identity=$4,personality=$5,behavioral_policy=$6,life_profile=$7,provenance=$8,updated_at=now() WHERE id=$1`, fluctlightID, newRevision, corePersona, identity, personality, policy, life, provenance); err != nil {
 			return err
 		}
-		if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(corePersona), compiledWorkingPersonas); err != nil {
+		if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(corePersona), compiledWorkingPersonas, a.now()); err != nil {
 			return err
 		}
 		if err := verifyCompiledBudgetTx(ctx, tx, compiledWorkingPersonas); err != nil {
@@ -894,8 +894,34 @@ func (a *App) ConfigureProviderRole(ctx context.Context, actorID string, payload
 		return err
 	}
 	role, endpoint, model := stringValue(payload["role"]), stringValue(payload["endpoint_id"]), stringValue(payload["model_id"])
+	if payload["clear_override"] == true {
+		if !validAgentModelBindingRole(role) {
+			return errors.New("provider_role_invalid")
+		}
+		return withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
+			receipt, replay, err := beginConfigurationCommandTx(ctx, tx, actorID, "provider_binding_update", payload, []string{"binding:" + role})
+			if err != nil || replay {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM public.model_roles WHERE role=$1`, role); err != nil {
+				return err
+			}
+			if receipt != nil {
+				return finishConfigurationCommandTx(ctx, tx, actorID, payload, receipt, "provider_binding_update")
+			}
+			return nil
+		})
+	}
 	if !validProviderRole(role) || endpoint == "" || model == "" {
 		return errors.New("provider_role_invalid")
+	}
+	temperature, temperaturePresent, err := optionalModelSampling(payload, "temperature", false, 2)
+	if err != nil {
+		return err
+	}
+	topP, topPPresent, err := optionalModelSampling(payload, "top_p", true, 1)
+	if err != nil {
+		return err
 	}
 	bindingRole := providerBindingRole(role)
 	// Historical positive columns remain for database/client compatibility only.
@@ -936,7 +962,7 @@ func (a *App) ConfigureProviderRole(ctx context.Context, actorID string, payload
 		if err != nil || replay {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO public.model_roles(role,provider_endpoint_id,model_id,token_budget,timeout_seconds,required_capabilities,retry_policy,context_window_tokens,max_input_tokens,prompt_budget_policy_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(role) DO UPDATE SET provider_endpoint_id=excluded.provider_endpoint_id,model_id=excluded.model_id,token_budget=excluded.token_budget,timeout_seconds=excluded.timeout_seconds,required_capabilities=excluded.required_capabilities,retry_policy=excluded.retry_policy,context_window_tokens=excluded.context_window_tokens,max_input_tokens=excluded.max_input_tokens,prompt_budget_policy_version=excluded.prompt_budget_policy_version`, bindingRole, endpoint, model, budget, timeout, stringValue(payload["required_capabilities"]), jsonString(mapValue(payload["retry_policy"])), contextWindowTokens, maxInputTokens, promptBudgetPolicyVersion); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO public.model_roles AS existing(role,provider_endpoint_id,model_id,token_budget,timeout_seconds,required_capabilities,retry_policy,context_window_tokens,max_input_tokens,prompt_budget_policy_version,temperature,top_p) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(role) DO UPDATE SET provider_endpoint_id=excluded.provider_endpoint_id,model_id=excluded.model_id,token_budget=excluded.token_budget,timeout_seconds=excluded.timeout_seconds,required_capabilities=excluded.required_capabilities,retry_policy=excluded.retry_policy,context_window_tokens=excluded.context_window_tokens,max_input_tokens=excluded.max_input_tokens,prompt_budget_policy_version=excluded.prompt_budget_policy_version,temperature=CASE WHEN $13 THEN excluded.temperature ELSE existing.temperature END,top_p=CASE WHEN $14 THEN excluded.top_p ELSE existing.top_p END`, bindingRole, endpoint, model, budget, timeout, stringValue(payload["required_capabilities"]), jsonString(mapValue(payload["retry_policy"])), contextWindowTokens, maxInputTokens, promptBudgetPolicyVersion, temperature, topP, temperaturePresent, topPPresent); err != nil {
 			return err
 		}
 		preflightID := "provider_preflight_" + stableDigest(bindingRole+":"+endpoint+":"+model)
@@ -1579,22 +1605,69 @@ func (a *App) MarkMomentsRead(ctx context.Context, actorID, fluctlightID string)
 	_, err := a.DB.Pool().Exec(ctx, `INSERT INTO public.moment_unread_markers(owner_fluctlight_id,actor_id,last_seen_at) VALUES($1,$2,now()) ON CONFLICT(owner_fluctlight_id,actor_id) DO UPDATE SET last_seen_at=now()`, fluctlightID, actorID)
 	return err
 }
-func (a *App) CommentMoment(ctx context.Context, actorID, momentID, text string) (map[string]any, error) {
+
+// CommentMoment keeps unkeyed legacy calls compatible. Callers recovering an
+// unknown outcome must retain and reuse their explicit operation key.
+func (a *App) CommentMoment(ctx context.Context, actorID, momentID, text string, operationKey ...string) (map[string]any, error) {
 	if len([]rune(strings.TrimSpace(text))) == 0 || len([]rune(text)) > 32000 {
 		return nil, errors.New("moment_comment_invalid")
+	}
+	key := ""
+	if len(operationKey) > 1 {
+		return nil, ErrInvalidArguments
+	}
+	if len(operationKey) == 1 {
+		key = strings.TrimSpace(operationKey[0])
+		if strings.TrimSpace(key) == "" || len([]rune(key)) > 256 {
+			return nil, ErrInvalidArguments
+		}
 	}
 	if err := a.authorizeMoment(ctx, actorID, momentID); err != nil {
 		return nil, err
 	}
-	id := randomID("comment_")
+	digest := stableDigest("legacy-moment-comment:" + momentID + ":" + jsonString(map[string]any{"text": text}))
+	var result map[string]any
 	err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
+		if key != "" {
+			// Common owner commands acquire this before their resource locks.
+			// Take it first too; world mutations additionally share the lock below.
+			if err := lockOwnerSurfaceIdempotencyTx(ctx, tx, actorID, key); err != nil {
+				return err
+			}
+			if err := lockOwnerWorldMutationTx(ctx, tx, actorID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, actorID+":"+key); err != nil {
+				return err
+			}
+		}
+		// Lock and recheck ownership before returning even an existing receipt.
 		row, err := readMomentWith(ctx, tx, actorID, momentID, true)
 		if err != nil {
+			return err
+		}
+		if key != "" {
+			var savedDigest string
+			var raw []byte
+			err := tx.QueryRow(ctx, `SELECT digest,response FROM public.owner_surface_idempotency WHERE owner_actor_id=$1 AND idempotency_key=$2`, actorID, key).Scan(&savedDigest, &raw)
+			if err == nil {
+				if savedDigest != digest {
+					return &SurfaceError{Status: 409, Code: "idempotency_conflict", Message: "This command key belongs to another operation"}
+				}
+				result = decodeObject(raw)
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+		if err := requireDomainPluginEnabledTx(ctx, tx, "moment"); err != nil {
 			return err
 		}
 		if row["status"] != "visible" {
 			return &SurfaceError{Status: 409, Code: "moment_hidden", Message: "隐藏动态不可评论"}
 		}
+		id := randomID("comment_")
 		if _, err := tx.Exec(ctx, `UPDATE public.moments SET revision=revision+1 WHERE id=$1`, momentID); err != nil {
 			return err
 		}
@@ -1602,14 +1675,21 @@ func (a *App) CommentMoment(ctx context.Context, actorID, momentID, text string)
 			return err
 		}
 		if fid := stringValue(row["owner_fluctlight_id"]); fid != "" {
-			return appendOutboxTx(ctx, tx, "moment.comment.created", "moment_comment", id, fid, momentID, "moment-comment:"+id, "moment-comment:"+id, map[string]any{"moment_id": momentID, "author_actor_id": actorID})
+			if err := appendOutboxTx(ctx, tx, "moment.comment.created", "moment_comment", id, fid, momentID, "moment-comment:"+id, "moment-comment:"+id, map[string]any{"moment_id": momentID, "author_actor_id": actorID}); err != nil {
+				return err
+			}
+		}
+		result = map[string]any{"id": id, "moment_id": momentID, "author_actor_id": actorID, "text": strings.TrimSpace(text)}
+		if key != "" {
+			_, err = tx.Exec(ctx, `INSERT INTO public.owner_surface_idempotency(owner_actor_id,idempotency_key,digest,response) VALUES($1,$2,$3,$4)`, actorID, key, digest, jsonBytes(result))
+			return err
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id, "moment_id": momentID, "author_actor_id": actorID, "text": strings.TrimSpace(text)}, nil
+	return result, nil
 }
 func (a *App) ReactMoment(ctx context.Context, actorID, momentID, kind string) (map[string]any, error) {
 	if kind != "like" && kind != "care" && kind != "celebrate" {
@@ -1620,6 +1700,9 @@ func (a *App) ReactMoment(ctx context.Context, actorID, momentID, kind string) (
 	}
 	kind = strings.TrimSpace(kind)
 	err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
+		if err := requireDomainPluginEnabledTx(ctx, tx, "moment"); err != nil {
+			return err
+		}
 		row, err := readMomentWith(ctx, tx, actorID, momentID, true)
 		if err != nil {
 			return err
@@ -1726,7 +1809,7 @@ func (a *App) DiagnosticsFiltered(ctx context.Context, actorID string, limit int
 }
 
 func (a *App) diagnosticsFiltered(ctx context.Context, actorID string, limit int, correlationID, fluctlightID, runID string) ([]map[string]any, error) {
-	if err := a.requireOwner(ctx, actorID); err != nil {
+	if err := a.requireDiagnosticDebugRead(ctx, actorID); err != nil {
 		return nil, err
 	}
 	if limit < 1 {
@@ -1819,7 +1902,7 @@ func (value LifecycleDiagnosticsFilter) Map() map[string]any {
 }
 
 func (a *App) LifecycleDiagnostics(ctx context.Context, actorID string, filter LifecycleDiagnosticsFilter) (map[string]any, error) {
-	if err := a.requireOwner(ctx, actorID); err != nil {
+	if err := a.requireDiagnosticDebugRead(ctx, actorID); err != nil {
 		return nil, err
 	}
 	normalized, err := filter.Normalized()
@@ -2018,7 +2101,7 @@ func (a *App) ModelRunsFiltered(ctx context.Context, actorID string, limit int, 
 // enrichments of the same durable media intent rather than separate rows in
 // the general model-run list.
 func (a *App) MediaPromptsFiltered(ctx context.Context, actorID string, limit int) ([]map[string]any, error) {
-	if err := a.requireOwner(ctx, actorID); err != nil {
+	if err := a.requireDiagnosticDebugRead(ctx, actorID); err != nil {
 		return nil, err
 	}
 	if limit < 1 {
@@ -2171,6 +2254,12 @@ func (a *App) RecordMediaActivityFailure(ctx context.Context, intentID, sourceWo
 	if mediaWorkflowIdentity(sourceWorkflow) != mediaWorkflowIdentity(intent.WorkflowID) {
 		return nil
 	}
+	if intent.RendererSubmissionStarted && intent.ProviderJobID == "" && (intent.Status == "pending" || intent.Status == "running" || intent.Status == "submitting" || intent.Status == "failed" || intent.Status == "reviewed_ready") {
+		if err := a.markMediaSubmissionUnknown(ctx, intent); err != nil {
+			return err
+		}
+		intent.Status = mediaSubmissionUnknownStatus
+	}
 	if intent.StudioJobID != "" {
 		if err := a.settleStudioMedia(ctx, intent, false, "studio_media_generation_failed"); err != nil {
 			return err
@@ -2243,10 +2332,14 @@ func (a *App) DiagnosticsExportFiltered(ctx context.Context, actorID string, fil
 	if err != nil {
 		return nil, err
 	}
+	sanitizer, err := newDiagnosticExportSanitizer()
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
-		"events": events, "model_runs": runs, "media_prompts": mediaPrompts,
-		"lifecycle": lifecycle["events"], "workflow_intents": lifecycle["workflow_intents"],
-		"filters": normalized.Map(), "complete": false, "export_mode": "bounded_legacy_view", "complete_export_path": "/api/diagnostic-export",
+		"events": sanitizer.rows(events), "model_runs": sanitizer.rows(runs), "media_prompts": sanitizer.rows(mediaPrompts),
+		"lifecycle": sanitizer.rows(lifecycle["events"]), "workflow_intents": sanitizer.rows(lifecycle["workflow_intents"]),
+		"filters": diagnosticExportFilters(normalized.Map()), "complete": false, "export_mode": "bounded_legacy_view", "complete_export_path": "/api/diagnostic-export",
 	}, nil
 }
 
@@ -2344,7 +2437,7 @@ func (a *App) WorkflowList(ctx context.Context, actorID, query string) ([]map[st
 }
 
 func (a *App) WorkflowStatus(ctx context.Context, actorID, wf string) (map[string]any, error) {
-	if err := a.requireOwner(ctx, actorID); err != nil {
+	if err := a.requireDiagnosticDebugRead(ctx, actorID); err != nil {
 		_ = a.auditWorkflow(ctx, actorID, "status", wf, false, nil)
 		return nil, err
 	}

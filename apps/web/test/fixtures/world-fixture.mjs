@@ -129,6 +129,7 @@ export function worldFixture({
                   item_pool: [],
                   background: "为另一段生活保留的世界。",
                 },
+                ...(scenario==='scroll-long'?Array.from({length:12},(_,index)=>({...clone(world),id:wid+'-scroll-'+index,name:'阅读中的世界 '+(index+1)})):[]),
               ],
         binding: scenario === "empty" ? null : { world_id: wid, revision: 4 },
         places: scenario === "empty" ? [] : places,
@@ -236,6 +237,7 @@ export function worldFixture({
       const reads = (s.runReads.get(row.id) || 0) + 1;
       s.runReads.set(row.id, reads);
       if (reads >= 3) {
+        if(commandScenario==='filtered'){row.status='filtered';row.revision++;row.result={reason:'执行条件未满足，原生活事实保持。'};row.started_at=now();row.end_at=now();return row;}
         row.status = "applied";
         row.revision++;
         row.life_event_id = "event-" + row.id;
@@ -820,7 +822,7 @@ export function worldFixture({
   }
   // Opt-in Studio transport shares this exact catalogue and active binding.
   // Mirrors world_resources.go/world_framework.go; never selects a created world.
-  function studioWorld(publication, body, preview = false) {
+  function studioWorld(publication, body, preview = false, instanceRevision = 1) {
     const fid = body.fluctlightId, s = state(fid);
     const current = body.runtimeWorldId
       ? s.worlds.find(w => w.id === body.runtimeWorldId)
@@ -837,9 +839,9 @@ export function worldFixture({
       .map(field => ({ field, from: field === "framework" ? null : current[field] ?? null, to: clone(values[field]) })) : [];
     const baseline = { available: true, operation: !current ? "create" : diff.length ? "update" : "unchanged",
       create_required: !current, runtime_id: current?.id ?? null, runtime_revision: current?.revision || 0,
-      instance_revision: 1, diff, conflicts: clone(diff) };
+      instance_revision: instanceRevision, diff, conflicts: clone(diff) };
     if (preview) return { value: baseline };
-    if (body.expectedInstanceRevision !== 1 || body.expectedRuntimeRevision !== baseline.runtime_revision)
+    if (body.expectedInstanceRevision !== instanceRevision || body.expectedRuntimeRevision !== baseline.runtime_revision)
       return failure("revision_conflict");
     const choices = new Map((body.choices || []).map(c => [c.field, c.decision]));
     if ([...choices.values()].some(c => !["keep", "override"].includes(c))) return failure("invalid_request", 400);
@@ -871,7 +873,7 @@ export function worldFixture({
       }
     }
     return { value: { id: row.id, revision: row.revision, status: "applied", applied: true,
-      resource_id: publication.id, resource_version: publication.version, instance_revision: 1,
+      resource_id: publication.id, resource_version: publication.version, instance_revision: instanceRevision,
       runtime_revision: row.revision, ...(!current ? { active: false } : {}),
       ...(framework ? { framework_result: { created_places: createdPlaces, venue_categories: clone(row.venue_categories), warnings: [] } } : {}) } };
   }

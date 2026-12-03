@@ -20,7 +20,7 @@ import {visualBriefSchemas,visualBriefPaths} from "./visual-brief-contract.mjs";
 import {inventorySchemas,inventoryPaths} from "./inventory-contract.mjs";
 import {npcRuntimeSchemas,npcRuntimePaths} from "./npc-runtime-contract.mjs";
 import {promiseSchemas,promisePaths} from "./promise-contract.mjs";
-import { selfSchemas, selfPaths } from "./self-contract.mjs";
+import { selfSchemas, selfPaths, expressionPaths } from "./self-contract.mjs";
 
 const requestBody = (schema) => ({
   requestBody: { required: true, content: { "application/json": { schema: { $ref: `#/components/schemas/${schema}` } } } },
@@ -83,7 +83,7 @@ const schema = {
           attachmentRefs: { type: "array", items: { type: "string" } }, createdAt: { type: "string", format: "date-time" },
           senderTimezone: nullableString, senderUtcOffsetMinutes: { anyOf: [{ type: "integer" }, { type: "null" }] }, senderSentAt: nullableString,
           turnId: { type: "string" }, idempotencyKey: { type: "string" }, turnStatus: { type: "string", enum:["pending","running","completed","failed","cancelled"] },
-          turnErrorCode: { type: "string" }, turnRetryable: { type: "boolean" },
+          turnErrorCode: { type: "string" }, turnRetryable: { type: "boolean" }, turnReplyRetryable: { type: "boolean" },
           identity: nullableString, actor: nullableString, recall: {}, memoryRef: {}, goalRef: {}, actionId: nullableString, link: {},
         },
         required: ["id", "conversationId", "sequence", "authorActorId", "kind", "text", "attachmentRefs", "createdAt"],
@@ -182,6 +182,10 @@ const schema = {
           initialIntentions: jsonObjectArray,
           initialRelationships: jsonObjectArray,
           actorUser: {$ref:"#/components/schemas/BrowserActorUserSettings"},
+          worldId: { type: "string", minLength: 1, maxLength: 128, description: "Existing Owner world to join; bound inside creation admission." },
+          useDefaultWorld: { type: "boolean", description: "Create and bind the daily world inside creation admission; rejected with world_choice_required when the Owner already has a world." },
+          worldResourceId: { type: "string", minLength: 1, maxLength: 128, description: "Published world template to apply and bind inside creation admission; requires worldResourceVersion." },
+          worldResourceVersion: { type: "string", minLength: 1, maxLength: 128, description: "Exact published world template version." },
         },
         required: ["requestId", "initializationMode"],
       },
@@ -225,6 +229,7 @@ const schema = {
       BrowserFluctlightDirectory: {type:"array",items:{$ref:"#/components/schemas/BrowserFluctlightSummary"}},
       BrowserFluctlightDetail: {
         type: "object",
+        description: "Ordinary instance read projection. wake_ups omits capability_invocations and supplies diagnostic_kind/diagnostic_ref for the opt-in single-record Owner audit. foundation_revisions omits complete core_persona snapshots; the existing foundation revision detail retains them.",
         additionalProperties: true,
         properties: {
           personality_runtime: {$ref:"#/components/schemas/BrowserPersonalityRuntime"},
@@ -412,6 +417,7 @@ const schema = {
     "/api/conversations/{conversationId}/read": { post: { operationId: "markConversationRead" } },
     "/api/conversations/{conversationId}/turn": { post: { operationId: "conversationTurn", ...requestBody("BrowserConversationTurnRequest") } },
     "/api/conversations/{conversationId}/turn/{turnId}/cancel": { post: { operationId: "cancelConversationTurn" } },
+    "/api/conversations/{conversationId}/turn/{turnId}/retry-reply": { post: { operationId: "retryConversationReply" } },
     "/api/diagnostics": { get: { operationId: "readDiagnostics" }, delete: { operationId: "clearDiagnostics" } },
     "/api/diagnostics/kev-decisions": {
       get: { operationId:"kevDecisions", parameters:["actor_self","actor_user","agent","decision_point","id","request_id","policy_outcome","call_status","application_status","correlation_id","run_id","from","to","limit","cursor"].map(name=>({name,in:"query",schema:{type:"string"}})), ...jsonResponse("BrowserKevDecisionPage") }
@@ -531,6 +537,7 @@ for(const [path,methods]of Object.entries(studioCatalogPaths))schema.paths[path]
 Object.assign(schema.components.schemas,dataToolsSchemas);for(const [path,methods]of Object.entries(dataToolsPaths))schema.paths[path]={...schema.paths[path],...methods};
 Object.assign(schema.components.schemas,placeDefaultSchemas);for(const [path,methods]of Object.entries(placeDefaultPaths))schema.paths[path]={...schema.paths[path],...methods};
 Object.assign(schema.components.schemas,scheduleOwnerSchemas);for(const [path,methods]of Object.entries(scheduleOwnerPaths))schema.paths[path]={...schema.paths[path],...methods};
+Object.assign(schema.paths,expressionPaths);
 await writeFile(
   new URL("../openapi.json", import.meta.url),
   `${JSON.stringify(schema, null, 2)}\n`,

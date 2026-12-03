@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { createServer } from "./support/module-server.mjs";
 import { fileURLToPath } from "node:url";
 import { React, act, mountReact, installDOM } from "./helpers/react-dom.mjs";
 import { proxy, snapshot, subscribe } from "valtio/vanilla";
@@ -213,43 +213,6 @@ test("React semantic profile preserves custom facts and hides unknown body field
     assert.match(view.host.textContent, /自定义经历保留/);
     assert.match(view.host.textContent, /黑色/);
     assert.doesNotMatch(view.host.textContent, /胸部尺寸/);
-  } finally {
-    await view.dispose();
-  }
-});
-
-test("notification disclosure keeps every record and starts closed", async () => {
-  const { default: Group } = await load(
-    "react-app/shared/NotificationGroup.jsx",
-  );
-  const seen = [];
-  const view = await mountReact(vite, Group, {
-    props: {
-      group: {
-        name: "角色",
-        notices: [
-          { id: "one", title: "第一条", body: "回复" },
-          { id: "two", title: "第二条", body: "动态" },
-        ],
-      },
-      onOpen: (id) => seen.push(id),
-    },
-  });
-  try {
-    assert.match(view.host.textContent, /2 条未读/);
-    const trigger = view.host.querySelector(
-      '[data-slot="collapsible-trigger"]',
-    );
-    assert.equal(trigger.getAttribute("aria-expanded"), "false");
-    await view.click(trigger);
-    assert.match(view.host.textContent, /回复/);
-    assert.match(view.host.textContent, /动态/);
-    await view.click(
-      [...view.host.querySelectorAll("button")].find((node) =>
-        node.textContent.includes("第二条"),
-      ),
-    );
-    assert.deepEqual(seen, ["two"]);
   } finally {
     await view.dispose();
   }

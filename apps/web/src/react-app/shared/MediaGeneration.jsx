@@ -1,3 +1,4 @@
+import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import { useEffect, useRef, useState } from "react";
 import { WorldArt } from "./WorkspaceArtwork";
 import { Sparkles, Plus, ImageIcon } from "lucide-react";
@@ -11,6 +12,7 @@ import {
 } from "../controls";
 import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import WorkspaceInfo from "./WorkspaceInfo";
+
 import useWorkspaceRead from "./useWorkspaceRead";
 import useMediaFollow from "./useMediaFollow";
 import { MediaReader, MediaMore, SavedMedia } from "./MediaParts";
@@ -21,7 +23,13 @@ import {
 } from "@/approved-ui/media-presentation.mjs";
 import { studioDraftStorage } from "@/v3/proto/components/studio-draft-storage.js";
 import { stateLabel, errorMessage } from "@/v3/domain-presentation.mjs";
+import { isInternalId } from "@/v3/internal-id.mjs";
 import { userInstant } from "@/v3/presentation-time.mjs";
+
+function sourceName(value) {
+  return typeof value === "string" && value.trim() && !isInternalId(value) ? value : "";
+}
+
 function GenerationFields({ model: m, draft: d, edit }) {
   const fid = m.target,
     [query, setQuery] = useState(""),
@@ -115,7 +123,7 @@ function GenerationFields({ model: m, draft: d, edit }) {
           <option value="">不指定地点</option>
           {[...places, ...selectedPlace].map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name}
+              {sourceName(p.name) || "登记地点"}
               {selectedPlace.includes(p) ? "（原选择，请核对）" : ""}
             </option>
           ))}
@@ -123,7 +131,7 @@ function GenerationFields({ model: m, draft: d, edit }) {
       </label>
       <MediaReader source={locations} label="画面地点" />
       <Disclosure
-        title={"关联登记物品 · " + (d.item?.description || "不关联物品")}
+        title={"关联登记物品 · " + (d.item ? sourceName(d.item.description) || "已选物品" : "不关联物品")}
       >
         <div className="r-form-stack">
           <div className="r-search">
@@ -151,7 +159,7 @@ function GenerationFields({ model: m, draft: d, edit }) {
           {items.items.map((item) => (
             <div className="media-picker-row" key={item.id}>
               <span>
-                {item.description} · v{item.revision}
+                {sourceName(item.description) || "登记物品"}
               </span>
               <Button
                 type="button"
@@ -196,7 +204,7 @@ function GenerationFields({ model: m, draft: d, edit }) {
           {grants.items.map((g) => (
             <div className="media-picker-row" key={g.id}>
               <span>
-                {referencePurposes[g.purpose] || "参考"} · 授权 v{g.revision}
+                {referencePurposes[g.purpose] || "参考"} · 已授权
               </span>
               <Button
                 type="button"
@@ -246,6 +254,7 @@ function GenerationFields({ model: m, draft: d, edit }) {
   );
 }
 export default function MediaGeneration({ model: m }) {
+  const [mobileTab,setMobileTab]=useState("request");
   const fid = m.target,
     slot = `fluctlight-media:${m.owner}:${fid}:replica-generation`,
     [epoch, setEpoch] = useState(0),
@@ -284,7 +293,7 @@ export default function MediaGeneration({ model: m }) {
     read: () => read(selected),
     pending: (r) =>
       r.media
-        ? ["pending", "running"].includes(r.media.status)
+        ? ["pending", "running", "submitting", "reviewed_ready"].includes(r.media.status)
         : [
             "pending",
             "processing",
@@ -298,11 +307,23 @@ export default function MediaGeneration({ model: m }) {
     ownerRequest = record?.request,
     media = record?.media,
     asset = record?.asset,
+    uncertain = media?.status === "submission_unknown" || media?.submission_uncertain === true,
     failed =
+      !uncertain && (
       media?.status === "failed" ||
       ["failed", "rejected", "cancelled"].includes(ownerRequest?.status) ||
-      !!ownerRequest?.result?.error_code,
+      !!ownerRequest?.result?.error_code),
     complete = media?.status === "completed" && asset?.readable;
+  const requestSource = ownerRequest?.payload;
+  const generationSource = media?.source;
+  const referencePurpose = (generationSource?.reference_asset ?? requestSource?.reference_asset)?.purpose;
+  const generationSummary = [
+    ["画面描述", requestSource?.prompt],
+    ["请求原因", requestSource?.reason],
+    ["关联物品", sourceName((generationSource?.item ?? requestSource?._item_snapshot)?.description)],
+    ["画面地点", sourceName((generationSource?.requested_scene ?? requestSource?._place_snapshot)?.name)],
+    ["参考用途", Object.hasOwn(referencePurposes, referencePurpose) ? referencePurposes[referencePurpose] : null],
+  ].filter(([, value]) => typeof value === "string" && value.trim());
   const action = {
     identity: "media-generation:" + fid + ":" + epoch,
     presentation: "inline",
@@ -422,14 +443,15 @@ export default function MediaGeneration({ model: m }) {
           JSON.stringify({ id: r.request.id }),
         );
         setSelected(r.request.id);
-        setNotice("图片请求已受理。角色判断、生成任务和实际图片分别显示。");
+        setNotice("图片请求已受理。角色判断、生成任务和实际图片分别显示。");setMobileTab("result");
         await historyRef.current.load();
       }
     },
     fields: (d, edit) => <GenerationFields model={m} draft={d} edit={edit} />,
   };
   return (
-    <div className="r-generation-layout">
+    <div className="r-generation-layout" data-mobile-tab={mobileTab}>
+      <Tabs className="mobile-only r-generation-tabs" value={mobileTab} onValueChange={setMobileTab}><TabsList><TabsTrigger value="request">填写请求</TabsTrigger><TabsTrigger value="result">进度与结果</TabsTrigger></TabsList></Tabs>
       <div className="r-form-stack">
         <Surface className="panel r-padded">
           <h2 className="r-inline-title">想留下一幅怎样的画面？</h2>
@@ -447,13 +469,11 @@ export default function MediaGeneration({ model: m }) {
             <button
               key={r.id}
               className={"r-job-row" + (selected === r.id ? " active" : "")}
-              onClick={() => setSelected(r.id)}
+              onClick={() => {setSelected(r.id);setMobileTab("result");}}
             >
               <span>
                 <b>{r.payload?.prompt || "原图片请求"}</b>
-                <small>
-                  {r.created_at ? userInstant(r.created_at) : "时间未记录"}
-                </small>
+                {r.created_at && <small>{userInstant(r.created_at)}</small>}
               </span>
               <span>{stateLabel(r.status)}</span>
             </button>
@@ -493,9 +513,11 @@ export default function MediaGeneration({ model: m }) {
             </div>
             <p>
               {stateLabel(ownerRequest.status)} ·{" "}
-              {media ? stateLabel(media.status) : "尚无已受理的生成任务"}
+              {media ? (uncertain ? "接单状态待人工核对" : stateLabel(media.status)) : "尚无已受理的生成任务"}
             </p>
-            {failed ? (
+            {uncertain ? (
+              <p role="status">生成服务可能已接单，任务已暂停；请人工核对，系统不会自动再次提交。</p>
+            ) : failed ? (
               <p role="alert">
                 {errorMessage(
                   {
@@ -532,20 +554,8 @@ export default function MediaGeneration({ model: m }) {
                 </Button>
               </>
             )}
-            <a href={"#/diag/request/" + encodeURIComponent(ownerRequest.id)}>
-              查看原请求与判断
-            </a>
-            {(ownerRequest.tasks || []).map((t) => (
-              <a
-                key={t.task_id}
-                href={"#/diag/task/" + encodeURIComponent(t.task_id)}
-              >
-                查看后台任务 ·{" "}
-                {t.status === "completed"
-                  ? "执行已结束，图片另行核对"
-                  : stateLabel(t.status)}
-              </a>
-            ))}
+
+            {(ownerRequest.tasks || []).map((t) => <p key={t.task_id}>后台处理：{stateLabel(t.status)}</p>)}
             <Button
               variant="outline"
               disabled={result.busy}
@@ -556,11 +566,17 @@ export default function MediaGeneration({ model: m }) {
             {result.paused && (
               <p>自动查询已暂停，后台任务仍保留，可手动继续查询。</p>
             )}
-            <Disclosure title="冻结来源、实际任务与图片结果">
-              <pre className="replica-source-record">
-                {JSON.stringify(record, null, 2)}
-              </pre>
-            </Disclosure>
+            {generationSummary.length > 0 && (
+              <dl aria-label="图片请求摘要">
+                {generationSummary.map(([label, value]) => (
+                  <div className="profile-key-value" key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+
           </div>
         )}
       </Surface>

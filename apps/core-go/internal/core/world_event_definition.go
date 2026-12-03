@@ -62,10 +62,10 @@ func validateWorldEventDefinition(d map[string]any) error {
 	seenEffects := map[string]bool{}
 	for _, raw := range effects {
 		e := mapValue(raw)
-		if !eventKeys(e, "kind", "scope", "place_id", "npc_id", "value", "body_effect") {
+		if !eventKeys(e, "kind", "scope", "place_id", "npc_id", "value", "body_effect", "schedule") {
 			return invalid("unknown event effect field")
 		}
-		if !eventEnum(e["kind"], "weather", "atmosphere", "traffic", "place_availability", "npc_visit", "temporary_state", "temporary_injury") || !eventEnum(e["scope"], "world", "place", "character") {
+		if !eventEnum(e["kind"], "weather", "atmosphere", "traffic", "place_availability", "npc_visit", "npc_schedule", "temporary_state", "temporary_injury") || !eventEnum(e["scope"], "world", "place", "character") {
 			return invalid("event effect kind/scope is invalid")
 		}
 		if e["scope"] == "place" && strings.TrimSpace(stringValue(e["place_id"])) == "" {
@@ -75,8 +75,8 @@ func validateWorldEventDefinition(d map[string]any) error {
 			return invalid("place_id requires place scope")
 		}
 		identity := stringValue(e["kind"]) + ":" + stringValue(e["scope"]) + ":" + stringValue(e["place_id"])
-		if e["kind"] == "npc_visit" {
-			identity = "npc_visit:" + stringValue(e["npc_id"])
+		if e["kind"] == "npc_visit" || e["kind"] == "npc_schedule" {
+			identity = stringValue(e["kind"]) + ":" + stringValue(e["npc_id"])
 		}
 		if seenEffects[identity] {
 			return invalid("duplicate or contradictory event effect")
@@ -86,8 +86,15 @@ func validateWorldEventDefinition(d map[string]any) error {
 			if e["scope"] != "place" || strings.TrimSpace(stringValue(e["npc_id"])) == "" {
 				return invalid("NPC visit requires NPC and place")
 			}
+		} else if e["kind"] == "npc_schedule" {
+			if err := validateNPCScheduleEffect(e); err != nil {
+				return err
+			}
 		} else if stringValue(e["npc_id"]) != "" {
-			return invalid("npc_id requires npc_visit")
+			return invalid("npc_id requires npc_visit or npc_schedule")
+		}
+		if e["kind"] != "npc_schedule" && e["schedule"] != nil {
+			return invalid("schedule requires npc_schedule")
 		}
 		if e["kind"] == "place_availability" && (e["scope"] != "place" || !eventEnum(e["value"], "open", "closed")) {
 			return invalid("place_availability requires open/closed at a place")
@@ -155,13 +162,28 @@ func validateWorldEventReferencesTx(ctx context.Context, tx pgx.Tx, world string
 		if e["scope"] == "place" {
 			places = append(places, e["place_id"])
 		}
-		if e["kind"] == "npc_visit" {
+		if e["kind"] == "npc_schedule" {
+			if place := stringValue(mapValue(e["schedule"])["place_id"]); place != "" {
+				places = append(places, place)
+			}
+		}
+		if e["kind"] == "npc_visit" || e["kind"] == "npc_schedule" {
 			var valid bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.world_npcs WHERE world_id=$1 AND id=$2 AND status='active' AND enabled)`, world, e["npc_id"]).Scan(&valid); err != nil {
 				return err
 			}
 			if !valid {
 				return invalid("event NPC is not available in this world")
+			}
+		}
+		if e["kind"] == "npc_schedule" {
+			var mode string
+			var hasWork bool
+			if err := tx.QueryRow(ctx, `SELECT position_mode,COALESCE(work_profile->>'work_place_id','')<>'' FROM public.world_npcs WHERE world_id=$1 AND id=$2`, world, e["npc_id"]).Scan(&mode, &hasWork); err != nil {
+				return err
+			}
+			if err := npcScheduleApplies(mode, hasWork, stringValue(mapValue(e["schedule"])["mode"])); err != nil {
+				return err
 			}
 		}
 	}

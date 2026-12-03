@@ -13,8 +13,8 @@ const presentation = {
     pending: '等待处理'
   })[value] || '状态待确认',
   errorMessage: () => '反思处理失败',
-  instant: value => value,
-  JsonDetails: () => '<details>原始状态</details>'
+  userInstant: value => value,
+  RawRecordDownload: () => '<a download>原始反思任务记录（诊断）</a>'
 };
 test('reflection failure, replacement and scheduled retry are visible independently of missing windows', () => {
   const {
@@ -34,7 +34,7 @@ test('reflection failure, replacement and scheduled retry are visible independen
   assert.match(failed, /反思处理失败/);
   assert.match(failed, /取代/);
   assert.match(failed, /尚未开始执行/);
-  assert.match(failed, /original%2Fone/);
+  assert.doesNotMatch(failed, /#\/diag/);
   assert.doesNotMatch(failed, /状态待确认/);
   const retry = reflectionTaskPresentation({
     status: 'retry_wait',
@@ -43,7 +43,7 @@ test('reflection failure, replacement and scheduled retry are visible independen
     error_code: 'reflection_task_failed'
   });
   assert.match(retry.description, /已安排重试/);
-  assert.match(retry.description, /已尝试 2 次/);
+  assert.match(retry.description, /第 2 次尝试/);
   assert.equal(retry.attention, true);
   const pending = reflectionTaskPresentation({
     status: 'pending',
@@ -175,46 +175,4 @@ test('foundation proposal defaults to omitted fields, invalid JSON focuses the e
   await root.querySelector('[data-submit]').onclick();
   assert.equal(focused, true);
   assert.match(root.querySelector('[data-error]').textContent, /非空 JSON 对象/);
-});
-test('existing schedule explains protected record even with no entries and offers close without a write', () => {
-  let options,
-    closed = false;
-  const root = node();
-  const {
-    scheduleRequestForm
-  } = load('schedule-request', {
-    lifeClient: new Proxy({}, {
-      get() {
-        throw new Error('existing schedule must not write');
-      }
-    }),
-    drawer: value => {
-      options = value;
-      return {
-        el: root,
-        close() {
-          closed = true;
-        }
-      };
-    },
-    esc,
-    badge: () => '',
-    Field: () => '',
-    zonedInput: () => '',
-    zonedInputInstant: () => ''
-  }, 'scheduleRequestForm');
-  scheduleRequestForm('fid', {
-    calendar: {
-      from: '2026-10-22',
-      timezone: 'Asia/Shanghai'
-    },
-    schedule: {
-      items: []
-    }
-  });
-  assert.match(options.body, /包含 0 项安排/);
-  assert.match(options.body, /没有约定条目也不代表没有日程记录/);
-  assert.doesNotMatch(options.body, /已有已接受/);
-  root.querySelector('[data-close]').onclick();
-  assert.equal(closed, true);
 });

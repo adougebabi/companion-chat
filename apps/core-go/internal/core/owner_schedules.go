@@ -456,7 +456,11 @@ func (a *App) ProcessOwnerScheduleRequest(ctx context.Context, id string) (resul
 			if a.Schedule == nil || a.Schedule.Planner() == nil {
 				return nil, errors.New("schedule_planner_unavailable")
 			}
-			proposal, err = a.Schedule.Planner().Plan(ctx, SchedulePlanInput{FluctlightID: fid, OwnerRequest: map[string]any{"purpose": "accepted_promise_appointment", "local_date": date, "start_at": body["start_at"], "end_at": body["end_at"], "activity": p["title"]}, Intent: "Arrange this already accepted promise in the exact requested interval. This is a plan, not execution or fulfillment.", PlannedAction: map[string]any{"title": p["title"], "duration_minutes": int(end.Sub(start) / time.Minute)}, Schedule: base, CurrentLife: life, Agency: map[string]any{"goals": filterActiveProfileRows(goals, stringValue(frozen["profile_id"])), "intentions": filterActiveProfileRows(intentions, stringValue(frozen["profile_id"]))}, Timezone: zone})
+			activity, placeID, placeName, err := promiseAppointmentDetails(ctx, a.DB.Pool(), owner, fid, p)
+			if err != nil {
+				return nil, err
+			}
+			proposal, err = a.Schedule.Planner().Plan(ctx, SchedulePlanInput{FluctlightID: fid, OwnerRequest: map[string]any{"purpose": "accepted_promise_appointment", "local_date": date, "start_at": body["start_at"], "end_at": body["end_at"], "activity": activity, "place": placeName}, Intent: "Arrange this already accepted promise in the exact requested interval. This is a plan, not execution or fulfillment.", PlannedAction: map[string]any{"title": p["title"], "duration_minutes": int(end.Sub(start) / time.Minute)}, Schedule: base, CurrentLife: life, Agency: map[string]any{"goals": filterActiveProfileRows(goals, stringValue(frozen["profile_id"])), "intentions": filterActiveProfileRows(intentions, stringValue(frozen["profile_id"]))}, Timezone: zone})
 			if err != nil {
 				return nil, err
 			}
@@ -474,7 +478,13 @@ func (a *App) ProcessOwnerScheduleRequest(ctx context.Context, id string) (resul
 						return nil, errors.New("promise_schedule_interval_mismatch")
 					}
 					item["promise_request_id"] = body["promise_id"]
-					item["activity"] = p["title"]
+					item["activity"] = activity
+					if placeID != "" {
+						item["place_id"] = placeID
+						if placeName != "" {
+							item["location"] = placeName
+						}
+					}
 					delete(item, "intention_id")
 					delete(item, "action_plan")
 				}
@@ -587,4 +597,16 @@ func (a *App) preserveSchedulePromises(ctx context.Context, tx pgx.Tx, currentID
 
 func promiseScheduleExecution(p map[string]any) map[string]any {
 	return map[string]any{"request_id": p["request_id"], "revision": p["revision"], "commitment_id": p["commitment_id"], "commitment_revision": p["commitment_revision"], "intention_id": p["intention_id"], "intention_revision": p["intention_revision"]}
+}
+
+// promiseAppointmentDetails reads the short activity and the matched world
+// place a chat promise was recorded with; older promises fall back to title.
+func promiseAppointmentDetails(ctx context.Context, q lifeContextQuerier, owner, fid string, p map[string]any) (string, string, string, error) {
+	var raw []byte
+	if err := q.QueryRow(ctx, `SELECT payload FROM public.owner_surface_records WHERE id=$1 AND owner_actor_id=$2 AND fluctlight_id=$3`, p["request_id"], owner, fid).Scan(&raw); err != nil {
+		return "", "", "", err
+	}
+	record := decodeObject(raw)
+	place := mapValue(record["place"])
+	return firstString(record["activity"], stringValue(p["title"])), stringValue(place["id"]), stringValue(place["name"]), nil
 }

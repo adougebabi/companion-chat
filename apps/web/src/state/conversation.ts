@@ -10,6 +10,7 @@ import {
 } from "@fluctlight/browser-client";
 import { apiOrigin } from "../runtime-config";
 import { randomId } from "../random-id";
+import { olderHistoryReadMessage } from "../v3/domain-presentation.mjs";
 
 const client = new BrowserClient(apiOrigin);
 
@@ -44,6 +45,12 @@ const turnErrorCodes = new Set([
   "adk_final_output_invalid",
   "adk_final_output_missing",
   "adk_final_text_missing",
+  "direct_media_delivery_unresolved",
+  "direct_media_delivery_unverified",
+  "direct_media_delivery_check_failed",
+  "direct_media_delivery_stale",
+  "direct_media_reply_stalled",
+  "direct_reply_arguments_unresolved",
   "adk_run_failed",
   "agent_cognition_settlement_failed",
   "agent_final_contract_invalid",
@@ -149,6 +156,8 @@ const turnErrorCodes = new Set([
 
 type StreamPayload = {
   text?: string;
+  candidateId?: string;
+  status?: string;
   message?: BrowserMessage;
   messages?: BrowserMessage[];
   message_id?: string;
@@ -178,7 +187,9 @@ type RetryTurn = {
   senderUtcOffsetMinutes?: number;
   senderSentAt?: string;
   messageId?: string;
+  priorAdmission?: TurnAdmissionIdentity;
 };
+type TurnAdmissionIdentity = Pick<RetryTurn, "conversationId" | "fluctlightId" | "text" | "idempotencyKey" | "turnId" | "attachmentRefs" | "senderActorId">;
 type QueuedTurn = RetryTurn & {
   messageId: string;
   createdAt: string;
@@ -227,6 +238,21 @@ function validRecovery(value: unknown, queued = false): value is QueuedTurn {
     (!queued ||
       (typeof v.messageId === "string" && typeof v.createdAt === "string"))
   );
+}
+function isAcceptedTurnMessage(message: BrowserMessage, request: TurnAdmissionIdentity): boolean {
+  return message.kind === "user" && !isTransientMessage(message) &&
+    message.conversationId === request.conversationId && message.turnId === request.turnId &&
+    message.idempotencyKey === request.idempotencyKey && message.text === request.text &&
+    JSON.stringify(message.attachmentRefs ?? []) === JSON.stringify(request.attachmentRefs) &&
+    (!request.senderActorId || message.authorActorId === request.senderActorId);
+}
+function turnAdmissionIdentity(request: RetryTurn): TurnAdmissionIdentity {
+  const {conversationId, fluctlightId, text, idempotencyKey, turnId, attachmentRefs, senderActorId} = request;
+  return {conversationId, fluctlightId, text, idempotencyKey, turnId, attachmentRefs: [...attachmentRefs], senderActorId};
+}
+function messageAdmissionIdentity(message: BrowserMessage | undefined, fluctlightId: string): TurnAdmissionIdentity | null {
+  if (!message || isTransientMessage(message) || !message.conversationId || !message.turnId || !message.idempotencyKey || !Array.isArray(message.attachmentRefs)) return null;
+  return {conversationId:message.conversationId,fluctlightId,text:message.text,idempotencyKey:message.idempotencyKey,turnId:message.turnId,attachmentRefs:[...message.attachmentRefs],senderActorId:message.authorActorId || undefined};
 }
 function recoveryRecords(
   archiveKey: string,
@@ -458,6 +484,7 @@ export const conversationDefinition = defineDomain({
     fluctlightId: null as string | null,
     fluctlights: [] as FluctlightListItem[],
     messages: [] as BrowserMessage[],
+    candidatePreview: null as {candidateId: string; text: string; turnId: string; conversationId: string; fluctlightId: string} | null,
     nextBeforeSequence: null as number | null,
     authenticated: null as boolean | null,
     authenticatedActorId: null as string | null,
@@ -467,8 +494,10 @@ export const conversationDefinition = defineDomain({
     loading: false,
     selectionLoadingEpoch: null as number | null,
     historyLoading: false,
+    historyError: "",
     sending: false,
     activeTurnId: null as string | null,
+    activeTurnAccepted: false,
     attemptStartedAt: null as number | null,
     error: "" as string,
     directoryError: "" as string,
@@ -480,6 +509,8 @@ export const conversationDefinition = defineDomain({
     queuedTurn: persistedQueuedTurn(),
     recoveryStorageError: recoveryStorageFailure,
     dismissedTurnId: null as string | null,
+    dismissedFeedback: {} as Record<string, string>,
+    retryingTurnId: null as string | null,
     senderActorId: null as string | null,
   }),
   getters: {
@@ -494,23 +525,21 @@ export const conversationDefinition = defineDomain({
         ? name
         : (this.selectedFluctlight?.id ?? null);
     },
-    canRetry: (state) =>
-      Boolean(state.retryTurn) &&
-      state.retryTurn?.conversationId === state.conversation?.id &&
-      state.retryTurn?.fluctlightId === state.fluctlightId &&
-      !state.sending &&
-      !state.retrying &&
-      !state.messages.some(
-        (message) =>
-          message.kind === "user" &&
-          ["pending", "running"].includes(message.turnStatus ?? ""),
-      ) &&
-      !state.messages.some(
-        (message) =>
-          message.kind === "user" &&
-          message.id === state.retryTurn?.messageId &&
-          message.turnRetryable === false,
-      ),
+    canRetry: (state) => {
+      const retry = state.retryTurn;
+      if (!retry || retry.conversationId !== state.conversation?.id || retry.fluctlightId !== state.fluctlightId || state.sending || state.retrying) return false;
+      const confirmed = state.messages.filter((message) => message.kind === "user" && !isTransientMessage(message));
+      const own = confirmed.find((message) => isAcceptedTurnMessage(message, retry));
+      if (own && (["pending", "running"].includes(own.turnStatus ?? "") || own.turnRetryable === false)) return false;
+      if (retry.priorAdmission) {
+        const latest = confirmed.at(-1);
+        if (!latest || (!isAcceptedTurnMessage(latest, retry.priorAdmission) && !isAcceptedTurnMessage(latest, retry))) return false;
+        if (latest !== own && ["failed", "cancelled"].includes(latest.turnStatus ?? "") && latest.turnRetryable === false && latest.turnErrorCode !== "agent_partial_committed") return false;
+        return true;
+      }
+      return !state.messages.some((message) => message.kind === "user" && ["pending", "running"].includes(message.turnStatus ?? "")) &&
+        !state.messages.some((message) => message.kind === "user" && message.id === retry.messageId && message.turnRetryable === false);
+    },
     retryIsModelFailure: (state) =>
       Boolean(
         state.retryTurn &&
@@ -687,10 +716,10 @@ export const conversationDefinition = defineDomain({
     },
     async selectFluctlight(
       fluctlightId: string,
-      options: { loading?: boolean; current?: () => boolean } = {},
+      options: { loading?: boolean; current?: () => boolean; throwOnError?: boolean; verifyDirectory?: boolean } = {},
     ) {
       if (options.current && !options.current()) return;
-      if (!this.fluctlights.some((item) => item.id === fluctlightId)) {
+      if (options.verifyDirectory !== false && !this.fluctlights.some((item) => item.id === fluctlightId)) {
         this.error = "所选 Fluctlight 实例不可用。";
         return;
       }
@@ -733,15 +762,20 @@ export const conversationDefinition = defineDomain({
           this.queuedTurn.fluctlightId === this.fluctlightId
         ) {
           await this.sendQueuedTurn();
+        } else if (this.queuedAfterConfirmedTurn(page.messages)) {
+          // The former observer may have been lost during a reload. The
+          // server's exact pending message is enough to order the follow-up.
+          void this.sendQueuedTurn();
         }
-      } catch {
+      } catch (error) {
         if (
           selectionEpoch !== this.requestEpoch ||
           (options.current && !options.current())
         )
           return;
         this.clearActiveConversation();
-        this.error = "无法打开该 Fluctlight 的对话。";
+        this.error = "无法打开该角色的对话。";
+        if (options.throwOnError) throw error;
       } finally {
         if (this.selectionLoadingEpoch === selectionEpoch) {
           this.selectionLoadingEpoch = null;
@@ -770,7 +804,19 @@ export const conversationDefinition = defineDomain({
         .find(
           (message) => message.kind === "user" && !isTransientMessage(message),
         );
+      for (const message of this.messages) {
+        if (!['failed', 'cancelled'].includes(message.turnStatus || '')) delete this.dismissedFeedback[conversationId + ':' + message.id];
+      }
       if (!latest?.turnStatus) return;
+      const currentRetry = this.retryTurn?.conversationId === conversationId && this.retryTurn?.fluctlightId === fluctlightId
+        ? this.retryTurn
+        : null;
+      if (currentRetry && !this.messages.some((message) => isAcceptedTurnMessage(message, currentRetry))) {
+        // An unrelated server turn cannot confirm or replace a newer local
+        // submission whose admission is still unknown.
+        if (!this.sending) this.error ||= "发送状态未确认；重新发送会沿用同一消息身份。";
+        return;
+      }
       if (
         (latest.turnStatus === "failed" || latest.turnStatus === "cancelled") &&
         latest.turnId &&
@@ -802,7 +848,9 @@ export const conversationDefinition = defineDomain({
         this.retryTurn = retry;
         persistRetry(retry);
         this.error =
-          latest.turnErrorCode === "agent_partial_committed"
+          latest.turnReplyRetryable
+            ? "图片任务已受理，可以单独重试文字回复。"
+            : latest.turnErrorCode === "agent_partial_committed"
             ? "本次生成已执行部分操作，不能直接重试，以免重复执行。详情请查看诊断：agent_partial_committed"
             : latest.turnRetryable === false
               ? "正在结束本次生成，完成后可以重试。"
@@ -854,8 +902,13 @@ export const conversationDefinition = defineDomain({
             !["completed", "failed", "cancelled"].includes(
               confirmed.turnStatus ?? "",
             )
-          )
+          ) {
+            if (!targetTurnId && this.queuedAfterConfirmedTurn(page.messages)) {
+              this.activeTurnAccepted = true;
+              this.promoteQueuedAfterAdmission();
+            }
             return confirmed?.turnStatus;
+          }
           this.invalidateRequest();
           this.messages = mergeConversationMessages(
             page.messages,
@@ -874,6 +927,10 @@ export const conversationDefinition = defineDomain({
         const status = page.messages.findLast(
           (message) => message.kind === "user",
         )?.turnStatus;
+        if (!targetTurnId && !this.sending && this.queuedAfterConfirmedTurn(page.messages)) {
+          void this.sendQueuedTurn();
+          return status;
+        }
         if (
           !targetTurnId &&
           status === "completed" &&
@@ -948,16 +1005,8 @@ export const conversationDefinition = defineDomain({
           idempotencyKey: queued.idempotencyKey,
         });
         onAccepted?.();
+        this.promoteQueuedAfterAdmission();
         return true;
-      }
-      if (!retry && this.hasPendingTurn) {
-        if (!this.sending) {
-          await this.cancel();
-        }
-        if (this.hasPendingTurn) {
-          this.error = "上一条消息仍在后台处理；可点击取消后再发送。";
-          return false;
-        }
       }
       if (
         this.retryTurn &&
@@ -989,14 +1038,15 @@ export const conversationDefinition = defineDomain({
       if (
         pendingRetry &&
         !retry &&
+        !queuedRequest &&
         !this.messages.some(
           (message) =>
             message.kind === "user" &&
-            (message.turnId === pendingRetry.turnId ||
+            (((message.turnId === pendingRetry.turnId ||
               message.id === pendingRetry.messageId) &&
-            ["failed", "cancelled", "completed"].includes(
-              message.turnStatus ?? "",
-            ),
+              ["failed", "cancelled", "completed"].includes(message.turnStatus ?? "")) ||
+              (["pending", "running"].includes(message.turnStatus ?? "") &&
+                isAcceptedTurnMessage(message, pendingRetry))),
         )
       ) {
         this.error =
@@ -1023,10 +1073,30 @@ export const conversationDefinition = defineDomain({
                 senderActorId: this.senderActorId ?? undefined,
                 ...captureSenderTime(),
               };
+      if (!retry && !queuedRequest && this.hasPendingTurn) {
+        const previous = this.messages.findLast((message) => message.kind === "user" && !isTransientMessage(message));
+        const admission = messageAdmissionIdentity(previous, fluctlightId);
+        if (admission && admission.conversationId === conversationId) request.priorAdmission = admission;
+      }
+      if (queuedRequest && pendingRetry) {
+        // The two localStorage updates below cannot be atomic. Preserve the
+        // confirmed predecessor in B if transferring the queued identity
+        // fails midway, so recovery can still establish A-before-B ordering.
+        request.priorAdmission = pendingRetry.idempotencyKey === request.idempotencyKey
+          ? pendingRetry.priorAdmission
+          : turnAdmissionIdentity(pendingRetry);
+      }
       this.activeTurnId = request.turnId;
+      this.activeTurnAccepted = false;
       request.attemptStartedAt = Date.now();
       this.attemptStartedAt = request.attemptStartedAt;
-      try{persistRetry(request);}catch{this.recoveryStorageError=recoveryStorageMessage;this.error=recoveryStorageMessage;this.sending=false;this.abortController=null;this.activeTurnId=null;this.attemptStartedAt=null;return false;}
+      try{
+        persistRetry(request);
+        if (queuedRequest && this.queuedTurn?.idempotencyKey === request.idempotencyKey) {
+          persistQueuedTurn(null, request.conversationId, request.fluctlightId);
+          this.queuedTurn = null;
+        }
+      }catch{this.recoveryStorageError=recoveryStorageMessage;this.error=recoveryStorageMessage;this.sending=false;this.abortController=null;this.activeTurnId=null;this.activeTurnAccepted=false;this.attemptStartedAt=null;return false;}
       this.retryTurn = request;
       let optimisticMessageId = request.messageId ?? null;
       if (!retry) {
@@ -1071,6 +1141,7 @@ export const conversationDefinition = defineDomain({
         const decoder = new TextDecoder();
         let buffer = "";
         let assistantText = "";
+        let formalAssistantReceived = false;
         let expectedSequence = 0;
         let terminalType: "completed" | "error" | null = null;
         const applyEvent = (event: BrowserTurnEvent) => {
@@ -1081,6 +1152,18 @@ export const conversationDefinition = defineDomain({
             throw new Error("turn_sequence_invalid");
           expectedSequence += 1;
           const payload = event.payload as StreamPayload;
+          if (event.type === "candidate_preview") {
+            if (typeof payload.candidateId !== "string" || typeof payload.text !== "string" || payload.status !== "unverified")
+              throw new Error("candidate_preview_invalid");
+            if (formalAssistantReceived || terminalType !== null) return true;
+            this.candidatePreview = payload.candidateId && payload.text ? {
+              candidateId: payload.candidateId,
+              text: payload.text,
+              turnId: request.turnId,
+              conversationId: request.conversationId,
+              fluctlightId: request.fluctlightId,
+            } : null;
+          }
           if (event.type === "token") {
             assistantText += payload.text ?? "";
             if (!assistantDraft) {
@@ -1121,6 +1204,10 @@ export const conversationDefinition = defineDomain({
                 ? [payload.message]
                 : [];
             for (const message of incoming) {
+              if (message.kind === "assistant") {
+                formalAssistantReceived = true;
+                this.candidatePreview = null;
+              }
               const optimisticIndex =
                 message.kind === "user" && optimisticMessageId
                   ? this.messages.findIndex(
@@ -1152,9 +1239,16 @@ export const conversationDefinition = defineDomain({
                 request.messageId = message.id;
                 optimisticMessageId = message.id;
               } else this.messages.push(message);
+              if (this.requestEpoch === requestEpoch && isAcceptedTurnMessage(message, request)) {
+                // This frame is emitted only after the server commits the
+                // exact user turn. HTTP success alone may be a stream error.
+                this.activeTurnAccepted = true;
+                this.promoteQueuedAfterAdmission();
+              }
             }
           }
           if (event.type === "error") {
+            this.candidatePreview = null;
             const code = turnErrorCode(payload);
             const detail =
               typeof payload.detail === "string" &&
@@ -1164,7 +1258,10 @@ export const conversationDefinition = defineDomain({
             terminalType = "error";
             throw new Error(detail ? `${code}: ${detail}` : code);
           }
-          if (event.type === "completed") terminalType = "completed";
+          if (event.type === "completed") {
+            this.candidatePreview = null;
+            terminalType = "completed";
+          }
         };
         while (true) {
           const next = await reader.read();
@@ -1177,6 +1274,7 @@ export const conversationDefinition = defineDomain({
             if (!line.trim()) continue;
             applyEvent(JSON.parse(line) as BrowserTurnEvent);
           }
+          if (this.requestEpoch !== requestEpoch) return false;
         }
         if (this.requestEpoch !== requestEpoch) return false;
         buffer += decoder.decode();
@@ -1199,7 +1297,7 @@ export const conversationDefinition = defineDomain({
           true,
         );
         this.syncServerTurnState();
-        this.nextBeforeSequence = page.nextBeforeSequence ?? null;
+        // A newest-page read must not move the boundary of already loaded history.
         this.attachmentRef = "";
         if (
           this.retryTurn?.idempotencyKey === request.idempotencyKey ||
@@ -1211,6 +1309,7 @@ export const conversationDefinition = defineDomain({
         this.dismissedTurnId = null;
       } catch (error) {
         if (this.requestEpoch !== requestEpoch) return false;
+        this.candidatePreview = null;
         if (assistantDraft)
           this.messages = this.messages.filter(
             (message) => message.id !== assistantDraft?.id,
@@ -1272,9 +1371,11 @@ export const conversationDefinition = defineDomain({
         this.error = "发送状态未确认；重新发送会沿用同一消息身份。";
       } finally {
         if (this.requestEpoch === requestEpoch) {
+          this.candidatePreview = null;
           this.abortController = null;
           this.sending = false;
           this.activeTurnId = null;
+          this.activeTurnAccepted = false;
           if (
             !retry &&
             !this.retrying &&
@@ -1289,6 +1390,9 @@ export const conversationDefinition = defineDomain({
       return true;
     },
     invalidateRequest() {
+      this.historyLoading = false;
+      this.historyError = "";
+      this.candidatePreview = null;
       // A cancelled selection no longer owns loading. Its obsolete finally
       // must neither leave it stuck nor clear a newer selection's progress.
       if (this.selectionLoadingEpoch !== null) {
@@ -1300,7 +1404,33 @@ export const conversationDefinition = defineDomain({
       this.abortController = null;
       this.sending = false;
       this.activeTurnId = null;
+      this.activeTurnAccepted = false;
       this.retrying = false;
+      this.retryingTurnId = null;
+    },
+    promoteQueuedAfterAdmission() {
+      if (!this.sending || !this.activeTurnAccepted || !this.queuedTurn ||
+          this.queuedTurn.conversationId !== this.conversation?.id ||
+          this.queuedTurn.fluctlightId !== this.fluctlightId) return;
+      // Stop observing the old durable turn only after its exact user message
+      // is committed. The new turn uses its own saved identity and Core owns
+      // supersession; closing this observer does not cancel the Worker.
+      this.invalidateRequest();
+      this.messages = this.messages.filter(message => !message.id.startsWith("stream-"));
+      void this.sendQueuedTurn();
+    },
+    queuedAfterConfirmedTurn(messages: BrowserMessage[]): boolean {
+      const queued = this.queuedTurn, retry = this.retryTurn;
+      if (!queued || !retry || queued.conversationId !== this.conversation?.id ||
+          queued.fluctlightId !== this.fluctlightId || retry.conversationId !== queued.conversationId ||
+          retry.fluctlightId !== queued.fluctlightId) return false;
+      const sameRequest = retry.turnId === queued.turnId && retry.idempotencyKey === queued.idempotencyKey;
+      if ((retry.turnId === queued.turnId || retry.idempotencyKey === queued.idempotencyKey) && !sameRequest) return false;
+      const prior = sameRequest ? retry.priorAdmission : retry;
+      if (!prior || prior.conversationId !== queued.conversationId || prior.fluctlightId !== queued.fluctlightId ||
+          prior.turnId === queued.turnId || prior.idempotencyKey === queued.idempotencyKey || !Array.isArray(prior.attachmentRefs)) return false;
+      const latest = messages.findLast(message => message.kind === "user" && !isTransientMessage(message));
+      return !!latest && ["pending", "running"].includes(latest.turnStatus ?? "") && isAcceptedTurnMessage(latest, prior);
     },
     pruneOrphanedLocalTurns() {
       const available = new Set(this.fluctlights.map((item) => item.id));
@@ -1386,6 +1516,12 @@ export const conversationDefinition = defineDomain({
     },
     async cancel() {
       const conversationId = this.conversation?.id;
+      const fluctlightId = this.fluctlightId;
+      const epoch = this.requestEpoch;
+      const controller = this.abortController;
+      const activeTurnId = this.activeTurnId;
+      const stillCurrent = () => this.requestEpoch === epoch && this.conversation?.id === conversationId &&
+        this.fluctlightId === fluctlightId && this.activeTurnId === activeTurnId && this.abortController === controller;
       const pending = [...this.messages]
         .reverse()
         .find(
@@ -1401,13 +1537,32 @@ export const conversationDefinition = defineDomain({
       }
       try {
         await client.cancelTurn(conversationId, pending.turnId);
-        this.abortController?.abort();
+        if (!stillCurrent()) return;
+        if (this.activeTurnId === pending.turnId && this.abortController === controller) controller?.abort();
         const page = await client.messages(conversationId);
-        if (this.conversation?.id !== conversationId) return;
+        if (!stillCurrent()) return;
         this.messages = mergeConversationMessages(page.messages, this.messages);
         this.syncServerTurnState();
       } catch {
-        this.error = "取消请求结果尚未确认，请刷新进度核对。原消息已保留。";
+        if (stillCurrent())
+          this.error = "取消请求结果尚未确认，请刷新进度核对。原消息已保留。";
+      }
+    },
+    async retryReply(messageId: string) {
+      const conversationId = this.conversation?.id;
+      const message = this.messages.find(
+        (entry) => entry.id === messageId && entry.kind === "user" && entry.turnReplyRetryable,
+      );
+      if (!conversationId || !message?.turnId || this.sending || this.retrying || this.hasPendingTurn) return;
+      this.retrying = true;
+      this.retryingTurnId = message.turnId;
+      try {
+        await client.retryReply(conversationId, message.turnId);
+        if (this.conversation?.id === conversationId) {
+          await this.refreshActiveTurn(true, message.turnId);
+        }
+      } finally {
+        if (this.conversation?.id === conversationId) { this.retrying = false; this.retryingTurnId = null; }
       }
     },
     async retryMessage(messageId: string) {
@@ -1470,6 +1625,7 @@ export const conversationDefinition = defineDomain({
       )
         return;
       this.retrying = true;
+      this.retryingTurnId = pending.turnId;
       try {
         await this.send(pending.text, true);
         if (
@@ -1481,7 +1637,21 @@ export const conversationDefinition = defineDomain({
         }
       } finally {
         this.retrying = false;
+        this.retryingTurnId = null;
       }
+    },
+    isTurnFeedbackDismissed(messageId: string) {
+      const message = this.messages.find(row => row.id === messageId);
+      if (!message || !this.conversation) return false;
+      const key = this.conversation.id + ':' + messageId;
+      return this.dismissedFeedback[key] === JSON.stringify([message.turnStatus, message.turnErrorCode, message.turnRetryable, message.turnReplyRetryable]);
+    },
+    dismissTurnFeedback(messageId: string) {
+      const message = this.messages.find(row => row.id === messageId);
+      if (!message || !this.conversation || !['failed', 'cancelled'].includes(message.turnStatus || '')) return;
+      // Dismiss only this presentation. Original requests, drafts, server status
+      // and another turn's recovery remain available.
+      this.dismissedFeedback[this.conversation.id + ':' + messageId] = JSON.stringify([message.turnStatus, message.turnErrorCode, message.turnRetryable, message.turnReplyRetryable]);
     },
     dismissRetry() {
       const queued = this.queuedTurn;
@@ -1506,8 +1676,6 @@ export const conversationDefinition = defineDomain({
         this.sending
       )
         return;
-      this.queuedTurn = null;
-      persistQueuedTurn(null, this.conversation?.id, this.fluctlightId);
       await this.send(queued.text, false, queued);
     },
     ensureRetryMessageVisible() {
@@ -1594,14 +1762,17 @@ export const conversationDefinition = defineDomain({
         this.historyLoading
       )
         return;
-      const conversationId = this.conversation.id;
+      const conversationId = this.conversation.id,
+        fluctlightId = this.fluctlightId,
+        epoch = this.requestEpoch,
+        before = this.nextBeforeSequence;
+      const current = () => this.conversation?.id === conversationId &&
+        this.fluctlightId === fluctlightId && this.requestEpoch === epoch;
       this.historyLoading = true;
+      this.historyError = "";
       try {
-        const page = await client.messages(
-          conversationId,
-          this.nextBeforeSequence,
-        );
-        if (this.conversation?.id !== conversationId) return;
+        const page = await client.messages(conversationId, before);
+        if (!current()) return;
         const existing = new Set(this.messages.map((message) => message.id));
         this.messages = [
           ...page.messages.filter((message) => !existing.has(message.id)),
@@ -1609,10 +1780,10 @@ export const conversationDefinition = defineDomain({
         ];
         this.nextBeforeSequence = page.nextBeforeSequence ?? null;
       } catch {
-        if (this.conversation?.id === conversationId)
-          this.error = "无法加载更早的对话记录。";
+        if (current())
+          this.historyError = olderHistoryReadMessage;
       } finally {
-        this.historyLoading = false;
+        if (current()) this.historyLoading = false;
       }
     },
     async reportReadPosition(visibleSequence?: number) {

@@ -205,10 +205,20 @@ func (r *PostgresRepository) History(ctx context.Context, conversationID, actorI
 	participantRows.Close()
 	query := `SELECT m.id, m.conversation_id, m.sequence, m.author_actor_id, m.kind, m.text, m.attachment_refs, m.created_at,
 		m.sender_timezone,m.sender_utc_offset_minutes,m.sender_sent_at,
-		COALESCE(m.turn_id,''), COALESCE(m.idempotency_key,''), COALESCE(i.status,''), COALESCE(i.error_code,''),COALESCE(w.status,''),COALESCE(i.payload,'{}'::jsonb),
+		COALESCE(m.turn_id,''), COALESCE(m.idempotency_key,''), COALESCE(i.status,''), COALESCE(i.error_code,''),COALESCE(w.status,''),
+		COALESCE(jsonb_typeof(i.payload->'agent_result')='object' AND i.payload->'agent_result'<>'{}'::jsonb,false),
+		jsonb_build_object('capability_results',COALESCE((
+			SELECT jsonb_agg(jsonb_build_object('capability_name',r.value->'capability_name','status',r.value->'status'))
+			FROM jsonb_array_elements(CASE WHEN jsonb_typeof(i.payload#>'{agent_partial,capability_results}')='array'
+				THEN i.payload#>'{agent_partial,capability_results}' ELSE '[]'::jsonb END) r(value)
+		),'[]'::jsonb)),
 		CASE WHEN m.kind='user' AND m.turn_id IS NOT NULL THEN EXISTS(
 			SELECT 1 FROM public.conversation_messages a
 			WHERE a.conversation_id=m.conversation_id AND a.kind='assistant' AND a.turn_id=m.turn_id
+		) ELSE false END,
+		COALESCE(i.id,''),COALESCE(i.fluctlight_id,''),` + directReplyRetryFailureEvidenceSQL + `,
+		CASE WHEN m.kind='user' AND i.status='failed' THEN EXISTS(
+			SELECT 1 FROM public.conversation_messages n WHERE n.conversation_id=m.conversation_id AND n.kind='user' AND n.sequence>m.sequence
 		) ELSE false END
 		FROM public.conversation_messages m LEFT JOIN public.cognition_inbox i ON i.id=m.source_fact_id
 		LEFT JOIN public.platform_workflow_intents w ON w.intent_id='cognition_intent:'||i.id
@@ -225,6 +235,10 @@ func (r *PostgresRepository) History(ctx context.Context, conversationID, actorI
 	}
 	defer messageRows.Close()
 	messages := make([]Message, 0, limit)
+	var retryCandidate struct {
+		index                int
+		source, fluctlightID string
+	}
 	registry, err := NewCapabilityRegistry(builtinCapabilities(nil)...)
 	if err != nil {
 		return ConversationPage{}, fmt.Errorf("load retry capability metadata: %w", err)
@@ -233,8 +247,9 @@ func (r *PostgresRepository) History(ctx context.Context, conversationID, actorI
 		var item Message
 		var attachmentJSON, partialJSON []byte
 		var inboxStatus, inboxError, workflowStatus string
-		var assistantExists bool
-		if err := messageRows.Scan(&item.ID, &item.ConversationID, &item.Sequence, &item.AuthorActorID, &item.Kind, &item.Text, &attachmentJSON, &item.CreatedAt, &item.SenderTimezone, &item.SenderUTCOffsetMinutes, &item.SenderSentAt, &item.TurnID, &item.IdempotencyKey, &inboxStatus, &inboxError, &workflowStatus, &partialJSON, &assistantExists); err != nil {
+		var hasAgentResult, assistantExists, newerUser bool
+		var source, fluctlightID, underlyingFailure string
+		if err := messageRows.Scan(&item.ID, &item.ConversationID, &item.Sequence, &item.AuthorActorID, &item.Kind, &item.Text, &attachmentJSON, &item.CreatedAt, &item.SenderTimezone, &item.SenderUTCOffsetMinutes, &item.SenderSentAt, &item.TurnID, &item.IdempotencyKey, &inboxStatus, &inboxError, &workflowStatus, &hasAgentResult, &partialJSON, &assistantExists, &source, &fluctlightID, &underlyingFailure, &newerUser); err != nil {
 			return ConversationPage{}, fmt.Errorf("scan Core message: %w", err)
 		}
 		if item.Kind == "user" && item.TurnID != "" {
@@ -257,9 +272,13 @@ func (r *PostgresRepository) History(ctx context.Context, conversationID, actorI
 				}
 				item.TurnRetryable = workflowStatus != "started" && workflowStatus != "running" && workflowStatus != "cancel_requested"
 			}
-			if (item.TurnStatus == "failed" || item.TurnStatus == "cancelled") && !assistantExists && (inboxError == "agent_partial_committed" || turnHasCommittedEffects(decodeObject(partialJSON), registry)) {
+			if (item.TurnStatus == "failed" || item.TurnStatus == "cancelled") && !assistantExists && (inboxError == "agent_partial_committed" || hasAgentResult || partialHasCommittedMutation(decodeObject(partialJSON), registry)) {
 				item.TurnErrorCode = "agent_partial_committed"
 				item.TurnRetryable = false
+			}
+			if item.TurnStatus == "failed" && item.AuthorActorID == actorID && conversation.CreatedByActor == actorID &&
+				!newerUser && directReplyRetryFailure(inboxError, workflowStatus, underlyingFailure) && !hasAgentResult {
+				retryCandidate.index, retryCandidate.source, retryCandidate.fluctlightID = len(messages), source, fluctlightID
 			}
 		} else {
 			item.IdempotencyKey = ""
@@ -271,6 +290,19 @@ func (r *PostgresRepository) History(ctx context.Context, conversationID, actorI
 	}
 	if err := messageRows.Err(); err != nil {
 		return ConversationPage{}, fmt.Errorf("iterate Core messages: %w", err)
+	}
+	messageRows.Close()
+	if retryCandidate.source != "" {
+		receipt, err := directReplyRetryImage(ctx, r.pool, registry, retryCandidate.source, actorID, retryCandidate.fluctlightID, conversationID)
+		if err != nil {
+			return ConversationPage{}, fmt.Errorf("read reply recovery receipt: %w", err)
+		}
+		if receipt.intentID != "" {
+			item := &messages[retryCandidate.index]
+			item.TurnErrorCode = "agent_partial_committed"
+			item.TurnRetryable = false
+			item.TurnReplyRetryable = true
+		}
 	}
 	var nextBefore *int
 	if len(messages) > limit {

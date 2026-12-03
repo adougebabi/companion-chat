@@ -236,13 +236,14 @@ func momentPublishCapabilityDefinition() CapabilityDefinition {
 
 func imageCapabilityDefinition() CapabilityDefinition {
 	return CapabilityDefinition{
-		Name:          "media.image.generate",
-		Version:       "v1",
-		Type:          CapabilityTypeAction,
-		Description:   "Generate one image from the requested subject. Task ownership does not mean self is visible. Declare media_plan when subjects and capture are known; preserve explicit requirements.",
-		Surfaces:      []CapabilitySurface{CapabilitySurfaceConversation, CapabilitySurfaceWakeUp, CapabilitySurfaceAutonomy, CapabilitySurfaceNativeCognition},
-		FailurePolicy: FailurePolicyRequiredForVisibleClaim,
-		InputSchema:   imageCapabilityInputSchema(),
+		Name:                            "media.image.generate",
+		Version:                         "v1",
+		Type:                            CapabilityTypeAction,
+		Description:                     "Generate one image from the requested subject. Task ownership does not mean self is visible. Declare media_plan when subjects and capture are known; preserve explicit requirements. With no supplied reference image, omit reference_asset or set it to null; it is an object when present, never an array or text.",
+		Surfaces:                        []CapabilitySurface{CapabilitySurfaceConversation, CapabilitySurfaceWakeUp, CapabilitySurfaceAutonomy, CapabilitySurfaceNativeCognition},
+		FailurePolicy:                   FailurePolicyRequiredForVisibleClaim,
+		InputSchema:                     imageCapabilityInputSchema(),
+		ModelPreserveOptionalRootFields: true,
 		OutputSchema: map[string]any{
 			"type": "object", "additionalProperties": false,
 			"required": []any{"media_intent_id", "target_kind", "target_ref"},
@@ -270,11 +271,64 @@ func imageCapabilityDefinition() CapabilityDefinition {
 	}
 }
 
+// chatToolDefinition is what the chat model sees for a few first-round tools.
+// First-round tools are resent with every model call of every turn, so their
+// chat versions drop guidance meant for WakeUp/autonomy and, for the image
+// tool, the ~3KB of planning fields: chat keeps the request, capture style and
+// moment attachment (aspect ratio uses its default), and the media pipeline completes the rest of the plan
+// (explicitMediaPlan accepts a partial plan). Arguments are still validated
+// against the full schema, of which these are subsets. Other surfaces keep the
+// full definitions.
+func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
+	switch full.Name {
+	case "media.image.generate":
+		full.Description = "Send a photo (selfie, your place, what you do or wear). It arrives after this call; don't claim it was sent."
+		full.InputSchema = map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"intent", "capture"},
+			"properties": map[string]any{
+				"intent":          map[string]any{"type": "string", "minLength": 1, "maxLength": 4000, "description": "Plain words: who, where, outfit, action, facial expression, mood."},
+				"delivery_target": map[string]any{"type": "string", "enum": []any{"current_moment"}, "description": "Only for a Moment posted this turn."},
+				"capture": map[string]any{
+					"type": "object", "additionalProperties": false, "required": []any{"in_frame"},
+					"properties": map[string]any{
+						"in_frame": map[string]any{"type": "string", "enum": []any{"me", "me_with_others", "others", "nobody"}},
+						"mode":     map[string]any{"type": "string", "enum": []any{"selfie", "mirror_selfie", "external_capture", "first_person", "self_timer"}},
+						"framing":  map[string]any{"type": "string", "maxLength": 256, "description": "closeup, upper_body, full_body or scene."},
+					},
+				},
+			},
+		}
+	case conversationReplyCapabilityName:
+		// purpose/topic_key describe WakeUp and autonomous contact, not chat.
+		full.Description = "Send your chat message; this ends the turn. Run needed side-effect tools first, never promise them for later."
+		full.InputSchema = map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"text"},
+			"properties": map[string]any{"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 32000, "description": "The message itself."}},
+		}
+	case capabilityCatalogName:
+		full.Description = "Load tools under 其他能力 by name, e.g. {\"names\":[\"schedule.replan\"]}; callable in the next step. Empty names lists all purposes."
+	case scheduleActivityCapabilityName:
+		// stage_id/commitment_id carry Goal Planner stage execution, not chat.
+		full.InputSchema = cloneMap(full.InputSchema)
+		properties := cloneMap(mapValue(full.InputSchema["properties"]))
+		delete(properties, "stage_id")
+		delete(properties, "commitment_id")
+		full.InputSchema["properties"] = properties
+		full.Description = "Go shopping/haircut/dye now (start_now=true) or later (preferred_start_at); it goes on your schedule. Clothes: action_plan {kind:\"virtual_shopping\", items:[{category, slot, description}]} free text, no catalogue needed; bought items enter your wardrobe."
+	case "memory_event":
+		full.Description = "Keep what's worth remembering: what they told you, a promise, a fact about you; or fix a memory. Not small talk or a retelling. Revise via a context/recall ref."
+	case wardrobeInspectCapabilityName:
+		full.Description = "See your wardrobe: inventory, outfits or what you wear (detail needs item_id, outfit_detail outfit_id). catalogue: optional shop listings."
+	}
+	return full
+}
+
 func imageCapabilityInputSchema() map[string]any {
 	return map[string]any{
 		"type": "object", "additionalProperties": false, "required": []any{"intent"},
 		"properties": map[string]any{
-			"intent":            map[string]any{"type": "string", "minLength": 1, "maxLength": 4000},
+			"intent":            map[string]any{"type": "string", "minLength": 1, "maxLength": 4000, "description": "Describe the requested image and capture. intent is the only required field; for a new selfie without supplied reference images, omit reference_asset."},
+			"delivery_target":   map[string]any{"type": "string", "enum": []any{"current_moment"}, "description": "Attach to the Moment published by an earlier completed moment.publish call in this same task. Omit to use the existing request target. Never use for an unconfirmed or earlier unrelated Moment."},
 			"aspect_ratio":      map[string]any{"type": "string", "enum": []any{"1:1", "3:2", "2:3", "16:9", "9:16"}, "description": "Choose the image aspect ratio to suit the requested composition; preserve an explicitly requested ratio. Omit for the portrait default."},
 			"resolution":        map[string]any{"type": "string", "enum": []any{"512", "768", "1024", "1280", "1536", "2048"}, "description": "Choose a supported resolution only when explicitly requested; otherwise omit to use 768."},
 			"media_plan":        mediaCapturePlanSchema(),
@@ -285,6 +339,7 @@ func imageCapabilityInputSchema() map[string]any {
 			"capture": map[string]any{
 				"type": "object", "additionalProperties": false,
 				"properties": map[string]any{
+					"in_frame":          map[string]any{"type": "string", "enum": []any{"me", "me_with_others", "others", "nobody"}, "description": "Who is visible: me (the task actor), me_with_others, others only, or nobody (scene/object/animal). Declaring it skips subject parsing."},
 					"mode":              map[string]any{"type": "string", "enum": []any{"selfie", "mirror_selfie", "external_capture", "operator_pov", "first_person", "self_timer"}},
 					"framing":           map[string]any{"type": "string", "maxLength": 256, "description": "Explicit requested framing. Prefer closeup, upper_body, full_body, body_detail or scene; preserve its meaning during normalization."},
 					"angle":             map[string]any{"type": "string", "maxLength": 256},

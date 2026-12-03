@@ -59,6 +59,11 @@ func (a *App) RunConversationCognitionAgent(ctx context.Context, input Conversat
 	if currentInput == "" {
 		return ConversationCognitionAgentResult{}, errors.New("conversation_cognition_agent_input_required")
 	}
+	var scopeErr error
+	ctx, scopeErr = a.withDomainPluginScope(ctx)
+	if scopeErr != nil {
+		return ConversationCognitionAgentResult{}, scopeErr
+	}
 
 	conversationID := strings.TrimSpace(input.ConversationID)
 	memoryOperation := MemoryForNativeCognition
@@ -91,6 +96,47 @@ func (a *App) RunConversationCognitionAgent(ctx context.Context, input Conversat
 	if err != nil {
 		return ConversationCognitionAgentResult{}, err
 	}
+	replyRetry := directReplyRetryFromContext(ctx)
+	if replyRetry.intentID != "" {
+		registry := a.capabilityRegistryForContext(ctx)
+		entry, _ := registry.Lookup(conversationReplyCapabilityName)
+		reply, direct := entry.(directMainReplyCapability)
+		if !direct {
+			return ConversationCognitionAgentResult{}, ErrConflict
+		}
+		receipt, err := directReplyRetryImage(ctx, a.DB.Pool(), registry, input.SourceFactID, actorID, fluctlightID, conversationID)
+		if err != nil {
+			return ConversationCognitionAgentResult{}, err
+		}
+		if receipt.intentID != replyRetry.intentID {
+			return ConversationCognitionAgentResult{}, ErrConflict
+		}
+		reply.replyOnly = true
+		view, err := NewCapabilityRegistry(reply)
+		if err != nil {
+			return ConversationCognitionAgentResult{}, err
+		}
+		ctx = withCapabilityRunRegistry(context.WithValue(ctx, directReplyRetryContextKey{}, receipt), view)
+		stable := providerStableTaskContext(ctx)
+		if stable == nil {
+			stable = map[string]any{}
+		}
+		stable["reply_recovery"] = map[string]any{"image_task_status": receipt.status, "image_delivered": receipt.delivered}
+		ctx = withProviderStableTaskContext(ctx, stable)
+	}
+	if run := replyRunFromContext(ctx); run != nil {
+		if run.Settings.Mode == "direct" {
+			var previewEnabled bool
+			ctx, previewEnabled = a.withConversationCandidatePreview(ctx, input.SourceFactID)
+			input.EnableStreaming = input.EnableStreaming || previewEnabled
+		}
+		if main, _ := ctx.Value(directMainConversationKey{}).(bool); main {
+			ctx, err = a.withDirectTurnCognitionSnapshot(ctx, input, run.Settings.Mode == "direct")
+			if err != nil {
+				return ConversationCognitionAgentResult{}, err
+			}
+		}
+	}
 	definitions := capabilityCatalog(a.capabilityRegistryForContext(ctx), CapabilitySurfaceConversation)
 	if !isMultiPersonalityProjection(projection) {
 		definitions = filterPersonaActionCapabilities(definitions)
@@ -98,9 +144,42 @@ func (a *App) RunConversationCognitionAgent(ctx context.Context, input Conversat
 	schema := cognitiveTurnResponseSchema()
 	operationRules := []string{providerContextAuthorityRule, capabilityConversationPolicyInstruction, capabilityLifeConsistencyInstruction}
 	surface := ProviderContextSurfaceConversationMain
+	var expressionRefs []string
+	expressionSelected := false
+	publicationPolicy := conversationPublicationPhysicalRequestPolicy{}
 	if replyRun := replyRunFromContext(ctx); replyRun != nil && replyRun.Settings.Mode == "fact_only" {
 		surface = ProviderContextSurfaceFactOnlyCognition
 		operationRules = []string{factOnlyExecutionBoundary}
+		projection = privateTextChatProjection(projection)
+	} else if replyRun != nil && replyRun.Settings.Mode == "direct" {
+		operationRules = []string{providerContextAuthorityRule, directMainConversationProtocol, factOnlyExecutionBoundary}
+		if replyRetry.intentID != "" {
+			operationRules = []string{providerContextAuthorityRule, directReplyRetryProtocol}
+		} else if index := directCapabilityIndex(ctx, definitions); index != "" {
+			operationRules = append(operationRules, index)
+		}
+		suggestions, suggestionErr := a.freezeDirectExpressionSuggestions(ctx, replyRun)
+		if suggestionErr != nil {
+			return ConversationCognitionAgentResult{}, suggestionErr
+		}
+		if len(suggestions) > 0 {
+			expressionSelected = true
+			for _, suggestion := range suggestions {
+				if ref := taskOptionalSourceRef("expression_candidate", suggestion.ID); len(ref) > 0 {
+					expressionRefs = append(expressionRefs, ref...)
+				}
+			}
+			stable := providerStableTaskContext(ctx)
+			if stable == nil {
+				stable = map[string]any{}
+			}
+			if _, exists := stable["expression_suggestions"]; exists {
+				return ConversationCognitionAgentResult{}, errors.New("direct_expression_context_conflict")
+			}
+			stable["expression_suggestions"] = expressionSuggestionPromptData(suggestions)
+			ctx = withProviderStableTaskContext(ctx, stable)
+			operationRules = append(operationRules, expressionSuggestionContextRule)
+		}
 		projection = privateTextChatProjection(projection)
 	}
 	assembly, projection, err := a.assembleProjectionPromptForSurface(
@@ -117,15 +196,20 @@ func (a *App) RunConversationCognitionAgent(ctx context.Context, input Conversat
 	if err != nil {
 		return ConversationCognitionAgentResult{}, err
 	}
+	assembly = declareAssembledTaskInputSlots(assembly, PromptSlotTrace{SlotID: "conversation_current_input", Source: "cognition_task_input", SourceRefs: taskOptionalSourceRef("fact", input.SourceFactID), Reason: "current_authorized_input"})
+	if expressionSelected {
+		assembly = appendAssembledSourceSlots(assembly, "stable_task_context", PromptSlotPosition("stable_task_context"), PromptSlotTrace{SlotID: "expression_suggestions", Source: "reviewed_expression_candidates", SourceRefs: expressionRefs, Reason: "selected_for_current_conversation"})
+	}
 
 	providerCtx := WithPromptDiagnostics(WithProviderScenario(ctx, "cognitive_assessment"), replyRunDiagnostics(ctx, assembly.Diagnostics))
 	providerCtx = WithProviderCorrelation(providerCtx, firstString(providerCorrelation(ctx), "conversation-cognition-agent:"+runID))
 	providerCtx = a.bindProjectionRefresh(providerCtx, projectionRequest, surface, "cognitive_assessment", operationRules, currentInput, definitions, "conversation_turn_response", schema, nil)
 	if conversationID != "" {
-		providerCtx = withPhysicalModelRequestPolicy(providerCtx, conversationPublicationPhysicalRequestPolicy{})
+		providerCtx = withPhysicalModelRequestPolicy(providerCtx, publicationPolicy)
 	}
+	assembly.ResponseFormat = schema
 	runInput := FormalAgentRunInput{
-		Prompt:          PromptAssemblyResult{Messages: assembly.Messages, ResponseFormat: schema},
+		Prompt:          assembly,
 		Definitions:     definitions,
 		SchemaName:      "conversation_turn_response",
 		EnableThinking:  structuredThinkingEnabledForSchema("conversation_turn_response"),

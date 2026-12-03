@@ -109,10 +109,6 @@ export async function readApprovedCreationProgress(client, draft) {
   const preparation = wardrobe.value;
   const wardrobeTask=preparation?.task_id&&typeof client.diagnosticTask==='function'&&(['failed','cancelled','dead_letter'].includes(preparation.status)||preparation.can_recover)?await part(async()=>{const value=await client.diagnosticTask(preparation.task_id);if(value.task_id!==preparation.task_id||value.fluctlight_id&&value.fluctlight_id!==fid)throw Error('任务记录与当前初始衣柜范围不匹配。');return value;}):null;
   const persona=detail.value?.persona_preparation;
-  const worldConfirmed =
-    typeof draft.worldRuntimeId === "string" &&
-    draft.worldRuntimeId.trim().length > 0 &&
-    world.value?.world?.id === draft.worldRuntimeId;
   const stages = [
     {
       key: "analysis",
@@ -123,29 +119,7 @@ export async function readApprovedCreationProgress(client, draft) {
           ? "使用服务端空白初始设定"
           : "已确认本次审阅的资料",
     },
-    {
-      key: "world",
-      title: "创建角色与生活世界",
-      state:
-        world.state === "unknown" || detail.state === "unknown"
-          ? "unknown"
-          : persona?.status === "failed" ? "failed"
-          : worldConfirmed &&
-              draft.groupConfirmed && persona?.status === 'ready'
-            ? "ready"
-            : persona?.status === 'running' ? 'running' : "pending",
-      note:
-        world.errorMessage || detail.errorMessage ||
-        (persona?.status === 'failed' ? '角色已建立，人格资料整理未完成，可继续准备。' : persona?.status !== 'ready' ? '世界确认后将在后台整理人格资料；后续步骤按顺序继续。' : '') ||
-        (!draft.groupConfirmed
-          ? "原角色已建立，正在核对世界与分组"
-          : "以实际选用的独立世界为准"),
-      personaCanRecover: !!persona?.can_recover,
-      revision: detail.value?.current_revision,
-      retryable: !!persona?.can_recover || !(
-        worldConfirmed && draft.groupConfirmed
-      ),
-    },
+    worldStage(draft, world, detail, persona),
     wardrobePreparationStage(preparation,wardrobe.errorMessage,wardrobeTask?.value),
     imageStage("reference", "形象参考图", reference),
     imageStage("sheet", "角色设定图", sheet),
@@ -226,4 +200,45 @@ export async function readApprovedCreationProgress(client, draft) {
     schedule,
     world,
   };
+}
+
+// The world binding gates persona preparation. Each blocker is reported as
+// it actually is, so a failed world/group step is never hidden behind a
+// generic "waiting for persona" message.
+function worldStage(draft, world, detail, persona) {
+  const base = {
+    key: "world",
+    title: "创建角色与生活世界",
+    personaCanRecover: !!persona?.can_recover,
+    revision: detail.value?.current_revision,
+  };
+  if (world.state === "unknown" || detail.state === "unknown")
+    return { ...base, state: "unknown", note: world.errorMessage || detail.errorMessage, retryable: true };
+  const boundWorld = typeof world.value?.world?.id === "string" ? world.value.world.id.trim() : "";
+  const groupNote = draft.groupStepError ? `分组未确认：${draft.groupStepError}` : "";
+  if (!boundWorld)
+    return {
+      ...base,
+      state: draft.worldStepError ? "failed" : "pending",
+      note: draft.worldStepError
+        ? `尚未加入生活世界：${draft.worldStepError}`
+        : "尚未加入生活世界；人格资料整理会在加入世界后开始。",
+      retryable: true,
+    };
+  const worldName = world.value?.world?.name ? `已加入「${world.value.world.name}」。` : "已加入生活世界。";
+  const status = persona?.status, intent = persona?.intent_status, code = persona?.error_code;
+  if (status === "failed")
+    return { ...base, state: "failed", note: `${worldName}人格资料整理未完成${code ? `（${code}）` : ""}，可恢复后继续准备。`, retryable: !!persona?.can_recover };
+  if (status === "ready")
+    return { ...base, state: "ready", note: groupNote || "以实际加入或选用的世界为准", retryable: false };
+  if (status === "running" || intent === "retry")
+    return {
+      ...base,
+      state: "running",
+      note: intent === "retry"
+        ? `${worldName}人格资料整理遇到问题，正在自动重试${code ? `（${code}）` : ""}。`
+        : `${worldName}正在后台整理人格资料。`,
+      retryable: false,
+    };
+  return { ...base, state: "pending", note: `${worldName}等待后台开始整理人格资料。${groupNote}`, retryable: false };
 }

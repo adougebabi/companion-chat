@@ -7,7 +7,7 @@ import { useWorkspace } from "../page";
 import { useCursorPage } from "../hooks/use-cursor-page";
 import CursorControls from "../shared/CursorControls";
 import MaterialRetention from "../shared/MaterialRetention";
-import JsonDetails from "../shared/JsonDetails";
+
 import LoadingState from "../shared/LoadingState";
 import { errorMessage } from "@/v3/domain-presentation.mjs";
 import { userInstant } from "@/v3/presentation-time.mjs";
@@ -116,14 +116,7 @@ export default function StudioMaterialPage({
               >
                 {data.released_at ? "恢复保留" : "取消保留"}
               </Button>
-              <JsonDetails
-                value={{
-                  job_id: data.job_id,
-                  source_digest: data.source_digest,
-                  created_at: data.created_at,
-                }}
-                title="原始来源"
-              />
+
             </CardContent>
           </Card>
           <Card>
@@ -137,7 +130,7 @@ export default function StudioMaterialPage({
                     版本 {row.revision} · {userInstant(row.created_at)}
                   </p>
                   <p>{row.reason}</p>
-                  <JsonDetails value={row} />
+
                 </div>
               ))}
               {!history.items.length && !history.loading && (

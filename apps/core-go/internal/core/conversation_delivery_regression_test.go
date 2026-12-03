@@ -34,10 +34,11 @@ func TestDirectConversationMessageIsDurableDuringCognitionAndNoReplyCannotComple
 	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.model_roles(role,provider_endpoint_id,model_id,required_capabilities,token_budget,timeout_seconds,retry_policy) VALUES('cognitive_assessment',$1,'delivery-model','structured_output,tool_calling',4096,10,'{}')`, endpointID); err != nil {
 		t.Fatal(err)
 	}
+	seedConversationReplyFromCognitive(t, ctx, repository)
 	providerReceived := make(chan struct{})
 	var providerReceivedOnce sync.Once
 	releaseProvider := make(chan struct{})
-	app := &App{DB: repository}
+	app := &App{DB: repository, skipChatToolPreselectLLM: true}
 	providerHTTP := &http.Client{Transport: projectHealthRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		_, _ = io.ReadAll(request.Body)
 		providerReceivedOnce.Do(func() { close(providerReceived) })
@@ -144,11 +145,12 @@ func TestDirectConversationStreamsCommittedUserBeforeProviderAndAssistantAfterCo
 	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.model_roles(role,provider_endpoint_id,model_id,required_capabilities,token_budget,timeout_seconds,retry_policy) VALUES('cognitive_assessment',$1,'stream-delivery-model','structured_output,tool_calling',4096,10,'{}')`, endpointID); err != nil {
 		t.Fatal(err)
 	}
+	seedConversationReplyFromCognitive(t, ctx, repository)
 	providerReceived := make(chan struct{})
 	var providerReceivedOnce sync.Once
 	releaseProvider := make(chan struct{})
 	providerRequests := 0
-	app := &App{DB: repository}
+	app := &App{DB: repository, skipChatToolPreselectLLM: true}
 	app.Provider = &ProviderClient{DB: repository, HTTP: &http.Client{Transport: projectHealthRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		requestBody, _ := io.ReadAll(request.Body)
 		requestPayload := decodeObject(requestBody)
@@ -288,6 +290,7 @@ func TestDirectConversationReplyToolWithoutAppraisalCommitsBothMessages(t *testi
 	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.model_roles(role,provider_endpoint_id,model_id,required_capabilities,token_budget,timeout_seconds,retry_policy) VALUES('cognitive_assessment',$1,'reply-tool-model','structured_output,tool_calling',4096,10,'{}')`, endpointID); err != nil {
 		t.Fatal(err)
 	}
+	seedConversationReplyFromCognitive(t, ctx, repository)
 	app := newTestApp(t, repository, newConversationToolLoopTransport(fakeProviderResult{ToolCalls: []map[string]any{map[string]any{
 		"id": "reply-tool-call", "type": "function",
 		"function": map[string]any{"name": "conversation.reply", "arguments": jsonString(map[string]any{"text": "我收到你的消息了。"})},
@@ -506,7 +509,7 @@ func TestDirectConversationSourceFactConflictRollsBackNewUserMessage(t *testing.
 			t.Fatal(err)
 		}
 	}
-	app := &App{DB: repository}
+	app := &App{DB: repository, skipChatToolPreselectLLM: true}
 	_, err := app.HandleTurn(ctx, ownerID, conversationID, map[string]any{
 		"fluctlight_id": fluctlightID, "text": "new text", "idempotency_key": "atomic-idempotency", "turn_id": "atomic-turn", "attachment_refs": []any{},
 	})

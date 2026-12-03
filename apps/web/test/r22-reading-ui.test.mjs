@@ -1,6 +1,7 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
+import { createServer } from './support/module-server.mjs';
 import { fileURLToPath } from 'node:url';
 import { proxy, snapshot, subscribe } from 'valtio/vanilla';
 import { act, installDOM, mountReact } from './helpers/react-dom.mjs';
@@ -161,8 +162,7 @@ test('r22 B unknown relationship titles are Chinese in main copy, basis Sheet an
     await v.click(button(v.host,'关系与交往依据'));
     let sheet=document.querySelector('[role=dialog]');
     assert.match(sheet.textContent,/关系称呼关系尚未确认/);assert.doesNotMatch(sheet.textContent,/unknown/);
-    const original=JSON.parse(decodeURIComponent(sheet.querySelector('a[download="people-source.json"]').href.split(',')[1]));
-    assert.equal(original.role.label,'unknown');
+    assert.equal(sheet.querySelector('a[download]'),null);
     await act(async()=>sheet.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));await v.flush();
     await v.click(button(v.host,'查看修订记录'));
     sheet=document.querySelector('[role=dialog]');
@@ -206,11 +206,10 @@ test('r22 E current world record displays Chinese labels, hides internal IDs and
     await tab(v,'世界设定');
     await v.click(button(v.host,'完整世界资料与来源'));
     assert.equal(v.host.querySelector('a[download="world-source.json"]'),null,'source is collapsed by default');
-    await v.click(button(v.host,'当前世界完整记录'));
-    const download=v.host.querySelector('a[download="world-source.json"]'),record=download.closest('[data-slot=collapsible-content]');
+    const record=[...v.host.querySelectorAll('[data-slot=collapsible-content]')].find(node=>node.textContent.includes('世界名称'));
     for(const label of ['世界名称','世界背景','世界氛围','基础规则','物品目录','地点分类','是否启用','北京时间'])assert.ok(record.textContent.includes(label),label);
     assert.doesNotMatch(record.textContent,/fluctlight|source_resource|venue_categories|A-world-one|world-resource|customKey|preservedValue/);
-    assert.deepEqual(JSON.parse(decodeURIComponent(download.href.split(',')[1])),source);
+    assertBusinessRecordMoved(v.host,source);
     assert.equal(JSON.stringify(source),before);
   } finally {await f.dispose();}
 });

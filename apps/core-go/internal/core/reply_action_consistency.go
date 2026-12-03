@@ -45,6 +45,11 @@ func (s *factOnlyReplyService) checkReplyActionResult(ctx context.Context, input
 	ctx = isolatedReplyModelContext(ctx)
 	ctx = WithProviderCorrelation(ctx, fmt.Sprintf("%s:action-check:%d", input.CorrelationID, attempt))
 	ctx = WithPromptDiagnostics(ctx, map[string]any{"fluctlight_id": input.Context.Projection.FluctlightID, "conversation_id": input.Context.Projection.ConversationID, "parent_run_id": input.ParentRunID, "draft_ref": input.DraftRef})
+	ctx = withTaskPromptSlots(ctx,
+		PromptSlotTrace{SlotID: "action_check_receipts", Source: "actual_action_results", Reason: "unsuccessful_action_to_verify"},
+		PromptSlotTrace{SlotID: "action_check_state", Source: "current_state_projection", Reason: "verify_action_against_current_facts"},
+		PromptSlotTrace{SlotID: "action_check_candidate", Source: "unpublished_reply_candidate", Reason: "verify_before_publication"},
+	)
 	schema := objectSchema(map[string]any{"consistent": map[string]any{"type": "boolean"}, "reason": stringSchema()}, []string{"consistent", "reason"}, false)
 	result, err := s.app.runFormalStructuredTask(ctx, FormalAgentReplyActionCheck, messages, nil, "reply_action_consistency", schema, false, nil)
 	if err != nil {
@@ -60,20 +65,28 @@ func (s *factOnlyReplyService) checkReplyActionResult(ctx context.Context, input
 	return consistent, nil
 }
 
+// ensureReplyActionConsistency rewrites a draft at most once when it contradicts
+// a failed action. It never withholds the reply: checker failures and conflicts
+// that survive the rewrite are recorded and the best available draft is sent.
 func (s *factOnlyReplyService) ensureReplyActionConsistency(ctx context.Context, input ConversationReplyTaskInput, draft ReplyDraft) (ReplyDraft, error) {
 	if !replyNeedsActionCheck(input.Context.ToolFacts) {
+		return draft, nil
+	}
+	unresolved := func(code string, cause error) (ReplyDraft, error) {
+		s.app.recordDiagnosticEvent(ctx, "reply.action_consistency.unresolved", "warning", input.Context.Projection.FluctlightID, input.DraftRef, input.CorrelationID,
+			map[string]any{"error_code": code, "cause": boundedLifecycleCause(cause.Error()), "visibility": "published"})
 		return draft, nil
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		valid, err := s.checkReplyActionResult(ctx, input, draft.Text, attempt)
 		if err != nil {
-			return draft, err
+			return unresolved("reply_action_check_failed", err)
 		}
 		if valid {
 			return draft, nil
 		}
 		if attempt == 1 {
-			return draft, newCapabilityError("reply_action_outcome_conflict", false, errors.New("reply contradicts actual action result after correction"))
+			return unresolved("reply_action_outcome_conflict", errors.New("reply contradicts actual action result after correction"))
 		}
 		repair := input
 		repair.Context.StyleRepair = true // Existing tool-free correction mode; do not re-execute any action or image request.
@@ -82,11 +95,12 @@ func (s *factOnlyReplyService) ensureReplyActionConsistency(ctx context.Context,
 		repair.Context.ToolFacts = append(repair.Context.ToolFacts, map[string]any{"kind": "private_candidate_text", "value": draft.Text})
 		repaired, err := s.app.RunConversationReplyTask(ctx, repair)
 		if err != nil {
-			return draft, newCapabilityError("reply_action_check_failed", false, err)
+			return unresolved("reply_action_check_failed", err)
 		}
-		draft, err = adoptReplyActionCorrection(input.Context, draft, repaired)
-		if err != nil {
-			return draft, err
+		if adopted, err := adoptReplyActionCorrection(input.Context, draft, repaired); err == nil {
+			draft = adopted
+		} else {
+			return unresolved("reply_action_check_failed", err)
 		}
 	}
 	return draft, nil

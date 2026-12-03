@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {React,act,installDOM,mountReact} from './helpers/react-dom.mjs';
 const env=installDOM(),vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),appType:'custom',logLevel:'silent',server:{middlewareMode:true}});
@@ -30,7 +30,7 @@ test('number controls update real values with decimal steps, boundaries, step an
 test('time defaults survive undefined carrier props and enforce the actual visible format',async()=>{
  function Time(){const [value,setValue]=React.useState('09:15');return React.createElement(FieldInput,{type:'time',value,pattern:undefined,placeholder:undefined,onChange:event=>setValue(event.target.value)});}
  const v=await mountReact(vite,Time);
- try{const input=v.host.querySelector('input');assert.equal(input.type,'text');assert.equal(input.placeholder,'HH:mm');await v.input(input,'25:01');assert.equal(input.checkValidity(),false);await v.input(input,'00:00:30');assert.equal(input.checkValidity(),true);}finally{await v.dispose();}
+ try{const input=v.host.querySelector('input');assert.equal(input.type,'text');assert.equal(input.placeholder,'例如 09:30');await v.input(input,'25:01');assert.equal(input.checkValidity(),false);await v.input(input,'00:00:30');assert.equal(input.checkValidity(),true);}finally{await v.dispose();}
 });
 test('diary generation records distinguish unknown progress, failure and absent body without fabricated percentage',async()=>{
  const {diaryGenerationRecord}=await load('v3-domain/diary.js');for(const status of ['pending','running','failed','inactive']){const html=diaryGenerationRecord('A',{id:'D',date:'2026-10-26',status});assert.doesNotMatch(html,/<progress|aria-valuenow|data-value=/);assert.match(html,/2026-10-26/);assert.match(html,/#\/c\/A\/life\/diary\/D/);if(['pending','running'].includes(status)){assert.match(html,/data-domain-ui="skeleton"/);assert.match(html,/查看生成进度/);}else if(status==='failed'){assert.match(html,/查看原因与恢复/);assert.match(html,/role="alert"/);}else assert.match(html,/还没有形成日记正文/);}
@@ -45,7 +45,21 @@ test('semantic async confirmation retains failures and invokes only one explicit
 test('date fields use the real calendar, enforce date bounds and submit the selected civil date once',async()=>{
  const {default:DateField}=await load('react-app/shared/DateField.tsx');let selected;
  function View(){const [date,setDate]=React.useState('2026-10-20');selected=date;return React.createElement('form',null,React.createElement(DateField,{name:'localDate',value:date,min:'2026-10-20',max:'2026-10-25',onChange:event=>setDate(event.target.value)}));}
- const v=await mountReact(vite,View);try{assert.equal(v.host.querySelector('input[type=date]'),null);await v.click(v.host.querySelector('[role=combobox]'));const day=text=>[...document.querySelectorAll('button[data-day]')].find(node=>node.textContent===text);assert.equal(day('19').disabled,true);assert.equal(day('26').disabled,true);await v.click(day('21'));assert.equal(selected,'2026-10-21');assert.deepEqual([...new window.FormData(v.host.querySelector('form'))],[['localDate','2026-10-21']]);}finally{await v.dispose();}
+ const v=await mountReact(vite,View);try{assert.equal(v.host.querySelector('input[type=date]'),null);assert.equal(v.host.querySelector('[role=combobox]').textContent,'2026-10-20','the default display remains unchanged');await v.click(v.host.querySelector('[role=combobox]'));const day=text=>[...document.querySelectorAll('button[data-day]')].find(node=>node.textContent===text);assert.equal(day('19').disabled,true);assert.equal(day('26').disabled,true);await v.click(day('21'));assert.equal(selected,'2026-10-21');assert.deepEqual([...new window.FormData(v.host.querySelector('form'))],[['localDate','2026-10-21']]);}finally{await v.dispose();}
+});
+test('Chinese date reading keeps the exact civil value, event and hidden form submission',async()=>{
+ const {default:DateField}=await load('react-app/shared/DateField.tsx'),changes=[];
+ function View(){const [date,setDate]=React.useState('2026-11-30');return React.createElement('form',null,React.createElement(DateField,{name:'localDate',value:date,displayFormat:'chinese',min:'2026-11-29',max:'2026-12-02',onChange:event=>{changes.push(event.target.value);setDate(event.target.value);}}));}
+ const v=await mountReact(vite,View);
+ try{
+  const trigger=v.host.querySelector('[role=combobox]');assert.equal(trigger.textContent,'2026年11月30日');assert.equal(trigger.querySelector('span').title,'2026年11月30日');assert.equal(trigger.hasAttribute('displayFormat'),false);
+  assert.deepEqual([...new window.FormData(v.host.querySelector('form'))],[['localDate','2026-11-30']]);
+  await v.click(trigger);assert.equal(document.querySelector('.rdp-caption_label').textContent,'2026年11月');
+  assert.equal(document.querySelector('[data-day="2026/11/28"]').disabled,true);
+  await v.click(document.querySelector('[data-day="2026/11/29"]'));
+  assert.deepEqual(changes,['2026-11-29']);assert.equal(trigger.textContent,'2026年11月29日');
+  assert.deepEqual([...new window.FormData(v.host.querySelector('form'))],[['localDate','2026-11-29']]);
+ }finally{await v.dispose();}
 });
 test('wardrobe preparation retains readable progress without serializing old disclosure props onto its Card',async()=>{
  const {default:Preparation}=await load('react-app/shared/WardrobePreparation.jsx');const state={session:{actorId:'r12-prep-owner'},selectedId:'A',operations:[]};const workspace={state,current:{value:{garments:[]}},subscribe:()=>()=>{},getSnapshot:()=>state,currentScope:()=> 'r12-preparation',services:{inventoryClient:{preparation:async()=>({fluctlight_id:'A',status:'failed',can_recover:true,task_id:'T',result:{failure_reason:'原准备失败原因'}})}}};

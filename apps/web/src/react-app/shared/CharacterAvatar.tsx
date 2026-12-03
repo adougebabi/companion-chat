@@ -6,16 +6,19 @@ export default function CharacterAvatar({
   color,
   src,
   className,
+  size,
 }: {
   name?: string;
   initial?: string;
   color?: string;
   src?: string | { url?: string };
   className?: string;
+  size?: "default" | "sm" | "lg";
 }) {
   const url = avatarSource(src);
   return (
     <Avatar
+      size={size}
       className={className ? `avatar ${className}` : "avatar"}
       style={{ background: color }}
     >

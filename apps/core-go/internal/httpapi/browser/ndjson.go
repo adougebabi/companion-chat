@@ -72,11 +72,12 @@ func (err *NdjsonTranslationError) Unwrap() error { return err.Cause }
 var errTranslationCanceled = errors.New("ndjson translation canceled")
 
 var coreStreamTypes = map[string]struct{}{
-	"token":         {},
-	"action_result": {},
-	"completed":     {},
-	"error":         {},
-	"heartbeat":     {},
+	"candidate_preview": {},
+	"token":             {},
+	"action_result":     {},
+	"completed":         {},
+	"error":             {},
+	"heartbeat":         {},
 }
 
 var hiddenPayloadKeys = map[string]struct{}{
@@ -127,6 +128,12 @@ var browserTurnErrorCodes = map[string]struct{}{
 	"adk_final_output_invalid":              {},
 	"adk_final_output_missing":              {},
 	"adk_final_text_missing":                {},
+	"direct_media_delivery_unresolved":      {},
+	"direct_media_delivery_unverified":      {},
+	"direct_media_delivery_check_failed":    {},
+	"direct_media_delivery_stale":           {},
+	"direct_media_reply_stalled":            {},
+	"direct_reply_arguments_unresolved":     {},
 	"adk_run_failed":                        {},
 	"agent_cognition_settlement_failed":     {},
 	"agent_final_contract_invalid":          {},
@@ -559,6 +566,14 @@ func browserEvent(core CoreStreamEvent) (BrowserStreamEvent, string) {
 	}
 
 	eventType := core.Type
+	if core.Type == "candidate_preview" {
+		id, idOK := core.Payload["candidate_id"].(string)
+		text, textOK := core.Payload["text"].(string)
+		if !idOK || !textOK || core.Payload["status"] != "unverified" {
+			return BrowserStreamEvent{}, InvalidCoreEvent
+		}
+		return BrowserStreamEvent{Type: core.Type, TurnID: core.TurnID, Sequence: core.Sequence, Payload: map[string]any{"candidateId": id, "text": text, "status": "unverified"}}, ""
+	}
 	if core.Type == "action_result" {
 		eventType = "message"
 		if message, ok := core.Payload["message"].(map[string]any); ok {

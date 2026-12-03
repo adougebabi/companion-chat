@@ -106,7 +106,7 @@ func TestEinoDiagnosticMessagesKeepMultimodalTextWithImageMarker(t *testing.T) {
 	}
 }
 
-func TestPostgresOwnerModelRunWriteReadExportReplacesOnlyImages(t *testing.T) {
+func TestPostgresOwnerModelRunWriteReadAndPrivateExport(t *testing.T) {
 	ctx, repository := isolatedCoreTestRepository(t)
 	ownerID, fluctlightID := "image-diag-owner", "image-diag-fluctlight"
 	seedLifeContextFluctlight(t, ctx, repository, ownerID, fluctlightID)
@@ -129,6 +129,7 @@ func TestPostgresOwnerModelRunWriteReadExportReplacesOnlyImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &App{DB: repository}
+	app.DiagnosticDebugReadEnabled = true // Explicit authorization for raw diagnostic assertions.
 	runs, err := app.ModelRunsFiltered(ctx, ownerID, 10, correlationID)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("Owner runs=%#v err=%v", runs, err)
@@ -137,7 +138,7 @@ func TestPostgresOwnerModelRunWriteReadExportReplacesOnlyImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, encoded := range []string{string(stored), jsonString(runs), jsonString(exported)} {
+	for _, encoded := range []string{string(stored), jsonString(runs)} {
 		for _, forbidden := range []string{"media.invalid", "hide-me"} {
 			if strings.Contains(encoded, forbidden) {
 				t.Fatalf("image locator %q reached diagnostics: %s", forbidden, encoded)
@@ -149,8 +150,10 @@ func TestPostgresOwnerModelRunWriteReadExportReplacesOnlyImages(t *testing.T) {
 			}
 		}
 	}
-	if exportedText := jsonString(exported); !strings.Contains(exportedText, "private reasoning") || !strings.Contains(exportedText, "private argument") {
-		t.Fatalf("Owner export lost non-image response: %s", exportedText)
+	for _, forbidden := range []string{"media.invalid", "hide-me", "Bearer keep-me", "private prompt", "private reasoning", "private argument"} {
+		if strings.Contains(jsonString(exported), forbidden) {
+			t.Fatalf("export retained private content %q", forbidden)
+		}
 	}
 }
 
@@ -175,7 +178,7 @@ func TestProviderUsageAndWireBudgetDiagnosticsNormalizeActuals(t *testing.T) {
 	messages := []map[string]any{{"role": "system", "content": "stable"}, {"role": "user", "content": "[RUNTIME CONTEXT]\n{}\n[/RUNTIME CONTEXT]"}, {"role": "assistant", "content": "recent"}, {"role": "user", "content": "current"}}
 	tools := []map[string]any{{"type": "function"}}
 	schema := map[string]any{"type": "json_schema"}
-	metrics := mergeProviderPromptBudgetDiagnostics(nil, messages, tools, schema, assignment, 321)
+	metrics := mergeProviderPromptBudgetDiagnostics(nil, messages, tools, schema, assignment, 321, []any{map[string]any{"role": "system", "source": "trusted_task_configuration"}, map[string]any{"role": "user", "source": "scoped_runtime_projection"}, map[string]any{"role": "assistant", "source": "historical_message"}, map[string]any{"role": "user", "source": "current_task_input"}})
 	if intValue(metrics["estimated_input_tokens"]) != 321 || metrics["output_reserve_tokens"] != nil || metrics["policy_version"] != "prompt-unlimited.v1" || intValue(mapValue(metrics["section_counts"])["runtime"]) != 1 || intValue(mapValue(metrics["section_counts"])["recent"]) != 1 || intValue(mapValue(metrics["section_counts"])["tools"]) != 1 || intValue(mapValue(metrics["section_counts"])["response_schema"]) != 1 {
 		t.Fatalf("wire metrics = %#v", metrics)
 	}
@@ -462,7 +465,7 @@ func TestPostgresADKModelRunsKeepPhysicalRoundsAndSafeToolSummary(t *testing.T) 
 	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.diagnostic_events(id,event_type,severity,correlation_id,payload) VALUES('adk-round-tool','adk.tool.result','info',$1,$2)`, correlationID, jsonBytes(map[string]any{"model_call_id": "call-one", "call_id": "tool-one", "capability": "scene_event", "status": "completed", "arguments_digest": "secret-digest"})); err != nil {
 		t.Fatal(err)
 	}
-	runs, err := (&App{DB: repository}).modelRunsFiltered(ctx, ownerID, 10, correlationID, "")
+	runs, err := (&App{DB: repository, DiagnosticDebugReadEnabled: true}).modelRunsFiltered(ctx, ownerID, 10, correlationID, "")
 	if err != nil || len(runs) != 2 {
 		t.Fatalf("model runs: rows=%#v err=%v", runs, err)
 	}
@@ -507,7 +510,7 @@ func TestPostgresADKToolDiagnosticUsesRecordedPhysicalCallIdentity(t *testing.T)
 	if decoded["model_call_id"] != "physical-request-1" || decoded["run_id"] != "agent-correlation-1" || !strings.Contains(string(payload), "PRIVATE") {
 		t.Fatalf("Tool event did not retain physical call identity and arguments: %s", payload)
 	}
-	runs, err := (&App{DB: repository}).ModelRunsFiltered(ctx, ownerID, 10, "agent-correlation-1")
+	runs, err := (&App{DB: repository, DiagnosticDebugReadEnabled: true}).ModelRunsFiltered(ctx, ownerID, 10, "agent-correlation-1")
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("physical rounds: %#v %v", runs, err)
 	}
@@ -551,6 +554,7 @@ func TestPostgresAgentRunDiagnosticsShowLogicalFailureWithoutChangingPhysicalSta
 	if agentRuns[0]["status"] != "failed" || agentRuns[0]["failure_stage"] != "tool" || agentRuns[0]["failure_code"] != "capability_prepare_failed" || !strings.Contains(stringValue(agentRuns[0]["safe_cause"]), "invalid arguments") {
 		t.Fatalf("logical failure omitted: %#v", agentRuns[0])
 	}
+	app.DiagnosticDebugReadEnabled = true // Explicit authorization for raw diagnostic assertions.
 	modelRuns, err := app.ModelRunsFiltered(ctx, ownerID, 10, correlationID)
 	if err != nil || len(modelRuns) != 1 || modelRuns[0]["status"] != "completed" {
 		t.Fatalf("physical status changed or missing: %#v %v", modelRuns, err)
@@ -579,7 +583,7 @@ func TestPostgresAgentRunDiagnosticsShowLogicalFailureWithoutChangingPhysicalSta
 		t.Fatalf("all logical runs: %#v %v", allRuns, err)
 	}
 	for _, run := range allRuns {
-		if run["run_id"] == "legacy-run" && (run["association_status"] != "unknown" || run["safe_cause"] != "Authorization: Bearer private-token") {
+		if run["run_id"] == "legacy-run" && (run["association_status"] != "unknown" || run["safe_cause"] != "[REDACTED]") {
 			t.Fatalf("legacy run inferred association or changed Owner cause: %#v", run)
 		}
 	}
@@ -600,7 +604,7 @@ func TestPostgresADKModelRunFailureAndLegacyRowDoNotInventFinalStage(t *testing.
 			t.Fatal(err)
 		}
 	}
-	runs, err := (&App{DB: repository}).modelRunsFiltered(ctx, ownerID, 10, "legacy-corr", "")
+	runs, err := (&App{DB: repository, DiagnosticDebugReadEnabled: true}).modelRunsFiltered(ctx, ownerID, 10, "legacy-corr", "")
 	if err != nil || len(runs) != 2 {
 		t.Fatalf("model runs: rows=%#v err=%v", runs, err)
 	}
@@ -634,7 +638,7 @@ func TestPostgresCurrentNonADKModelRunsHaveRoundsAndStages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	runs, err := (&App{DB: repository}).modelRunsFiltered(ctx, ownerID, 10, "fixed-round-correlation", "")
+	runs, err := (&App{DB: repository, DiagnosticDebugReadEnabled: true}).modelRunsFiltered(ctx, ownerID, 10, "fixed-round-correlation", "")
 	if err != nil || len(runs) != 2 {
 		t.Fatalf("model runs: %#v %v", runs, err)
 	}
@@ -892,7 +896,7 @@ func TestLifecycleOwningFilesUseOnlyExplicitBestEffortAssignments(t *testing.T) 
 	}
 	allowed := map[string]int{
 		"workflow.GetVersion":     1,  // deterministic version marker returns no error
-		"setReflectionWindowIdle": 12, // this best-effort cleanup diagnoses its own failure
+		"setReflectionWindowIdle": 13, // this best-effort cleanup diagnoses its own failure
 		"DB.Pool().QueryRow":      2,  // diagnostic-only Fluctlight enrichment must not recurse on sink failure
 	}
 	observed := map[string]int{}

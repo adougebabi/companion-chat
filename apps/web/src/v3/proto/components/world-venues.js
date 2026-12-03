@@ -1,6 +1,6 @@
 import {esc,badge} from './controls.js';
-import {JsonDetails} from './records.js';
-function furniture(value){if(value==null||value==='')return '尚未补充';if(typeof value==='string')return esc(value);if(Array.isArray(value))return value.map(v=>typeof v==='string'?esc(v):v&&typeof v==='object'?esc(v.name||v.description||v.label||'陈设详情')+JsonDetails(v,'查看陈设详情'):esc(String(v))).join('、');return JsonDetails(value,'查看陈设详情');}
+
+function furniture(value){if(value==null||value==='')return '尚未补充';if(typeof value==='string')return esc(value);if(Array.isArray(value))return value.map(v=>typeof v==='string'?esc(v):v&&typeof v==='object'?esc(v.name||v.description||v.label||'陈设详情'):esc(String(v))).join('、');return typeof value==='object'?esc(value.name||value.description||value.label||'陈设详情'):esc(String(value));}
 
 export function WorldVenueDirectory({categories=[],places=[],renderPlace,createHref}){
  const sections=categories.map(category=>({category,places:places.filter(p=>(p.venueCategoryId||p.venue_category_id)===category.id)}));

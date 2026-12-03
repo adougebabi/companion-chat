@@ -2,15 +2,15 @@ import { useState } from "react";
 import { Heart, MessageCircle, ChevronRight, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, Disclosure } from "../controls";
-import JsonDetails from './JsonDetails';
+
 import MediaPreview from "./MediaPreview";
 import CharacterAvatar from "./CharacterAvatar";
 import useWorkspaceRead from "./useWorkspaceRead";
-import { FeedReader } from "./FeedParts";
-import { momentAuthor, momentCount } from "@/approved-ui/feed-presentation.mjs";
+import { FeedReader, FeedTime, feedAuthorName, feedDisplayText } from "./FeedParts";
+import { momentCount } from "@/approved-ui/feed-presentation.mjs";
 import { momentReading, momentRecord } from "@/v3/moment-reading.mjs";
-import { userInstant } from "@/v3/presentation-time.mjs";
-import {compactDateTime} from '@/approved-ui/presentation.mjs';
+const visibilityLabels = { owner: "仅所有者可见", participants: "参与者可见" };
+
 function PostMedia({ asset, model: m, full, onOpen }) {
   const [failed, setFailed] = useState(false);
   if (!asset?.id) return null;
@@ -24,8 +24,11 @@ function PostMedia({ asset, model: m, full, onOpen }) {
         </a>
       </div>
     );
-  const src = asset.url || m.w.services.mediaClient.url(asset.id),
-    label = asset.title || asset.source_filename || "动态附件";
+  const src = asset.url || m.w.services.mediaClient.url(asset.id);
+  const label = [asset.title, asset.source_filename]
+    .filter((value) => value !== asset.id)
+    .map(feedDisplayText)
+    .find(Boolean) || "动态附件";
   if (!full)
     return (
       <button
@@ -94,12 +97,10 @@ function CommentPreview({ post, model: m }) {
       <FeedReader source={source} label="评论预览" />
       {source.items.length > 0 && (
         <div className="companion-comment-preview">
-          {source.items.slice(0, 2).map((c) => (
-            <p key={c.id}>
-              <b>{momentAuthor(c)}：</b>
-              {c.text}
-            </p>
-          ))}
+          {source.items.slice(0, 2).map((c) => {
+            const author = feedAuthorName(c);
+            return <p key={c.id}>{author && <b>{author}：</b>}{c.text}</p>;
+          })}
         </div>
       )}
     </>
@@ -113,7 +114,7 @@ export default function FeedPost({
   onAction,
 }) {
   const reading = momentReading(post),
-    author = momentAuthor(post),
+    author = feedAuthorName(post),
     hidden = post.status === "hidden",
     character = m.w.state.characters.find(c=>c.id===post.author_actor_id);
   return (
@@ -124,10 +125,8 @@ export default function FeedPost({
       <header>
         <CharacterAvatar className="feed-author-avatar" name={author} src={character?._directory?.avatar} color={character?.color}/>
         <div>
-          <strong>{author}</strong>
-          <span>
-            {post.created_at ? <time dateTime={post.created_at} title={userInstant(post.created_at)}>{compactDateTime(post.created_at,'Asia/Shanghai',Date.now(),true)||userInstant(post.created_at)}</time> : "发布时间未记录"}
-          </span>
+          {author && <strong>{author}</strong>}
+          <span><FeedTime value={post.created_at} /></span>
         </div>
         <Button
           variant="ghost"
@@ -170,7 +169,7 @@ export default function FeedPost({
             post.viewer_reaction === "like" ? "取消点赞" : "赞这条动态"
           }
           aria-pressed={post.viewer_reaction === "like"}
-          disabled={hidden}
+          disabled={hidden || !m.momentEnabled}
           onClick={(event) =>
             onAction(
               "reaction",
@@ -206,6 +205,7 @@ export default function FeedPost({
       </footer>
       {full ? (
         <Disclosure title="更多回应与实际来源">
+          <div className="ui-stack">
           <div className="lp-action-row">
             {[
               ["care", "关心"],
@@ -214,7 +214,7 @@ export default function FeedPost({
               <Button
                 key={kind}
                 variant="outline"
-                disabled={hidden}
+                disabled={hidden || !m.momentEnabled}
                 aria-pressed={post.viewer_reaction === kind}
                 onClick={(event) =>
                   onAction(
@@ -229,22 +229,19 @@ export default function FeedPost({
               </Button>
             ))}
           </div>
-          <p>
-            全部回应 {momentCount(post.reaction_count)} ·{" "}
-            {post.viewer_reaction === "care"
-              ? "你已关心"
-              : post.viewer_reaction === "celebrate"
-                ? "你已庆祝"
-                : post.viewer_reaction === "like"
-                  ? "你已点赞"
-                  : "尚无你的回应"}
-          </p>
-          {post.request_id && (
-            <a href={"#/diag/request/" + encodeURIComponent(post.request_id)}>
-              原发布建议与处理结果
-            </a>
+          {Number.isSafeInteger(post.reaction_count) && post.reaction_count >= 0 && (
+            <p className="text-sm text-muted-foreground">全部回应 {momentCount(post.reaction_count)}</p>
           )}
-          <JsonDetails value={momentRecord(post)} title="动态的完整技术记录"/>
+          {post.viewer_reaction === "care" && <p className="text-sm text-muted-foreground">你已关心</p>}
+          {post.viewer_reaction === "celebrate" && <p className="text-sm text-muted-foreground">你已庆祝</p>}
+          {post.viewer_reaction === "like" && <p className="text-sm text-muted-foreground">你已点赞</p>}
+          {post.viewer_reaction === null && <p className="text-sm text-muted-foreground">尚无你的回应</p>}
+          {post.request_id && (
+            null
+          )}
+          {Object.hasOwn(visibilityLabels, post.visibility) && <p>可见范围：{visibilityLabels[post.visibility]}</p>}
+
+          </div>
         </Disclosure>
       ) : (
         <CommentPreview post={post} model={m} />

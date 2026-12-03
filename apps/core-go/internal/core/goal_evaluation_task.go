@@ -9,7 +9,7 @@ import (
 )
 
 const goalEvaluationInstruction = `你正在评估有限范围内的目标真实证据并提出当前下一步，不是在编写剧情。
-保留原始目标目的与每项成功定义。表达心意只要求实际明确发送表达；建立双方确认关系必须双方在同一相关语境明确确认。用户一般想恋爱不等于选择摇光。单方表达、沉默、引用、假设、未发送草稿、模型自述、未来计划均不证明双方确认。
+保留原始目标目的与每项成功定义。表达心意只要求实际明确发送表达；建立双方确认关系必须双方在同一相关语境明确确认。用户一般想恋爱不等于选择角色本人。单方表达、沉默、引用、假设、未发送草稿、模型自述、未来计划均不证明双方确认。
 只能引用输入source的ref。message已实际落库，可以证明author当前说出的话；转述/报告他人行为不等于行为发生。输入valid=false或can_support_success=false只能做反证/阻碍，不能作为成功。获取必须有输入中真实object ref及入库证据；接受异步任务不等于结果已经生成；获取不等于穿着。QUERY只支持真实信息，不能证明执行了业务动作。
 逐标准返回satisfied/not_satisfied/unknown、kind、subject、discourse、真实证据ref与理由。同一criterion_ref只能有一条judgment；多个相关证据合并到该条evidence_refs和reason中，不得按消息重复判定同一标准。not_satisfied必须在criterion_quote逐字引用该criterion原文中的非空未满足要求；更细的类型、风格、数量、阅读反馈等建议只能放optional_improvement，不能冒充原标准或阻止原标准完成。satisfied/unknown的criterion_quote可以为空。quotation/hypothesis/plan/report/uncertain不能用于satisfied。直接由消息author本人说出的真实普通陈述按assertion判断；只有消息正文是在引用小说/他人原话、虚构内容或转述报告时才用quotation/report，不能因为一句话谈到小说就把用户本人的偏好陈述标成quotation。criterion_ref、goal_ref、object_ref、stage_ref、dependency_refs和actor ref只能从输入选择，不得返回任何原始标识或版本。kind为communication/relationship/acquisition/information/semantic；可验证的获取/双方关系不能弱化为泛泛semantic。subject为actor_self/target_actor/both/domain；双方关系只能both且使用双方实际消息，不允许用一个人的说法伪造另一人的确认。discourse支持assertion/domain_fact/quotation/hypothesis/plan/refusal/report/uncertain；不确定必须unknown。
 Goal、Stage、Commitment分别评估。承诺或一次试探完成不增加长期关系进度。严格按输入criteria_policy（all/any及optional_refs）判断：完成条件满足时impact必须为completed；未满足时不得completed。reason、next_step、wait_condition与impact必须一致，不能在文字中宣布已达成而结构化字段仍为progressed。不得新增篇幅比例、数量或其他输入标准没有规定的阈值。父Goal直接满足时即可结束，不强制重演尚未执行的Stage/Commitment；当evaluation impact=completed时，不得再为同一Goal返回plan。自然发生的后续聊天不会重新打开已完成Goal或成为续建理由。仅有仍未解决且符合人格、尊重拒绝的上层动机时提出followup候选，并说明residual_motivation。
@@ -248,6 +248,32 @@ func (a *App) RunGoalEvaluationTask(ctx context.Context, input goalEvaluationSna
 	if err != nil {
 		return ProjectionTaskResult{}, err
 	}
+	goalRefs := make([]string, 0, len(input.Goals))
+	for _, goal := range input.Goals {
+		if id := firstString(goal.GoalID, goal.Goal.EntityID); id != "" {
+			goalRefs = append(goalRefs, "goal:"+id)
+		}
+	}
+	sourceRefs := make([]string, 0, len(input.Sources))
+	for _, source := range admittedGoalEvaluationSources(input) {
+		if source.Kind != "goal_revision" && strings.TrimSpace(source.Ref) != "" {
+			sourceRefs = append(sourceRefs, source.Ref)
+		}
+	}
+	assembly = declareAssembledStableTaskSlots(assembly,
+		PromptSlotTrace{SlotID: "goal_evaluation_definitions", Source: "frozen_goal_evaluation_snapshot", SourceRefs: goalRefs, Reason: "original_goals_and_success_criteria"},
+		PromptSlotTrace{SlotID: "goal_evaluation_actors", Source: "frozen_goal_evaluation_snapshot", Reason: "authorized_actor_references"},
+	)
+	traceSlots := []PromptSlotTrace{
+		{SlotID: "goal_evaluation_states", Source: "frozen_goal_evaluation_snapshot", SourceRefs: goalRefs, Reason: "current_goal_stage_and_commitment_states"},
+		{SlotID: "goal_evaluation_sources", Source: "admitted_goal_evidence", SourceRefs: sourceRefs, Reason: "selected_goal_evidence"},
+		{SlotID: "goal_evaluation_reviews", Source: "frozen_goal_reviews", Reason: "due_reviews"},
+		{SlotID: "goal_evaluation_submissions", Source: "accepted_goal_submissions", Reason: "preserve_already_committed_results"},
+	}
+	if _, present := current["submission_feedback"]; present {
+		traceSlots = append(traceSlots, PromptSlotTrace{SlotID: "goal_evaluation_feedback", Source: "core_coverage_check", Reason: "unresolved_goal_coverage"})
+	}
+	assembly = declareAssembledTaskInputSlots(assembly, traceSlots...)
 	runID := fmt.Sprintf("%s:claim:%d", input.RequestID, input.ClaimRevision)
 	if correcting, _ := ctx.Value(goalEvaluationCoverageCorrectionKey{}).(bool); correcting {
 		runID += ":coverage-correction"
@@ -259,9 +285,9 @@ func (a *App) RunGoalEvaluationTask(ctx context.Context, input goalEvaluationSna
 	// The private task uses its own frozen refs; ordinary runtime catalog/alias
 	// selection is not installed in this trusted internal evaluation session.
 	capabilityProjection := ContextProjection{OwnerActorID: input.OwnerActorID, FluctlightID: input.FluctlightID, SourceFactID: input.RequestID, PersonalityRuntime: map[string]any{"active_profile_id": input.ProfileID}}
-	run, err := a.runFormalStructuredTask(providerCtx, FormalAgentGoalEvaluation, assembly.Messages, capabilityCatalog(a.capabilityRegistry(), CapabilitySurfaceGoalEvaluation), "goal_evaluation_v1", schema, false, &ADKCapabilityRequest{TargetKind: "goal_evaluation_run", TargetRef: input.RequestID, AuthorizationActorID: input.OwnerActorID, FluctlightID: input.FluctlightID, SourceFactID: input.RequestID, OperationID: runID, Surface: CapabilitySurfaceGoalEvaluation, Projection: capabilityProjection})
+	run, err := a.runFormalStructuredAssemblyTask(providerCtx, FormalAgentGoalEvaluation, assembly, capabilityCatalog(a.capabilityRegistry(), CapabilitySurfaceGoalEvaluation), "goal_evaluation_v1", schema, false, &ADKCapabilityRequest{TargetKind: "goal_evaluation_run", TargetRef: input.RequestID, AuthorizationActorID: input.OwnerActorID, FluctlightID: input.FluctlightID, SourceFactID: input.RequestID, OperationID: runID, Surface: CapabilitySurfaceGoalEvaluation, Projection: capabilityProjection})
 
-	return ProjectionTaskResult{Completion: run.Completion, Projection: refreshed, Diagnostics: assembly.Diagnostics, Trace: run.Trace}, err
+	return ProjectionTaskResult{Completion: run.Completion, Projection: refreshed, Diagnostics: assembly.Diagnostics, Trace: run.Trace, providerBinding: assembly.providerBinding}, err
 }
 
 func goalEvaluationCandidateOutput(input goalEvaluationSnapshot, binding *goalEvaluationWireBinding, raw map[string]any) (GoalEvaluationTaskOutput, error) {

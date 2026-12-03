@@ -99,6 +99,8 @@
 .replica-studio .r-card-body {
   padding: 20px 23px;
 }
+.replica-studio .r-resource-heading,
+.replica-studio .r-resource-meta { display: contents; }
 .replica-studio .r-studio-intro {
   display: flex;
   align-items: center;

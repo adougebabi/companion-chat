@@ -1,6 +1,0 @@
-version 0.1.18
-darwin-amd64 9d05ffe82f81d6f2e016b4d5dac20da38d71340618865ec3c859ddf2de28e93e bin/darwin-amd64/ael
-darwin-arm64 f21b3a797bc8157b198bebd094b160c2fa9231035771f29c52e28187a51cbaff bin/darwin-arm64/ael
-linux-amd64 658f91000dea5fde91724dc64bbba367e270bab47d9b31a05d0d173eecfcfa67 bin/linux-amd64/ael
-linux-arm64 ab8ff34a3dba468e20ad53504522e857e07669fa8c52c8ea4d9bd276b080edc7 bin/linux-arm64/ael
-notice 668817deee941e7706bbe472d422f2a3dee48a413b9780d278a8c37cfe6d50fb THIRD_PARTY_NOTICES.txt

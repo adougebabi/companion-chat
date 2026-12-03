@@ -253,7 +253,9 @@ test('model output errors do not blame user input and missing embedding explains
     }
   });
   assert.doesNotMatch(feedback.message, /修正原输入|问题字段/);
-  assert.match(feedback.message, /原描述已保留/);
+  assert.match(feedback.message, /格式不完整/);
+  assert.doesNotMatch(feedback.message, /已保留|已保存/);
+  assert.equal(feedback.recovery, 'retry');
   const semantic = creationFeedback({
     code: 'initialization_persona_invalid',
     details: {
@@ -263,7 +265,8 @@ test('model output errors do not blame user input and missing embedding explains
     }
   });
   assert.doesNotMatch(semantic.message, /修正原输入/);
-  assert.match(semantic.message, /模型返回.*字段校验/);
+  assert.match(semantic.message, /初始行动.*第 1 条.*关联目标/);
+  assert.doesNotMatch(semantic.message, /initial_intentions|字段校验/);
   assert.equal(semantic.path, 'initial_intentions[0].goal_index');
   assert.match(errorMessage({
     code: 'memory_embedding_unconfigured'

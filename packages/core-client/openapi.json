@@ -5463,56 +5463,7 @@
           "items": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "remote_communication"
-                  ]
-                },
-                "title": {
-                  "type": "string"
-                },
-                "author_actor_id": {
-                  "type": "string"
-                },
-                "message_kind": {
-                  "type": "string"
-                },
-                "occurred_at": {
-                  "type": "string"
-                },
-                "source_ref": {
-                  "type": "string"
-                },
-                "conversation_id": {
-                  "type": "string"
-                },
-                "copresent": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "href": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "kind",
-                "title",
-                "author_actor_id",
-                "message_kind",
-                "occurred_at",
-                "source_ref",
-                "conversation_id",
-                "copresent",
-                "href"
-              ],
-              "additionalProperties": false
+              "$ref": "#/components/schemas/CoreSharedExperience"
             }
           },
           "next_cursor": {
@@ -12265,12 +12216,39 @@
           },
           "base_url": {
             "type": "string",
-            "minLength": 8
+            "minLength": 8,
+            "maxLength": 1048576
           },
           "secret_purpose": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "secrets": {
+            "type": "object",
+            "maxProperties": 1,
+            "description": "Write-only credential for secretPurpose; omitted, empty or configured retains the current value.",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "clear_secrets": {
+            "type": "array",
+            "maxItems": 1,
+            "description": "Explicitly clear only secretPurpose; cannot also replace it.",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
           },
           "expected_versions": {
             "type": "object",
@@ -14178,6 +14156,284 @@
           "workflow_id",
           "status",
           "restarted"
+        ],
+        "additionalProperties": false
+      },
+      "CoreLegacyMomentCommentRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Retain the original key for retries after an unknown outcome. Omit only for legacy unkeyed behavior."
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": true
+      },
+      "CoreLegacyMomentComment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "moment_id": {
+            "type": "string"
+          },
+          "author_actor_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "moment_id",
+          "author_actor_id",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "CoreSharedExperience": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "conversation_segment"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "ending_state": {
+            "type": "string"
+          },
+          "core_events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "open_threads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": "string"
+          },
+          "local_date": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "message_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "first_message_id": {
+            "type": "string"
+          },
+          "last_message_id": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          },
+          "copresent": {
+            "type": "boolean",
+            "const": false
+          },
+          "href": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "summary",
+          "ending_state",
+          "core_events",
+          "open_threads",
+          "conversation_id",
+          "revision",
+          "started_at",
+          "ended_at",
+          "local_date",
+          "timezone",
+          "message_count",
+          "first_message_id",
+          "last_message_id",
+          "source_ref",
+          "copresent",
+          "href"
+        ],
+        "additionalProperties": false
+      },
+      "CoreSharedExperienceDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "conversation_segment"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "ending_state": {
+            "type": "string"
+          },
+          "core_events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "open_threads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": "string"
+          },
+          "local_date": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "message_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "first_message_id": {
+            "type": "string"
+          },
+          "last_message_id": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          },
+          "copresent": {
+            "type": "boolean",
+            "const": false
+          },
+          "href": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "sequence": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "author_actor_id": {
+                  "type": "string"
+                },
+                "speaker": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "character",
+                    "other"
+                  ]
+                },
+                "message_kind": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "sequence",
+                "author_actor_id",
+                "speaker",
+                "message_kind",
+                "text",
+                "created_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "summary",
+          "ending_state",
+          "core_events",
+          "open_threads",
+          "conversation_id",
+          "revision",
+          "started_at",
+          "ended_at",
+          "local_date",
+          "timezone",
+          "message_count",
+          "first_message_id",
+          "last_message_id",
+          "source_ref",
+          "copresent",
+          "href",
+          "messages"
         ],
         "additionalProperties": false
       }
@@ -16819,6 +17075,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "title": "Response Get Fluctlight Detail Internal Fluctlights  Fluctlight Id  Detail Get",
+                  "description": "Ordinary instance read projection. wake_ups omits capability_invocations and supplies diagnostic_kind/diagnostic_ref for the opt-in single-record Owner audit. foundation_revisions omits complete core_persona snapshots; the existing foundation revision detail retains them.",
                   "type": "object"
                 }
               }
@@ -18845,85 +19102,131 @@
     },
     "/internal/moments/{moment_id}/comments": {
       "post": {
-        "operationId": "comment_on_moment_internal_moments__moment_id__comments_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "moment_id",
-            "required": true,
-            "schema": {
-              "title": "Moment Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-fluctlight-service-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Fluctlight-Service-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-fluctlight-human-session",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Fluctlight-Human-Session"
-            }
-          }
-        ],
+        "operationId": "commentOnMoment",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MomentCommentRequest"
+                "$ref": "#/components/schemas/CoreLegacyMomentCommentRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
+            "description": "Persistent authorized Moment state",
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Comment On Moment Internal Moments  Moment Id  Comments Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CoreLegacyMomentComment"
                 }
               }
-            },
-            "description": "Successful Response"
+            }
+          },
+          "400": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or idempotency conflict; preserve the draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
           },
           "422": {
+            "description": "Bounded Owner operation error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/CoreGoalError"
                 }
               }
-            },
-            "description": "Validation Error"
+            }
+          },
+          "500": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
           }
         },
-        "summary": "Comment On Moment"
+        "parameters": [
+          {
+            "name": "moment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ]
       }
     },
     "/internal/moments/{moment_id}/hide": {
@@ -44026,6 +44329,135 @@
         "parameters": [
           {
             "name": "fluctlight_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ]
+      }
+    },
+    "/internal/fluctlights/{fluctlight_id}/shared-experiences/items/{experience_id}": {
+      "get": {
+        "operationId": "sharedExperience",
+        "responses": {
+          "200": {
+            "description": "Authoritative diary state; acceptance is not generation completion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreSharedExperienceDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or idempotency conflict; preserve the draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Bounded Owner operation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreGoalError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "fluctlight_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "experience_id",
             "in": "path",
             "required": true,
             "schema": {

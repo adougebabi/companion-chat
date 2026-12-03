@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/jsonvalue"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -277,7 +278,7 @@ func (context CapabilityContext) Snapshot() map[string]any {
 		}
 		data := jsonBytes(value)
 		var copyValue any
-		if json.Unmarshal(data, &copyValue) == nil {
+		if jsonvalue.Unmarshal(data, &copyValue) == nil {
 			result[key] = copyValue
 		}
 	}
@@ -316,7 +317,7 @@ func BoundedSnapshotValue(value any) any {
 		return nil
 	}
 	var copyValue any
-	if json.Unmarshal(data, &copyValue) != nil {
+	if jsonvalue.Unmarshal(data, &copyValue) != nil {
 		return nil
 	}
 	return copyValue
@@ -565,29 +566,35 @@ func contextMapValue(value any) (map[string]any, error) {
 }
 
 type CapabilityDefinition struct {
-	Name                   string
-	Version                string
-	Type                   CapabilityType
-	InternalOnly           bool
-	Description            string
-	InputSchema            map[string]any
-	OutputSchema           map[string]any
-	Surfaces               []CapabilitySurface
-	TargetKinds            []string
-	OutputRole             string
-	SideEffectClass        string
-	SuccessBoundary        string
-	CompletionBoundary     string
-	OutcomeReferenceField  string
-	ConcurrencyClass       string
-	SupportsCancel         bool
-	SupportsRetry          bool
-	RequiresPreflight      bool
-	FailurePolicy          CapabilityFailurePolicy
-	RequiredContext        []ContextSlot
-	ModelResultOmitFields  []string `json:"-"`
-	ProvenanceFields       []string `json:"-"`
-	NestedProvenanceObject string   `json:"-"`
+	Name                  string
+	Version               string
+	Type                  CapabilityType
+	InternalOnly          bool
+	Description           string
+	InputSchema           map[string]any
+	OutputSchema          map[string]any
+	Surfaces              []CapabilitySurface
+	TargetKinds           []string
+	OutputRole            string
+	SideEffectClass       string
+	SuccessBoundary       string
+	CompletionBoundary    string
+	OutcomeReferenceField string
+	ConcurrencyClass      string
+	SupportsCancel        bool
+	SupportsRetry         bool
+	RequiresPreflight     bool
+	FailurePolicy         CapabilityFailurePolicy
+	RequiredContext       []ContextSlot
+	// Selected required object paths may retain their business-required fields
+	// on the model Tool schema; all other objects keep the strict default.
+	ModelPreserveOptionalObjectPaths []string `json:"-"`
+	// Preserve business-required top-level fields on the native wire. Server-side
+	// argument validation still uses the full original schema.
+	ModelPreserveOptionalRootFields bool     `json:"-"`
+	ModelResultOmitFields           []string `json:"-"`
+	ProvenanceFields                []string `json:"-"`
+	NestedProvenanceObject          string   `json:"-"`
 }
 
 type CapabilityPreparedPayload struct {
@@ -601,7 +608,7 @@ func DecodeCapabilityPreparedPayload(raw json.RawMessage) (CapabilityPreparedPay
 		return CapabilityPreparedPayload{SchemaVersion: CapabilityPreparedPayloadSchemaVersion, Data: map[string]any{}, Provenance: map[string]any{}}, nil
 	}
 	var object map[string]any
-	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
+	if err := jsonvalue.Unmarshal(raw, &object); err != nil || object == nil {
 		return CapabilityPreparedPayload{}, errors.New("capability prepared payload must be an object")
 	}
 	for key := range object {
@@ -702,7 +709,7 @@ func AugmentCapabilityInvocationProvenance(invocation CapabilityInvocation, defi
 
 func CapabilityExecutionArguments(invocation CapabilityInvocation, definition CapabilityDefinition) (map[string]any, error) {
 	var arguments map[string]any
-	if err := json.Unmarshal(invocation.Arguments, &arguments); err != nil || arguments == nil {
+	if err := jsonvalue.Unmarshal(invocation.Arguments, &arguments); err != nil || arguments == nil {
 		return nil, errors.New("capability arguments must be an object")
 	}
 	payload, err := DecodeCapabilityPreparedPayload(invocation.PreparedPayload)
@@ -788,6 +795,18 @@ func (definition CapabilityDefinition) Validate() error {
 	}
 	if err := ValidateCapabilitySchemaDefinition(definition.OutputSchema, nil); err != nil {
 		return fmt.Errorf("capability_definition_output_schema_invalid: %w", err)
+	}
+	if len(definition.ModelPreserveOptionalObjectPaths) > 0 {
+		seen := map[string]struct{}{}
+		for _, path := range definition.ModelPreserveOptionalObjectPaths {
+			if !modelRequiredObjectPathDeclared(definition.InputSchema, path) {
+				return fmt.Errorf("capability_definition_model_optional_object_undeclared: %s", path)
+			}
+			if _, duplicate := seen[path]; duplicate {
+				return fmt.Errorf("capability_definition_model_optional_object_duplicate: %s", path)
+			}
+			seen[path] = struct{}{}
+		}
 	}
 	if len(definition.ModelResultOmitFields) > 0 {
 		seen := map[string]struct{}{}
@@ -887,7 +906,7 @@ func CapabilityInvocationsFromValue(value any) ([]CapabilityInvocation, error) {
 		return []CapabilityInvocation{}, nil
 	}
 	var invocations []CapabilityInvocation
-	if err := json.Unmarshal(data, &invocations); err != nil {
+	if err := jsonvalue.Unmarshal(data, &invocations); err != nil {
 		return nil, fmt.Errorf("capability invocation payload invalid: %w", err)
 	}
 	seen := make(map[string]struct{}, len(invocations))
@@ -946,7 +965,7 @@ func (invocation CapabilityInvocation) validateArguments(definition CapabilityDe
 		return fmt.Errorf("%w: %v", ErrInvalidArguments, err)
 	}
 	var object map[string]any
-	if err := json.Unmarshal(arguments, &object); err != nil || object == nil {
+	if err := jsonvalue.Unmarshal(arguments, &object); err != nil || object == nil {
 		return fmt.Errorf("%w: arguments must be an object", ErrInvalidArguments)
 	}
 	if err := ValidateCapabilitySchemaValue(object, definition.InputSchema); err != nil {

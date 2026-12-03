@@ -25,6 +25,7 @@ type ADKCapabilityTrace struct {
 	Invocations []capability.CapabilityInvocation
 	Results     []capability.CapabilityResult
 	ModelCalls  map[string]ADKToolCallModelIdentity
+	failures    map[string]error
 }
 
 // ADKToolCallModelIdentity binds a native ToolCall to the physical Provider
@@ -32,12 +33,21 @@ type ADKCapabilityTrace struct {
 // ModelCallSequence/ToolIndex are stable run coordinates used to derive a
 // business operation identity independently of the model's call ID.
 type ADKToolCallModelIdentity struct {
-	ProviderRequestID string
-	ModelCallSequence uint64
-	ToolIndex         int
+	ProviderRequestID     string
+	ModelCallSequence     uint64
+	ToolIndex             int
+	PublicationCorrection bool
 }
 
 func (trace *ADKCapabilityTrace) RecordModelToolCalls(providerRequestID string, sequence uint64, calls []schema.ToolCall) {
+	trace.recordModelToolCalls(providerRequestID, sequence, calls, false)
+}
+
+func (trace *ADKCapabilityTrace) RecordPublicationCorrectionToolCalls(providerRequestID string, sequence uint64, calls []schema.ToolCall) {
+	trace.recordModelToolCalls(providerRequestID, sequence, calls, true)
+}
+
+func (trace *ADKCapabilityTrace) recordModelToolCalls(providerRequestID string, sequence uint64, calls []schema.ToolCall, publicationCorrection bool) {
 	if trace == nil {
 		return
 	}
@@ -58,6 +68,7 @@ func (trace *ADKCapabilityTrace) RecordModelToolCalls(providerRequestID string, 
 		}
 		trace.ModelCalls[callID] = ADKToolCallModelIdentity{
 			ProviderRequestID: strings.TrimSpace(providerRequestID), ModelCallSequence: sequence, ToolIndex: index,
+			PublicationCorrection: publicationCorrection,
 		}
 	}
 }
@@ -79,6 +90,34 @@ func (trace *ADKCapabilityTrace) Snapshot() ([]capability.CapabilityInvocation, 
 	trace.mu.RLock()
 	defer trace.mu.RUnlock()
 	return append([]capability.CapabilityInvocation(nil), trace.Invocations...), append([]capability.CapabilityResult(nil), trace.Results...)
+}
+
+// Clone retains the complete trace identity while allowing a caller to
+// prepare a separate persistence or diagnostic projection without mutating
+// the live Tool results shared with the Agent.
+func (trace *ADKCapabilityTrace) Clone() *ADKCapabilityTrace {
+	if trace == nil {
+		return nil
+	}
+	trace.mu.RLock()
+	defer trace.mu.RUnlock()
+	copyTrace := &ADKCapabilityTrace{
+		Invocations: append([]capability.CapabilityInvocation(nil), trace.Invocations...),
+		Results:     append([]capability.CapabilityResult(nil), trace.Results...),
+	}
+	if trace.ModelCalls != nil {
+		copyTrace.ModelCalls = make(map[string]ADKToolCallModelIdentity, len(trace.ModelCalls))
+		for key, value := range trace.ModelCalls {
+			copyTrace.ModelCalls[key] = value
+		}
+	}
+	if trace.failures != nil {
+		copyTrace.failures = make(map[string]error, len(trace.failures))
+		for key, value := range trace.failures {
+			copyTrace.failures[key] = value
+		}
+	}
+	return copyTrace
 }
 
 func (trace *ADKCapabilityTrace) FindInvocation(callID string) (capability.CapabilityInvocation, bool) {
@@ -109,6 +148,17 @@ func (trace *ADKCapabilityTrace) FindResult(callID string) (capability.Capabilit
 	return capability.CapabilityResult{}, false
 }
 
+// ResultFailure keeps run-terminating execution errors alongside their
+// request-scoped receipt. It is not part of the persisted tool result.
+func (trace *ADKCapabilityTrace) ResultFailure(callID string) error {
+	if trace == nil {
+		return nil
+	}
+	trace.mu.RLock()
+	defer trace.mu.RUnlock()
+	return trace.failures[callID]
+}
+
 func (trace *ADKCapabilityTrace) Append(invocation capability.CapabilityInvocation, result capability.CapabilityResult) {
 	if trace == nil {
 		return
@@ -129,11 +179,21 @@ func (trace *ADKCapabilityTrace) AppendInvocation(invocation capability.Capabili
 }
 
 func (trace *ADKCapabilityTrace) AppendResult(result capability.CapabilityResult) {
+	trace.AppendResultWithFailure(result, nil)
+}
+
+func (trace *ADKCapabilityTrace) AppendResultWithFailure(result capability.CapabilityResult, failure error) {
 	if trace == nil {
 		return
 	}
 	trace.mu.Lock()
 	defer trace.mu.Unlock()
+	if failure != nil {
+		if trace.failures == nil {
+			trace.failures = make(map[string]error)
+		}
+		trace.failures[result.CallID] = failure
+	}
 	trace.Results = append(trace.Results, result)
 }
 
@@ -235,7 +295,7 @@ func CapabilityToolInfos(definitions []capability.CapabilityDefinition) ([]*sche
 		}
 		var params *schema.ParamsOneOf
 		if len(definition.InputSchema) > 0 {
-			encoded, err := json.Marshal(capability.StrictModelSchema(definition.InputSchema))
+			encoded, err := json.Marshal(capability.ModelToolSchema(definition))
 			if err != nil {
 				return nil, fmt.Errorf("eino_tool_schema_encode: %w", err)
 			}

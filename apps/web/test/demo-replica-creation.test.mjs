@@ -8,7 +8,7 @@ for(const firstResult of ['success','failure'])test('r18 the newest selected JSO
 });
 test('r18 a late JSON file read cannot invalidate a newer running analysis or replace its input',async()=>{
  let readFile,complete;const f=creationFixture(()=>new Promise(resolve=>complete=resolve));
- try{f.c.draft.bio='本次需要分析的描述';f.c.draft.json='原来的 JSON 草稿';const reading=f.c.importFile({name:'late.json',size:2,text:()=>new Promise(resolve=>readFile=resolve)}),original=f.c.draft.requestId,analysis=f.c.analyze();assert.equal(f.c.busy.value,true);readFile('{}');await reading;assert.equal(f.c.draft.json,'原来的 JSON 草稿');assert.equal(f.c.draft.requestId,original);complete(validAnalysis());await analysis;assert.equal(f.c.step.value,'preview');}finally{f.c.dispose();}
+ try{f.c.draft.bio='本次需要分析的描述';f.c.draft.json='原来的 JSON 草稿';const reading=f.c.importFile({name:'late.json',size:2,text:()=>new Promise(resolve=>readFile=resolve)}),previous=f.c.draft.requestId,analysis=f.c.analyze(),original=f.c.draft.requestId;assert.notEqual(original,previous);assert.equal(f.c.busy.value,true);readFile('{}');await reading;assert.equal(f.c.draft.json,'原来的 JSON 草稿');assert.equal(f.c.draft.requestId,original);complete(validAnalysis());await analysis;assert.equal(f.c.step.value,'preview');}finally{f.c.dispose();}
 });
 async function analyzed() {
   const value = validAnalysis();

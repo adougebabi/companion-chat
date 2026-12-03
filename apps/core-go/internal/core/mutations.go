@@ -289,12 +289,22 @@ func (a *App) acceptScheduleWithTx(ctx context.Context, callerTx pgx.Tx, actorID
 						return lookupErr
 					}
 				}
-				var active bool
-				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.fluctlight_intentions WHERE id=$1 AND fluctlight_id=$2 AND status IN ('candidate','qualified','due','in_progress','completed'))`, intentionID, fluctlightID).Scan(&active); err != nil {
-					return err
+				// Completed history is carried over unchanged (validated against
+				// the accepted schedule), so its intention may already have
+				// ended, e.g. expired after a missed window. Only items that can
+				// still happen must point at a live intention.
+				completedHistory := false
+				if boundary, err := time.Parse(time.RFC3339Nano, stringValue(payload["completed_before"])); err == nil && found && !end.After(boundary) {
+					completedHistory = true
 				}
-				if !active {
-					return errors.New("schedule_intention_not_active")
+				if !completedHistory {
+					var active bool
+					if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.fluctlight_intentions WHERE id=$1 AND fluctlight_id=$2 AND status IN ('candidate','qualified','due','in_progress','completed'))`, intentionID, fluctlightID).Scan(&active); err != nil {
+						return err
+					}
+					if !active {
+						return errors.New("schedule_intention_not_active")
+					}
 				}
 			}
 			if promiseID := stringValue(item["promise_request_id"]); promiseID != "" {
@@ -320,7 +330,18 @@ func (a *App) acceptScheduleWithTx(ctx context.Context, callerTx pgx.Tx, actorID
 			if _, err := tx.Exec(ctx, `INSERT INTO public.life_schedule_items (id,schedule_id,start_at,end_at,activity,scene,location,item_type,status,priority,flexibility,interruption_cost,intention_id,action_plan,place_id,promise_request_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, itemID, scheduleID, start, end, strings.TrimSpace(stringValue(item["activity"])), strings.TrimSpace(stringValue(item["scene"])), nullableString(stringValue(item["location"])), firstString(item["item_type"], "planned"), firstString(item["status"], "planned"), numberString(item["priority"], 0.5), numberString(item["flexibility"], 0.5), numberString(item["interruption_cost"], 0.5), nullableString(intentionID), nullableJSON(actionPlan), nullableString(stringValue(item["place_id"])), nullableString(stringValue(item["promise_request_id"]))); err != nil {
 				return err
 			}
-			if intentionID != "" && start.After(applyAt) {
+			startsNow := false
+			if intentionID != "" && !start.After(applyAt) && end.After(applyAt) && !start.Before(applyAt.Add(-scheduledStartNowWindow)) {
+				// "Go now" puts a new item at this minute. Its intention was
+				// created by this same operation and is still a candidate; bind
+				// it like a future item so the immediate start finds it ready.
+				var status string
+				if err := tx.QueryRow(ctx, `SELECT status FROM public.fluctlight_intentions WHERE id=$1`, intentionID).Scan(&status); err != nil {
+					return err
+				}
+				startsNow = status == string(IntentionCandidate)
+			}
+			if intentionID != "" && (start.After(applyAt) || startsNow) {
 				if err := syncScheduledIntentionTx(ctx, tx, intentionID, itemID, start, a.now().UTC()); err != nil {
 					return err
 				}
@@ -749,6 +770,11 @@ func (a *App) StreamTurn(ctx context.Context, writer http.ResponseWriter, actorI
 		slog.Default().Error("Go Core conversation turn lifecycle settlement failed after visible output", "error_type", fmt.Sprintf("%T", err), "error_code", errorCode, "turn_id", turnID)
 		return writeFrame("error", map[string]any{"status": "failed", "code": errorCode})
 	}
+	if result.ReplyStatus == "retry_scheduled" {
+		// The durable Worker owns the pending reply. An empty completed
+		// frame would incorrectly report that this turn has ended.
+		return nil
+	}
 	messageIDs := make([]string, 0, 1)
 	if messageID := stringValue(result.Assistant["id"]); messageID != "" {
 		messageIDs = append(messageIDs, messageID)
@@ -839,9 +865,11 @@ func ConversationTurnFailureCode(err error) string {
 func safeStreamTurnErrorCode(value string) string {
 	code := strings.TrimSpace(value)
 	switch code {
+	case "direct_media_delivery_unresolved", "direct_media_delivery_unverified", "direct_media_delivery_check_failed", "direct_media_delivery_stale", "direct_media_reply_stalled", "direct_reply_arguments_unresolved":
+		return code
 	case "reply_media_no_progress", "persona_preparation_failed", "persona_preparation_pending":
 		return code
-	case "provider_gateway_timeout", "reply_gateway_timeout", "reply_quality_repair_failed", "adk_final_message_missing", "adk_final_output_invalid", "adk_final_output_missing", "adk_final_text_missing",
+	case "provider_request_failed", "provider_gateway_timeout", "reply_gateway_timeout", "reply_quality_repair_failed", "adk_final_message_missing", "adk_final_output_invalid", "adk_final_output_missing", "adk_final_text_missing",
 		"adk_run_failed", "agent_run_failed", "agent_turn_failed", "agent_final_contract_invalid", "agent_output_publication_failed", "agent_cognition_settlement_failed", "capability_prepare_failed", "capability_settlement_failed",
 		"fluctlight_inactive", "fluctlight_paused",
 		"cognition_visible_text_missing", "conversation_not_found", "conversation_settlement_failed",

@@ -16,6 +16,7 @@ import (
 
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/decision"
 
+	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/jsonvalue"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
@@ -26,7 +27,13 @@ import (
 // App serves as the Composition Root and Application Module Container for Go Core.
 // Domain services receive narrow interfaces rather than holding the entire *App.
 type App struct {
-	Kev *decision.Service
+	// chatToolEmbedder overrides the embedding call used by chat tool
+	// preselection (tests); nil uses RunEmbeddingTask.
+	chatToolEmbedder func(context.Context, string) (string, []float64, error)
+	// skipChatToolPreselectLLM turns off the per-turn text-model tool choice
+	// (used by fixtures whose fake providers script every model request).
+	skipChatToolPreselectLLM bool
+	Kev                      *decision.Service
 	// logicalAgentLeases is an optional test seam for the same durable logical
 	// run policy used by production entries. Production uses PostgreSQL.
 	logicalAgentLeases logicalAgentLeaseStore
@@ -38,6 +45,9 @@ type App struct {
 	Workflows   WorkflowRuntime
 	SettingsKey []byte
 	ServiceKey  string
+	// DiagnosticDebugReadEnabled is startup-only operator authorization for
+	// Owner access to raw diagnostic bodies. Zero value keeps access disabled.
+	DiagnosticDebugReadEnabled bool
 
 	// --- AI Provider & Planning Subsystems ---
 	Provider        *ProviderClient
@@ -199,7 +209,7 @@ func jsonBytes(value any) []byte {
 
 func decodeObject(value []byte) map[string]any {
 	result := make(map[string]any)
-	_ = json.Unmarshal(value, &result)
+	_ = jsonvalue.Unmarshal(value, &result)
 	return result
 }
 
@@ -1915,6 +1925,9 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 			// A request-id replay is idempotent. The caller will read and return
 			// the already committed aggregate after repairing deterministic
 			// lifecycle intents in the same transaction.
+			if err := a.bindInitialWorldTx(ctx, tx, actorID, id, true); err != nil {
+				return err
+			}
 			return ensureCreationLifecycleIntentsTx(ctx, tx, id, wakeUpSettings.IntervalSeconds, now)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -1923,6 +1936,9 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO public.fluctlights (id,created_by_actor_id,initialization_mode,status,current_revision,core_persona,identity,personality,behavioral_policy,life_profile,provenance,created_at,updated_at) VALUES ($1,$2,$3,'active',0,$4,$5,$6,$7,$8,$9,$10,$10)`, id, actorID, mode, jsonBytes(corePersona), jsonBytes(identity), jsonBytes(personality), jsonBytes(policy), jsonBytes(lifeProfile), jsonBytes(provenance), now); err != nil {
+			return err
+		}
+		if err := a.bindInitialWorldTx(ctx, tx, actorID, id, false); err != nil {
 			return err
 		}
 		if deferredCompilation {

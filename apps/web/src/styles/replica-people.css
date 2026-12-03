@@ -209,9 +209,6 @@
   gap: 23px;
   min-width: 0;
 }
-.replica-people .replica-segment-tabs {
-  width: 100%;
-}
 .replica-people .people-search {
   position: relative;
   flex: 1;
@@ -299,10 +296,6 @@
     grid-template-columns: 1fr;
   }
 }
-.replica-profile .replica-segment-tabs,
-.replica-world .replica-segment-tabs {
-  justify-content: flex-start;
-}
 .replica-people .companion-toolbar > .relative {
   width: 145px;
   max-width: 100%;
@@ -346,4 +339,4 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.react-workspace.people-source-overlay[data-slot="sheet-content"]{padding:0;scrollbar-gutter:auto}
+/* people-source-overlay geometry: owned by ResponsiveSheet (styles/overlay.css). */

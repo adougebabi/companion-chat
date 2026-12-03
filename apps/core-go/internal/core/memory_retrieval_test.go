@@ -1,7 +1,9 @@
 package core
 
 import (
+	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -9,20 +11,198 @@ import (
 	"time"
 )
 
-func TestAutomaticMemoryCuesAreBoundedAndNeverEnableEmbedding(t *testing.T) {
+func TestAutomaticMemoryCuesEmbedOnlyTheCurrentUserText(t *testing.T) {
 	recent := make([]map[string]any, 0, 20)
 	active := make([]map[string]any, 0, 20)
 	for index := 0; index < 20; index++ {
 		recent = append(recent, map[string]any{"kind": "user", "text": strings.Repeat(fmt.Sprintf("recent-%d ", index), 200)})
 		active = append(active, map[string]any{"content": strings.Repeat(fmt.Sprintf("active-%d ", index), 200)})
 	}
-	cues := buildProjectionMemoryCues(MemoryForConversation, nil, "current", map[string]any{"scene": "书房"}, map[string]any{"mood": "平静"}, recent, active, nil, nil, nil, nil)
+	base := []MemoryQueryCue{{Kind: "fact", Text: "private base fact", AllowEmbedding: true}}
+	cues := buildProjectionMemoryCues(MemoryForConversation, base, "我还记得你喜欢的猫吗", map[string]any{"scene": "书房"}, map[string]any{"mood": "平静"}, recent, active, nil, nil, nil, nil)
 	plan, err := buildMemoryQueryPlan(MemoryForConversation, []string{"owner"}, MemoryConversationExact, "conversation", nil, "default", cues, 12, 2400)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.EmbeddingQuery != "" || plan.Mode != "lexical_salience" {
-		t.Fatalf("automatic query escaped bounds/egress: tokens=%d plan=%#v", EstimatePromptTokens(plan.Query), plan)
+	if plan.Mode != "semantic_hybrid" || plan.EmbeddingQuery != "我还记得你喜欢的猫吗" {
+		t.Fatalf("current user text did not drive semantic retrieval: tokens=%d plan=%#v", EstimatePromptTokens(plan.Query), plan)
+	}
+	for _, private := range []string{"private base fact", "recent-", "active-", "书房", "平静"} {
+		if strings.Contains(plan.EmbeddingQuery, private) {
+			t.Fatalf("private cue %q crossed embedding boundary: %q", private, plan.EmbeddingQuery)
+		}
+	}
+	for _, cue := range plan.Cues {
+		if cue.AllowEmbedding && cue.Kind != "current_message" {
+			t.Fatalf("non-current cue allowed embedding: %#v", cue)
+		}
+	}
+	empty := buildProjectionMemoryCues(MemoryForConversation, nil, "  ", nil, nil, recent, nil, nil, nil, nil, nil)
+	plan, err = buildMemoryQueryPlan(MemoryForConversation, []string{"owner"}, MemoryConversationExact, "conversation", nil, "default", empty, 12, 2400)
+	if err != nil || plan.EmbeddingQuery != "" || plan.Mode != "lexical_salience" {
+		t.Fatalf("empty current text enabled embedding: %#v err=%v", plan, err)
+	}
+}
+
+func TestMemorySearchTokensMatchChineseKeywords(t *testing.T) {
+	tokens := uniqueMemoryQueryTokens(memorySearchTokens("猫"))
+	if len(tokens) != 1 || tokens[0] != "猫" {
+		t.Fatalf("single CJK keyword dropped: %#v", tokens)
+	}
+	content := strings.ToLower("我喜欢猫，也喜欢 Telescope")
+	matched := func(query string) int {
+		count := 0
+		for _, token := range uniqueMemoryQueryTokens(memorySearchTokens(query)) {
+			if strings.Contains(content, token) {
+				count++
+			}
+		}
+		return count
+	}
+	if matched("猫") != 1 || matched("你喜欢什么") < 1 || matched("telescope") != 1 {
+		t.Fatalf("CJK overlap: 猫=%d 你喜欢什么=%d telescope=%d", matched("猫"), matched("你喜欢什么"), matched("telescope"))
+	}
+	if matched("狗") != 0 || matched("今天天气") != 0 {
+		t.Fatal("unrelated Chinese query matched")
+	}
+	for _, token := range memorySearchTokens("我的猫") {
+		if token == "我" || token == "的" {
+			t.Fatalf("common single characters inflate overlap: %#v", memorySearchTokens("我的猫"))
+		}
+	}
+}
+
+func TestMemoryQueryVectorLiteralRejectsUnusableVectors(t *testing.T) {
+	if literal, ok := memoryQueryVectorLiteral([]float64{1, 0.25, -3e-7}); !ok || literal != "[1,0.25,-3e-07]" {
+		t.Fatalf("literal=%q ok=%v", literal, ok)
+	}
+	for _, vector := range [][]float64{nil, {0, 0}, {1, math.NaN()}, {math.Inf(1)}} {
+		if _, ok := memoryQueryVectorLiteral(vector); ok {
+			t.Fatalf("accepted unusable query vector %#v", vector)
+		}
+	}
+}
+
+func TestMemoryRetrievalFallsBackToLexicalWithoutEmbeddingProvider(t *testing.T) {
+	trace := MemoryRetrievalTrace{}
+	if got := (&App{}).memoryVectorSimilarities(context.Background(), "猫", []string{"memory-1"}, &trace); got != nil || trace.FallbackReason != "embedding_provider_unavailable" {
+		t.Fatalf("similarities=%#v trace=%#v", got, trace)
+	}
+}
+
+// PostgreSQL integration: the semantic path must use embedding_vector of the
+// current revision, skip incompatible dimensions, and never call the embedding
+// Provider when no candidate has a ready vector.
+func TestPostgresSemanticMemoryRetrievalUsesEmbeddingVector(t *testing.T) {
+	ctx, repository := isolatedCoreTestRepository(t)
+	ownerID, fluctlightID, endpointID := "semantic-owner", "semantic-fluctlight", "semantic-endpoint"
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.provider_endpoints(id,kind,base_url,secret_purpose,capability_status,checked_at) VALUES($1,'openai_compatible','http://semantic.invalid','semantic-secret','ready',now())`, endpointID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.model_roles(role,provider_endpoint_id,model_id,required_capabilities,token_budget,timeout_seconds,retry_policy) VALUES('embedding',$1,'semantic-model','embedding',4096,5,'{}')`, endpointID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.actors(id,actor_type,status) VALUES($1,'human','active'),($2,'fluctlight','active')`, ownerID, fluctlightID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.fluctlights(id,created_by_actor_id,initialization_mode,status,core_persona,identity,personality,behavioral_policy,life_profile,provenance) VALUES($1,$2,'blank_slate','active','{}','{}','{}','{}','{}','{}')`, fluctlightID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{DB: repository}
+	create := func(key, content string) string {
+		semantic := &MemorySemanticInput{Type: "semantic", Content: content, Confidence: 0.8, Importance: 0.5, EmotionalSignificance: 0.1}
+		command := memoryLifecycleTestCommand(MemoryCreate, key, semantic, nil, nil)
+		command.OwnerFluctlightID, command.OwnerActorID, command.ActorID = fluctlightID, ownerID, ownerID
+		command.RequestDigest = memoryCommandDigest(command)
+		return applyMemoryLifecycleTestCommand(t, ctx, app, command).MemoryID
+	}
+	near, far, wrongDims := create("semantic-near", "毛茸茸的宠物在窗台晒太阳"), create("semantic-far", "季度财务报表"), create("semantic-dims", "另一条记忆")
+	calls := 0
+	app.Provider = &ProviderClient{DB: repository, HTTP: &http.Client{Transport: projectHealthRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+		calls++
+		return embeddingHTTPResponse(request, http.StatusOK, `{"data":[{"embedding":[1,0]}]}`), nil
+	})}}
+	plan, err := buildMemoryQueryPlan(MemoryForConversation, []string{ownerID}, MemoryConversationGlobalOnly, "", nil, "default", buildProjectionMemoryCues(MemoryForConversation, nil, "我的猫", nil, nil, nil, nil, nil, nil, nil, nil), 12, 2400)
+	if err != nil || plan.Mode != "semantic_hybrid" {
+		t.Fatalf("plan=%#v err=%v", plan, err)
+	}
+	result, err := app.retrieveMemoryWithPlan(ctx, ownerID, fluctlightID, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 || result.Trace.FallbackReason != "vector_missing" || result.Trace.EmbeddingDisposition != "fallback" || len(result.Items) != 3 {
+		t.Fatalf("missing vectors must fall back before Provider egress: calls=%d trace=%#v", calls, result.Trace)
+	}
+	for id, vector := range map[string]string{near: "[0.9,0.1]", far: "[0,1]", wrongDims: "[1,0,0]"} {
+		dims := strings.Count(vector, ",") + 1
+		if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.memory_embeddings(id,memory_id,memory_revision,provider_endpoint_id,model_id,dimensions,embedding,embedding_vector,status,embedded_at) VALUES($1,$2,0,$3,'semantic-model',$4,$5::jsonb,$6::text::vector,'ready',now())`, "embedding-"+id, id, endpointID, dims, vector, vector); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err = app.retrieveMemoryWithPlan(ctx, ownerID, fluctlightID, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || result.Trace.EmbeddingDisposition != "applied" || result.Trace.VectorCandidateCount != 2 || result.Trace.FallbackReason != "partial_vector_incompatible" {
+		t.Fatalf("semantic retrieval calls=%d trace=%#v", calls, result.Trace)
+	}
+	if stringValue(result.Items[0]["id"]) != near {
+		t.Fatalf("nearest vector was not ranked first: %#v", result.Trace.Ranking)
+	}
+	for _, rank := range result.Trace.Ranking {
+		similarity, scored := rank.Components["vector_similarity"]
+		switch rank.MemoryID {
+		case near:
+			if !scored || similarity < 0.99 {
+				t.Fatalf("near similarity=%v", similarity)
+			}
+		case far:
+			if !scored || similarity > 0.01 {
+				t.Fatalf("far similarity=%v", similarity)
+			}
+		case wrongDims:
+			if scored {
+				t.Fatal("dimension-mismatched vector was compared")
+			}
+		}
+	}
+}
+
+// PostgreSQL integration: Chinese keywords are found inside unspaced sentences.
+func TestPostgresMemoryRetrievalMatchesChineseKeywords(t *testing.T) {
+	ctx, repository := isolatedCoreTestRepository(t)
+	ownerID, fluctlightID := "cjk-owner", "cjk-fluctlight"
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.actors(id,actor_type,status) VALUES($1,'human','active'),($2,'fluctlight','active')`, ownerID, fluctlightID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.fluctlights(id,created_by_actor_id,initialization_mode,status,core_persona,identity,personality,behavioral_policy,life_profile,provenance) VALUES($1,$2,'blank_slate','active','{}','{}','{}','{}','{}','{}')`, fluctlightID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{DB: repository}
+	ids := map[string]string{}
+	for key, content := range map[string]string{"cat": "我喜欢猫", "report": "明天要交季度报告", "dog": "邻居家养了一只狗"} {
+		semantic := &MemorySemanticInput{Type: "semantic", Content: content, Confidence: 0.8, Importance: 0.5, EmotionalSignificance: 0.1}
+		command := memoryLifecycleTestCommand(MemoryCreate, "cjk-"+key, semantic, nil, nil)
+		command.OwnerFluctlightID, command.OwnerActorID, command.ActorID = fluctlightID, ownerID, ownerID
+		command.RequestDigest = memoryCommandDigest(command)
+		ids[key] = applyMemoryLifecycleTestCommand(t, ctx, app, command).MemoryID
+	}
+	var matches bool
+	if err := repository.Pool().QueryRow(ctx, `SELECT search_document @@ to_tsquery('simple','猫') FROM public.memories WHERE id=$1`, ids["cat"]).Scan(&matches); err != nil || !matches {
+		t.Fatalf("stored search document does not contain the Chinese keyword: %v", err)
+	}
+	for query, want := range map[string]string{"猫": "cat", "你还喜欢猫吗": "cat", "报告写完了吗": "report"} {
+		plan, err := buildMemoryQueryPlan(MemoryForNativeCognition, []string{ownerID}, MemoryConversationGlobalOnly, "", nil, "default", []MemoryQueryCue{{Kind: "current", Text: query}}, 12, 2400)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := app.retrieveMemoryWithPlan(ctx, ownerID, fluctlightID, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) == 0 || stringValue(result.Items[0]["id"]) != ids[want] || result.Trace.Ranking[0].Components["fts_rank"] <= 0 {
+			t.Fatalf("query %q ranked %#v", query, result.Trace.Ranking)
+		}
 	}
 }
 
@@ -89,26 +269,36 @@ func TestPostgresMemoryRetrievalFindsOldRelevantBeyondRecentCandidateLimit(t *te
 	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.fluctlights(id,created_by_actor_id,initialization_mode,status,core_persona,identity,personality,behavioral_policy,life_profile,provenance) VALUES($1,$2,'blank_slate','active','{}','{}','{}','{}','{}','{}')`, fluctlightID, ownerID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repository.Pool().Exec(ctx, `
-		INSERT INTO public.memories(id,owner_fluctlight_id,type,content,actor_refs,conversation_id,event_refs,evidence_refs,personality_perspectives,confidence,importance,emotional_significance,visibility,status,revision,canonical_key,request_digest,created_at)
-		SELECT 'authorized-distractor-'||value,$1,'semantic','unrelated recent distractor '||value,jsonb_build_array($2::text),NULL,'[]','["fact"]','[]',0.8,0.8,0.2,'participants','active',0,lpad(to_hex(value),32,'0'),lpad(to_hex(value+10000),32,'0'),now()+value*interval '1 second'
-		FROM generate_series(1,250) value`, fluctlightID, viewerID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.memories(id,owner_fluctlight_id,type,content,actor_refs,conversation_id,event_refs,evidence_refs,personality_perspectives,confidence,importance,emotional_significance,visibility,status,revision,canonical_key,request_digest,created_at) VALUES('authorized-old-relevant',$1,'semantic','archive telescope calibration',jsonb_build_array($2::text),NULL,'[]','["fact"]','[]',0.9,0.9,0.3,'participants','active',0,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',now()-interval '2 years')`, fluctlightID, viewerID); err != nil {
-		t.Fatal(err)
+	app := &App{DB: repository}
+	relevantID := ""
+	for index := 0; index <= 250; index++ {
+		content := fmt.Sprintf("unrelated recent distractor %d", index)
+		if index == 250 {
+			content = "archive telescope calibration"
+		}
+		command := memoryLifecycleTestCommand(MemoryCreate, fmt.Sprintf("retrieval-source-%d", index), &MemorySemanticInput{Type: "semantic", Content: content, Confidence: 0.9, Importance: 0.9, EmotionalSignificance: 0.3}, nil, nil)
+		command.OwnerActorID, command.OwnerFluctlightID, command.ActorID = ownerID, fluctlightID, ownerID
+		command.ActorRefs, command.Visibility = []string{viewerID}, "participants"
+		command.RequestDigest = memoryCommandDigest(command)
+		created := applyMemoryLifecycleTestCommand(t, ctx, app, command)
+		if index == 250 {
+			relevantID = created.MemoryID
+			if _, err := repository.Pool().Exec(ctx, `UPDATE public.memories SET created_at=now()-interval '2 years' WHERE id=$1`, relevantID); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	plan, err := buildMemoryQueryPlan(MemoryForNativeCognition, []string{viewerID}, MemoryConversationGlobalOnly, "", nil, "default", []MemoryQueryCue{{Kind: "current", Text: "telescope calibration"}}, 12, 2400)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := (&App{DB: repository}).retrieveMemoryWithPlan(ctx, ownerID, fluctlightID, plan)
+	result, err := app.retrieveMemoryWithPlan(ctx, ownerID, fluctlightID, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
 	for _, item := range result.Items {
-		found = found || stringValue(item["id"]) == "authorized-old-relevant"
+		found = found || stringValue(item["id"]) == relevantID
 	}
 	if !found || result.Trace.AuthorizedCandidateCount != memoryCandidateLimit || len(result.Trace.Ranking) != memoryCandidateLimit {
 		t.Fatalf("old relevant memory was crowded out: found=%t items=%#v trace=%#v", found, result.Items, result.Trace)

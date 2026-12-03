@@ -13,6 +13,51 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// reflectionSelfReplyKey carries the character's own published reply for a
+// conversation turn in the in-memory evidence copy.
+const reflectionSelfReplyKey = "reflection_self_reply"
+
+// attachReflectionSelfReplies adds the character's published replies to the
+// conversation.turn evidence of this window.
+func (a *App) attachReflectionSelfReplies(ctx context.Context, fluctlightID string, evidence []map[string]any) error {
+	byFact := map[string]map[string]any{}
+	ids := []string{}
+	for _, item := range evidence {
+		if stringValue(item["event_type"]) != "conversation.turn" {
+			continue
+		}
+		id := stringValue(item["id"])
+		if id == "" {
+			continue
+		}
+		byFact[id] = mapValue(item["payload"])
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 || a.DB == nil {
+		return nil
+	}
+	rows, err := a.DB.Pool().Query(ctx, `SELECT source_fact_id,text FROM public.conversation_messages WHERE author_actor_id=$1 AND kind='assistant' AND source_fact_id=ANY($2) ORDER BY created_at,id`, fluctlightID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var factID, text string
+		if err := rows.Scan(&factID, &text); err != nil {
+			return err
+		}
+		payload := byFact[factID]
+		if payload == nil || strings.TrimSpace(text) == "" {
+			continue
+		}
+		if previous := stringValue(payload[reflectionSelfReplyKey]); previous != "" {
+			text = previous + "\n" + text
+		}
+		payload[reflectionSelfReplyKey] = text
+	}
+	return rows.Err()
+}
+
 func compactReflectionEvidenceV2(evidence []map[string]any) []map[string]any {
 	result := make([]map[string]any, 0, len(evidence))
 	for _, item := range evidence {
@@ -28,8 +73,13 @@ func compactReflectionEvidenceV2(evidence []map[string]any) []map[string]any {
 		payload := mapValue(item["payload"])
 		switch eventType {
 		case "conversation.turn":
-			if observation := boundedReflectionObservation(stringValue(payload["text"])); observation != "" {
+			if observation, ok := payload["text"].(string); ok && strings.TrimSpace(observation) != "" {
+				// This ref identifies the complete source message. Preserve its
+				// original bytes so later qualifications or corrections survive.
 				entry["observation"] = observation
+			}
+			if reply := boundedReflectionScalarText(payload[reflectionSelfReplyKey], 4000); reply != "" {
+				entry["self_reply"] = reply
 			}
 		case ownerReflectionFeedbackFactType:
 			candidate := mapValue(payload["candidate"])
@@ -88,15 +138,6 @@ func boundedReflectionScalarText(value any, maxRunes int) string {
 		return string(runes[:maxRunes])
 	}
 	return text
-}
-
-func boundedReflectionObservation(value string) string {
-	value = strings.TrimSpace(value)
-	const maxRunes = 8000
-	if runes := []rune(value); len(runes) > maxRunes {
-		return string(runes[:maxRunes])
-	}
-	return value
 }
 
 func compactReflectionAppraisalV2(appraisal map[string]any) map[string]any {
@@ -256,7 +297,7 @@ func (a *App) processReflectionV2(
 		}
 	}
 	overlayBaseline := personaEvolutionBaselineFromProjection(projection)
-	overlayState, err := loadPersonaEvolutionState(ctx, a.DB.Pool(), overlayBaseline)
+	overlayState, err := loadPersonaEvolutionState(ctx, a.DB.Pool(), overlayBaseline, a.now())
 	if err != nil {
 		_ = a.setReflectionWindowIdle(ctx, fluctlightID)
 		return nil, err
@@ -273,6 +314,15 @@ func (a *App) processReflectionV2(
 			candidate = proposal.PersonalityEvolutionCandidates[candidatePlan.Index]
 		} else {
 			candidate = proposal.BehaviorPolicyEvolutionCandidates[candidatePlan.Index]
+		}
+		live, sourceErr := reflectionMemoryEvidenceLive(ctx, a.DB.Pool(), fluctlightID, candidate.EvidenceRefs, evolution.ReferenceIndex, a.now())
+		if sourceErr != nil {
+			_ = a.setReflectionWindowIdle(ctx, fluctlightID)
+			return nil, sourceErr
+		}
+		if !live {
+			candidatePlan.Disposition, candidatePlan.ReasonCode = EvolutionRejected, "reflection_memory_source_stale"
+			continue
 		}
 		evidenceWindows, windowErr := a.reflectionOverlayEvidenceWindows(ctx, fluctlightID, sourceWindow, candidatePlan.Domain, candidate)
 		if windowErr != nil {
@@ -425,7 +475,7 @@ func (a *App) processReflectionV2(
 		if err := a.applyReflectionDevelopingSelfV2Tx(ctx, tx, fluctlightID, proposal, &plan, evolution, projection.ActorFacts); err != nil {
 			return err
 		}
-		liveOverlayState, loadErr := loadPersonaEvolutionState(ctx, tx, overlayBaseline)
+		liveOverlayState, loadErr := loadPersonaEvolutionState(ctx, tx, overlayBaseline, a.now())
 		if loadErr != nil {
 			return loadErr
 		}
@@ -436,6 +486,26 @@ func (a *App) processReflectionV2(
 			decision, ok := overlayDecisions[candidatePlan.CandidateID]
 			if !ok {
 				continue
+			}
+			live, sourceErr := reflectionMemoryEvidenceLive(ctx, tx, fluctlightID, decision.Overlay.EvidenceRefs, evolution.ReferenceIndex, a.now())
+			if sourceErr != nil {
+				return sourceErr
+			}
+			if !live {
+				return errors.New("reflection_memory_source_stale")
+			}
+			var candidate ReflectionOverlayCandidateV2
+			if candidatePlan.Domain == EvolutionBehaviorPolicy {
+				candidate = proposal.BehaviorPolicyEvolutionCandidates[candidatePlan.Index]
+			} else {
+				candidate = proposal.PersonalityEvolutionCandidates[candidatePlan.Index]
+			}
+			historyLive, historyErr := reflectionOverlayHistoryMemoryEvidenceLive(ctx, tx, fluctlightID, decision.Overlay.EvidenceWindows, evolution.SourceWindow, candidate, candidatePlan.Domain, a.now())
+			if historyErr != nil {
+				return historyErr
+			}
+			if !historyLive {
+				return errors.New("reflection_memory_source_stale")
 			}
 			nextState, applyErr := ApplyEvolutionOverlay(liveOverlayState, decision)
 			if applyErr != nil {
@@ -568,20 +638,34 @@ func reconcileReflectionMemoryDispositions(plan *ReflectionEvolutionPlan, result
 }
 
 func (a *App) reflectionOverlayEvidenceWindows(ctx context.Context, fluctlightID, currentWindow string, domain EvolutionDomain, candidate ReflectionOverlayCandidateV2) ([]string, error) {
-	rows, err := a.DB.Pool().Query(ctx, `SELECT from_sequence,to_sequence,payload FROM public.cognition_reflection_proposals WHERE fluctlight_id=$1 AND schema_version=$2 ORDER BY to_sequence DESC LIMIT 64`, fluctlightID, reflectionProposalV2SchemaVersion)
+	rows, err := a.DB.Pool().Query(ctx, `SELECT from_sequence,to_sequence,payload,context_snapshot FROM public.cognition_reflection_proposals WHERE fluctlight_id=$1 AND schema_version=$2 ORDER BY to_sequence DESC LIMIT 64`, fluctlightID, reflectionProposalV2SchemaVersion)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	windows := []string{currentWindow}
+	type historySource struct {
+		from, to int
+		payload  []byte
+		context  []byte
+	}
+	var history []historySource
 	for rows.Next() {
-		var fromSequence, toSequence int
-		var raw []byte
-		if err := rows.Scan(&fromSequence, &toSequence, &raw); err != nil {
+		var item historySource
+		if err := rows.Scan(&item.from, &item.to, &item.payload, &item.context); err != nil {
+			rows.Close()
 			return nil, err
 		}
+		history = append(history, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	windows := []string{currentWindow}
+	for _, source := range history {
 		var prior ReflectionProposalV2
-		if err := json.Unmarshal(raw, &prior); err != nil {
+		var evolution EvolutionContext
+		if json.Unmarshal(source.payload, &prior) != nil || json.Unmarshal(source.context, &evolution) != nil {
 			return nil, errors.New("reflection_overlay_history_invalid")
 		}
 		items := prior.PersonalityEvolutionCandidates
@@ -590,12 +674,18 @@ func (a *App) reflectionOverlayEvidenceWindows(ctx context.Context, fluctlightID
 		}
 		for _, item := range items {
 			if item.FieldPath == candidate.FieldPath && item.Direction == candidate.Direction && item.SemanticValue == candidate.SemanticValue {
-				windows = append(windows, fmt.Sprintf("sequence:%d-%d", fromSequence, toSequence))
+				live, err := reflectionMemoryEvidenceLive(ctx, a.DB.Pool(), fluctlightID, item.EvidenceRefs, evolution.ReferenceIndex, a.now())
+				if err != nil {
+					return nil, err
+				}
+				if live {
+					windows = append(windows, fmt.Sprintf("sequence:%d-%d", source.from, source.to))
+				}
 				break
 			}
 		}
 	}
-	return mergeStableRefs(windows), rows.Err()
+	return mergeStableRefs(windows), nil
 }
 
 func hydrateReflectionChangedRefs(plan *ReflectionEvolutionPlan, proposal ReflectionProposalV2, evolution EvolutionContext, overlays map[string]EvolutionOverlayDecision) {

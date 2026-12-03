@@ -62,9 +62,11 @@ _Avoid_: a character's world copy when referring to the same shared world
 
 **Life world** is the part of a world experienced by one Fluctlight instance through its plans, current situation and actual interactions. It is that actor's perspective, not ownership of the world's identities.
 
-**World membership** is an actor's association with an existing world. Joining a world preserves the identities of its places and NPCs; creating a world copy creates a separate world.
+**World membership** is an actor's association with an existing world. Joining a world preserves the identities of its places and NPCs; creating a world copy creates a separate world. Worlds are held by the Owner and outlive their members: a world with no remaining character is still listed and joinable. Choosing an existing world at creation binds membership inside the creation transaction, so the new character's preparation never waits on a later step.
 
 **NPC** is an independent supporting actor in a world. Its world identity and experiences are shared, while each Fluctlight instance's relationship with and memory of that NPC remain separately evidenced.
+
+**NPC work profile** is where and when an NPC works and sleeps. It derives the NPC's daily routine by rule (work at the work place, otherwise at its home), without any model call. A **day adjustment** changes one world-local date only (longer or shorter hours, a day off, a one-off errand) and is produced by a world event's `npc_schedule` effect; the base routine resumes the next day. Shop closure and crowding remain place effects (`place_availability`, place `atmosphere`).
 
 **Relationship** is a directed state owned by one Fluctlight instance and targeting another actor. The reverse direction, when the target is another Fluctlight instance, is a separate relationship with its own evidence and evolution.
 

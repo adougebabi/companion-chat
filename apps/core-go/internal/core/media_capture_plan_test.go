@@ -187,6 +187,18 @@ func TestMediaBranchM36RepairIsBoundedAndCancelled(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || calls != 0 {
 		t.Fatal("cancel started generation")
 	}
+	ctx, cancel = context.WithCancel(context.Background())
+	calls = 0
+	_, _, err = normalizeMediaPrompt(ctx, concept, func(context.Context, map[string]any) (map[string]any, error) {
+		calls++
+		cancel()
+		invalid := mediaTestOutput(concept)
+		invalid["prompt"] = "A handheld phone self-capture; the phone camera defines the viewpoint."
+		return invalid, nil
+	})
+	if !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("cancel between attempts sent another request: calls=%d err=%v", calls, err)
+	}
 }
 
 func TestMediaBranchM37FinalConditionsAndLegitimateStyleReference(t *testing.T) {
@@ -840,6 +852,35 @@ func TestMediaNormalizedPromptUsesProviderSchema(t *testing.T) {
 		if !strings.Contains(string(document), required) {
 			t.Fatalf("prompt composition inventory is missing %q", required)
 		}
+	}
+}
+
+func TestMediaNormalizedPromptSchemaLimitsReferenceIDs(t *testing.T) {
+	for _, test := range []struct {
+		name, assetID   string
+		allowed, denied []any
+	}{
+		{"without reference", "", []any{}, []any{"self"}},
+		{"with reference", "asset-authorized", []any{"asset-authorized"}, []any{"asset-unrelated"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			schema := mediaNormalizationSchemaForReference(test.assetID)
+			format := providerResponseFormatForSchema("media_prompt", "media_prompt_normalized", schema)
+			wire := mapValue(mapValue(format["json_schema"])["schema"])
+			refs := mapValue(mapValue(wire["properties"])["used_reference_ids"])
+			if test.assetID == "" {
+				// "Must be empty" is maxItems 0, which strict wire schemas drop
+				// (enum:[[]] is rejected by some providers); the server-side
+				// schema and validateMediaNormalization enforce it.
+				refs = mapValue(mapValue(schema["properties"])["used_reference_ids"])
+			}
+			if err := validateCapabilitySchemaValue(test.allowed, refs); err != nil {
+				t.Fatalf("allowed references rejected: %v", err)
+			}
+			if err := validateCapabilitySchemaValue(test.denied, refs); err == nil {
+				t.Fatal("unauthorized reference still matched the wire schema")
+			}
+		})
 	}
 }
 

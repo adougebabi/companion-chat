@@ -95,7 +95,7 @@ func validWorldSurfaceBody(method, path string, body map[string]any) bool {
 	} else if len(p) > 5 && p[5] == "encounters" {
 		fields = []string{"confirmed", "summary", "startAt", "endAt", "placeId", "evidenceRefs", "expectedLifeContextRevision"}
 	} else {
-		fields = []string{"name", "role", "background", "homePlaceId", "routine", "status", "enabled", "positionMode"}
+		fields = []string{"name", "role", "background", "homePlaceId", "routine", "status", "enabled", "positionMode", "workProfile"}
 	}
 	for _, key := range fields {
 		allowed[key] = true
@@ -155,6 +155,9 @@ func validWorldSurfaceBody(method, path string, body map[string]any) bool {
 				return false
 			}
 		}
+	}
+	if value, ok := body["workProfile"]; ok && !validNPCWorkProfile(value) {
+		return false
 	}
 	if value, ok := body["positionMode"]; ok && value != "routine" && value != "fixed" && value != "unknown" {
 		return false
@@ -294,6 +297,34 @@ func validWorldStudioBody(operation string, body map[string]any) bool {
 		key, k := body["idempotencyKey"].(string)
 		reason, r := body["reason"].(string)
 		return ok && k && r && key != "" && reason != ""
+	}
+	return true
+}
+
+// The work profile is a closed, bounded object; the core enforces semantics
+// (hours ordering, places in the same world) and derives the routine.
+func validNPCWorkProfile(value any) bool {
+	if value == nil {
+		return true
+	}
+	profile, ok := value.(map[string]any)
+	if !ok || len(profile) > 8 {
+		return false
+	}
+	for key, child := range profile {
+		switch key {
+		case "workPlaceId", "day", "start", "end", "sleepStart", "sleepEnd", "activity":
+			text, ok := child.(string)
+			if !ok || utf8.RuneCountInString(text) > 128 {
+				return false
+			}
+		case "inferred":
+			if _, ok := child.(bool); !ok {
+				return false
+			}
+		default:
+			return false
+		}
 	}
 	return true
 }

@@ -15,7 +15,7 @@ test('r18 workspace feed navigation starts with everyone while explicit role lin
 test('r18 provider configuration feedback never blames an internal provider path on user input',()=>{
  const feedback=creationFeedback({code:'initialization_role_unconfigured',details:{correlation_id:'original-correlation',retryable:true,validation_error:{type:'provider',path:'provider_response'}}});
  assert.equal(feedback.type,'configuration');assert.equal(feedback.path,'provider_response');assert.equal(feedback.correlationId,'original-correlation');assert.equal(feedback.retryable,true);assert.doesNotMatch(feedback.message,/provider_response|修正原输入|问题字段/);assert.match(feedback.message,/通用模型/);
- const input=creationFeedback({code:'initialization_input_invalid',details:{validation_error:{type:'input',path:'core_persona.identity.name'}}});assert.match(input.message,/core_persona.identity.name/);
+ assert.equal(feedback.recovery,'configure');assert.equal(feedback.settings,true);
 });
 const catalog={endpoints:[{id:'S',kind:'openai-compatible',base_url:'https://model.invalid/v1'}],bindings:[{role:'generic_llm',endpoint_id:'S',model_id:'model-original',timeout_seconds:120}],versions:{'endpoint:S':7,'binding:generic_llm':5,'product.wakeup':2}};
 const form=()=>({endpoints:[{id:'S',name:'S',protocol:'openai-compatible',url:'https://model.invalid/v1',models:['read-only-directory'],modelsStatus:'ready'}],bindings:[{role:'generic_llm',endpoint:'S',model:'model-original',timeout:120}],versions:{...catalog.versions}});
@@ -48,7 +48,7 @@ test('r18 wardrobe phase display uses committed domain facts and never fabricate
  assert.equal(taskStageRecords(task,{...preparation,fluctlight_id:undefined}).length,0);
 });
 
-test('diagnostic primary dates stay compact while execution clocks retain recorded sub-second precision',async()=>{
+test('diagnostic dates stay compact and visible execution clocks stop at seconds',async()=>{
  const {diagnosticDateLabel,diagnosticTimeLabel}=await import('../src/approved-ui/task-presentation.mjs');
- const now=Date.parse('2026-10-30T08:00:00Z');assert.equal(diagnosticDateLabel('2026-10-30T06:18:02.123Z',now),'今天 14:18');assert.equal(diagnosticDateLabel('2026-10-29T06:18:02Z',now),'10-29 14:18');assert.equal(diagnosticDateLabel('2025-10-29T06:18:02Z',now),'2025-10-29 14:18');assert.equal(diagnosticTimeLabel('2026-10-30T06:18:02Z'),'14:18:02');assert.equal(diagnosticTimeLabel('2026-10-30T06:18:02.123Z'),'14:18:02.123');assert.equal(diagnosticTimeLabel('bad'),'未记录时间');
+ const now=Date.parse('2026-10-30T08:00:00Z');assert.equal(diagnosticDateLabel('2026-10-30T06:18:02.123Z',now),'今天 14:18');assert.equal(diagnosticDateLabel('2026-10-29T06:18:02Z',now),'10-29 14:18');assert.equal(diagnosticDateLabel('2025-10-29T06:18:02Z',now),'2025-10-29 14:18');assert.equal(diagnosticTimeLabel('2026-10-30T06:18:02Z'),'14:18:02');assert.equal(diagnosticTimeLabel('2026-10-30T06:18:02.123Z'),'14:18:02');assert.equal(diagnosticTimeLabel('bad'),'未记录时间');
 });

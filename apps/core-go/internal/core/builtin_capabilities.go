@@ -99,18 +99,9 @@ func builtinCapabilities(app *App) []Capability {
 			activeMemory = app
 		}
 	}
-	var image imageCapabilityService
-	var visualIdentity visualIdentityCapabilityService
 	var lifeScene sceneCapabilityService
 	var lifePresence presenceCapabilityService
 	if app != nil {
-		if app.Media != nil {
-			image = app.Media
-			visualIdentity = app.Media
-		} else {
-			image = app
-			visualIdentity = app
-		}
 		if app.LifeContext != nil {
 			lifeScene = app.LifeContext
 			lifePresence = app.LifeContext
@@ -139,18 +130,13 @@ func builtinCapabilities(app *App) []Capability {
 	}
 	capabilities := []Capability{
 		newNPCEncounterCapability(app, ""),
-		capabilityDiscoverCapability{catalog: func(surface CapabilitySurface) []CapabilityDefinition {
-			return capabilityCatalog(app.capabilityRegistry(), surface)
-		}},
 		capabilityCatalogCapability{catalog: func(surface CapabilitySurface) []CapabilityDefinition {
 			return capabilityCatalog(app.capabilityRegistry(), surface)
-		}},
+		}, lookup: func(name string) (CapabilityDefinition, bool) { return app.capabilityRegistry().Definition(name) }},
 		goalCapability{service: newGoalCapabilityService(app), name: "goal.inspect"}, goalCapability{service: newGoalCapabilityService(app), name: "goal.decide"}, goalCapability{service: newGoalCapabilityService(app), name: "goal.evaluate"}, goalCapability{service: newGoalCapabilityService(app), name: "goal.review"},
-		conversationReplyCapability{publication: publication}, momentPublishCapability{publication: publication}, imageGenerateCapability{service: image, publication: publication},
-		visualIdentityInitializeCapability{service: visualIdentity}, sceneEventCapability{service: lifeScene}, schedule,
+		conversationReplyCapability{publication: publication}, sceneEventCapability{service: lifeScene}, schedule,
 		presenceEventCapability{service: lifePresence}, memoryEventCapability{service: memory}, activeMemoryEventCapability{service: activeMemory}, affectEventCapability{service: affect},
 		memoryRecallCapability{service: newMemoryRecallService(app)},
-		momentInspectCapability{repository: appearanceRepository},
 		chatPromiseCapability{service: newChatPromiseService(app)},
 		actorInspectCapability{service: facts}, actorFactCapability{service: facts},
 		personaDetailCapability{service: newPersonaDetailService(app)},
@@ -168,7 +154,10 @@ func builtinCapabilities(app *App) []Capability {
 	}
 	capabilities = append(capabilities, goalPlannerCapabilities(app)...)
 	capabilities = append(capabilities, goalEvaluationCapabilities(app)...)
-	return append(capabilities, visualIdentityAgentCapabilities(app)...)
+	for _, plugin := range builtInDomainPlugins {
+		capabilities = append(capabilities, plugin.Register(app, publication)...)
+	}
+	return capabilities
 }
 
 var (
@@ -291,6 +280,28 @@ func (c momentPublishCapability) Execute(_ context.Context, invocation Capabilit
 	return executeToolRequired(invocation)
 }
 
+func (c momentPublishCapability) Prepare(ctx context.Context, invocation CapabilityInvocation, _ CapabilityContext) (CapabilityInvocation, error) {
+	text := stringValue(decodeObject(invocation.Arguments)["text"])
+	currentInput := ""
+	if current := replyRunFromContext(ctx); current != nil {
+		currentInput = current.CurrentInput
+	}
+	if !momentMediaMayNeedHistory(text, currentInput) {
+		return withCapabilityPreparedData(invocation, "moment_media_prepared", true)
+	}
+	scope, ok := ctx.Value(momentPublicationScopeKey{}).(ToolExecutionRequest)
+	if !ok || c.publication == nil || c.publication.app == nil {
+		return invocation, newCapabilityError("moment_media_check_unavailable", false, ErrUnauthorized)
+	}
+	run := &privateReplyRun{Scope: scope, CurrentInput: currentInput}
+	service := &factOnlyMomentService{app: c.publication.app, run: run}
+	prepared, err := service.prepareUnattachedMediaClaims(ctx, invocation, ReplyDraft{Text: text})
+	if err != nil {
+		return invocation, err
+	}
+	return withCapabilityPreparedData(prepared, "moment_media_prepared", true)
+}
+
 func (c momentPublishCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx, invocation CapabilityInvocation, _ CapabilityContext, target DirectToolTarget) (CapabilityResult, error) {
 	if c.publication == nil {
 		return failedCapabilityResultDetail(invocation, "moment_publication_unavailable", true, "Moment publication is unavailable"), errors.New("moment publication unavailable")
@@ -300,10 +311,18 @@ func (c momentPublishCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx,
 		return failedCapabilityResult(invocation, "moment_arguments_invalid", false), newCapabilityError("moment_arguments_invalid", false, err)
 	}
 	text := strings.TrimSpace(stringValue(args["text"]))
+	if err := requireMomentHistoricalMediaTx(ctx, tx, invocation, target); err != nil {
+		code, retryable := capabilityErrorInfo(err, "moment_media_delivery_stale", false)
+		return failedCapabilityResult(invocation, code, retryable), err
+	}
 	resource, err := c.publication.app.publishInvocationMomentTx(ctx, tx, invocation, target, text)
 	if err != nil {
 		code, retryable := publicationCapabilityError(err, "moment_publication_failed")
 		return failedCapabilityResultDetail(invocation, code, retryable, err.Error()), newCapabilityError(code, retryable, err)
+	}
+	if err := c.publication.app.requireMomentSelectedMediaTx(ctx, tx, invocation, target, resource.ID); err != nil {
+		code, retryable := capabilityErrorInfo(err, "moment_media_check_failed", true)
+		return failedCapabilityResult(invocation, code, retryable), err
 	}
 	return CapabilityResult{
 		CallID: invocation.CallID, CapabilityName: invocation.CapabilityName, Status: "completed",
@@ -485,6 +504,10 @@ func (c imageGenerateCapability) Execute(_ context.Context, invocation Capabilit
 func (c imageGenerateCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx, invocation CapabilityInvocation, resolved CapabilityContext, target DirectToolTarget) (CapabilityResult, error) {
 	if c.service == nil || c.publication == nil || c.publication.app == nil {
 		return failedCapabilityResultDetail(invocation, "media_capability_unavailable", true, "media capability is unavailable"), errors.New("media capability unavailable")
+	}
+	if stringValue(decodeObject(invocation.Arguments)["delivery_target"]) == "current_moment" && target.Kind != "moment" {
+		err := errors.New("an authorized Moment target is required")
+		return failedCapabilityResultDetail(invocation, "moment_media_target_required", false, err.Error()), newCapabilityError("moment_media_target_required", false, err)
 	}
 	preparedConcept, found, err := capabilityPreparedData(invocation, "media_concept")
 	if err != nil || !found || len(mapValue(preparedConcept)) == 0 {
@@ -890,7 +913,7 @@ func (c memoryRecallCapability) Execute(ctx context.Context, invocation Capabili
 	viewers := decisionServiceRefValues(resolved.Memory.Data["viewer_actor_ids"])
 	request := MemoryRecallRequest{
 		AuthorizationActorID: stringValue(resolved.Memory.Data["owner_actor_id"]), FluctlightID: invocation.Metadata.FluctlightID,
-		ConversationID: invocation.Metadata.ConversationID, ViewerActorIDs: viewers,
+		ConversationID: invocation.Metadata.ConversationID, ViewerActorIDs: viewers, SpeakerActorID: invocation.Metadata.SubjectActorID,
 		ConversationMode: MemoryConversationScopeMode(stringValue(resolved.Memory.Data["conversation_mode"])),
 		ActiveProfileID:  stringValue(resolved.Memory.Data["active_profile_id"]), Intent: stringValue(args["intent"]),
 	}

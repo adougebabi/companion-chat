@@ -54,6 +54,7 @@ type appADKCapabilityInvoker struct {
 	request         ADKCapabilityRequest
 	trace           *ADKCapabilityTrace
 	scopeRegistry   *CapabilityRegistry
+	runTools        map[string]bool
 	nativeMu        sync.Mutex
 	nativeArguments map[string]nativeCallArguments
 }
@@ -115,10 +116,8 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 	capabilityName = capabilitycontract.CanonicalCapabilityName(capabilityName)
 	i.recordADKToolDiagnostic(ctx, "adk.tool.requested", callID, capabilityName, "requested", "", argumentsJSON)
 	definition, ok := i.scopeRegistry.Definition(capabilityName)
-	if ok && i.request.Surface != "" && !definition.SupportsSurface(i.request.Surface) {
-		return "", ErrUnauthorized
-	}
 	knownCapability := ok
+	surfaceDenied := knownCapability && i.request.Surface != "" && !definition.SupportsSurface(i.request.Surface)
 	callID = strings.TrimSpace(callID)
 	if callID == "" {
 		i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, "rejected", "adk_tool_call_id_required", argumentsJSON)
@@ -182,34 +181,47 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		Metadata: InvocationMetadata{WorkingProfileID: workingProfileID, AuthorizationActorID: authorizationActorID, SubjectActorID: subjectActorID, CorrelationID: firstString(providerCorrelation(ctx), firstString(i.request.CorrelationID, "turn:"+i.request.SourceFactID)), OperationID: operationID, FluctlightID: i.request.FluctlightID, ConversationID: i.request.ConversationID, Surface: i.request.Surface, Source: "model_tool"},
 	}, i.request.FluctlightID, i.request.ConversationID, i.request.SourceFactID, i.request.SourceFactID, len(invocations))
 	invocation.ActionID = i.request.ActionID
-	if conversationPublicationPolicyEnabled(ctx) && !conversationLoopNeedsReply(ctx) {
+	publicationPolicy := conversationPublicationPolicyEnabled(ctx)
+	needsReply := publicationPolicy && (modelIdentity.PublicationCorrection ||
+		conversationLoopNeedsReplyBeforeModelSequence(ctx, modelIdentity.ModelCallSequence))
+	if publicationPolicy && !needsReply {
 		if queries := conversationLoadedQueryPhase(ctx); len(queries) > 0 && !containsString(queries, capabilityName) {
 			if previous, found := i.trace.FindResult(callID); found {
-				return jsonString(map[string]any{"status": previous.Status, "output": previous.Output}), nil
+				return jsonString(map[string]any{"status": previous.Status, "output": previous.Output}), i.trace.ResultFailure(callID)
 			}
 			result := handledCapabilityResult(invocation, "turn_action_window_closed", "needs_query", map[string]any{"allowed_query_tools": queries, "recovery": "The read-only schemas are loaded. Call one listed query with your own schema-valid arguments. Repeating discovery does not read the facts; no action executed."})
 			i.trace.Append(invocation, result)
 			return jsonString(map[string]any{"status": result.Status, "output": result.Output}), nil
 		}
 	}
-	if conversationPublicationPolicyEnabled(ctx) && capabilityName != conversationReplyCapabilityName && conversationLoopNeedsReply(ctx) {
+	if publicationPolicy && capabilityName != conversationReplyCapabilityName && needsReply {
 		if previous, found := i.trace.FindResult(callID); found {
-			return jsonString(map[string]any{"status": previous.Status, "output": previous.Output}), nil
+			return jsonString(map[string]any{"status": previous.Status, "output": previous.Output}), i.trace.ResultFailure(callID)
 		}
-		result := handledCapabilityResult(invocation, "turn_action_window_closed", "awaiting_reply", map[string]any{"recovery": "The same query/rejection has repeated without new facts. No further action executed. Call conversation.reply using the existing actual results; do not invent completion or another action."})
+		result := handledCapabilityResult(invocation, "turn_action_window_closed", "awaiting_reply", map[string]any{"recovery": "The same query/rejection has repeated without new facts. No further action executed. Call conversation_reply using the existing actual results; do not invent completion or another action."})
 		i.trace.Append(invocation, result)
 		return jsonString(map[string]any{"status": result.Status, "output": result.Output}), nil
 	}
-	if !knownCapability {
+	selection := kevSelection(ctx)
+	runDenied := i.runTools != nil && !i.runTools[capabilityName] || selection != nil && !selection.installed(capabilityName)
+	if !knownCapability || surfaceDenied || runDenied {
 		if previous, found := i.trace.FindResult(callID); found {
-			return jsonString(map[string]any{"status": previous.Status, "output": previous.Output}), nil
+			return jsonString(map[string]any{"status": previous.Status, "output": previous.Output}), i.trace.ResultFailure(callID)
 		}
 		if !json.Valid(invocation.Arguments) {
 			invocation.Arguments = json.RawMessage(`{}`)
 		}
-		result := handledCapabilityResult(invocation, "capability_not_installed", "needs_input", map[string]any{"capability_name": capabilityName, "recovery": "No action executed. Discover exact installed names with capability.catalog; reuse the names and schemas returned. Preserve earlier actual results and finish through conversation.reply."})
+		availability := unavailableCapability(ctx, capabilityName, i.app.capabilityRegistry().Definition)
+		if knownCapability {
+			availability.ErrorCode = "capability_not_authorized"
+		}
+		recovery := "No action executed. Discover exact installed names with capability_catalog; reuse the names and schemas returned. Preserve earlier actual results and finish through conversation_reply."
+		if availability.ErrorCode == "capability_not_authorized" {
+			recovery = "No action executed. This capability is not authorized for the current run or surface; do not request installation or repeat it. Preserve earlier actual results and continue only with permitted capabilities."
+		}
+		result := handledCapabilityResult(invocation, availability.ErrorCode, "needs_input", map[string]any{"capability_name": capabilityName, "recovery": recovery})
 		i.trace.Append(invocation, result)
-		i.recordADKToolDiagnostic(ctx, "adk.tool.completed", callID, capabilityName, "handled", "capability_not_installed", argumentsJSON)
+		i.recordADKToolDiagnostic(ctx, "adk.tool.completed", callID, capabilityName, "handled", availability.ErrorCode, argumentsJSON)
 		return jsonString(map[string]any{"status": result.Status, "output": result.Output}), nil
 	}
 	// Context snapshots are required for contextful capabilities. A
@@ -224,8 +236,12 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 	capability, _ := i.scopeRegistry.Lookup(capabilityName)
 	contract, nativeContract := capability.(nativeToolContract)
 	rejectArguments := func(err error) (string, error) {
+		warning, disposition, detail := "invalid_arguments", "needs_input", safeToolArgumentFeedback(err)
+		if !domainCapabilityEnabled(ctx, capabilityName) {
+			warning, disposition, detail = "domain_plugin_disabled", "unavailable", "The capability is disabled; no action was executed."
+		}
 		if seen {
-			if result, found := i.trace.FindResult(callID); found && result.Status == "handled" && stringValue(mapValue(result.Output)["warning_code"]) == "invalid_arguments" {
+			if result, found := i.trace.FindResult(callID); found && result.Status == "handled" && stringValue(mapValue(result.Output)["warning_code"]) == warning {
 				return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
 			}
 			return "", errors.New("adk_tool_call_id_reused")
@@ -236,17 +252,28 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 			invocation.Arguments = json.RawMessage(`{}`)
 		}
 		i.trace.AppendInvocation(invocation)
-		result := handledCapabilityResult(invocation, "invalid_arguments", "needs_input", map[string]any{"detail": safeToolArgumentFeedback(err)})
+		result := handledCapabilityResult(invocation, warning, disposition, map[string]any{"detail": detail})
 		i.trace.AppendResult(result)
-		i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, result.Status, result.ErrorCode, argumentsJSON)
-		i.recordADKToolDiagnostic(ctx, "adk.tool.result", callID, capabilityName, result.Status, result.ErrorCode, argumentsJSON)
+		i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, result.Status, warning, argumentsJSON)
+		i.recordADKToolDiagnostic(ctx, "adk.tool.result", callID, capabilityName, result.Status, warning, argumentsJSON)
 		return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
 	}
 	modelDefinition := definition
 	if nativeContract {
 		modelDefinition = contract.NativeDefinition()
 	}
+	// The request-bound action uses an empty object as explicit permission
+	// to apply the frozen target. Do not normalize away a proposed target
+	// and turn that different action into consent for this one.
+	if _, bound := capability.(ownerWardrobeCapability); bound && len(decodeObject(arguments)) != 0 {
+		return rejectArguments(errors.New("invalid_arguments: call the request-bound wardrobe tool with an empty object"))
+	}
 	normalizedArguments, normalizeErr := normalizeNativeModelArguments(arguments, modelDefinition)
+	if _, direct := capability.(directMainReplyCapability); direct && normalizeErr != nil && directMainInvalidReplyAttempts(i.trace) >= 2 {
+		if repaired, changed := recoverDirectReplyOptionalFields(arguments, modelDefinition.InputSchema); changed {
+			normalizedArguments, normalizeErr = normalizeNativeModelArguments(repaired, modelDefinition)
+		}
+	}
 	if normalizeErr != nil {
 		return rejectArguments(normalizeErr)
 	}
@@ -260,6 +287,12 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 	if adkContext, ok := adkCapabilityContext(ctx); ok {
 		decode := adkContext.Refs.decodeArguments
 		switch capability.(type) {
+		case directMainReplyCapability:
+			// Unresolved influence refs are metadata errors: drop them on the
+			// first attempt instead of sending the reply back to the model.
+			decode = func(raw json.RawMessage) (json.RawMessage, error) {
+				return adkContext.Refs.decodeDirectReplyArguments(raw, projection.ReferenceIndex, true)
+			}
 		case factOnlyReplyCapability:
 			decode = adkContext.Refs.decodePrivateReplyArguments
 		case factOnlyMomentCapability:
@@ -293,16 +326,37 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 				return "", errors.New("adk_tool_call_id_reused")
 			}
 			if previousResult, resultFound := i.trace.FindResult(callID); resultFound {
-				return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: previousResult}, definition)
+				serialized, err := modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: previousResult}, definition)
+				if err != nil {
+					return "", err
+				}
+				return serialized, i.trace.ResultFailure(callID)
 			}
 			return "", errors.New("adk_tool_result_missing")
 		}
+	}
+	if i.request.Surface == CapabilitySurfaceWakeUp && wakeUpRepeatedRejectedArguments(i.trace, capabilityName, arguments) {
+		return "", newCapabilityError("tool_progress_stalled", false, errors.New("tool_progress_stalled: identical arguments were rejected with retry_same_arguments=false"))
+	}
+	if i.request.Surface == CapabilitySurfaceConversation && chatRepeatedFailedArguments(i.trace, capabilityName, arguments) {
+		// A chat turn must still answer. The repeated failed side action is
+		// returned to the model as a no-effect result, and the next physical
+		// request is narrowed to the reply Tool (conversationReplyAfterStall).
+		i.trace.AppendInvocation(invocation)
+		result := handledCapabilityResult(invocation, chatToolProgressStalledCode, "stop", map[string]any{
+			"retry_same_arguments": false,
+			"detail":               "This action already failed with these exact arguments and changed nothing. Stop calling this tool; reply to the user now with " + conversationReplyCapabilityName + " and do not claim the action happened.",
+		})
+		i.trace.AppendResult(result)
+		i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, result.Status, chatToolProgressStalledCode, argumentsJSON)
+		i.recordADKToolDiagnostic(ctx, "adk.tool.result", callID, capabilityName, result.Status, chatToolProgressStalledCode, argumentsJSON)
+		return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
 	}
 	if selection := kevSelection(ctx); selection != nil && selection.permits(ctx, capabilityName) {
 		selection.mu.Lock()
 		loaded := selection.loaded[capabilityName]
 		selection.mu.Unlock()
-		if !loaded && !publicBaselineTool(capabilityName) {
+		if !loaded && !selection.baselineTool(capabilityName) {
 			i.recordADKToolDiagnostic(ctx, "adk.tool.recommendation_warning", callID, capabilityName, "warning", "tool_not_disclosed", argumentsJSON)
 		}
 	}
@@ -324,13 +378,28 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 			}
 		}
 	}
-	i.recordADKToolDiagnostic(ctx, "adk.tool.dispatched", callID, capabilityName, "dispatched", "", argumentsJSON)
 	if gate := kevPersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName {
 		if revision, adopted := gate.adoptedRevision(ctx); adopted {
 			ctx = context.WithValue(ctx, kevPersonaExpectedRevisionKey{}, revision)
 		}
 	}
 
+	targetKind, targetRef := i.request.TargetKind, i.request.TargetRef
+	if capabilityName == "media.image.generate" && stringValue(decodeObject(arguments)["delivery_target"]) == "current_moment" && domainCapabilityEnabled(ctx, capabilityName) {
+		moment, found := committedMomentResult(i.trace)
+		identity, identified := i.trace.ModelIdentity(moment.CallID)
+		// A result in the same model response is not evidence the model has
+		// consumed it. Bind only a committed result from an earlier response.
+		if !found || !identified || identity.ModelCallSequence == 0 || identity.ModelCallSequence >= modelIdentity.ModelCallSequence {
+			result := handledCapabilityResult(invocation, "moment_media_target_unavailable", "needs_input", map[string]any{"detail": "No earlier completed Moment in this task is available. Publish the Moment first and use its actual result before requesting its image."})
+			i.trace.AppendResult(result)
+			i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, result.Status, "moment_media_target_unavailable", argumentsJSON)
+			return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
+		}
+		targetKind, targetRef = "moment", stringValue(mapValue(moment.Output)["target_ref"])
+	}
+
+	i.recordADKToolDiagnostic(ctx, "adk.tool.dispatched", callID, capabilityName, "dispatched", "", argumentsJSON)
 	agentDefinition, _ := formalAgentDefinitionFromContext(ctx)
 	receipt, execErr := i.app.ExecuteTool(ctx, ToolExecutionRequest{
 		AgentID: agentDefinition.ID, RunID: operationRoot,
@@ -346,7 +415,7 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		FrozenContextSnapshot:       invocation.ContextSnapshot,
 		ExpectedCorePersonaRevision: expectedPersonaRevision,
 		ExpectedOverlayRevision:     expectedOverlayRevision,
-		TargetKind:                  i.request.TargetKind, TargetRef: i.request.TargetRef,
+		TargetKind:                  targetKind, TargetRef: targetRef,
 	})
 	result := receipt.Result
 	if result.CallID == "" {
@@ -360,7 +429,32 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		}
 		receipt = ToolExecutionReceipt{OperationID: operationID, NativeToolCallID: callID, ExecutionCallID: callID, Result: result}
 	}
-	i.trace.AppendResult(result)
+	var runFailure error
+	if execErr != nil && result.Retryable {
+		runFailure = &agentRunFailure{stage: "tool", code: result.ErrorCode, cause: fmt.Errorf("tool execution %s: %w", result.ErrorCode, execErr)}
+		// Persona takeover/switch failures stay fatal: they decide who answers.
+		if i.request.Surface == CapabilitySurfaceConversation && capabilityName != conversationReplyCapabilityName && capabilityName != personaTakeoverCapabilityName && capabilityName != personaSwitchCapabilityName {
+			// In a chat turn a failed side action (planner, catalogue, image
+			// setup) is reported to the model, which can still answer honestly;
+			// aborting would lose the whole reply. Its transaction already
+			// rolled back, and only the reply itself can end the turn.
+			runFailure = nil
+			output := cloneMap(mapValue(result.Output))
+			if output == nil {
+				output = map[string]any{}
+			}
+			if cause := stringValue(output["detail"]); cause != "" {
+				output["cause"] = cause
+			} else if execErr != nil {
+				output["cause"] = execErr.Error()
+			}
+			output["retry_same_arguments"], output["effect_applied"] = false, false
+			output["detail"] = "This action failed and changed nothing. Do not claim it happened; you may tell the user it did not work this time."
+			result.Output = output
+			receipt.Result = result
+		}
+	}
+	i.trace.AppendResultWithFailure(result, runFailure)
 	if gate := kevPersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName {
 		gate.nativeResult(ctx, result)
 	}
@@ -370,7 +464,10 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		gate.mu.Unlock()
 	}
 	recoveredStale := result.Status == "handled" && mapValue(result.Output)["refresh_context"] == true
-	if errors.Is(execErr, ErrLifeContextStale) || recoveredStale || (execErr == nil && receipt.AuthorityRevisions.Before != nil && (result.Status == "completed" || result.Status == "accepted")) {
+	// Going somewhere now starts the activity after the schedule commit, which
+	// changes the current life; the reply must see the new context.
+	startedNow := capabilityName == scheduleActivityCapabilityName && stringValue(mapValue(mapValue(result.Output)["activity"])["status"]) == "activity_started"
+	if errors.Is(execErr, ErrLifeContextStale) || recoveredStale || startedNow || (execErr == nil && receipt.AuthorityRevisions.Before != nil && (result.Status == "completed" || result.Status == "accepted")) {
 		if adkContext, ok := adkCapabilityContext(ctx); ok {
 			if capabilityName == conversationReplyCapabilityName && (errors.Is(execErr, ErrLifeContextStale) || mapValue(result.Output)["refresh_reply"] == true) {
 				adkContext.Refresh.markStaleReply(callID)
@@ -390,11 +487,11 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 	if encodeErr != nil {
 		return "", encodeErr
 	}
-	if execErr != nil && result.Retryable {
+	if runFailure != nil {
 		// Runtime/dependency failures terminate this run while the trace retains
 		// the invocation and receipt. A non-retryable business rejection is a
 		// normal tool result and is returned to the model for another decision.
-		return serialized, &agentRunFailure{stage: "tool", code: result.ErrorCode, cause: fmt.Errorf("tool execution %s: %w", result.ErrorCode, execErr)}
+		return serialized, runFailure
 	}
 	return serialized, nil
 }
@@ -574,6 +671,7 @@ type ADKStructuredTaskInput struct {
 	Prompt          PromptAssemblyResult
 	Definitions     []CapabilityDefinition
 	SchemaName      string
+	TaskVariant     string
 	EnableThinking  bool
 	EnableStreaming bool
 	TextOutput      bool
@@ -612,6 +710,7 @@ func (a *App) RunADKStructuredTask(ctx context.Context, input ADKStructuredTaskI
 	if input.AgentID != "" && definition.ID != input.AgentID {
 		return ADKStructuredTaskResult{}, errors.New("formal_agent_identity_mismatch")
 	}
+	input.AgentID = definition.ID
 	if strings.TrimSpace(input.Role) == "" {
 		input.Role = definition.Role
 	}
@@ -620,6 +719,19 @@ func (a *App) RunADKStructuredTask(ctx context.Context, input ADKStructuredTaskI
 	}
 	if input.TextOutput != (definition.OutputKind == FormalAgentOutputText) {
 		return ADKStructuredTaskResult{}, errors.New("formal_agent_output_contract_mismatch")
+	}
+	ctx = withAgentModelRoute(ctx, definition.ID, firstString(input.TaskVariant, input.SchemaName))
+	if binding := input.Prompt.providerBinding; binding != nil {
+		if binding.role != input.Role {
+			return ADKStructuredTaskResult{}, errors.New("formal_agent_prompt_binding_role_mismatch")
+		}
+		if existing, ok := providerAssignmentSnapshot(ctx, input.Role); ok {
+			if !reflect.DeepEqual(existing, binding.assignment) {
+				return ADKStructuredTaskResult{}, errors.New("formal_agent_prompt_binding_conflict")
+			}
+		} else {
+			ctx = withFrozenProviderAssignment(ctx, input.Role, binding.assignment)
+		}
 	}
 	if len(input.Definitions) > 0 && input.Capability == nil && input.Invoker == nil {
 		return ADKStructuredTaskResult{}, errors.New("adk_structured_task_capability_context_required")
@@ -641,6 +753,12 @@ func (a *App) RunADKStructuredTask(ctx context.Context, input ADKStructuredTaskI
 	if invoker == nil {
 		invoker = newAppADKCapabilityInvokerForContext(ctx, a, request, trace)
 	}
+	if scoped, ok := invoker.(*appADKCapabilityInvoker); ok {
+		scoped.runTools = make(map[string]bool, len(input.Definitions))
+		for _, definition := range input.Definitions {
+			scoped.runTools[definition.Name] = true
+		}
+	}
 	var refs *providerContextRefCodec
 	if input.Capability != nil {
 		var refErr error
@@ -651,7 +769,9 @@ func (a *App) RunADKStructuredTask(ctx context.Context, input ADKStructuredTaskI
 	}
 	var refresh *runtimeContextRefresh
 	if plan := runtimeContextRefreshPlan(ctx); plan != nil {
-		refresh = &runtimeContextRefresh{refresh: plan, base: request.Projection, kevVersion: request.Projection.KevContextVersion}
+		refresh = &runtimeContextRefresh{refresh: plan, base: request.Projection, kevVersion: request.Projection.KevContextVersion,
+			systemOriginIndex:  promptMessageOriginIndex(input.Prompt, "trusted_task_configuration"),
+			runtimeOriginIndex: promptMessageOriginIndex(input.Prompt, "scoped_runtime_projection")}
 	}
 	ctx = withADKCapabilityContextRefs(ctx, invoker, trace, refresh, refs)
 	if input.Capability != nil && refresh != nil && kevPersonaInstalled(input.Definitions) && a.kevService().Enabled(ctx, "persona.switch") {

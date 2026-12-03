@@ -404,15 +404,18 @@ func TestGeneratedAvatarRealMediaHTTPWaitsForManualReview(t *testing.T) {
 	var submitted map[string]any
 	var designRequest map[string]any
 	uploaded := false
+	designCalls, referenceUploads, renderCalls := 0, 0, 0
 	comfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/chat/completions"):
+			designCalls++
 			if err := json.NewDecoder(r.Body).Decode(&designRequest); err != nil {
 				t.Error(err)
 			}
 			_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"A relaxed portrait in a sunlit reading room."}}]}`)
 		case r.URL.Path == "/upload/image":
+			referenceUploads++
 			file, _, err := r.FormFile("image")
 			if err != nil {
 				t.Error(err)
@@ -424,6 +427,7 @@ func TestGeneratedAvatarRealMediaHTTPWaitsForManualReview(t *testing.T) {
 			uploaded = bytes.Equal(content, png)
 			_, _ = io.WriteString(w, `{"name":"confirmed-reference.png"}`)
 		case r.URL.Path == "/prompt":
+			renderCalls++
 			if err := json.NewDecoder(r.Body).Decode(&submitted); err != nil {
 				t.Error(err)
 			}
@@ -447,10 +451,29 @@ func TestGeneratedAvatarRealMediaHTTPWaitsForManualReview(t *testing.T) {
 	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.runtime_settings(key,value_json) VALUES('media.comfyui',$1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`, jsonBytes(config)); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withFrozenProviderAssignment(f.ctx, "media_prompt", providerAssignment{Role: "media_prompt", BaseURL: comfy.URL, ModelID: "avatar-designer", Timeout: time.Second})
+	const endpointID, purpose = "avatar-designer-http", "avatar-designer-no-auth"
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.provider_endpoints(id,kind,base_url,secret_purpose,capability_status) VALUES($1,'openai_compatible',$2,$3,'ready')`, endpointID, comfy.URL, purpose); err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := f.app.Provider.endpointCredentialSnapshot(f.ctx, endpointID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := withFrozenProviderAssignment(f.ctx, "media_prompt", providerAssignment{Role: providerBindingRole("media_prompt"), EndpointID: endpointID, EndpointRevision: endpoint.EndpointRevision, CredentialRevision: endpoint.CredentialRevision, SecretPurpose: purpose, BaseURL: comfy.URL, ModelID: "avatar-designer", Timeout: time.Second})
 	result, err := f.app.ProcessMediaIntent(ctx, avatarIntent)
 	if err != nil || result["status"] != "completed" || !uploaded {
 		t.Fatalf("avatar media execution: %#v uploaded=%v err=%v", result, uploaded, err)
+	}
+	if designCalls != 1 || referenceUploads != 1 || renderCalls != 1 {
+		t.Fatalf("controlled HTTP calls design=%d reference=%d render=%d", designCalls, referenceUploads, renderCalls)
+	}
+	storedIntent, err := f.app.readMediaIntent(ctx, avatarIntent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, found, err := readMediaStageSnapshot(storedIntent, FormalAgentMediaPrompt, "media_prompt_text", "media_prompt")
+	if err != nil || !found || snapshot.Assignment.Role != providerBindingRole("media_prompt") || snapshot.Assignment.EndpointID != endpointID || snapshot.Assignment.EndpointRevision != endpoint.EndpointRevision || snapshot.Assignment.ModelID != "avatar-designer" || snapshot.Assignment.BaseURL != comfy.URL || snapshot.Assignment.Secret != "" {
+		t.Fatalf("durable avatar model snapshot lost its controlled binding: found=%t err=%v", found, err)
 	}
 	if wire := jsonString(designRequest["messages"]); !strings.Contains(wire, "沉静喜欢老唱片") || strings.Contains(wire, "热情") {
 		t.Fatalf("legacy pending avatar did not freeze its current personality: %s", wire)
@@ -515,7 +538,7 @@ func TestDerivedVisualModelReviewReceivesReferenceAndCandidate(t *testing.T) {
 		t.Fatalf("model review failed: %#v %v", result, err)
 	}
 	wire := jsonString(payload["messages"])
-	for _, required := range []string{"data:image/png;base64," + base64.StdEncoding.EncodeToString(reference), "data:image/png;base64," + base64.StdEncoding.EncodeToString(candidate), "第一张图片是已确认的角色形象参考", "Do not require a person or face", "Only a genuine pass"} {
+	for _, required := range []string{"data:image/png;base64," + base64.StdEncoding.EncodeToString(reference), "data:image/png;base64," + base64.StdEncoding.EncodeToString(candidate), "第一张图片是已确认的角色形象参考", "Do not require a person or face", "A second non-pass is not automatically delivered"} {
 		if !strings.Contains(wire, required) {
 			t.Fatalf("model review request missing %q: %s", required, wire)
 		}
@@ -609,6 +632,10 @@ func testGeneratedAvatarRealMediaHTTPModelReview(t *testing.T, verdict string) {
 	if _, err := f.repository.Pool().Exec(f.ctx, `UPDATE public.provider_endpoints SET base_url=$2 WHERE id=$1`, "avatar-e2e-vision", provider.URL); err != nil {
 		t.Fatal(err)
 	}
+	role := agentModelBindingKey(FormalAgentMediaPrompt, "media_prompt_text")
+	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.model_roles(role,provider_endpoint_id,model_id,timeout_seconds) VALUES($1,'avatar-e2e-vision','avatar-designer',30)`, role); err != nil {
+		t.Fatal(err)
+	}
 	enableControlledVision(t, f.ctx, f.repository)
 	f.app.Provider.HTTP = &http.Client{}
 	graph := map[string]any{"positive": map[string]any{"class_type": "CLIPTextEncode", "inputs": map[string]any{"text": "{{prompt}}"}}, "reference": map[string]any{"class_type": "LoadImage", "inputs": map[string]any{"image": "{{visual_identity_reference_image}}"}}}
@@ -616,7 +643,7 @@ func testGeneratedAvatarRealMediaHTTPModelReview(t *testing.T, verdict string) {
 	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.runtime_settings(key,value_json) VALUES('media.comfyui',$1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`, jsonBytes(config)); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withFrozenProviderAssignment(f.ctx, "media_prompt", providerAssignment{Role: "media_prompt", BaseURL: provider.URL, ModelID: "avatar-designer", Timeout: time.Second})
+	ctx := f.ctx
 	result, err := f.app.ProcessMediaIntent(ctx, avatarIntent)
 	if verdict == "reject" {
 		if err != nil || result["status"] != "quality_retry" {

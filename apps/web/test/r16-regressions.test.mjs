@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'vite';
+import {createServer} from './support/module-server.mjs';
 import {fileURLToPath} from 'node:url';
 import {proxy,snapshot,subscribe} from 'valtio/vanilla';
 import {React,act,installDOM,mountReact} from './helpers/react-dom.mjs';
@@ -28,7 +28,7 @@ test('world wizard requires an explicit real-source choice and keeps it through 
  const {default:Wizard}=await load('react-app/pages/CharacterWizardPage.jsx'),w=workspace();let fail=false,directories=0;
  w.state.session.actorId='r16-wizard-owner';w.day=()=> '2026-10-27';w.refreshDirectory=async()=>{directories++;};w.services.configurationClient.read=async()=>({bindings:[]});
  w.client={listStudioResources:async()=>({items:[],next_cursor:''}),worldCatalog:async()=>{if(fail)throw Error('offline');return{items:[{id:'W',name:'日常世界',revision:2}]};}};
- const v=await mountReact(vite,Wizard,{workspace:w});try{assert.match(v.host.textContent,/日常世界/);assert.match(v.host.textContent,/来自 角色甲/);assert.doesNotMatch(v.host.textContent,/使用日常生活世界|创建世界设定/);assert.equal(v.host.querySelector('[data-testid=wizard-world-next]').disabled,true);await v.click(v.host.querySelector('.creation-world-card'));assert.equal(v.host.querySelector('[data-testid=wizard-world-next]').disabled,false);fail=true;await v.click(button(v.host,'重新读取已有世界'));assert.equal(directories,1);assert.match(v.host.textContent,/日常世界/);assert.match(v.host.textContent,/来自 角色甲/);assert.match(v.host.textContent,/暂未读到/);assert.doesNotMatch(v.host.textContent,/使用日常生活世界|创建世界设定/);}finally{await v.dispose();}
+ const v=await mountReact(vite,Wizard,{workspace:w});try{assert.match(v.host.textContent,/日常世界/);assert.match(v.host.textContent,/已有成员：角色甲/);assert.doesNotMatch(v.host.textContent,/使用日常生活世界|创建世界设定/);assert.equal(v.host.querySelector('[data-testid=wizard-world-next]').disabled,true);await v.click(v.host.querySelector('.creation-world-card'));assert.equal(v.host.querySelector('[data-testid=wizard-world-next]').disabled,false);fail=true;await v.click(button(v.host,'重新读取已有世界'));assert.equal(directories,1);assert.match(v.host.textContent,/日常世界/);assert.match(v.host.textContent,/已有成员：角色甲/);assert.match(v.host.textContent,/暂未读到/);assert.doesNotMatch(v.host.textContent,/使用日常生活世界|创建世界设定/);}finally{await v.dispose();}
 });
 
 test('malformed default-world reads never admit a create command',async()=>{

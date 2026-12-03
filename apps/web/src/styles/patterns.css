@@ -1,0 +1,255 @@
+/*
+ * Fluctlight business UI patterns (src/components/patterns). Uses only the
+ * tokens in react.css / overlay.css. Imported by react.css right before
+ * overlay.css. Pages compose these components instead of restating layout.
+ */
+
+/* ---------------------------------------------------------------- Page -- */
+.ui-page {
+  display: grid;
+  gap: var(--form-section-gap);
+  width: 100%;
+  min-width: 0;
+  max-width: 960px;
+  margin-inline: auto;
+}
+.ui-page[data-width="wide"] { max-width: 1360px; }
+.ui-page[data-width="full"] { max-width: none; }
+.ui-page__content {
+  display: grid;
+  gap: var(--form-section-gap);
+  min-width: 0;
+}
+.ui-page-section {
+  display: grid;
+  gap: var(--form-gap);
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.ui-page-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--form-gap);
+  min-width: 0;
+}
+.ui-page-section__title { min-width: 0; flex: 1 1 240px; }
+.ui-page-section__title h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.ui-page-section__title p { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+@media (width < 640px) {
+  .ui-page-section { padding: 16px; }
+}
+
+/* ---------------------------------------------------------------- Form -- */
+.ui-inline-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+}
+.ui-inline-form__fields,
+.ui-inline-form__fields > .ui-form-field { display: contents; }
+.ui-inline-form__fields > .ui-form-field > .ui-form-field__label { grid-column: 1 / -1; grid-row: 1; }
+.ui-inline-form__fields > .ui-form-field > :not(label):not(p) { grid-column: 1; grid-row: 2; min-width: 0; }
+.ui-inline-form__fields > .ui-form-field > p { grid-column: 1 / -1; }
+.ui-inline-form__actions { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 8px; }
+.ui-inline-form__actions > button { min-height: var(--control-height); }
+.react-workspace .avatar[data-size="sm"] { width: 1.5rem; height: 1.5rem; }
+
+.ui-form-section {
+  display: grid;
+  gap: var(--form-gap);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ui-form-section + .ui-form-section {
+  padding-top: var(--form-section-gap);
+  /* Not border-top: a fieldset's rendered legend sits on (and cuts) its top border. */
+  box-shadow: inset 0 1px 0 var(--border);
+}
+.ui-form-section__title {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ui-form-section__description { margin: 0; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); }
+.ui-form-section__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--form-gap);
+  min-width: 0;
+}
+@media (width >= 768px) {
+  .ui-form-section[data-columns="2"] > .ui-form-section__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ui-form-section[data-columns="2"] .ui-form-field[data-wide] { grid-column: 1 / -1; }
+}
+.ui-form-field { display: grid; gap: 6px; min-width: 0; }
+.ui-form-field > :is(input, select, textarea, button, [data-slot]) { width: 100%; min-width: 0; }
+.ui-form-field__label { font-size: 13px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.ui-form-field__required { color: var(--destructive); }
+.ui-form-field__inline { display: flex; align-items: center; gap: 10px; min-height: var(--control-height); cursor: pointer; }
+.ui-form-field__inline > :first-child { flex: none; }
+.ui-form-field[data-inline] { gap: 0; }
+.ui-form-section__fields:has(> .ui-form-field[data-inline]) { row-gap: 4px; }
+.ui-form-field__hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.ui-form-field__error { margin: 0; font-size: 12px; line-height: 1.6; color: var(--destructive); overflow-wrap: anywhere; }
+.ui-form-field[data-invalid] :is(input, select, textarea, [data-slot="select-trigger"]) { border-color: var(--destructive); }
+.ui-edit-form__fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ui-edit-form__fields:disabled { opacity: 0.7; }
+
+.ui-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--form-gap);
+  min-width: 0;
+  padding-top: var(--form-gap);
+  border-top: 1px solid var(--border);
+}
+.ui-form-actions__status { flex: 1 1 200px; min-width: 0; font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.ui-form-actions[data-sticky] { position: sticky; bottom: 0; z-index: 2; padding-bottom: var(--form-gap); background: var(--background); }
+@media (width < 640px) {
+  .ui-form-actions > .ui-actions { flex: 1 1 100%; }
+  .ui-form-actions > .ui-actions > * { flex: 1 1 0%; }
+  .ui-form-actions :is(button, a)[data-variant] { width: 100%; min-height: var(--control-height); }
+}
+
+/* --------------------------------------------------------- Records ----- */
+.ui-record-list { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.ui-record-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--form-gap);
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.ui-record-item__main { flex: 1 1 240px; display: grid; gap: 4px; min-width: 0; }
+.ui-record-item__heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.ui-record-item__title { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ui-record-item__meta { font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.ui-record-item__actions { flex: none; max-width: 100%; }
+@media (width < 640px) {
+  .ui-record-item__actions { flex: 1 1 100%; }
+  .ui-record-item__actions :is(button, a)[data-variant] { min-height: var(--control-height); }
+}
+
+.ui-detail-fields { display: grid; gap: 0; min-width: 0; margin: 0; }
+.ui-detail-fields__row {
+  display: grid;
+  grid-template-columns: minmax(96px, 160px) minmax(0, 1fr);
+  gap: 4px var(--form-gap);
+  padding-block: 10px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.ui-detail-fields__row:last-child { border-bottom: 0; }
+.ui-detail-fields dt { font-size: 12px; font-weight: 500; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.ui-detail-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (width < 640px) {
+  .ui-detail-fields__row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ------------------------------------------------------ Touch targets -- */
+/* Phones: every text button/link inside a shared pattern (and the shared
+   Feedback actions) is at least --control-height tall. Legacy pages adopt
+   this by moving onto the patterns, not by a global override. */
+@media (width < 640px) {
+  :is(.ui-page, .ui-actions, .ui-stack, .ui-record-item, .ui-form-actions, .replica-feedback) :is(button, a)[data-variant]:not([data-size^="icon"]):not([data-day]),
+  .ui-form-field :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, [data-slot="select-trigger"], [role="combobox"]) {
+    min-height: var(--control-height);
+  }
+}
+
+/* Approved mobile scale, shared by production and UI Lab. */
+:root {
+  --mobile-surface: #fbfcf9;
+  --mobile-muted: #74816f;
+  --mobile-card-radius: 14px;
+  --mobile-card-radius-large: 16px;
+  --mobile-card-pad: 18px;
+  --mobile-sheet-radius: 22px;
+  --mobile-dialog-radius: 18px;
+  --mobile-control-radius: 9px;
+  --mobile-nav-active: #e4eddc;
+  --mobile-chat-background: #f5f7f0;
+  --mobile-chat-sent: #e7eedc;
+  --mobile-nav-height: calc(64px + env(safe-area-inset-bottom, 0px));
+  --mobile-header-height: calc(60px + env(safe-area-inset-top, 0px));
+}
+@media (width < 640px) {
+  .react-workspace {--muted-foreground: var(--mobile-muted); font-size: 16px; line-height: 1.6;}
+  .ui-page-section {padding: var(--mobile-card-pad); border-radius: var(--mobile-card-radius);}
+  .ui-page-section__title h2 {font-size: 17px;}
+  .ui-page-section__title p {font-size: 13px;}
+  :is(.react-workspace.replica-workspace, .react-workspace[role="dialog"], [data-ui-lab-page]) :is([data-slot="button"], [data-variant][data-size]) {min-height: 44px; height: auto; padding: 10px 14px; font-size: 14px; line-height: 1.5; border-radius: var(--mobile-control-radius); gap: 7px;}
+  :is(.react-workspace.replica-workspace, .react-workspace[role="dialog"], [data-ui-lab-page]) :is([data-slot="button"], [data-variant][data-size])[data-size^="icon"] {width: 44px; height: 44px; padding: 10px; flex-shrink: 0;}
+  :is(.react-workspace.replica-workspace, .react-workspace[role="dialog"], [data-ui-lab-page]) :is([data-slot="button"], [data-variant][data-size])[data-size="sm"] {min-height: 40px; padding: 8px 12px;}
+  :is(.react-workspace.replica-workspace, .react-workspace[role="dialog"], [data-ui-lab-page]) :is([data-slot="button"], [data-variant][data-size])[data-variant="link"].px-0 {min-width:var(--touch-target);padding-inline:0;}
+  .react-workspace :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {font-size: 16px; border-radius: var(--mobile-control-radius); min-width: 0;}
+  .react-workspace :is([data-slot="input"], [data-slot="select-trigger"]) {min-height: 46px; height: auto;}
+  .react-workspace [data-slot="select-trigger"] {white-space: normal; max-width: 100%;}
+  .react-workspace [data-slot="label"], .ui-form-field__label {font-size: 14px;}
+}
+.mobile-bottom-nav {display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: var(--mobile-nav-height); padding: 5px 9px calc(5px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--mobile-surface);}
+.mobile-bottom-nav :is([data-slot="button"], [data-variant][data-size]) {height: 54px; min-width: 0; padding: 0; border-radius: 10px; flex-direction: column; gap: 2px; font-size: 11px; line-height: 1.2; color: var(--muted-foreground); background: transparent; white-space: normal;}
+.mobile-nav-symbol {display: grid; place-items: center; height: 29px; width: 47px; border-radius: 16px; flex: none;}
+.mobile-bottom-nav :is([data-slot="button"], [data-variant][data-size]) svg {width: 21px; height: 21px; stroke-width: 1.65;}
+.mobile-bottom-nav .active {color: var(--primary); font-weight: 600;}
+.mobile-bottom-nav .active .mobile-nav-symbol {background: var(--mobile-nav-active);}
+
+@media (width < 640px) {
+  .react-workspace label:has(> :is([role="checkbox"],[role="switch"])) {min-height:44px;display:flex;align-items:center;gap:10px;}
+}
+
+@media (width < 640px) {
+  .react-workspace .r-search :is([data-slot="input"],[data-slot="select-trigger"]) {min-height:46px;font-size:16px;}
+}
+
+@media (width < 640px) {
+  .react-workspace [role="tablist"] {height:auto;min-height:44px;max-width:100%;overflow-x:auto;}
+  .react-workspace [role="tablist"] [role="tab"] {min-height:44px;height:auto;flex-shrink:0;}
+}
+/* Navigation owns its compact label/icon rhythm, including long labels. */
+.mobile-bottom-nav {height:auto;min-height:var(--mobile-nav-height);}
+.mobile-bottom-nav :is([data-slot="button"], [data-variant][data-size])[data-size] {height:auto;min-height:54px;min-width:0;padding:0;gap:2px;font-size:11px;line-height:1.2;white-space:normal;}
+.mobile-bottom-nav [data-slot="button"] > span:last-child {max-width:100%;overflow-wrap:anywhere;}
+
+/* A tab strip and its independent action share a type scale and, on wider
+   screens, a text baseline. Phone actions use their own row so the tab strip
+   keeps the full reading width. Only the strip scrolls. */
+[data-responsive-tabs-toolbar] {display:flex;align-items:center;gap:var(--form-gap);min-width:0;}
+[data-responsive-tabs-toolbar] > [data-responsive-tabs] {flex:1;min-width:0;width:auto;padding:0;}
+[data-responsive-tabs-actions] {display:flex;flex:none;align-items:center;}
+[data-responsive-tabs-toolbar] [data-responsive-tabs] [data-slot="tabs-trigger"],
+[data-responsive-tabs-toolbar] [data-responsive-tabs-actions] [data-slot="button"] {height:auto;min-height:var(--control-height);font-size:12px;line-height:1.5;}
+[data-responsive-tabs-toolbar] [data-responsive-tabs] [data-slot="tabs-trigger"] {flex:none;padding:calc(2 * var(--spacing)) var(--form-gap);}
+[data-responsive-tabs-toolbar] [data-responsive-tabs][data-variant="line"] [data-slot="tabs-trigger"]::after {bottom:0;}
+@media (width < 640px) {
+  [data-responsive-tabs-toolbar] {flex-direction:column;align-items:stretch;}
+  [data-responsive-tabs-actions] {align-self:flex-end;}
+  [data-responsive-tabs-toolbar] [data-responsive-tabs] [data-slot="tabs-trigger"],
+  [data-responsive-tabs-toolbar] [data-responsive-tabs-actions] [data-slot="button"] {min-height:var(--touch-target);font-size:14px;}
+}
+
+/* Shared chat media sizing; business styles keep only its presentation. */
+[data-chat-attachment] {width:225px;max-width:100%;flex:0 1 225px;}
+[data-chat-attachment] [data-slot="attachment-media"] > img {width:auto;max-width:100%;height:auto;max-height:min(420px,55dvh);aspect-ratio:auto;object-fit:contain;}
+@media (width < 640px) {
+  /* Give fit-content bubbles a definite preferred width. The maximum keeps
+     the preview inside the bubble's available content width. */
+  [data-chat-attachment] {width:100vw;flex-basis:auto;}
+}

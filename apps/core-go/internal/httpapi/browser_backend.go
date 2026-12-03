@@ -175,6 +175,9 @@ func (b *browserBackend) dispatch(ctx context.Context, method, endpoint, session
 		} else if errors.As(operationErr, &surface) {
 			code = surface.Code
 		}
+		if surface != nil && code == "diagnostic_debug_read_disabled" {
+			operationErr = surfaceCoreError(operationErr)
+		}
 		if code == "permanent_harm_forbidden" {
 			b.server.app.ObserveOwnerHarmRejection(ctx, actorID, method, path, firstString(values["idempotency_key"], stringValue(values["idempotencyKey"])))
 		}
@@ -247,6 +250,10 @@ func (b *browserBackend) dispatch(ctx context.Context, method, endpoint, session
 			}
 		}
 		return b.server.app.KevDecisionsPage(ctx, actorID, filter)
+	case path == "/internal/worlds" && method == http.MethodGet:
+		return b.server.app.OwnerWorlds(ctx, actorID)
+	case strings.HasPrefix(path, "/internal/worlds/") && method == http.MethodGet:
+		return b.server.app.OwnerWorld(ctx, actorID, pathPart(splitInternalPath(path), 2))
 	case path == "/internal/settings" && method == http.MethodGet:
 		return b.server.app.ReadSettings(ctx, actorID)
 	case path == "/internal/settings" && method == http.MethodPut:
@@ -264,6 +271,9 @@ func (b *browserBackend) dispatch(ctx context.Context, method, endpoint, session
 	case path == "/internal/providers/roles" && method == http.MethodPut:
 		err = b.server.app.ConfigureProviderRole(ctx, actorID, values)
 		if err == nil {
+			if values["clear_override"] == true {
+				return map[string]any{"role": values["role"], "available": false, "cleared": true}, nil
+			}
 			return map[string]any{"role": values["role"], "available": true, "capability_version": "models-v1"}, nil
 		}
 		if validation := browserProviderRoleValidationError(err); validation != nil {
@@ -544,7 +554,11 @@ func (b *browserBackend) dispatch(ctx context.Context, method, endpoint, session
 		err = b.server.app.MarkMomentsRead(ctx, actorID, pathPart(parts, 2))
 	case strings.Contains(path, "/comments"):
 		parts := splitInternalPath(path)
-		return b.server.app.CommentMoment(ctx, actorID, pathPart(parts, 2), stringValue(values["text"]))
+		value, err := b.server.commentMomentValues(ctx, actorID, pathPart(parts, 2), values)
+		if errors.Is(err, core.ErrUnauthorized) {
+			return nil, &browser.CoreError{Status: http.StatusForbidden, Code: "moment_comment_forbidden", Message: "This comment target is not available"}
+		}
+		return value, ownerVersionError(err, "moment_comment_conflict")
 	case strings.Contains(path, "/reactions"):
 		parts := splitInternalPath(path)
 		return b.server.app.ReactMoment(ctx, actorID, pathPart(parts, 2), stringValue(values["kind"]))
@@ -559,6 +573,9 @@ func (b *browserBackend) dispatch(ctx context.Context, method, endpoint, session
 	case strings.HasPrefix(path, "/internal/conversations/") && strings.HasSuffix(path, "/cancel") && method == http.MethodPost:
 		parts := splitInternalPath(path)
 		err = b.server.app.CancelTurn(ctx, actorID, pathPart(parts, 2), pathPart(parts, 4))
+	case strings.HasPrefix(path, "/internal/conversations/") && strings.HasSuffix(path, "/retry-reply") && method == http.MethodPost:
+		parts := splitInternalPath(path)
+		err = b.server.app.RetryDirectReply(ctx, actorID, pathPart(parts, 2), pathPart(parts, 4))
 	case strings.HasSuffix(path, "/read") && strings.Contains(path, "/internal/conversations/"):
 		parts := splitInternalPath(path)
 		err = b.server.app.MarkRead(ctx, actorID, pathPart(parts, 2), values)
@@ -649,11 +666,40 @@ func (b *browserBackend) activate(ctx context.Context, actorID string, body map[
 	if mode == "blank_slate" {
 		initialization = nil
 	}
-	item, err := b.server.app.AdmitFluctlight(ctx, actorID, core.StableFluctlightID(actorID, requestID), name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]), stringValue(body["initialization_timezone"]))
+	item, err := b.server.app.AdmitFluctlight(withCreationWorldChoice(ctx, body), actorID, core.StableFluctlightID(actorID, requestID), name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]), stringValue(body["initialization_timezone"]))
 	if err != nil {
-		return nil, browserBackendError(err, "activation_persistence_failed")
+		return nil, deterministicActivationError(browserBackendError(err, "activation_persistence_failed"))
 	}
 	return map[string]any{"id": item.ID, "core_persona": item.CorePersona, "identity": item.Identity, "personality": item.Personality, "behavioral_policy": item.BehavioralPolicy, "life_profile": item.LifeProfile, "provenance": item.Provenance, "status": item.Status, "current_revision": item.CurrentRevision}, nil
+}
+
+// withCreationWorldChoice forwards the single creation world choice (join an
+// existing world, the daily default world, or a published world template) so
+// admission binds it inside the creation transaction.
+func withCreationWorldChoice(ctx context.Context, body map[string]any) context.Context {
+	ctx = core.WithInitialWorld(ctx, stringValue(body["world_id"]))
+	ctx = core.WithInitialDefaultWorld(ctx, body["use_default_world"] == true)
+	return core.WithInitialWorldTemplate(ctx, stringValue(body["world_resource_id"]), stringValue(body["world_resource_version"]))
+}
+
+// Activation replays are idempotent: a replay of a committed creation returns
+// the committed character. These outcomes therefore prove the request did not
+// and will never take effect, so the browser may release its pending command.
+func deterministicActivationError(err error) error {
+	var coreErr *browser.CoreError
+	if !errors.As(err, &coreErr) {
+		return err
+	}
+	switch coreErr.Code {
+	case "activation_analysis_conflict", "activation_request_conflict", "initial_world_not_found", "initial_world_template_not_found", "world_choice_required", "initial_world_choice_invalid":
+		details := map[string]any{}
+		for key, value := range coreErr.Details {
+			details[key] = value
+		}
+		details["retryable"] = false
+		coreErr.Details = details
+	}
+	return err
 }
 
 func browserInitializationAnalysisError(err error) error {
@@ -674,7 +720,7 @@ func browserProviderRoleValidationError(err error) error {
 		return nil
 	}
 	switch err.Error() {
-	case "provider_prompt_budget_invalid", "prompt_budget_policy_unknown", "provider_role_invalid", "provider_endpoint_not_found", "provider_model_not_available":
+	case "provider_prompt_budget_invalid", "prompt_budget_policy_unknown", "provider_role_invalid", "provider_sampling_invalid", "provider_endpoint_not_found", "provider_model_not_available":
 		return &browser.CoreError{Status: http.StatusUnprocessableEntity, Code: err.Error(), Details: map[string]any{"configuration_admission": "rejected"}}
 	}
 	return nil

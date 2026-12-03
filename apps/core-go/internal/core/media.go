@@ -33,6 +33,8 @@ type mediaIntent struct {
 	QualityRetryFeedback                                                            map[string]any
 	QualityRetryCount                                                               int
 	ConversationID, MessageID, MomentID                                             *string
+	RendererSubmissionStarted                                                       bool
+	modelProvenance                                                                 map[string]any
 }
 
 func (a *App) ProcessMediaIntent(ctx context.Context, intentID string) (result map[string]any, runErr error) {
@@ -66,6 +68,40 @@ func (a *App) ProcessMediaIntent(ctx context.Context, intentID string) (result m
 	if err := a.studioMediaActive(ctx, intent); err != nil {
 		return nil, err
 	}
+	if intent.Status == mediaSubmissionUnknownStatus {
+		return nil, newCapabilityError(mediaSubmissionAmbiguousCode, false, nil)
+	}
+	if intent.ProviderJobID == "" && intent.RendererSubmissionStarted && intent.Status != "reviewed_ready" && (intent.Status == "pending" || intent.Status == "running" || intent.Status == "submitting" || intent.Status == "failed") {
+		return nil, a.pauseUncertainMediaSubmission(ctx, intent, nil)
+	}
+	if !isDerivedVisualIdentityMedia(intent) && intent.Status == "completed" && intent.QualityVerdict == mediaQualityVerdictRetryAccepted {
+		// A completed historical task has already crossed its old publication
+		// boundary. Retrying the activity must not recreate removed references.
+		return map[string]any{"intent_id": intent.ID, "status": "completed", "quality_verdict": intent.QualityVerdict}, nil
+	}
+	// A previously recorded terminal quality failure must survive a worker
+	// restart, including a crash after the database commit but before the
+	// activity could return its non-retryable error.
+	if terminalMediaQualityFailure(intent) {
+		if intent.QualityVerdict == mediaQualityVerdictRetryAccepted {
+			delivered, err := mediaLegacyDeliveryCommittedWith(ctx, a.DB.Pool(), intent.ID)
+			if err != nil {
+				return nil, err
+			}
+			if delivered && (intent.Status == "pending" || intent.Status == "running") {
+				// The old publisher already committed this exact target. Complete
+				// its accounting without invoking the publisher a second time.
+				if err := a.markMediaIntentCompleted(ctx, intent.ID, "asset_"+intent.ID); err != nil {
+					return nil, err
+				}
+				return map[string]any{"intent_id": intent.ID, "status": "completed", "quality_verdict": intent.QualityVerdict, "recovered_existing_delivery": true}, nil
+			}
+			if delivered {
+				return nil, newCapabilityError("media_quality_legacy_delivery_needs_resume", false, nil)
+			}
+		}
+		return nil, newCapabilityError(mediaQualityFailureCode(intent.QualityVerdict), false, nil)
+	}
 	assetID := "asset_" + intent.ID
 	var ready bool
 	if err := a.DB.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.media_assets WHERE id=$1 AND status='ready')`, assetID).Scan(&ready); err != nil {
@@ -79,6 +115,9 @@ func (a *App) ProcessMediaIntent(ctx context.Context, intentID string) (result m
 			return nil, err
 		}
 		return map[string]any{"intent_id": intent.ID, "status": "completed", "quality_verdict": intent.QualityVerdict}, nil
+	}
+	if intent.Status == "reviewed_ready" {
+		return nil, a.pauseUncertainMediaSubmission(ctx, intent, errors.New("reviewed_media_asset_unavailable"))
 	}
 	if intent.Status == "completed" {
 		return map[string]any{"intent_id": intent.ID, "status": "completed", "quality_verdict": intent.QualityVerdict}, nil
@@ -324,25 +363,40 @@ func (a *App) ProcessMediaIntent(ctx context.Context, intentID string) (result m
 		if err != nil {
 			return nil, err
 		}
-		data, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		data, readErr := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 		response.Body.Close()
+		if readErr != nil {
+			return nil, a.pauseUncertainMediaSubmission(ctx, intent, readErr)
+		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			detail := strings.TrimSpace(string(data))
 			if len(detail) > 512 {
 				detail = detail[:512]
 			}
-			return nil, fmt.Errorf("ComfyUI returned HTTP %d: %s", response.StatusCode, detail)
+			failure := fmt.Errorf("ComfyUI returned HTTP %d: %s", response.StatusCode, detail)
+			if isDefiniteComfyValidationRejection(response.StatusCode, data) {
+				if err := a.clearRejectedMediaSubmission(ctx, intent); err == nil {
+					return nil, failure
+				} else {
+					return nil, a.pauseUncertainMediaSubmission(ctx, intent, errors.Join(failure, err))
+				}
+			}
+			return nil, a.pauseUncertainMediaSubmission(ctx, intent, failure)
 		}
 		var result map[string]any
 		if err := json.Unmarshal(data, &result); err != nil {
-			return nil, err
+			return nil, a.pauseUncertainMediaSubmission(ctx, intent, err)
 		}
 		providerJobID = stringValue(result["prompt_id"])
 		if providerJobID == "" {
-			return nil, errors.New("ComfyUI prompt ID is missing")
+			return nil, a.pauseUncertainMediaSubmission(ctx, intent, errors.New("ComfyUI prompt ID is missing"))
 		}
-		if _, err := a.DB.Pool().Exec(ctx, `UPDATE public.media_intents SET provider_job_id=$2,status='running' WHERE id=$1`, intent.ID, providerJobID); err != nil {
-			return nil, err
+		command, err := a.DB.Pool().Exec(ctx, `UPDATE public.media_intents SET provider_job_id=$2,status='running' WHERE id=$1 AND workflow_id=$3 AND status='submitting' AND renderer_submission_started AND provider_job_id IS NULL`, intent.ID, providerJobID, intent.WorkflowID)
+		if err != nil {
+			return nil, a.pauseUncertainMediaSubmission(ctx, intent, err)
+		}
+		if command.RowsAffected() != 1 {
+			return nil, a.pauseUncertainMediaSubmission(ctx, intent, ErrConflict)
 		}
 		intent.ProviderJobID = providerJobID
 		intent.Status = "running"
@@ -379,14 +433,24 @@ func (a *App) ProcessMediaIntent(ctx context.Context, intentID string) (result m
 	qualityCheckVerdict := ""
 	qualityReason := ""
 	qualityFresh := false
-	if (intent.QualityVerdict == mediaQualityVerdictPass || intent.QualityVerdict == mediaQualityVerdictSkip) && intent.QualityCandidateSHA == candidateSHA {
+	if intent.QualityCandidateSHA == candidateSHA && (intent.QualityVerdict == mediaQualityVerdictPass || intent.QualityVerdict == mediaQualityVerdictSkip || (isDerivedVisualIdentityMedia(intent) && (intent.QualityVerdict == mediaQualityVerdictRetry || intent.QualityVerdict == mediaQualityVerdictReject))) {
 		quality.Verdict = intent.QualityVerdict
 		qualityCheckVerdict = quality.Verdict
+	} else if intent.QualityCandidateSHA == candidateSHA && !isDerivedVisualIdentityMedia(intent) && intent.QualityRetryCount > 0 && (intent.QualityVerdict == mediaQualityVerdictRetry || intent.QualityVerdict == mediaQualityVerdictReject) {
+		// An explicit resume reuses the same candidate and cannot turn an
+		// already-recorded non-pass into a successful delivery by rechecking it.
+		if err := a.rejectMediaQuality(ctx, intent.ID, providerJobID, candidateSHA, intent.QualityVerdict); err != nil {
+			return nil, err
+		}
+		return nil, newCapabilityError(mediaQualityFailureCode(intent.QualityVerdict), false, nil)
 	} else {
 		qualityFresh = true
 		quality, err = a.evaluateMediaQuality(ctx, intent, contentType, content)
 		if err != nil {
 			if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+				return nil, err
+			}
+			if errors.Is(err, errMediaModelSnapshotFailure) {
 				return nil, err
 			}
 			quality = mediaQualityAcceptance{SchemaVersion: mediaQualitySchemaVersion, Verdict: mediaQualityVerdictSkip}
@@ -414,17 +478,23 @@ func (a *App) ProcessMediaIntent(ctx context.Context, intentID string) (result m
 					return nil, err
 				}
 				return map[string]any{"intent_id": intent.ID, "status": "quality_retry", "quality_retry_count": intent.QualityRetryCount + 1}, nil
-			case mediaQualityActionAcceptAfterRetry:
-				actualVerdict := quality.Verdict
-				if err := a.acceptMediaQualityAfterRetry(ctx, intent.ID, providerJobID, candidateSHA); err != nil {
+			case mediaQualityActionStop:
+				if !isDerivedVisualIdentityMedia(intent) {
+					if err := a.rejectMediaQuality(ctx, intent.ID, providerJobID, candidateSHA, quality.Verdict); err != nil {
+						return nil, err
+					}
+					return nil, newCapabilityError(mediaQualityFailureCode(quality.Verdict), false, nil)
+				}
+				// Visual-identity candidates are private review material. Preserve
+				// the real verdict and observations before the resumable upload;
+				// settlement only accepts a genuine pass automatically.
+				if err := a.recordVisualAssetQuality(ctx, intent.ID, quality, quality.Verdict, "", candidateSHA); err != nil {
 					return nil, err
 				}
-				finalDiagnostic := mediaQualityDiagnostic(quality, "", candidateSHA, intent.QualityRetryCount)
-				finalDiagnostic["actual_verdict"] = actualVerdict
-				finalDiagnostic["delivery_verdict"] = mediaQualityVerdictRetryAccepted
-				a.recordDiagnosticEvent(ctx, "media.quality.accepted_after_retry", "warn", intent.Owner, "media:"+intent.ID, intent.ProviderRequestID, finalDiagnostic)
-				quality.Verdict = mediaQualityVerdictRetryAccepted
-				intent.QualityVerdict = mediaQualityVerdictRetryAccepted
+				if err := a.persistMediaQualityVerdict(ctx, intent.ID, providerJobID, quality.Verdict, candidateSHA); err != nil {
+					return nil, err
+				}
+				intent.QualityVerdict = quality.Verdict
 				intent.QualityCandidateSHA = candidateSHA
 			default:
 				return nil, errors.New("media quality verdict invalid")
@@ -543,58 +613,63 @@ func (a *App) markMediaIntentCompleted(ctx context.Context, intentID, assetID st
 		return a.settleStudioMedia(ctx, intent, true, "")
 	}
 	return withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
-		var owner, prompt, status string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(owner_fluctlight_id,''),prompt,status FROM public.media_intents WHERE id=$1 FOR UPDATE`, intentID).Scan(&owner, &prompt, &status); err != nil {
+		return a.markMediaIntentCompletedTx(ctx, tx, intentID, assetID)
+	})
+}
+
+// The same completion transaction is reused by Owner-reviewed local results.
+func (a *App) markMediaIntentCompletedTx(ctx context.Context, tx pgx.Tx, intentID, assetID string) error {
+	var owner, prompt, status string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(owner_fluctlight_id,''),prompt,status FROM public.media_intents WHERE id=$1 FOR UPDATE`, intentID).Scan(&owner, &prompt, &status); err != nil {
+		return err
+	}
+	if status != "pending" && status != "running" && status != "reviewed_ready" && status != "completed" {
+		return fmt.Errorf("media intent cannot complete from status %s", status)
+	}
+	observed := map[string]any{"media_intent_id": intentID, "asset_id": assetID, "delivery_status": "asset_ready"}
+	if status != "completed" {
+		var captureBody, captureWardrobe *int
+		appearance := mapValue(mapValue(decodeObject([]byte(prompt))["context_binding"])["appearance"])
+		if raw, exists := appearance["body_revision"]; exists {
+			value := intValue(raw)
+			captureBody = &value
+		}
+		if raw, exists := appearance["wardrobe_revision"]; exists {
+			value := intValue(raw)
+			captureWardrobe = &value
+		}
+		var stale *bool
+		if captureBody != nil || captureWardrobe != nil {
+			var currentBody, currentWardrobe int
+			// Hold both authority rows until the completion commit. A concurrent
+			// haircut or wear cannot commit between this comparison and the
+			// media intent's stale marker.
+			if err := tx.QueryRow(ctx, `SELECT revision FROM public.fluctlight_appearance_states WHERE fluctlight_id=$1 FOR SHARE`, owner).Scan(&currentBody); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT revision FROM public.fluctlight_wardrobe_states WHERE fluctlight_id=$1 FOR SHARE`, owner).Scan(&currentWardrobe); err != nil {
+				return err
+			}
+			changed := (captureBody != nil && *captureBody != currentBody) || (captureWardrobe != nil && *captureWardrobe != currentWardrobe)
+			stale = &changed
+			observed["context_stale_at_completion"] = changed
+		}
+		command, err := tx.Exec(ctx, `UPDATE public.media_intents SET status='completed',revision=revision+1,context_stale_at_completion=$2,capture_body_revision=$3,capture_wardrobe_revision=$4 WHERE id=$1 AND status IN ('pending','running','reviewed_ready')`, intentID, stale, captureBody, captureWardrobe)
+		if err != nil || command.RowsAffected() != 1 {
+			if err == nil {
+				err = ErrConflict
+			}
 			return err
 		}
-		if status != "pending" && status != "running" && status != "completed" {
-			return fmt.Errorf("media intent cannot complete from status %s", status)
+	}
+	concept := decodeObject([]byte(prompt))
+	if stringValue(concept["purpose"]) == "visual_identity" && (stringValue(concept["stage"]) == "character_sheet" || stringValue(concept["stage"]) == "avatar") {
+		if err := a.settleVisualAssetCandidateTx(ctx, tx, owner, intentID, assetID); err != nil {
+			return err
 		}
-		observed := map[string]any{"media_intent_id": intentID, "asset_id": assetID, "delivery_status": "asset_ready"}
-		if status != "completed" {
-			var captureBody, captureWardrobe *int
-			appearance := mapValue(mapValue(decodeObject([]byte(prompt))["context_binding"])["appearance"])
-			if raw, exists := appearance["body_revision"]; exists {
-				value := intValue(raw)
-				captureBody = &value
-			}
-			if raw, exists := appearance["wardrobe_revision"]; exists {
-				value := intValue(raw)
-				captureWardrobe = &value
-			}
-			var stale *bool
-			if captureBody != nil || captureWardrobe != nil {
-				var currentBody, currentWardrobe int
-				// Hold both authority rows until the completion commit. A concurrent
-				// haircut or wear cannot commit between this comparison and the
-				// media intent's stale marker.
-				if err := tx.QueryRow(ctx, `SELECT revision FROM public.fluctlight_appearance_states WHERE fluctlight_id=$1 FOR SHARE`, owner).Scan(&currentBody); err != nil {
-					return err
-				}
-				if err := tx.QueryRow(ctx, `SELECT revision FROM public.fluctlight_wardrobe_states WHERE fluctlight_id=$1 FOR SHARE`, owner).Scan(&currentWardrobe); err != nil {
-					return err
-				}
-				changed := (captureBody != nil && *captureBody != currentBody) || (captureWardrobe != nil && *captureWardrobe != currentWardrobe)
-				stale = &changed
-				observed["context_stale_at_completion"] = changed
-			}
-			command, err := tx.Exec(ctx, `UPDATE public.media_intents SET status='completed',revision=revision+1,context_stale_at_completion=$2,capture_body_revision=$3,capture_wardrobe_revision=$4 WHERE id=$1 AND status IN ('pending','running')`, intentID, stale, captureBody, captureWardrobe)
-			if err != nil || command.RowsAffected() != 1 {
-				if err == nil {
-					err = ErrConflict
-				}
-				return err
-			}
-		}
-		concept := decodeObject([]byte(prompt))
-		if stringValue(concept["purpose"]) == "visual_identity" && (stringValue(concept["stage"]) == "character_sheet" || stringValue(concept["stage"]) == "avatar") {
-			if err := a.settleVisualAssetCandidateTx(ctx, tx, owner, intentID, assetID); err != nil {
-				return err
-			}
-		}
-		_, err := a.settleActionOutcomeByExternalRefTx(ctx, tx, intentID, ActionOutcomeCompleted, observed, "")
-		return err
-	})
+	}
+	_, err := a.settleActionOutcomeByExternalRefTx(ctx, tx, intentID, ActionOutcomeCompleted, observed, "")
+	return err
 }
 
 // startMediaHeartbeat keeps the activity lease alive while the provider prompt
@@ -639,14 +714,21 @@ func recordMediaHeartbeat(ctx context.Context, details any) {
 
 func (a *App) readMediaIntent(ctx context.Context, intentID string) (mediaIntent, error) {
 	var i mediaIntent
-	var qualityRetryFeedback []byte
-	err := a.DB.Pool().QueryRow(ctx, `SELECT id,COALESCE(owner_fluctlight_id,''),prompt,COALESCE(provider_prompt,''),provider_request_id,COALESCE(provider_job_id,''),workflow_id,kind,mime_type,status,quality_retry_count,COALESCE(quality_retry_guidance,''),COALESCE(quality_retry_feedback,'{}'::jsonb),COALESCE(quality_verdict,''),COALESCE(quality_candidate_sha256,''),conversation_id,message_id,moment_id,COALESCE(studio_owner_actor_id,''),COALESCE(studio_job_id,''),COALESCE(owner_request_id,''),COALESCE(owner_item_id,'') FROM public.media_intents WHERE id=$1`, intentID).Scan(&i.ID, &i.Owner, &i.Prompt, &i.ProviderPrompt, &i.ProviderRequestID, &i.ProviderJobID, &i.WorkflowID, &i.Kind, &i.MimeType, &i.Status, &i.QualityRetryCount, &i.QualityRetryGuidance, &qualityRetryFeedback, &i.QualityVerdict, &i.QualityCandidateSHA, &i.ConversationID, &i.MessageID, &i.MomentID, &i.StudioOwner, &i.StudioJobID, &i.OwnerRequestID, &i.OwnerItemID)
+	var qualityRetryFeedback, modelProvenance []byte
+	err := a.DB.Pool().QueryRow(ctx, `SELECT id,COALESCE(owner_fluctlight_id,''),prompt,COALESCE(provider_prompt,''),provider_request_id,COALESCE(provider_job_id,''),workflow_id,kind,mime_type,status,quality_retry_count,COALESCE(quality_retry_guidance,''),COALESCE(quality_retry_feedback,'{}'::jsonb),COALESCE(quality_verdict,''),COALESCE(quality_candidate_sha256,''),conversation_id,message_id,moment_id,COALESCE(studio_owner_actor_id,''),COALESCE(studio_job_id,''),COALESCE(owner_request_id,''),COALESCE(owner_item_id,''),renderer_submission_started,model_provenance FROM public.media_intents WHERE id=$1`, intentID).Scan(&i.ID, &i.Owner, &i.Prompt, &i.ProviderPrompt, &i.ProviderRequestID, &i.ProviderJobID, &i.WorkflowID, &i.Kind, &i.MimeType, &i.Status, &i.QualityRetryCount, &i.QualityRetryGuidance, &qualityRetryFeedback, &i.QualityVerdict, &i.QualityCandidateSHA, &i.ConversationID, &i.MessageID, &i.MomentID, &i.StudioOwner, &i.StudioJobID, &i.OwnerRequestID, &i.OwnerItemID, &i.RendererSubmissionStarted, &modelProvenance)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return i, ErrNotFound
 	}
 	if err == nil && len(qualityRetryFeedback) > 0 {
 		if decodeErr := json.Unmarshal(qualityRetryFeedback, &i.QualityRetryFeedback); decodeErr != nil {
 			return i, decodeErr
+		}
+	}
+	if err == nil {
+		if decodeErr := json.Unmarshal(modelProvenance, &i.modelProvenance); decodeErr != nil || i.modelProvenance == nil {
+			// Completed or already-ready media can be replayed without a model.
+			// Any later model stage still rejects this invalid contract marker.
+			i.modelProvenance = map[string]any{mediaModelSnapshotContractKey: "invalid"}
 		}
 	}
 	return i, err
@@ -962,12 +1044,21 @@ func (a *App) submitComfyPrompt(ctx context.Context, intent mediaIntent, concept
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	if intent.ID != "" {
+		if err := a.beginMediaRendererSubmission(ctx, intent); err != nil {
+			return nil, err
+		}
+	}
 	a.recordDiagnosticEvent(ctx, "media.comfyui.prompt_submitted", "info", intent.Owner, intent.ProviderRequestID, "media:"+intent.ID, mediaComfyPromptSubmissionDiagnostic(intent, concept, prompt, workflow))
 	client := a.Provider.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	return client.Do(request)
+	response, err := client.Do(request)
+	if err != nil && intent.ID != "" {
+		return nil, a.pauseUncertainMediaSubmission(ctx, intent, err)
+	}
+	return response, err
 }
 func (a *App) readScopedMediaAssetContent(ctx context.Context, owner, assetID string, studio bool) (string, []byte, error) {
 	if a.Storage == nil || strings.TrimSpace(assetID) == "" {
@@ -1191,7 +1282,7 @@ func (a *App) publishMediaAsset(ctx context.Context, intent mediaIntent, assetID
 					return err
 				}
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO public.media_references (id,asset_id,owner_fluctlight_id,target_type,target_id) VALUES ($1,$2,$3,'conversation_message',$4) ON CONFLICT DO NOTHING`, "media_ref_"+stableDigest(assetID+":conversation_message:"+*intent.MessageID), assetID, intent.Owner, *intent.MessageID)
+			err := recordMediaPublicationTx(ctx, tx, "media_ref_"+stableDigest(assetID+":conversation_message:"+*intent.MessageID), assetID, intent.Owner, "conversation_message", *intent.MessageID, !containsStringValue(existingRefs, assetID))
 			return err
 		})
 	}
@@ -1220,7 +1311,7 @@ func (a *App) publishMediaAsset(ctx context.Context, intent mediaIntent, assetID
 			}
 			_, err = tx.Exec(ctx, `INSERT INTO public.conversation_messages (id,conversation_id,sequence,author_actor_id,kind,text,attachment_refs,idempotency_key,sender_timezone,sender_utc_offset_minutes,sender_sent_at) VALUES ($1,$2,$3,$4,'media_reference','图片已生成。',$5,$6,$7,$8,$9)`, randomID("message_"), *intent.ConversationID, seq, intent.Owner, jsonBytes([]string{assetID}), "media:"+intent.ID+":conversation-result", snapshot.zone, snapshot.offset, snapshot.sentAt)
 			if err == nil {
-				_, err = tx.Exec(ctx, `INSERT INTO public.media_references (id,asset_id,owner_fluctlight_id,target_type,target_id) VALUES ($1,$2,$3,'conversation',$4) ON CONFLICT DO NOTHING`, "media_ref_"+stableDigest(intent.ID+":conversation"), assetID, intent.Owner, *intent.ConversationID)
+				err = recordMediaPublicationTx(ctx, tx, "media_ref_"+stableDigest(intent.ID+":conversation"), assetID, intent.Owner, "conversation", *intent.ConversationID, true)
 			}
 			return err
 		})
@@ -1244,7 +1335,7 @@ func (a *App) publishMediaAsset(ctx context.Context, intent mediaIntent, assetID
 					return err
 				}
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO public.media_references (id,asset_id,owner_fluctlight_id,target_type,target_id) VALUES ($1,$2,$3,'moment',$4) ON CONFLICT DO NOTHING`, "media_ref_"+stableDigest(assetID+":moment:"+*intent.MomentID), assetID, intent.Owner, *intent.MomentID)
+			err := recordMediaPublicationTx(ctx, tx, "media_ref_"+stableDigest(assetID+":moment:"+*intent.MomentID), assetID, intent.Owner, "moment", *intent.MomentID, !containsStringValue(existingRefs, assetID))
 			return err
 		})
 	}

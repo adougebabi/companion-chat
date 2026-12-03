@@ -43,7 +43,7 @@ func kevContextTestApp(transport http.RoundTripper, store *kevContextTestStore) 
 	c.TimeoutMS = 60000
 	c.BudgetMS = 60000
 	var ids atomic.Int64
-	return &App{Kev: &decision.Service{Settings: &kevFixedSettings{c}, Store: store, HTTP: &http.Client{Transport: transport}, ID: func() string { return fmt.Sprint(ids.Add(1)) }}}
+	return &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: c}, Store: store, HTTP: &http.Client{Transport: transport}, ID: func() string { return fmt.Sprint(ids.Add(1)) }}}
 }
 func kevContextTestInput() WorkingMemoryInput {
 	return WorkingMemoryInput{

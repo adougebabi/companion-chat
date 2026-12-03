@@ -189,6 +189,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/diary", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/shared-experiences", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/shared-experiences/overview", s.ownerSurfaceManagement)
+	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/shared-experiences/items/{experienceID}", s.ownerSurfaceManagement)
+	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/expression-learning", s.ownerSurfaceManagement)
+	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/expression-learning/sources", s.ownerSurfaceManagement)
+	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/expression-learning/sources/{messageID}", s.ownerSurfaceManagement)
+	mux.HandleFunc("PUT /internal/fluctlights/{fluctlightID}/expression-learning/settings", s.ownerSurfaceManagement)
+	mux.HandleFunc("POST /internal/fluctlights/{fluctlightID}/expression-learning/extractions", s.ownerSurfaceManagement)
+	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/expression-learning/extractions/by-key", s.ownerSurfaceManagement)
+	mux.HandleFunc("POST /internal/fluctlights/{fluctlightID}/expression-learning/candidates/{candidateID}/enable", s.ownerSurfaceManagement)
+	mux.HandleFunc("POST /internal/fluctlights/{fluctlightID}/expression-learning/candidates/{candidateID}/disable", s.ownerSurfaceManagement)
+	mux.HandleFunc("POST /internal/fluctlights/{fluctlightID}/expression-learning/candidates/{candidateID}/revoke", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/self-claims", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/self-claims/{claimID}", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/self-claims/{claimID}/revisions", s.ownerSurfaceManagement)
@@ -809,7 +819,7 @@ func (s *Server) activateCreation(response http.ResponseWriter, request *http.Re
 		initialization = nil
 	}
 	stable := core.StableFluctlightID(actorID, requestID)
-	item, err := s.app.AdmitFluctlight(request.Context(), actorID, stable, name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]))
+	item, err := s.app.AdmitFluctlight(withCreationWorldChoice(request.Context(), body), actorID, stable, name, mode, analysisID, initialization, arrayValue(body["initial_goals"]), arrayValue(body["initial_intentions"]))
 	if err != nil {
 		correlationID := "activation:" + stable
 		code, details := activationFailureDetails(err, correlationID)
@@ -830,9 +840,20 @@ func activationFailureDetails(err error, correlationID string) (string, map[stri
 	case errors.Is(err, core.ErrActivationAnalysisStale):
 		return "activation_analysis_stale", details
 	case errors.Is(err, core.ErrActivationAnalysisConflict):
+		details["retryable"] = false
 		return "activation_analysis_conflict", details
 	case errors.Is(err, core.ErrConflict):
+		details["retryable"] = false
 		return "activation_request_conflict", details
+	}
+	var surface *core.SurfaceError
+	if errors.As(err, &surface) && surface.Status >= 400 && surface.Status < 500 {
+		for key, value := range surface.Details {
+			if key != "correlation_id" {
+				details[key] = value
+			}
+		}
+		return surface.Code, details
 	}
 	var detailed interface{ PublicDetails() map[string]any }
 	if errors.As(err, &detailed) {
@@ -850,6 +871,10 @@ func activationFailureDetails(err error, correlationID string) (string, map[stri
 }
 
 func activationFailureStatus(err error) int {
+	var surface *core.SurfaceError
+	if errors.As(err, &surface) && surface.Status >= 400 && surface.Status < 500 {
+		return surface.Status
+	}
 	if errors.Is(err, core.ErrActivationAnalysisStale) || errors.Is(err, core.ErrActivationAnalysisConflict) || errors.Is(err, core.ErrConflict) {
 		return http.StatusConflict
 	}

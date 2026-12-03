@@ -1,9 +1,10 @@
+import {publishOperationIssue,releaseOperationIssue} from '../src/approved-ui/operation-issue-store.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { esc } from '../src/v3/proto/components/controls.js';
-import { domainName, stateLabel, errorMessage } from '../src/v3/domain-presentation.mjs';
-import { requestDecisionText, RequestDecisionSource, RequestFailureLink } from '../src/v3/proto/components/request-failure.js';
+import { domainName, stateLabel, errorMessage, readErrorMessage, errorRecord, errorRecordTitle } from '../src/v3/domain-presentation.mjs';
+import { requestDecisionText,  RequestFailureLink } from '../src/v3/proto/components/request-failure.js';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const storage = () => {
   const values = new Map();
@@ -14,6 +15,7 @@ const storage = () => {
   };
 };
 function load(file, bindings, name) {
+  bindings={publishOperationIssue,releaseOperationIssue,...bindings};
   const text = readFileSync(new URL('../src/v3/proto/' + file, import.meta.url), 'utf8').replace(/^import .+;\s*$/gm, '').replace(/^export \{.+;\s*$/gm, '').replaceAll('export ', '');
   return Function(...Object.keys(bindings), text + '\nreturn ' + name)(...Object.values(bindings));
 }
@@ -71,10 +73,12 @@ test('inline progress follows original request, localizes tasks, keeps state on 
     },
     domainName,
     stateLabel,
-    errorMessage,
-    JsonDetails:(value,title)=>'<details>'+esc(title)+'<pre>'+esc(JSON.stringify(value))+'</pre></details>',
+    readErrorMessage,
+    errorRecord,
+    errorRecordTitle,
+
     requestDecisionText,
-    RequestDecisionSource,
+
     RequestFailureLink,
     InventoryEffects: () => '',
     setTimeout: () => 1,

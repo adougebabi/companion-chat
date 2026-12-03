@@ -1,3 +1,8 @@
+import useOperationIssue from '../shared/useOperationIssue';
+import { ResponsiveTabsList } from '@/components/patterns';
+import {useIsMobile} from '../hooks/use-mobile';
+import { ProfileFieldsSummary } from "../shared/ProfileRecordSummary";
+import { readingFields } from "@/approved-ui/reading-fields.mjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRightIcon,
@@ -11,7 +16,7 @@ import {
   SparklesIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge, Disclosure, FieldInput, Surface, Textarea } from "../controls";
 import { Input } from "@/components/ui/input";
 import { EmptyState, InlineFeedback } from "../shared/Presentation";
@@ -20,6 +25,9 @@ import PageSkeleton from "../shared/PageSkeleton";
 import WorkspacePageHeader from "../shared/WorkspacePageHeader";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import ScheduleTimeline from "../shared/ScheduleTimeline";
+import SchedulePromises from "../shared/SchedulePromises";
+import { scheduleItemDisplay } from "../shared/schedule-presentation.mjs";
+import { DeveloperDetails } from "../shared/JsonDetails";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import RequestStatus from "../shared/RequestStatus";
 import DateField, { civilDate } from "../shared/DateField";
@@ -31,14 +39,19 @@ import { scheduleProjection } from "@/approved-ui/presentation.mjs";
 import { zonedInput, zonedInputInstant } from "@/v3/zoned-input.mjs";
 import { errorMessage, stateLabel } from "@/v3/domain-presentation.mjs";
 import { requestDecisionText } from "@/v3/proto/components/request-failure.js";
-import { planWindow, planWindowLabel, userInstant } from "@/v3/presentation-time.mjs";
-const tabs = ["timeline", "suggestions", "habits"];
+import { planWindow, planWindowLabel, userInstant, timezoneLabel } from "@/v3/presentation-time.mjs";
+const tabs = ["timeline", "suggestions", "habits", "promises"];
 const shiftDate = (date, step) => {
   const value = new Date(date + "T12:00:00Z");
   value.setUTCDate(value.getUTCDate() + step);
   return value.toISOString().slice(0, 10);
 };
 const pendingStatuses = ["pending", "processing", "deferred", "awaiting_goal"];
+const scheduleActionShape = {
+  ...readingFields("description reason desired_hair_color desired_hair_length duration_minutes"),
+  items: readingFields("description name"),
+};
+
 const requestLabels = {
   pending: "等待回应",
   processing: "正在考虑",
@@ -89,6 +102,7 @@ function habitEntries(detail) {
   );
 }
 export default function SchedulePage({ route, onRecoverInitial = null }) {
+  const mobile=useIsMobile();
   const w = useWorkspace(),
     c = w.current.value,
     owner = w.state.session.actorId,
@@ -131,6 +145,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
     [planError, setPlanError] = useState("");
   const [receipt, setReceipt] = useState(null),
     [receiptOpen, setReceiptOpen] = useState(false);
+  useOperationIssue({needed:!!itemPending||!!planPending||!!review||!!planReview||!!formError||!!pendingError||!!planError,title:'日程调整：待核对',identity:'schedule:'+scope,persist:true,data:{pending:itemPending,plan_pending:planPending,review,plan_review:planReview,error:formError||pendingError||planError,draft}});
   const mounted = useRef(false),
     readEpoch = useRef(0),
     requestEpoch = useRef(0),
@@ -159,6 +174,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
   const rows = (schedule?.items || []).map((item) =>
     scheduleProjection(item, schedule, w.clock),
   );
+  const selectedDisplay = selected?.item && scheduleItemDisplay(selected.item);
   const suggestions = requests.filter(
       (request) => request.kind === "schedule_item_suggestion",
     ),
@@ -240,13 +256,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
         if (
           record &&
           (!Array.isArray(record.items) ||
-            record.items.some(
-              (item) =>
-                !item ||
-                typeof item.id !== "string" ||
-                typeof item.start_at !== "string" ||
-                typeof item.end_at !== "string",
-            ))
+            record.items.some((item) => !item || typeof item.id !== "string"))
         )
           throw Error("日程条目尚未完整读到，保留上次已读取的安排。");
       }
@@ -275,6 +285,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
     try {
       const page = await life.requests(fid, originalCursor || undefined);
       if (!live() || token !== requestEpoch.current) return;
+      if(!Array.isArray(page?.items))throw Error('日程调整建议返回格式不正确。');
       setRequests((old) =>
         append
           ? [
@@ -290,7 +301,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
     } catch (cause) {
       if (live() && token === requestEpoch.current) {
         requestRetry.current = () => void readRequests(append, originalCursor);
-        setRequestError(errorMessage(cause, "日程建议暂时无法读取。"));
+        setRequestError([404,405].includes(cause?.status)||String(cause?.message||'').startsWith('此操作尚未连接真实服务：life.requests。')?'当前服务未提供日程调整建议。':errorMessage(cause, "日程建议暂时无法读取。"));
       }
     } finally {
       if (live() && token === requestEpoch.current) setRequestLoading(false);
@@ -374,6 +385,13 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
     });
     setFormError("");
   }
+  function proposeItem(event){
+    if(!live()||readonly||actualDate!==today||!schedule||itemPending||pendingError)return;
+    trigger.current=event?.currentTarget||document.activeElement;
+    setSelected({item:null,detail:structuredClone({...detail,schedule}),date:actualDate});
+    setDraft({create:true,activity:'',start:actualDate+'T',end:actualDate+'T',location:'',scene:'',placeId:'',reason:'',cancel:false});
+    setFormError('');
+  }
   async function runItem(operation = "update") {
     if (
       !live() ||
@@ -384,7 +402,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
       pendingError
     )
       return;
-    const source = selected.item._source,
+    const source = selected.item?._source||{},
       submitted = structuredClone(draft);
     if (source.action_status === "completed" || source.status === "cancelled") {
       setFormError("已执行或取消的安排保持历史事实，不能直接改写。");
@@ -439,7 +457,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
       const value = await life.scheduleItem(
         fid,
         selected.detail,
-        source,
+        operation==='create'?null:source,
         body,
         operation,
       );
@@ -708,7 +726,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
   return (
     <div className="replica-life replica-schedule">
       <WorkspacePageHeader
-        eyebrow="LIFE / A DAY AT A TIME"
+        eyebrow="一天的安排"
         title="日程"
         description="看看今天如何展开，也为接下来的生活留一点期待。"
         actions={
@@ -724,7 +742,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
         className="lp-stack"
       >
         <div className="lp-toolbar">
-          <TabsList variant="line" className="replica-segment-tabs">
+          <ResponsiveTabsList value={tab} variant="line">
             <TabsTrigger value="timeline">日程时间线</TabsTrigger>
             <TabsTrigger value="suggestions">
               调整建议{" "}
@@ -735,18 +753,19 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
               </span>
             </TabsTrigger>
             <TabsTrigger value="habits">生活倾向</TabsTrigger>
-          </TabsList>
-          <div className="lp-date">
+            <TabsTrigger value="promises">约定与意向</TabsTrigger>
+          </ResponsiveTabsList>
+          {tab!=='promises'&&<div className="lp-date">
             <Button
               variant="ghost"
               size="icon"
-              aria-label="前一天"
+              aria-label={mobile ? "前一周" : "前一天"}
               disabled={calendar?.unavailable}
-              onClick={() => navigate(shiftDate(date, -1))}
+              onClick={() => navigate(shiftDate(date, mobile ? -7 : -1))}
             >
               <ChevronLeftIcon size={15} />
             </Button>
-            <Input type="date"
+            <DateField displayFormat="chinese"
               aria-label="查看日程日期"
               value={actualDate}
               disabled={calendar?.unavailable}
@@ -755,18 +774,21 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
             <Button
               variant="ghost"
               size="icon"
-              aria-label="后一天"
+              aria-label={mobile ? "后一周" : "后一天"}
               disabled={calendar?.unavailable}
-              onClick={() => navigate(shiftDate(date, 1))}
+              onClick={() => navigate(shiftDate(date, mobile ? 7 : 1))}
             >
               <ChevronRightIcon size={15} />
             </Button>
             <Button variant="outline" onClick={() => navigate(today)}>
               今天
             </Button>
-          </div>
+          </div>}
         </div>
-        {readError && (
+        {tab === 'timeline' && <div className="mobile-day-strip" aria-label="本周日程">
+          {Array.from({length:7},(_,i) => {const weekday=(new Date(actualDate+'T12:00:00Z').getUTCDay()+6)%7; const value=shiftDate(actualDate,i-weekday);return <Button key={value} variant="ghost" aria-label={value} aria-pressed={value===actualDate} className={value===actualDate?'active':''} disabled={calendar?.unavailable} onClick={() => navigate(value)}><small>{['一','二','三','四','五','六','日'][i]}</small><strong>{Number(value.slice(-2))}</strong></Button>;})}
+        </div>}
+        {tab!=='promises'&&readError && (
           <InlineFeedback role="alert">
             <p>{readError}</p>
             <Button
@@ -778,10 +800,10 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
             </Button>
           </InlineFeedback>
         )}
-        {pendingError && (
+        {tab!=='promises'&&pendingError && (
           <InlineFeedback role="alert">{pendingError}</InlineFeedback>
         )}
-        {itemPending && (
+        {tab!=='promises'&&itemPending && (
           <Surface className="lp-pad replica-pending-command">
             <h3>继续上次日程建议</h3>
             <p>
@@ -822,10 +844,10 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
             </div>
           </Surface>
         )}
-        {formError && !selected && (
+        {tab!=='promises'&&formError && !selected && (
           <InlineFeedback role="alert">{formError}</InlineFeedback>
         )}
-        {calendar?.unavailable && (
+        {tab!=='promises'&&calendar?.unavailable && (
           <InlineFeedback variant="default">
             当前服务仅提供已读取的今天，跨日查询与生成需要核对当前 Core
             服务版本。
@@ -855,7 +877,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                         : loading
                           ? "正在读取安排"
                           : "安排尚未读到"}{" "}
-                      · {calendar?.timezone || c.timezone || "时区待读取"}
+                      · {timezoneLabel(calendar?.timezone || c.timezone)}
                     </p>
                   </div>
                   <Button
@@ -866,6 +888,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                     刷新
                   </Button>
                 </div>
+                {actualDate===today&&schedule&&<div className="ui-actions"><Button variant="outline" disabled={readonly||!!itemPending||!!pendingError} onClick={proposeItem}>建议一项日程</Button></div>}
                 {loading && (calendar?<LoadingState label="正在读取这一天的日程…" />:<PageSkeleton contentOnly label="正在读取这一天的日程…"/>)}
                 {rows.length ? (
                   <ScheduleTimeline items={rows} onSelect={openItem} />
@@ -1102,6 +1125,8 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                 </Button>
               )}
             </div>
+          ) : tab==='promises' ? (
+            <SchedulePromises key={scope} query={routeQuery} readonly={readonly} onNavigate={params=>w.navigatePath('/c/'+encodeURIComponent(fid)+'/life/schedule?'+params.toString())}/>
           ) : (
             <div className="lp-three">
               {habits.map((habit, index) => (
@@ -1126,24 +1151,6 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
             </div>
           )}
         </TabsContent>
-        <section className="lp-source-card" aria-label="约定、意向与日程来源"><h3 className="lp-title">约定与意向</h3>
-          <p className="lp-muted">
-            计划与实际执行分别记录，约定是否履行需要实际证据。
-          </p>
-          <div className="lp-action-row">
-            <Button variant="link" asChild>
-              <a
-                href={
-                  "#/c/" +
-                  encodeURIComponent(fid) +
-                  "/life/schedule/planning?section=promises"
-                }
-              >
-                查看约定与意向
-              </a>
-            </Button>
-          </div>
-        </section>
       </Tabs>
       <WorkspaceDialog
         open={!!selected}
@@ -1156,7 +1163,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
             setFormError("");
           }
         }}
-        title={draft ? "提出日程调整" : "这一段安排"}
+        title={draft?.create?"建议一项日程":draft ? "提出日程调整" : "这一段安排"}
         description={
           selected ? selected.date + " · 时间按北京时间显示" : undefined
         }
@@ -1167,18 +1174,21 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                 variant="outline"
                 disabled={busy}
                 onClick={() => {
+                  if(draft.create)setSelected(null);
                   setDraft(null);
                   setFormError("");
                 }}
               >
-                取消修改
+                {draft.create?'取消':'取消修改'}
               </Button>
               <Button
                 disabled={busy || readonly || !!itemPending || !!pendingError}
-                onClick={() => void runItem(draft.cancel ? "cancel" : "update")}
+                onClick={() => void runItem(draft.cancel ? "cancel" : draft.create?'create':"update")}
               >
                 {busy
                   ? "正在提交…"
+                  : draft.create
+                    ? "发出建议"
                   : draft.cancel
                     ? "提交取消建议"
                     : "提交调整建议"}
@@ -1274,13 +1284,15 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                       onChange={(event) => field("scene", event.target.value)}
                     />
                   </Field>
-                  <Field label="地点 ID">
-                    <FieldInput
-                      value={draft.placeId}
-                      disabled={busy || !!itemPending}
-                      onChange={(event) => field("placeId", event.target.value)}
-                    />
-                  </Field>
+                  <DeveloperDetails><Disclosure title="高级地点关联">
+                    <Field label="地点 ID">
+                      <FieldInput
+                        value={draft.placeId}
+                        disabled={busy || !!itemPending}
+                        onChange={(event) => field("placeId", event.target.value)}
+                      />
+                    </Field>
+                  </Disclosure></DeveloperDetails>
                 </section>
               )}
               <WorkspaceInfo>
@@ -1297,19 +1309,16 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
             </div>
           ) : (
             <div className="lp-stack">
-              <h3 className="lp-title">{selected.item.text}</h3>
+              <h3 className="lp-title">{selectedDisplay.title}</h3>
               <dl className="replica-key-values">
-                <dt>时间</dt>
-                <dd>
-                  {userInstant(selected.item._source.start_at)} —{" "}
-                  {userInstant(selected.item._source.end_at)}
-                </dd>
-                <dt>地点</dt>
-                <dd>{selected.item._source.location || "尚未记录"}</dd>
-                <dt>类型</dt>
-                <dd>{selected.item._source.scene || "尚未记录"}</dd>
-                <dt>计划时段</dt>
-                <dd>{planWindowLabel(planWindow(selected.item._source.start_at, selected.item._source.end_at))}</dd>
+                {selectedDisplay.showTime ? <>
+                  <dt>时间</dt>
+                  <dd>{userInstant(selected.item._source.start_at)} — {userInstant(selected.item._source.end_at)}</dd>
+                  <dt>计划时段</dt>
+                  <dd>{planWindowLabel(planWindow(selected.item._source.start_at, selected.item._source.end_at))}</dd>
+                </> : selectedDisplay.timeNote && <><dt>时间</dt><dd>{selectedDisplay.timeNote}</dd></>}
+                {selected.item._source.location && <><dt>地点</dt><dd>{selected.item._source.location}</dd></>}
+                {selected.item._source.scene && <><dt>类型</dt><dd>{selected.item._source.scene}</dd></>}
                 <dt>执行状态</dt>
                 <dd>{selected.item._source.action_status ? stateLabel(selected.item._source.action_status) : "执行尚未确认"}</dd>
               </dl>
@@ -1318,11 +1327,27 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
                   过去和未来的安排供查阅，条目建议面向今天。
                 </p>
               )}
-              <Disclosure title="原日程与来源">
-                <pre className="replica-source-record">
-                  {JSON.stringify(selected.item._source, null, 2)}
-                </pre>
-              </Disclosure>
+              {selected.item._source.promise_request_id && (
+                <div className="lp-action-row">
+                  <p className="lp-muted">
+                    {selected.item._source.promise_schedule_valid === false
+                      ? "这项约定已取消、完成或改了时间，这里保留原安排。"
+                      : "这是和你约好的安排，排进日程不代表已经赴约。"}
+                  </p>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const id = selected.item._source.promise_request_id;
+                      setSelected(null);
+                      w.navigatePath("/c/" + encodeURIComponent(fid) + "/life/schedule?tab=promises&promiseId=" + encodeURIComponent(id));
+                    }}
+                  >
+                    查看这条约定
+                  </Button>
+                </div>
+              )}
+              <ProfileFieldsSummary value={selected.item._source.action_plan} shape={scheduleActionShape} title="行动安排" />
+
                 <Button
                   variant="outline"
                   disabled={
@@ -1477,7 +1502,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
       >
         <div className="lp-stack">
           <p>规划日期：{planReview?.date}</p>
-          <p>归档时区：{planReview?.calendar.timezone}</p>
+          <p>归档时区：{timezoneLabel(planReview?.calendar.timezone)}</p>
           <p>原说明：{planReview?.original.reason}</p>
           <p>
             日期和说明保持原样，采用刚刚核对的生活版本。已有日程记录仍受到保护。
@@ -1521,8 +1546,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
         }
       >
         <p>
-          将采用最新日程版本 {review?.detail.schedule?.revision ?? "尚未读到"}{" "}
-          核对。时间、地点、内容和原因保持原提交。
+          将依据刚核对的日程重新提交。时间、地点、内容和原因保持原提交。
         </p>
         {review && (
           <div className="lp-stack">
@@ -1539,9 +1563,7 @@ export default function SchedulePage({ route, onRecoverInitial = null }) {
               <dt>原因</dt>
               <dd>{review.original.request.reason || "原建议未提供原因"}</dd>
             </dl>
-            <Disclosure title="原建议的完整请求与版本">
-              <pre className="replica-source-record">{JSON.stringify(review.original.request, null, 2)}</pre>
-            </Disclosure>
+
           </div>
         )}
         {formError && <InlineFeedback role="alert">{formError}</InlineFeedback>}

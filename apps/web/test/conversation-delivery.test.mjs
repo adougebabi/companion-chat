@@ -3,9 +3,10 @@ import test from "node:test";
 	import { fileURLToPath } from "node:url";
 
 
-import { createServer } from "vite";
+import { createServer } from "./support/module-server.mjs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ref } from "valtio/vanilla";
 
 test("a new submit sends its own identity without implicitly retrying a confirmed failure", async () => {
   const originalWindow = globalThis.window;
@@ -534,7 +535,7 @@ test("transport loss after server acceptance keeps background cognition pending"
 	}
 });
 
-test("sending a new message when previous turn is stuck pending auto-cancels and sends", async () => {
+test("sending a new message after restoring a pending turn does not explicitly cancel it", async () => {
 	const originalWindow = globalThis.window;
 	const originalFetch = globalThis.fetch;
 	const originalLocalStorage = globalThis.localStorage;
@@ -584,7 +585,7 @@ test("sending a new message when previous turn is stuck pending auto-cancels and
 		];
 		assert.equal(store.hasPendingTurn, true);
 		await store.send("新发送的消息");
-		assert.equal(cancelled, true);
+		assert.equal(cancelled, false);
 		assert.equal(newSent, true);
 	} finally {
 		await server.close();
@@ -604,6 +605,7 @@ async function withRetryFixture(clock, run) {
 	const user = { id: "persisted-retry-user", conversationId: conversation.id, sequence: 1, authorActorId: "participant", kind: "user", text: "原始消息", attachmentRefs: ["asset-original"], createdAt: "2026-09-11T00:00:01Z", turnId: "original-turn", idempotencyKey: "original-key", turnStatus: "failed", turnErrorCode: "conversation_native_output_missing", turnRetryable: true, ...clock };
 	const page = { conversation, participants: [], messages: [user], nextBeforeSequence: null };
 	const requests = [];
+	const replyRecoveries = [];
  let cancelResponse=async()=>Response.json({status:"cancelled"});
 	let turnResponse = async () => {
 		user.turnStatus = "completed";
@@ -612,9 +614,15 @@ async function withRetryFixture(clock, run) {
 	globalThis.fetch = async (input, init = {}) => {
 		const url = String(input);
  if(url.endsWith("/cancel"))return cancelResponse();
+		if (url.endsWith("/retry-reply")) {
+			replyRecoveries.push({url:new URL(url, globalThis.window.location.origin).pathname, method:init.method, body:JSON.parse(String(init.body))});
+			user.turnStatus = "pending";
+			user.turnReplyRetryable = false;
+			return new Response(null, {status:204});
+		}
 		if (url.endsWith("/turn")) {
 			requests.push(JSON.parse(String(init.body)));
-			return turnResponse();
+			return turnResponse(init);
 		}
 		if (url.includes("/conversation") || url.includes("/messages")) return Response.json(page);
 		if (url.includes("/read")) return new Response(null, { status: 204 });
@@ -628,12 +636,95 @@ async function withRetryFixture(clock, run) {
 		const store = createConversationController();
 		store.fluctlights = [{ id: "fluctlight-retry-clock", identity: { name: "摇光" }, status: "active" }];
 		await store.selectFluctlight("fluctlight-retry-clock");
-		await run({ store, server,  user, requests, values, setCancelResponse:response=>{cancelResponse=response;}, setTurnResponse: (response) => { turnResponse = response; } });
+		await run({ store, server, page, user, requests, replyRecoveries, values, setCancelResponse:response=>{cancelResponse=response;}, setTurnResponse: (response) => { turnResponse = response; } });
 	} finally {
 		await server.close();
 		Object.assign(globalThis, originals);
 	}
 }
+
+test('a restored, confirmed pending message accepts a new follow-up without cancelling',async()=>{
+ await withRetryFixture({},async({store,user,requests,setCancelResponse,setTurnResponse})=>{
+  let cancellations=0;
+  setCancelResponse(async()=>{cancellations++;return Response.json({status:'cancelled'});});
+  user.turnStatus='running';store.messages=[{...user}];
+  setTurnResponse(async()=>{
+   const request=requests.at(-1);
+   Object.assign(user,{id:'accepted-follow-up',text:request.text,turnId:request.turnId,idempotencyKey:request.idempotencyKey,attachmentRefs:request.attachmentRefs,authorActorId:request.senderActorId||'owner',turnStatus:'completed'});
+   return new Response(JSON.stringify({type:'completed',turnId:request.turnId,sequence:0,payload:{}})+'\n',{headers:{'content-type':'application/x-ndjson'}});
+  });
+  assert.equal(store.sending,false);assert.equal(store.hasPendingTurn,true);
+  await store.send('恢复后补充一句');
+  assert.equal(cancellations,0);assert.equal(requests.length,1);assert.equal(requests[0].text,'恢复后补充一句');
+ });
+});
+
+test('a restored pending message with a mismatched prior identity cannot be bypassed',async()=>{
+ await withRetryFixture({},async({store,user,requests,setCancelResponse})=>{
+  let cancellations=0;
+  setCancelResponse(async()=>{cancellations++;return Response.json({status:'cancelled'});});
+  const original=store.retryTurn.idempotencyKey;
+  user.turnStatus='running';user.text='服务器上不同的正文';store.messages=[{...user}];
+  await store.send('当前输入必须保留');
+  assert.equal(cancellations,0);assert.equal(requests.length,0);assert.equal(store.retryTurn.idempotencyKey,original);
+  assert.match(store.error,/尚未确认/);
+ });
+});
+
+for(const status of ['completed','failed','cancelled']) test(`an uncertain follow-up keeps its identity when the prior turn becomes ${status}`,async()=>{
+ await withRetryFixture({},async({store,user,requests,values,setTurnResponse})=>{
+  user.turnStatus='running';store.messages=[{...user}];
+  setTurnResponse(async()=>{throw Error('connection lost');});
+  await store.send('尚未确认的补充');
+  assert.equal(requests.length,1);
+  const original=JSON.parse(JSON.stringify(store.retryTurn));
+  assert.equal(original.text,'尚未确认的补充');
+  assert.equal(original.priorAdmission?.turnId,user.turnId);
+  user.turnStatus=status;
+  await store.refreshActiveTurn(true);
+  assert.equal(store.retryTurn?.idempotencyKey,original.idempotencyKey);
+  assert.equal(store.retryTurn?.turnId,original.turnId);
+  assert.equal(JSON.parse(values.get('fluctlight.retry-turn.v2')).idempotencyKey,original.idempotencyKey);
+ });
+});
+
+for(const status of ['pending','running','completed','failed','cancelled']) test(`a newer ${status} message from another client cannot erase an uncertain follow-up`,async()=>{
+ await withRetryFixture({},async({store,user,page,requests,values,setTurnResponse})=>{
+  user.turnStatus='running';store.messages=[{...user}];
+  setTurnResponse(async()=>{throw Error('connection lost');});
+  await store.send('尚未确认的补充');
+  const original=JSON.parse(JSON.stringify(store.retryTurn));
+  user.turnStatus='completed';
+  page.messages.push({...user,id:'another-client',sequence:2,turnId:'another-turn',idempotencyKey:'another-key',text:'另一端的新消息',turnStatus:status});
+  await store.refreshActiveTurn(true);
+  assert.equal(requests.length,1);
+  assert.equal(store.retryTurn?.idempotencyKey,original.idempotencyKey);
+  assert.equal(JSON.parse(values.get('fluctlight.retry-turn.v2')).idempotencyKey,original.idempotencyKey);
+  assert.equal(store.canRetry,false,'an older uncertain follow-up must not overtake a newer turn');
+ });
+});
+
+test('an uncertain follow-up can safely retry with its original identity while its confirmed predecessor runs',async()=>{
+ await withRetryFixture({},async({store,user,page,requests,setTurnResponse})=>{
+  user.turnStatus='running';store.messages=[{...user}];
+  let attempts=0;
+  setTurnResponse(async()=>{
+   attempts++;
+   if(attempts===1)throw Error('connection lost');
+   const request=requests.at(-1),follow={id:'accepted-follow-up',conversationId:user.conversationId,sequence:2,authorActorId:request.senderActorId||'owner',kind:'user',text:request.text,attachmentRefs:request.attachmentRefs,createdAt:'2026-09-11T00:00:02Z',turnId:request.turnId,idempotencyKey:request.idempotencyKey,turnStatus:'completed'};
+   page.messages=[{...user,turnStatus:'failed',turnErrorCode:'superseded_by_newer_turn'},follow];
+   return new Response([JSON.stringify({type:'message',turnId:request.turnId,sequence:0,payload:{message:follow}}),JSON.stringify({type:'completed',turnId:request.turnId,sequence:1,payload:{}}),''].join('\n'),{headers:{'content-type':'application/x-ndjson'}});
+  });
+  await store.send('可能已提交的补充');
+  const original=JSON.parse(JSON.stringify(store.retryTurn));
+  assert.equal(store.canRetry,true);
+  await store.retry();
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].idempotencyKey,original.idempotencyKey);
+  assert.equal(requests[1].turnId,original.turnId);
+  assert.equal(store.messages.filter(message=>message.kind==='user'&&message.turnId===original.turnId).length,1);
+ });
+});
 
 test('an unconfirmed cancel never invents a cancelled server turn',async()=>{
  await withRetryFixture({},async({store,user,setCancelResponse})=>{
@@ -660,6 +751,138 @@ test('one follow-up stays visible and sends once after the running reply complet
  });
 });
 
+test('follow-up waits for durable first admission, then starts before the old reply and isolates late frames',async()=>{
+ await withRetryFixture({},async({store,user,requests,values,setTurnResponse})=>{
+  store.dismissRetry();user.turnStatus='completed';store.messages=[{...user}];
+  const encoder=new TextEncoder();let firstStream,secondStream;
+  setTurnResponse(async()=>{
+   const request=requests.at(-1);
+   return new Response(new ReadableStream({start(controller){if(requests.length===1)firstStream=controller;else secondStream=controller;}}),{headers:{'content-type':'application/x-ndjson'}});
+  });
+  const first=store.send('第一条');
+  for(let i=0;i<100&&!firstStream;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.ok(firstStream,'first observer did not start');
+  await store.send('再补充一句');
+  const queued=JSON.parse(JSON.stringify(store.queuedTurn));
+  assert.equal(requests.length,1,'a later request must not race ahead of an unconfirmed first admission');
+  assert.ok(values.has('fluctlight.queued-turn.v1'));
+  const accepted=(request,id)=>({id,conversationId:request.conversationId||user.conversationId,sequence:1,authorActorId:'human',kind:'user',text:request.text,attachmentRefs:[],createdAt:new Date().toISOString(),turnId:request.turnId,idempotencyKey:request.idempotencyKey,turnStatus:'pending'});
+  const firstUser=accepted(requests[0],'first-accepted');Object.assign(user,firstUser);
+  firstStream.enqueue(encoder.encode(JSON.stringify({type:'message',turnId:requests[0].turnId,sequence:0,payload:{message:firstUser}})+'\n'));
+  for(let i=0;i<100&&requests.length<2;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(requests.length,2,'accepted first turn must not hold the follow-up until its reply finishes');
+  assert.equal(requests[1].idempotencyKey,queued.idempotencyKey);assert.equal(requests[1].turnId,queued.turnId);
+  assert.equal(store.queuedTurn,null);assert.equal(store.activeTurnId,queued.turnId);
+  const secondUser=accepted(requests[1],'second-accepted');Object.assign(user,secondUser);
+  secondStream.enqueue(encoder.encode(JSON.stringify({type:'message',turnId:requests[1].turnId,sequence:0,payload:{message:secondUser}})+'\n'));
+  secondStream.enqueue(encoder.encode(JSON.stringify({type:'candidate_preview',turnId:requests[1].turnId,sequence:1,payload:{candidateId:'new-epoch',text:'新回合候选',status:'unverified'}})+'\n'));
+  for(let i=0;i<100&&!store.candidatePreview;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  firstStream.enqueue(encoder.encode(JSON.stringify({type:'token',turnId:requests[0].turnId,sequence:1,payload:{text:'过期旧候选'}})+'\n'));
+  firstStream.enqueue(encoder.encode(JSON.stringify({type:'candidate_preview',turnId:requests[0].turnId,sequence:2,payload:{candidateId:'old-epoch',text:'过期旧候选',status:'unverified'}})+'\n'));
+  await first;
+  assert.equal(store.candidatePreview?.candidateId,'new-epoch');
+  assert.equal(store.sending,true,'old observer must not clear the new turn');
+  assert.ok(!store.messages.some(message=>message.text==='过期旧候选'));
+  user.turnStatus='completed';
+  secondStream.enqueue(encoder.encode(JSON.stringify({type:'completed',turnId:requests[1].turnId,sequence:2,payload:{}})+'\n'));
+  secondStream.close();
+  for(let i=0;i<100&&store.sending;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(store.sending,false);assert.equal(store.retryTurn,null);assert.equal(requests.length,2);
+ });
+});
+
+test('a late cancel response for the old turn cannot abort the promoted follow-up',async()=>{
+ await withRetryFixture({},async({store,user,requests,setCancelResponse,setTurnResponse})=>{
+  store.dismissRetry();user.turnStatus='running';store.messages=[{...user}];
+  store.sending=true;store.activeTurnId=user.turnId;store.activeTurnAccepted=true;store.abortController=ref(new AbortController());
+  let releaseCancel,enteredCancel,secondStream,secondSignal;
+  const entered=new Promise(resolve=>enteredCancel=resolve),wait=new Promise(resolve=>releaseCancel=resolve);
+  setCancelResponse(async()=>{enteredCancel();await wait;return Response.json({status:'cancelled'});});
+  setTurnResponse(async init=>{secondSignal=init.signal;return new Response(new ReadableStream({start(controller){secondStream=controller;}}),{headers:{'content-type':'application/x-ndjson'}});});
+  const cancelling=store.cancel();await entered;
+  await store.send('取消时的新消息');
+  for(let i=0;i<100&&!secondSignal;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.ok(secondSignal);assert.equal(requests.length,1);assert.equal(secondSignal.aborted,false);
+  secondStream.enqueue(new TextEncoder().encode(JSON.stringify({type:'candidate_preview',turnId:requests[0].turnId,sequence:0,payload:{candidateId:'after-cancel-new',text:'新回合候选',status:'unverified'}})+'\n'));
+  for(let i=0;i<100&&!store.candidatePreview;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  releaseCancel();await cancelling;
+  assert.equal(store.candidatePreview?.candidateId,'after-cancel-new');
+  assert.equal(secondSignal.aborted,false);assert.equal(store.activeTurnId,requests[0].turnId);assert.equal(store.sending,true);
+  Object.assign(user,{id:'new-user',turnId:requests[0].turnId,idempotencyKey:requests[0].idempotencyKey,text:requests[0].text,turnStatus:'completed'});
+  secondStream.enqueue(new TextEncoder().encode(JSON.stringify({type:'completed',turnId:requests[0].turnId,sequence:1,payload:{}})+'\n'));secondStream.close();
+  for(let i=0;i<100&&store.sending;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(store.sending,false);
+ });
+});
+
+test('a late cancel response cannot clear a normally started newer turn identity',async()=>{
+ await withRetryFixture({},async({store,user,requests,values,setCancelResponse,setTurnResponse})=>{
+  store.dismissRetry();user.turnStatus='running';store.messages=[{...user}];
+  store.sending=true;store.activeTurnId=user.turnId;store.abortController=ref(new AbortController());
+  let releaseCancel,enteredCancel,nextStream;
+  const entered=new Promise(resolve=>enteredCancel=resolve),wait=new Promise(resolve=>releaseCancel=resolve);
+  setCancelResponse(async()=>{enteredCancel();await wait;return Response.json({status:'cancelled'});});
+  setTurnResponse(async()=>new Response(new ReadableStream({start(controller){nextStream=controller;}}),{headers:{'content-type':'application/x-ndjson'}}));
+  const cancelling=store.cancel();await entered;
+  user.turnStatus='completed';store.messages=[{...user}];store.sending=false;store.activeTurnId=null;store.abortController=null;
+  const next=store.send('正常开始的新消息');
+  for(let i=0;i<100&&!nextStream;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.ok(nextStream);const key=requests[0].idempotencyKey;
+  releaseCancel();await cancelling;
+  assert.equal(store.retryTurn.idempotencyKey,key);assert.equal(JSON.parse(values.get('fluctlight.retry-turn.v2')).idempotencyKey,key);
+  Object.assign(user,{id:'normal-new-user',turnId:requests[0].turnId,idempotencyKey:key,text:requests[0].text,attachmentRefs:requests[0].attachmentRefs,turnStatus:'completed'});
+  nextStream.enqueue(new TextEncoder().encode(JSON.stringify({type:'completed',turnId:requests[0].turnId,sequence:0,payload:{}})+'\n'));nextStream.close();await next;
+ });
+});
+
+test('a partial queue-to-retry storage failure retains predecessor ordering for recovery',async()=>{
+ await withRetryFixture({},async({store,user,requests,values,setTurnResponse})=>{
+  store.sending=true;store.activeTurnAccepted=false;await store.send('存储恢复后的追发');store.sending=false;
+  const queued=JSON.parse(JSON.stringify(store.queuedTurn));user.turnStatus='pending';store.messages=[{...user}];
+  const remove=globalThis.localStorage.removeItem;let fail=true;
+  globalThis.localStorage.removeItem=key=>{if(fail&&key==='fluctlight.queued-turns.v2'){fail=false;throw Error('controlled storage failure');}return remove(key);};
+  await store.refreshActiveTurn(true);
+  assert.equal(requests.length,0);assert.ok(store.recoveryStorageError);
+  const saved=JSON.parse(values.get('fluctlight.retry-turn.v2'));
+  assert.equal(saved.idempotencyKey,queued.idempotencyKey);assert.equal(saved.priorAdmission.idempotencyKey,user.idempotencyKey);
+  globalThis.localStorage.removeItem=remove;assert.equal(store.rereadLocalRecovery(),true);
+  setTurnResponse(async()=>{const request=requests.at(-1);Object.assign(user,{id:'storage-recovered',turnId:request.turnId,idempotencyKey:request.idempotencyKey,text:request.text,attachmentRefs:request.attachmentRefs,turnStatus:'completed'});return new Response(JSON.stringify({type:'completed',turnId:request.turnId,sequence:0,payload:{}})+'\n',{headers:{'content-type':'application/x-ndjson'}});});
+  await store.refreshActiveTurn(true);
+  for(let i=0;i<100&&requests.length===0;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(requests.length,1);assert.equal(requests[0].idempotencyKey,queued.idempotencyKey);
+ });
+});
+
+for (const source of ['selection','refresh']) test(`stored follow-up resumes after ${source} confirms the prior user turn`,async()=>{
+ await withRetryFixture({},async({store,user,requests,setTurnResponse})=>{
+  store.sending=true;store.activeTurnAccepted=false;await store.send('恢复后的追发');store.sending=false;
+  const queued=JSON.parse(JSON.stringify(store.queuedTurn));user.turnStatus='pending';store.messages=[{...user}];
+  setTurnResponse(async()=>{const request=requests.at(-1);Object.assign(user,{id:'resumed-user',turnId:request.turnId,idempotencyKey:request.idempotencyKey,text:request.text,attachmentRefs:request.attachmentRefs,turnStatus:'completed'});return new Response(JSON.stringify({type:'completed',turnId:request.turnId,sequence:0,payload:{}})+'\n',{headers:{'content-type':'application/x-ndjson'}});});
+  if(source==='selection')await store.selectFluctlight('fluctlight-retry-clock');else await store.refreshActiveTurn(true);
+  for(let i=0;i<100&&requests.length===0;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(requests.length,1);assert.equal(requests[0].idempotencyKey,queued.idempotencyKey);assert.equal(requests[0].turnId,queued.turnId);
+ });
+});
+
+test('stored follow-up stays queued when the server message does not match the original identity and payload',async()=>{
+ await withRetryFixture({},async({store,user,requests})=>{
+  store.sending=true;store.activeTurnAccepted=false;await store.send('仍需保留的追发');store.sending=false;
+  const queued=JSON.parse(JSON.stringify(store.queuedTurn));user.turnStatus='pending';user.text='不匹配的正文';
+  await store.selectFluctlight('fluctlight-retry-clock');
+  assert.equal(requests.length,0);assert.equal(store.queuedTurn.idempotencyKey,queued.idempotencyKey);
+ });
+});
+
+test('stored follow-up does not overtake a newer user turn from another client',async()=>{
+ await withRetryFixture({},async({store,page,user,requests})=>{
+  store.sending=true;store.activeTurnAccepted=false;await store.send('原排队追发');store.sending=false;
+  const queued=JSON.parse(JSON.stringify(store.queuedTurn));user.turnStatus='pending';
+  page.messages.push({...user,id:'newer-user',sequence:2,turnId:'another-turn',idempotencyKey:'another-key',text:'另一端的新消息',turnStatus:'running'});
+  await store.selectFluctlight('fluctlight-retry-clock');
+  assert.equal(requests.length,0);assert.equal(store.queuedTurn.idempotencyKey,queued.idempotencyKey);
+ });
+});
+
 test('a failed original reply cannot replace an existing follow-up with a third submit',async()=>{
  await withRetryFixture({},async({store,requests,values})=>{
   store.sending=true;await store.send('保留的追发');store.sending=false;
@@ -683,7 +906,7 @@ test('explicit refresh confirming completion sends the exact queued follow-up be
   let release,entered;const started=new Promise(resolve=>entered=resolve),blocked=new Promise(resolve=>release=resolve);
   setTurnResponse(async()=>{const request=requests.at(-1);if(requests.length===1){entered();await blocked;}Object.assign(user,{id:'accepted-'+requests.length,turnId:request.turnId,idempotencyKey:request.idempotencyKey,text:request.text,turnStatus:'completed'});return new Response(JSON.stringify({type:'completed',turnId:request.turnId,sequence:0,payload:{}})+'\n',{headers:{'content-type':'application/x-ndjson'}});});
   const original=store.send('等待读回');await started;await store.send('原追发');const key=store.queuedTurn.idempotencyKey;
-  Object.assign(user,{id:'accepted-a',turnId:requests[0].turnId,idempotencyKey:requests[0].idempotencyKey,turnStatus:'completed'});
+  Object.assign(user,{id:'accepted-a',turnId:requests[0].turnId,idempotencyKey:requests[0].idempotencyKey,text:requests[0].text,attachmentRefs:requests[0].attachmentRefs,authorActorId:requests[0].senderActorId||'owner',turnStatus:'completed'});
   await store.refreshActiveTurn(true);assert.equal(requests.length,2);assert.equal(requests[1].text,'原追发');assert.equal(requests[1].idempotencyKey,key);assert.equal(store.queuedTurn,null);
   release();await original;
  });
@@ -776,4 +999,62 @@ test("a partial committed failure stays non-retryable and does not claim it will
         assert.doesNotMatch(html, /重试原回应/);
 		assert.doesNotMatch(html, /本次生成正在结束|重试回复/);
 	});
+});
+
+test("reply-only recovery schedules the original turn without sending another message", async () => {
+	await withRetryFixture({}, async ({store, server, user, requests, replyRecoveries}) => {
+		Object.assign(user, {turnErrorCode:"agent_partial_committed", turnRetryable:false, turnReplyRetryable:true});
+		store.messages = [{...user}];
+		const {default:ChatTurnFeedback} = await server.ssrLoadModule("/src/react-app/components/ChatTurnFeedback.tsx");
+		const html = renderToStaticMarkup(React.createElement(ChatTurnFeedback,{message:store.messages[0],messages:store.messages,store}));
+		assert.match(html,/仅重试回复/);
+		assert.doesNotMatch(html,/重试原回应/);
+		await store.retryReply(user.id);
+		assert.deepEqual(replyRecoveries,[{url:"/api/conversations/conversation-retry-clock/turn/original-turn/retry-reply",method:"POST",body:{}}]);
+		assert.equal(requests.length,0);
+		assert.equal(store.messages.filter(message=>message.kind==="user").length,1);
+	});
+});
+
+for(const terminal of ['completed','error','disconnect','invalidate'])test(`candidate snapshots stay separate from messages and clear on ${terminal}`,async()=>{
+ await withRetryFixture({},async({store,user,page,requests,setTurnResponse})=>{
+  store.dismissRetry();user.turnStatus='completed';store.messages=[{...user}];
+  let stream;
+  setTurnResponse(async()=>new Response(new ReadableStream({start(controller){stream=controller;}}),{headers:{'content-type':'application/x-ndjson'}}));
+  const sending=store.send('候选预览');
+  for(let i=0;i<100&&!stream;i++)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.ok(stream);
+  let sequence=0;
+  const frame=(type,payload)=>stream.enqueue(new TextEncoder().encode(JSON.stringify({type,turnId:requests[0].turnId,sequence:sequence++,payload})+'\n'));
+  const waitText=async text=>{for(let i=0;i<100&&store.candidatePreview?.text!==text;i++)await new Promise(resolve=>setTimeout(resolve,1));assert.equal(store.candidatePreview?.text,text);};
+  frame('candidate_preview',{candidateId:'one',text:'第一段',status:'unverified',reasoning:'hidden reasoning',attachmentRefs:['forged']});
+  await waitText('第一段');
+  assert.deepEqual(Object.keys(store.candidatePreview).sort(),['candidateId','conversationId','fluctlightId','text','turnId']);
+  assert.equal(store.messages.filter(m=>m.kind==='assistant').length,0);
+  frame('candidate_preview',{candidateId:'one',text:'替换后的完整快照',status:'unverified'});
+  await waitText('替换后的完整快照');
+  frame('candidate_preview',{candidateId:'two',text:'新的物理候选',status:'unverified'});
+  await waitText('新的物理候选');assert.equal(store.candidatePreview.candidateId,'two');
+  if(terminal==='completed'){
+   frame('message',{message:{id:'formal',kind:'assistant',text:'正式回复',attachmentRefs:[],conversationId:user.conversationId,sequence:2}});
+   for(let i=0;i<100&&store.candidatePreview;i++)await new Promise(resolve=>setTimeout(resolve,1));
+   assert.equal(store.candidatePreview,null);
+   frame('candidate_preview',{candidateId:'late',text:'提交后的旧候选',status:'unverified'});
+   frame('completed',{});stream.close();
+  }else if(terminal==='error') {frame('error',{code:'provider_http_error'});stream.close();}
+  else if(terminal==='disconnect'){
+   const jsonBefore=Response.json;let finishRead;
+   Response.json=value=>value===page?new Promise(resolve=>{finishRead=()=>resolve(jsonBefore(value));}):jsonBefore(value);
+   stream.error(Error('controlled disconnect'));
+   for(let i=0;i<100&&!finishRead;i++)await new Promise(resolve=>setTimeout(resolve,1));
+   Response.json=jsonBefore;
+   assert.ok(finishRead,'compensating history read did not start');
+   const duringRead=store.candidatePreview;finishRead();
+   assert.equal(duringRead,null,'disconnected candidate must clear before history read finishes');
+  }
+  else {store.invalidateRequest();stream.close();}
+  await sending;
+  assert.equal(store.candidatePreview,null);
+  assert.ok(!store.messages.some(m=>/第一段|替换后的|新的物理候选|提交后的旧候选/.test(m.text)));
+ });
 });

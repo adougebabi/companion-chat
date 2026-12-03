@@ -150,9 +150,11 @@ function createLibraryPageController(__props, context, lifecycle) {
     const directoryConfirmed=w.state.ready&&!w.state.errors?.bootstrap;
     const allTags = groups.value[0].options, tags = allTags.slice(0,6), extraTags = allTags.slice(6);
     return <div className="replica-library" data-testid="replica-library" aria-busy={!!w.state.loading?.library}>
+      <div className="mobile-library-welcome"><div><small>你的小小世界</small><h1>每一场相遇，<br/>都值得认真开始。</h1><p>在日常里，慢慢靠近。</p></div>{canStart && <Button asChild><a href={createHref}><PlusIcon/>新的相识</a></Button>}</div>
+      {current.id && <Button variant="ghost" className="mobile-library-resume" onClick={() => choose(current.id)}><CharacterAvatar name={current.name} initial={current.initial} color={current.color} src={current._directory?.avatar}/><span><small>继续你们的故事</small><strong>{current.name}</strong><span>你的上一次相遇，还在这里。</span></span><ArrowRightIcon/></Button>}
       <section className="library-hero">
         <div className="hero-copy">
-          <div className="eyebrow">A LITTLE WORLD, A MEANINGFUL CONNECTION</div>
+          <div className="eyebrow">从相遇走进日常</div>
           <h1>每一场相遇，<br/>都值得认真开始。</h1>
           <p>在自己的世界里生活，也在日常里慢慢靠近。<br/>这里，收藏着你们的每一个故事。</p>
           {canStart&&<Button asChild><a href={createHref}><PlusIcon/>开启新的相识<ArrowRightIcon/></a></Button>}
@@ -160,13 +162,13 @@ function createLibraryPageController(__props, context, lifecycle) {
         <div className="hero-orbit" aria-hidden="true"/>
         <div className="contents" aria-hidden="true"><StoryMark className="hero-plant"/></div>
         {current.id && <div className="library-resume">
-          <small>CONTINUE YOUR STORY</small>
+          <small>继续你们的故事</small>
           <div className="resume-character"><CharacterAvatar name={current.name} initial={current.initial} color={current.color} src={current._directory?.avatar}/><div><h3>{current.name}</h3><p>你的上一次相遇，还在这里。</p></div></div>
           <Button variant="outline" onClick={()=>choose(current.id)}>继续相处<ArrowRightIcon/></Button>
         </div>}
       </section>
       <CreationRecoveryFeedback state={recoveryState.value} busy={recoveryBusy.value} onReload={()=>void readRecovery()}/>
-      {readError && <Feedback kind={directoryConfirmed?'warning':'error'} className="library-read-error" title={directoryConfirmed?'部分角色资料暂未读全':'角色资料暂未读到'} details={<pre>{readError}</pre>} actions={<Button variant="outline" disabled={!!w.state.loading?.library} onClick={()=>void w.load("角色库")}>重新读取角色资料</Button>}>{directoryConfirmed?'当前列表仍可查看。':'当前资料尚未完整读到。'}{readError}</Feedback>}
+      {readError && <Feedback kind={directoryConfirmed?'warning':'error'} className="library-read-error" title={directoryConfirmed?'部分角色资料暂未读全':'角色资料暂未读到'} failure={readError} actions={<Button variant="outline" disabled={!!w.state.loading?.library} onClick={()=>void w.load("角色库")}>重新读取角色资料</Button>}>{directoryConfirmed?'当前列表仍可查看。':'当前资料尚未完整读到。'}{readError}</Feedback>}
       <div className="library-header"><h2>我的角色 <span>{characters.value.length} 位相识</span></h2><div className="library-actions">
         <div className="library-search"><SearchIcon size={15}/><Input type="search" aria-label="搜索名字、职业或标签" placeholder="搜索名字、职业或标签" value={search.value} onChange={event=>search.value=event.target.value}/>{search.value && <Button variant="ghost" size="icon" aria-label="清除搜索" onClick={()=>search.value=""}><XIcon/></Button>}</div>
         <div className="library-view" role="group" aria-label="角色列表视图"><Button variant={view.value==="grid"?"secondary":"ghost"} size="icon" aria-label="网格视图" aria-pressed={view.value==="grid"} onClick={()=>view.value="grid"}><LayoutGridIcon/></Button><Button variant={view.value==="list"?"secondary":"ghost"} size="icon" aria-label="列表视图" aria-pressed={view.value==="list"} onClick={()=>view.value="list"}><ListIcon/></Button></div>

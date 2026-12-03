@@ -19,10 +19,13 @@ import (
 	capabilitycontract "github.com/fluctlight/local-ai-companion/apps/core-go/internal/capability"
 )
 
-type kevFixedSettings struct{ config decision.Config }
+type kevFixedSettings struct {
+	config decision.Config
+	secret string
+}
 
 func (s *kevFixedSettings) Read(context.Context) (decision.Config, int64, string, error) {
-	return s.config, 1, "", nil
+	return s.config, 1, s.secret, nil
 }
 
 type kevMemoryStore struct{ records []decision.Record }
@@ -47,7 +50,7 @@ func TestKevContextFiltersOnlyOptionalAndRetainsSource(t *testing.T) {
 	config.Enabled = true
 	config.Endpoint = server.URL
 	store := &kevMemoryStore{}
-	settings := &kevFixedSettings{config}
+	settings := &kevFixedSettings{config: config}
 	ids := 0
 	app := &App{Kev: &decision.Service{Settings: settings, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 	input := WorkingMemoryInput{RuntimeFacts: []PromptFragment{{Kind: PromptFragmentRuntimeFact, Required: true, Content: "current facts", SourceRefs: []string{"facts"}}}, RetrievedMemories: []PromptFragment{{Kind: PromptFragmentRetrievedMemory, Content: "unrelated optional memory", SourceRefs: []string{"memory-1"}}}, RecentMessages: []PromptFragment{{Kind: PromptFragmentRecentMessage, Content: "native history"}}}
@@ -77,6 +80,14 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 		answers := map[string]any{}
 		for id := range request.Questions {
 			answers[id] = map[string]any{"type": "choice", "choice": "yes", "confidence": 0.5, "probabilities": map[string]float64{"yes": 0.8, "no": 0.1, "unclear": 0.1}}
+			if _, tools := request.Questions[id].Criteria["none"]; tools {
+				probabilities := map[string]float64{}
+				for option := range request.Questions[id].Criteria {
+					probabilities[option] = 0.01
+				}
+				probabilities["test.capability.03"] = 0.89
+				answers[id] = map[string]any{"type": "choice", "choice": "test.capability.03", "confidence": 0.9, "probabilities": probabilities}
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 	}))
@@ -86,7 +97,7 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 	config.Endpoint = server.URL
 	store := &kevMemoryStore{}
 	ids := 0
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 
 	input := WorkingMemoryInput{}
 	for index := 0; index < 11; index++ {
@@ -130,7 +141,9 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 	for index := range definitions {
 		originalNames[index] = definitions[index].Name
 	}
-	toolCtx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": "current task"}}}, Capability: &ADKCapabilityRequest{Projection: ContextProjection{FluctlightID: "actor"}, Surface: CapabilitySurfaceConversation}})
+	// Kev picks second-tier tools up front with one multiple-choice question
+	// (no embeddings here, so all 11 candidates are options).
+	toolCtx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": "current task"}}}, Capability: &ADKCapabilityRequest{Projection: ContextProjection{FluctlightID: "actor", CurrentUserText: "下周日两点广场见"}, Surface: CapabilitySurfaceConversation}})
 	if err != nil || len(prepared) != 12 {
 		t.Fatal("tool selection failed", err)
 	}
@@ -139,19 +152,25 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 			t.Fatal("tool caller definitions mutated")
 		}
 	}
-	if len(requests) != 2 {
-		t.Fatal("assembly called Kev before a named request")
+	options := 0
+	if len(requests) == 3 {
+		for _, question := range requests[2].Questions {
+			options = len(question.Criteria)
+		}
 	}
-	if _, _, err := kevSelection(toolCtx).load(toolCtx, originalNames[:8]); err != nil {
-		t.Fatal(err)
+	if len(requests) != 3 || options != 12 {
+		t.Fatalf("expected context 8+3 and one preselection question with 11 tools + none, got %d", len(requests))
 	}
+	if selected := kevSelection(toolCtx).preselected; len(selected) != 1 || !selected["test.capability.03"] {
+		t.Fatalf("Kev's choice should be preselected, got %v trace=%v", selected, kevSelection(toolCtx).preselectTrace)
+	}
+	// A tool the model names itself is loaded without asking Kev again.
 	if _, _, err := kevSelection(toolCtx).load(toolCtx, originalNames[8:]); err != nil {
 		t.Fatal(err)
 	}
-	if len(requests) != 4 {
-		t.Fatalf("expected context 8+3 and named tools 8+3, got %d", len(requests))
+	if len(requests) != 3 {
+		t.Fatal("an explicit catalog request was sent to Kev for approval")
 	}
-	assertBatches(2, "capabilities")
 }
 
 func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptionalTool(t *testing.T) {
@@ -173,7 +192,7 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 	config.Endpoint = server.URL
 	store := &kevMemoryStore{}
 	ids := 0
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 	definitions := []CapabilityDefinition{
 		{Name: conversationReplyCapabilityName, Description: "reply", OutputRole: "conversation_message"},
 		{Name: "moment.publish", Description: "moment", OutputRole: "moment"},
@@ -181,6 +200,14 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 		{Name: "visual_identity.initialize", Description: "initialize visual identity"},
 		{Name: "reply.like.optional", Description: "another message output", OutputRole: "conversation_message"},
 		{Name: "memory.recall", Description: "recall"},
+		{Name: actorFactCapabilityName, Description: "remember a fact about the other person"},
+		{Name: "memory_event", Description: "remember something that happened"},
+		{Name: scheduleActivityCapabilityName, Description: "schedule a life activity"},
+		{Name: scheduleInspectCapabilityName, Description: "read the schedule"},
+		{Name: scheduleEditCapabilityName, Description: "move, revise or cancel a schedule item"},
+		{Name: "schedule.replan", Description: "replan the rest of the day"},
+		{Name: wardrobeInspectCapabilityName, Description: "inspect wardrobe"},
+		{Name: wardrobeWearCapabilityName, Description: "wear items"},
 	}
 	definitions = appendCapabilityUtilities(app.capabilityRegistry(), CapabilitySurfaceConversation, definitions)
 	ctx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{
@@ -214,15 +241,18 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 	if len(store.records) != 0 {
 		t.Fatal("preemptively selected every optional tool")
 	}
-	if _, _, err := selection.load(ctx, []string{"media.image.generate", "visual_identity.initialize", "reply.like.optional", "memory.recall"}); err != nil {
+	// Tools the model names itself are loaded directly; Kev chooses only up
+	// front (preselection), never as an after-the-fact gate.
+	loaded, _, err := selection.load(ctx, []string{"media.image.generate", "visual_identity.initialize", "reply.like.optional", "memory.recall"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	candidates := map[string]bool{}
 	for _, record := range store.records {
 		candidates[record.CandidateID] = true
 	}
-	if len(candidates) != 4 || !candidates["media.image.generate"] || !candidates["visual_identity.initialize"] || !candidates["reply.like.optional"] || !candidates["memory.recall"] {
-		t.Fatalf("optional Tool candidates=%#v", candidates)
+	if len(candidates) != 0 || len(loaded) != 4 {
+		t.Fatalf("explicit load consulted Kev or lost tools: candidates=%#v loaded=%v", candidates, loaded)
 	}
 	for _, name := range []string{capabilityCatalogName} {
 		if !visibleNames[name] {
@@ -289,7 +319,7 @@ func TestKevPhysicalRequestFallbackKeepsRecoveryUtilities(t *testing.T) {
 		t.Run(cause, func(t *testing.T) {
 			config := decision.DefaultConfig()
 			config.Enabled = cause != "disabled"
-			service := &decision.Service{Settings: &kevFixedSettings{config}}
+			service := &decision.Service{Settings: &kevFixedSettings{config: config}}
 			version := int64(1)
 			if cause == "version_changed" {
 				version = 2
@@ -302,7 +332,7 @@ func TestKevPhysicalRequestFallbackKeepsRecoveryUtilities(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(definitions) != 3 || !selection.permits(context.Background(), "memory.recall") || selection.permits(context.Background(), capabilityDiscoverName) {
+			if len(definitions) != 3 || !selection.permits(context.Background(), "memory.recall") || selection.permits(context.Background(), "capability.discover") {
 				t.Fatalf("fallback leaked installation: %v", toolNamesForTest(definitions))
 			}
 			for _, name := range []string{conversationReplyCapabilityName, "moment.publish", capabilityCatalogName} {
@@ -339,7 +369,7 @@ func TestKevDedicatedAgentCatalogsBypassSelection(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.Endpoint = server.URL
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: &kevMemoryStore{}, HTTP: server.Client()}}
+	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}, HTTP: server.Client()}}
 	definitions := []CapabilityDefinition{{Name: "dedicated.tool", Description: "dedicated"}}
 	for _, agentID := range []FormalAgentID{FormalAgentGoalPlanner, FormalAgentGoalEvaluation, FormalAgentVisualIdentity, FormalAgentVisualIdentityVision, FormalAgentVisualIdentityPatch} {
 		ctx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: agentID, Definitions: definitions})
@@ -424,18 +454,20 @@ func TestKevSpoolRepairsOnlyIncompleteTerminalAppend(t *testing.T) {
 	}
 }
 
+// Named loading through capability.catalog (the retired capability.discover did
+// the same) never widens the installed set or loads only part of a request.
 func TestKevDiscoveryNeverWidensInstalledSetOrPartiallyLoads(t *testing.T) {
 	state := &kevRunSelection{service: controlledKevToolService(t, "yes"), original: []CapabilityDefinition{{Name: "allowed", Description: "authorized"}}, loaded: map[string]bool{}}
 	ctx := context.WithValue(context.Background(), kevRunSelectionKey{}, state)
-	capability := capabilityDiscoverCapability{catalog: func(CapabilitySurface) []CapabilityDefinition {
+	capability := capabilityCatalogCapability{catalog: func(CapabilitySurface) []CapabilityDefinition {
 		t.Fatal("run-scoped discovery read ambient surface catalog")
 		return nil
 	}}
-	result, err := capability.Execute(ctx, CapabilityInvocation{CallID: "call", CapabilityName: capabilityDiscoverName, Arguments: json.RawMessage(`{"names":[]}`)}, CapabilityContext{})
-	if err != nil || len(arrayValue(mapValue(result.Output)["available"])) != 1 {
+	result, err := capability.Execute(ctx, CapabilityInvocation{CallID: "call", CapabilityName: capabilityCatalogName, Arguments: json.RawMessage(`{"names":[]}`)}, CapabilityContext{})
+	if err != nil || len(arrayValue(mapValue(result.Output)["items"])) != 1 {
 		t.Fatal(result, err)
 	}
-	result, err = capability.Execute(ctx, CapabilityInvocation{CallID: "call", CapabilityName: capabilityDiscoverName, Arguments: json.RawMessage(`{"names":["allowed","foreign"]}`)}, CapabilityContext{})
+	result, err = capability.Execute(ctx, CapabilityInvocation{CallID: "call", CapabilityName: capabilityCatalogName, Arguments: json.RawMessage(`{"names":["allowed","foreign"]}`)}, CapabilityContext{})
 	if err != nil || result.Status != "completed" || len(state.loaded) != 1 || len(arrayValue(decodeObject(jsonBytes(result.Output))["unavailable"])) != 1 {
 		t.Fatal("discovery widened/partially loaded", result, err)
 	}
@@ -479,7 +511,7 @@ func TestKevPersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 			config.Endpoint = server.URL
 			ids := 0
 			store := &kevMemoryStore{}
-			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 			persona := multiProfileTestPersona()
 			mapValue(persona["personality_system"])["switching"] = map[string]any{"rules": []any{map[string]any{"id": "test-rule", "condition": "The user explicitly asks for Spark", "source_profile_id": "twilight", "target_profile_id": "spark", "priority": 5}}}
 			domain := &kevControlledPersonaDomain{}
@@ -523,7 +555,7 @@ func TestKevPersonaRequiresInstalledToolAndRefresh(t *testing.T) {
 	}
 	c := decision.DefaultConfig()
 	c.Enabled = true
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{c}}}
+	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: c}}}
 	domain := &kevControlledPersonaDomain{}
 	gate := &kevPersonaAdmission{app: app, domain: domain}
 	message := schema.AssistantMessage("proposal", nil)
@@ -616,7 +648,7 @@ func TestKevNativeLoopDiscoversAndExecutesHiddenTool(t *testing.T) {
 }
 
 func TestKevDiscoveryUsesIndependentPureQueryBoundary(t *testing.T) {
-	for _, implementation := range []Capability{capabilityCatalogCapability{}, capabilityDiscoverCapability{}} {
+	for _, implementation := range []Capability{capabilityCatalogCapability{}} {
 		class, err := classifyCapabilityExecution(implementation, implementation.Definition())
 		if err != nil || class != CapabilityExecutionPureQuery {
 			t.Fatal("catalog utility cannot execute through actual Tool boundary", implementation.Definition().Name, class, err)
@@ -674,14 +706,14 @@ func TestKevNativePersonaLoopExecutesOnlyRegeneratedB(t *testing.T) {
 			config.Enabled = true
 			config.Endpoint = kevServer.URL
 			ids := 0
-			application := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config}, Store: &kevMemoryStore{}, HTTP: kevServer.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+			application := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}, HTTP: kevServer.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 			persona := multiProfileTestPersona()
 			mapValue(persona["personality_system"])["switching"] = map[string]any{"rules": []any{map[string]any{"id": "test-rule", "condition": "The user requests Spark", "source_profile_id": "twilight", "target_profile_id": "spark"}}}
 			domain := &kevControlledPersonaDomain{}
 			gate := &kevPersonaAdmission{app: application, domain: domain, denied: map[string]bool{}, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Spark please"}}}
 			invoker := &kevReplyTestInvoker{}
 			trace := &ADKCapabilityTrace{}
-			refresh := &runtimeContextRefresh{refresh: func(context.Context) (modelContextRefreshContent, error) {
+			refresh := &runtimeContextRefresh{runtimeOriginIndex: 1, refresh: func(context.Context) (modelContextRefreshContent, error) {
 				return modelContextRefreshContent{System: "B persona", Runtime: "[RUNTIME CONTEXT]\n{}\n[/RUNTIME CONTEXT]"}, nil
 			}}
 			ctx := withADKCapabilityContext(context.Background(), invoker, trace, refresh)

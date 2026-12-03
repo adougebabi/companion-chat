@@ -130,6 +130,7 @@ type SurfaceHooks struct {
 	DiaryDetail                func(context.Context, string, string, string) (map[string]any, error)
 	DiaryReplies               func(context.Context, string, string, string, url.Values) (map[string]any, error)
 	SharedExperiences          func(context.Context, string, string, url.Values) (map[string]any, error)
+	SharedExperience           func(context.Context, string, string, string, url.Values) (map[string]any, error)
 	StoryOverview              func(context.Context, string, string, url.Values) (map[string]any, error)
 	GenerateDiary              func(context.Context, string, string, map[string]any) (map[string]any, error)
 	AnnotateDiary              func(context.Context, string, string, string, map[string]any) (map[string]any, error)
@@ -223,7 +224,7 @@ func MatchOwnerSurface(method, path string) bool {
 	if method == "GET" && len(surfaceParts(path)) == 1 && surfaceParts(path)[0] == "configuration-catalog" {
 		return true
 	}
-	if method == "POST" && len(surfaceParts(path)) == 3 && strings.Join(surfaceParts(path), "/") == "settings/media/test-connection" {
+	if method == "POST" && len(surfaceParts(path)) == 3 && (strings.Join(surfaceParts(path), "/") == "settings/media/test-connection" || strings.Join(surfaceParts(path), "/") == "settings/moment/test-health") {
 		return true
 	}
 	if matchMomentFeed(method, path) {
@@ -651,6 +652,11 @@ func (s *OwnerSurface) perform(ctx context.Context, tx surfaceTx, op surfaceCall
 	case "shared_experiences":
 		if s.hooks.SharedExperiences != nil {
 			return s.hooks.SharedExperiences(ctx, owner, op.fid, query)
+		}
+		return notImplemented(nil), nil
+	case "shared_experience":
+		if s.hooks.SharedExperience != nil {
+			return s.hooks.SharedExperience(ctx, owner, op.fid, op.a, query)
 		}
 		return notImplemented(nil), nil
 	case "diary_detail":
@@ -1472,6 +1478,11 @@ func (s *OwnerSurface) queueRequest(ctx context.Context, tx surfaceTx, op surfac
 			return nil, invalid("title is required")
 		}
 	case "moment_suggestion":
+		if dbtx, ok := SurfaceDBTx(ctx); ok {
+			if err := requireDomainPluginEnabledTx(ctx, dbtx, "moment"); err != nil {
+				return nil, err
+			}
+		}
 		if momentAuthorForbidden(body) {
 			return nil, &SurfaceError{Status: 422, Code: "moment_author_forbidden", Message: "The owner cannot publish as a character"}
 		}
@@ -1955,6 +1966,9 @@ func matchSurface(method string, parts []string) (surfaceCall, bool) {
 	case len(parts) == 6 && parts[0] == "fluctlights" && parts[2] == "inventory" && parts[3] == "items" && parts[5] == "history" && method == "GET":
 		call.name, call.fid, call.a, call.read = "inventory_history", parts[1], parts[4], true
 
+	case len(parts) == 5 && parts[0] == "fluctlights" && parts[2] == "visual-sessions" && parts[4] == "resume-reviewed" && method == "POST":
+		call.name, call.fid, call.a = "visual_submission_recovery", parts[1], parts[3]
+
 	case len(parts) == 5 && parts[0] == "fluctlights" && parts[2] == "visual-sessions" && parts[4] == "review" && method == "POST":
 		call.name, call.fid, call.a = "visual_manual_review", parts[1], parts[3]
 
@@ -1995,6 +2009,20 @@ func matchSurface(method string, parts []string) (surfaceCall, bool) {
 		call.name, call.fid, call.read = "nearby", parts[1], true
 	case len(parts) == 3 && parts[0] == "fluctlights" && parts[2] == "diary" && method == "GET":
 		call.name, call.fid, call.read = "diary_list", parts[1], true
+	case len(parts) == 3 && parts[0] == "fluctlights" && parts[2] == "expression-learning" && method == "GET":
+		call.name, call.fid, call.read = "expression_learning", parts[1], true
+	case len(parts) == 4 && parts[0] == "fluctlights" && parts[2] == "expression-learning" && parts[3] == "sources" && method == "GET":
+		call.name, call.fid, call.read = "expression_sources", parts[1], true
+	case len(parts) == 5 && parts[0] == "fluctlights" && parts[2] == "expression-learning" && parts[3] == "sources" && method == "GET":
+		call.name, call.fid, call.a, call.read = "expression_source", parts[1], parts[4], true
+	case len(parts) == 4 && parts[0] == "fluctlights" && parts[2] == "expression-learning" && parts[3] == "settings" && method == "PUT":
+		call.name, call.fid = "expression_settings", parts[1]
+	case len(parts) == 4 && parts[0] == "fluctlights" && parts[2] == "expression-learning" && parts[3] == "extractions" && method == "POST":
+		call.name, call.fid = "expression_extract", parts[1]
+	case len(parts) == 5 && parts[0] == "fluctlights" && parts[2] == "expression-learning" && parts[3] == "extractions" && parts[4] == "by-key" && method == "GET":
+		call.name, call.fid, call.read = "expression_extraction_status", parts[1], true
+	case len(parts) == 6 && parts[0] == "fluctlights" && parts[2] == "expression-learning" && parts[3] == "candidates" && method == "POST" && (parts[5] == "enable" || parts[5] == "disable" || parts[5] == "revoke"):
+		call.name, call.fid, call.a, call.c = "expression_review", parts[1], parts[4], parts[5]
 	case len(parts) == 3 && parts[0] == "fluctlights" && parts[2] == "self-claims" && method == "GET":
 		call.name, call.fid, call.read = "self_claims", parts[1], true
 	case len(parts) == 4 && parts[0] == "fluctlights" && parts[2] == "self-claims" && method == "GET":
@@ -2007,6 +2035,8 @@ func matchSurface(method string, parts []string) (surfaceCall, bool) {
 		call.name, call.fid, call.read = "story_overview", parts[1], true
 	case len(parts) == 3 && parts[0] == "fluctlights" && parts[2] == "shared-experiences" && method == "GET":
 		call.name, call.fid, call.read = "shared_experiences", parts[1], true
+	case len(parts) == 5 && parts[0] == "fluctlights" && parts[2] == "shared-experiences" && parts[3] == "items" && method == "GET":
+		call.name, call.fid, call.a, call.read = "shared_experience", parts[1], parts[4], true
 	case len(parts) == 4 && parts[0] == "fluctlights" && parts[2] == "diary" && parts[3] == "generate" && method == "POST":
 		call.name, call.fid, call.success = "diary_generate", parts[1], 202
 	case len(parts) == 4 && parts[0] == "fluctlights" && parts[2] == "diary" && method == "GET":

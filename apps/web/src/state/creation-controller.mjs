@@ -11,6 +11,7 @@ import {
 } from "../v3/creation-json.mjs";
 import { finishCreationWorld } from "../v3/creation-world.mjs";
 import { persistentCommand } from "../v3/providers/persistent-command.mjs";
+import { ACTIVATION_TERMINAL_CODES, activationTerminalFailure, activationWorldFields } from "../v3/creation-activation-failure.mjs";
 import { creationFeedback } from "../v3/creation-feedback.mjs";
 import { errorMessage } from "../v3/domain-presentation.mjs";
 import { reviewWorldReuse, confirmWorldReuse } from "../v3/reuse-world.mjs";
@@ -51,6 +52,7 @@ export function createCreationController({
     busy = cell(false),
     error = cell(""),
     feedback = cell(null),
+    draftSaveError = cell(false),
     progress = cell(null),
     previewFields = cell([]),
     fieldErrors = cell({}),
@@ -73,6 +75,7 @@ export function createCreationController({
   const live = () => active && ownerCurrent(),
     savedCurrent = (requestId) =>
       live() && recovery.read().requestId === requestId;
+  const unconfirmedDraftMessage="当前草稿的保存状态无法确认，请先重新保存草稿。";
   const persist = () => {
     if (live()) {
       draft.v62Step = step.value;
@@ -84,18 +87,24 @@ export function createCreationController({
             : step.value === "preview"
               ? 2
               : 3;
-      recovery.save(clone(draft));
-      if (draft.activatedId)
-        storage.setItem(
-          creationHistoryKey(owner, draft.activatedId),
-          JSON.stringify(draft),
-        );
+      try {
+        const wasUnconfirmed=draftSaveError.value;
+        recovery.save(clone(draft));
+        if (draft.activatedId)
+          storage.setItem(creationHistoryKey(owner, draft.activatedId), JSON.stringify(draft));
+        draftSaveError.value = false;
+        if(wasUnconfirmed&&error.value===unconfirmedDraftMessage)error.value="";
+      } catch (cause) {
+        draftSaveError.value = true;
+        throw cause;
+      }
     }
   };
   const activation = persistentCommand({
     key: recovery.commandKey,
     storage: () => storage,
     preAdmissionConflicts: ["activation_analysis_stale"],
+    terminalCodes: ACTIVATION_TERMINAL_CODES,
     execute: async (value) => {
       if (!live()) throw Error("所有者已变化，原创建请求已保留");
       const result = await directory.activate(value.body);
@@ -110,13 +119,13 @@ export function createCreationController({
   if (
     !pending.value &&
     !draft.activatedId &&
-    !draft.analysis &&
-    step.value === "analysis"
+    draft.v62Step === "analysis"
   ) {
     // A persisted screen cannot restore an in-memory request or AbortController.
     step.value = "person";
     draft.requestId = randomId();
     error.value = "上次整理已停止等待，原输入已保留，请重新整理并审阅。";
+    feedback.value = creationFeedback({code:"initialization_provider_cancelled"}, {mode:draft.mode});
   }
   if (
     query.get("worldResourceId") &&
@@ -202,6 +211,11 @@ export function createCreationController({
   }
   function fail(cause) {
     if (live()) {
+      if (draftSaveError.value) {
+        feedback.value = null;
+        error.value = unconfirmedDraftMessage;
+        return;
+      }
       if (draft.activatedId) {
         feedback.value = null;
         error.value = errorMessage(
@@ -220,13 +234,14 @@ export function createCreationController({
           : "创建请求结果尚未确认，原身份与输入已保留。";
         return;
       }
-      feedback.value = creationFeedback(cause);
+      feedback.value = creationFeedback(cause, {mode:draft.mode});
       error.value = feedback.value.message;
       pending.value = activation.pending();
     }
   }
   function invalidate() {
     if (draft.activatedId || pending.value) return;
+    preserveRejectedPreview();
     fieldErrors.value = {};
     error.value = "";
     feedback.value = null;
@@ -244,10 +259,30 @@ export function createCreationController({
   function preserveRejectedPreview() {
     // Keep the Owner's edited data, without retaining rejected analysis authority.
     if (draft.mode !== "blank" && draft.analysis)
-      draft.rejectedPreviewText = JSON.stringify(previewDefinition(), null, 2);
+      draft.rejectedPreviewText = draft.previewJsonText ?? JSON.stringify(previewDefinition(), null, 2);
+  }
+  function useRejectedPreview() {
+    if (!live() || busy.value || pending.value || draft.activatedId) return false;
+    const copy = draft.rejectedPreviewText;
+    if (typeof copy !== "string") return false;
+    // Switching mode archives the current preview into the copy; the Owner's
+    // edited copy is the input they asked for and must win.
+    changeMode("json");
+    draft.json = copy;
+    draft.rejectedPreviewText = copy;
+    persist();
+    return true;
+  }
+  function clearWorldFieldError() {
+    if (!fieldErrors.value.world) return;
+    const { world: _resolved, ...rest } = fieldErrors.value;
+    fieldErrors.value = rest;
+    error.value = Object.values(rest)[0] || "";
   }
   function selectWorld(world) {
     if (draft.activatedId || pending.value) return;
+    preserveRejectedPreview();
+    clearWorldFieldError();
     const hadSource = !!draft.worldSource;
     draft.worldSource = null;
     if (!world) {
@@ -292,6 +327,7 @@ export function createCreationController({
   }
   function changeMode(mode) {
     if (busy.value || pending.value || draft.activatedId) return;
+    preserveRejectedPreview();
     draft.modeDrafts ??= {};
     draft.modeDrafts[draft.mode] = {
       bio: draft.bio,
@@ -350,14 +386,25 @@ export function createCreationController({
     } catch (cause) {
       if (live()&&attempt===fileReadEpoch&&!busy.value&&!pending.value&&!draft.activatedId&&draft.mode===mode&&draft.requestId===expectedRequest) {
         draft.jsonValid = false;
-        fail(cause);
+        // A file that cannot be read or parsed is a local input problem,
+        // never a model failure.
+        fieldErrors.value = { json: errorMessage(cause, "这个 JSON 文件暂时无法读取，请检查后重新选择。") };
+        feedback.value = null;
+        error.value = draftSaveError.value ? unconfirmedDraftMessage : fieldErrors.value.json;
         persist();
       }
     }
   }
+  // Local input problems belong to their field; they are not model failures,
+  // never send a request and never offer a model re-run as the remedy.
+  const inputField = (key, message) =>
+    Object.assign(new Error(message), { creationField: key });
+  const sourceField = () =>
+    draft.mode === "json" ? "json" : draft.mode === "template" ? "template" : "bio";
   async function analyze() {
     if (!live() || busy.value || pending.value || draft.activatedId) return;
     const attempt = ++analysisEpoch;
+    let requestId;
     error.value = "";
     feedback.value = null;
     try {
@@ -374,7 +421,7 @@ export function createCreationController({
         new Intl.DateTimeFormat("zh-CN", { timeZone: draft.timezone });
       } catch {
         fieldErrors.value.timezone =
-          "请填写有效的 IANA 时区，例如 Asia/Shanghai。";
+          "请选择有效的生活时区，也可以输入自定义时区后重新核对。";
         throw Error(fieldErrors.value.timezone);
       }
       if (draft.mode === "blank") {
@@ -388,20 +435,24 @@ export function createCreationController({
         !draft.worldSource &&
         (!draft.worldResourceId || !draft.worldResourceVersion)
       )
-        throw Error("请先选择生活世界。");
-      if (draft.mode === "description" && !draft.bio.trim())
-        throw Error("请写一段想认识的人的描述。");
+        throw inputField("world", "还没有选择生活世界。请先回到第一步选择世界，再整理人物资料。");
+      let request;
+      try {
+        request = creationAnalysisRequest(draft);
+      } catch (cause) {
+        throw inputField(sourceField(), errorMessage(cause, "当前输入还不能用于整理，请检查后再试。"));
+      }
       busy.value = true;
       analysisStartedAt.value = Date.now();
       analysisAbort = new AbortController();
-      const requestId = draft.requestId;
-      draft.analysis = null;
-      delete draft.previewDefinitionEdited;
-      draft.previewDraft = [];
-      previewFields.value = [];
+      // Retain the last review until a fresh response is parsed and persisted.
+      // A new observer identity also fences late results from another mount.
+      const previewCopy = draft.analysis
+        ? draft.previewJsonText ?? JSON.stringify(previewDefinition(), null, 2)
+        : undefined;
+      requestId = draft.requestId = randomId();
       step.value = "analysis";
       persist();
-      const request = creationAnalysisRequest(draft);
       if (request.description) {
         if (draft.speakingStyle?.trim())
           request.description +=
@@ -409,10 +460,14 @@ export function createCreationController({
         if (draft.coreValues?.trim())
           request.description += "\n核心价值观期望：" + draft.coreValues.trim();
         if (draft.worldSource) {
-          const source = await client.catalogWorld(
-            draft.worldSource.fluctlightId,
-            draft.worldSource.worldId,
-          );
+          // Worlds are Owner-held; a kept world may have no member character.
+          const source =
+            typeof client.ownerWorld === "function"
+              ? await client.ownerWorld(draft.worldSource.worldId)
+              : await client.catalogWorld(
+                  draft.worldSource.fluctlightId,
+                  draft.worldSource.worldId,
+                );
           if (!savedCurrent(requestId)) return;
           const world = source.world || {};
           request.description +=
@@ -443,8 +498,9 @@ export function createCreationController({
             JSON.stringify({ name: world.name, body: world.body });
         }
         if (new TextEncoder().encode(request.description).length > 60000)
-          throw Error(
-            "描述与所选世界设定合计超过 60000 UTF-8 字节，请缩短本次输入。",
+          throw inputField(
+            "bio",
+            "描述与所选世界设定合计超过 60000 UTF-8 字节，请缩短描述后再整理。",
           );
       }
       const result = await directory.analyze(request, {
@@ -461,20 +517,41 @@ export function createCreationController({
           requestId,
           analysis,
           ownerCurrent,
+          {previewCopy},
         ) ||
         !savedCurrent(requestId)
       )
         return;
-      Object.assign(draft, recovery.read());
+      const checkpoint = recovery.read();
+      Object.assign(draft, checkpoint);
+      for (const key of ["previewDefinitionEdited", "previewJsonText", "previewJsonBase", "structureDraft", "relationshipPreviewSource"])
+        if (!Object.hasOwn(checkpoint, key)) delete draft[key];
       draft.name = analysis.core_persona.identity.name || draft.name;
       initializePreview();
       step.value = "preview";
       persist();
     } catch (cause) {
-      if (live() && attempt === analysisEpoch) {
+      if (live() && attempt === analysisEpoch && !draftSaveError.value && (cause?.creationField || Object.keys(fieldErrors.value).length)) {
+        if (cause?.creationField)
+          fieldErrors.value = { ...fieldErrors.value, [cause.creationField]: cause.message };
+        feedback.value = null;
+        error.value = Object.values(fieldErrors.value)[0];
         step.value = "person";
-        fail(cause);
-        persist();
+        try { persist(); } catch { /* draftSaveError keeps the failed save visible. */ }
+      } else if (live() && attempt === analysisEpoch) {
+        let current = !requestId;
+        try { current ||= savedCurrent(requestId); }
+        catch {
+          draftSaveError.value = true;
+          step.value = "person";
+          fail(cause);
+          return;
+        }
+        if (current || draftSaveError.value) {
+          step.value = "person";
+          fail(cause);
+          if (current) try { persist(); } catch { /* draftSaveError keeps the failed save visible. */ }
+        }
       }
     } finally {
       if (live() && attempt === analysisEpoch) {
@@ -499,11 +576,45 @@ export function createCreationController({
       draft.activatedId
     )
       return;
-    abortAnalysisObservation();
+    try {
+      if (!savedCurrent(draft.requestId)) return;
+      abortAnalysisObservation();
+      step.value = "person";
+      draft.requestId = randomId();
+      feedback.value = creationFeedback({code:"initialization_provider_cancelled"}, {mode:draft.mode});
+      error.value = "已停止等待这次整理，原输入已保留。";
+      persist();
+    } catch (cause) {
+      abortAnalysisObservation();
+      step.value = "person";
+      draftSaveError.value = true;
+      fail(cause);
+    }
+  }
+  function editAnalysisInput() {
+    if (!live() || busy.value || pending.value || draft.activatedId) return false;
     step.value = "person";
-    invalidate();
-    error.value = "已停止等待这次整理，原输入已保留。";
-    persist();
+    error.value = "";
+    feedback.value = null;
+    try { persist(); } catch { return false; }
+    return true;
+  }
+  function reviewAnalysis() {
+    if (!live() || busy.value || pending.value || draft.activatedId || !draft.analysis) return false;
+    try {
+      if (!savedCurrent(draft.requestId)) return false;
+      const saved = recovery.read();
+      if (saved.analysis?.analysis_id !== draft.analysis.analysis_id) return false;
+      step.value = "preview";
+      error.value = "";
+      feedback.value = null;
+      persist();
+      return true;
+    } catch (cause) {
+      draftSaveError.value = true;
+      fail(cause);
+      return false;
+    }
   }
   function persistPreview() {
     if (step.value !== "preview" || pending.value || draft.activatedId) return;
@@ -599,27 +710,50 @@ export function createCreationController({
     if (!fid || !live()) return;
     const current = () =>
       savedCurrent(requestId) && recovery.read().activatedId === fid;
-    if (!draft.groupConfirmed) {
-      await directory.move(fid, draft.activationGroupId || "");
-      if (!current()) return;
-      Object.assign(draft, recovery.read());
-      draft.groupConfirmed = true;
-      persist();
+    // The world comes first: persona preparation waits on the world binding,
+    // while a group is only directory placement and must never block it.
+    let result;
+    try {
+      result = await finishCreationWorld({
+        client,
+        recovery,
+        storage,
+        owner,
+        ownerCurrent: current,
+      });
+    } catch (cause) {
+      if (current()) {
+        Object.assign(draft, recovery.read());
+        draft.worldStepError = errorMessage(cause, "世界步骤未完成，原选择已保留。");
+        persist();
+      }
+      throw cause;
     }
-    const result = await finishCreationWorld({
-      client,
-      recovery,
-      storage,
-      owner,
-      ownerCurrent: current,
-    });
     if (!current() || result.stale) return;
     Object.assign(draft, recovery.read());
-    if (!result.configured) error.value = result.warning;
+    if (result.configured) delete draft.worldStepError;
+    else {
+      draft.worldStepError = result.warning || "世界步骤未完成，原选择已保留。";
+      error.value = draft.worldStepError;
+    }
     persist();
+    if (!draft.groupConfirmed) {
+      try {
+        await directory.move(fid, draft.activationGroupId || "");
+        if (!current()) return;
+        Object.assign(draft, recovery.read());
+        draft.groupConfirmed = true;
+        delete draft.groupStepError;
+      } catch (cause) {
+        if (!current()) return;
+        Object.assign(draft, recovery.read());
+        draft.groupStepError = errorMessage(cause, "分组未能确认，可稍后在角色目录调整。");
+      }
+      persist();
+    }
   }
   async function activate(retry = false) {
-    if (!live() || busy.value) return;
+    if (!live() || busy.value || draftSaveError.value) return;
     busy.value = true;
     error.value = "";
     feedback.value = null;
@@ -637,7 +771,7 @@ export function createCreationController({
           try {
             new Intl.DateTimeFormat("zh-CN", { timeZone: draft.timezone });
           } catch {
-            throw Error("请填写有效的 IANA 生活时区，例如 Asia/Shanghai。");
+            throw Error("请选择有效的生活时区，也可以输入自定义时区后重新核对。");
           }
           const analysis =
             draft.includeGoals === false
@@ -666,6 +800,9 @@ export function createCreationController({
               ? { worldSource: clone(draft.worldSource) }
               : {}),
           };
+          // Every world choice is bound inside the creation transaction, so
+          // persona preparation never waits on a later browser step.
+          value.body = { ...value.body, ...activationWorldFields(draft) };
         }
         if (!value) throw Error("原创建请求尚未读取，请保留草稿核对。");
         const result = retry
@@ -695,7 +832,19 @@ export function createCreationController({
         step.value = "person";
         persist();
       }
+      const terminal =
+        live() && !draft.activatedId && !activation.pending() && activationTerminalFailure(cause);
       fail(cause);
+      if (terminal) {
+        // A deterministic rejection released the original command: nothing was
+        // created, so leave "progress" for the step that can fix the cause.
+        pending.value = null;
+        if (terminal.invalidateAnalysis) invalidate();
+        step.value = terminal.step;
+        persist();
+        error.value = terminal.message;
+        feedback.value = { ...(feedback.value || {}), message: terminal.message, code: terminal.code, retryable: false };
+      }
     } finally {
       if (live()) {
         busy.value = false;
@@ -1012,6 +1161,7 @@ export function createCreationController({
     busy,
     error,
     feedback,
+    draftSaveError,
     fieldErrors,
     archived: !!recovery.archived,
     progress,
@@ -1036,7 +1186,10 @@ export function createCreationController({
     next,
     importFile,
     analyze,
+    editAnalysisInput,
+    reviewAnalysis,
     cancelAnalysis,
+    useRejectedPreview,
     analysisStartedAt,
     activate,
     refreshProgress,
@@ -1050,7 +1203,7 @@ export function createCreationController({
         abortAnalysisObservation();
         if (current) {
           step.value = "person";
-          invalidate();
+          draft.requestId = randomId();
         }
       }
       if (current) persist();

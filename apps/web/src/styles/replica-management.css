@@ -1,14 +1,18 @@
 /* Migrated Demo styles share the unlayered presentation cascade of the other replica pages. */
 
 .replica-inbox{display:grid;gap:23px;min-width:0}
-.replica-inbox-toolbar{min-height:55px;display:flex;align-items:center;gap:12px}
-.replica-inbox-toolbar>span{width:145px!important;flex:none!important}
-.replica-inbox-toolbar [role=tablist]{display:flex;gap:21px;overflow-x:auto;border-bottom:1px solid #e2e7de;margin-bottom:22px;scrollbar-width:none;background:transparent;height:auto;border-radius:0;padding:0}
-.replica-inbox-toolbar [role=tab]{font-size:12px;font-weight:400;height:auto;min-height:0;flex:none;gap:7px;padding:0 2px 12px;color:#7d8872;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;box-shadow:none;--tw-ring-shadow:0 0 #0000}
+.replica-inbox-toolbar{min-height:55px;display:flex;flex-wrap:nowrap;align-items:center;gap:12px}
+.replica-inbox-toolbar>span{width:145px;flex:none}
+/* h-9 sets height; override the shared replica control's 39px minimum locally. */
+.replica-inbox-toolbar [data-slot="select-trigger"]{min-height:0}
+.replica-inbox-toolbar [role=tablist]{display:flex;gap:21px;overflow-x:auto;border-bottom:1px solid #e2e7de;margin-bottom:0;scrollbar-width:none;background:transparent;border-radius:0;padding:0}
+.replica-inbox-toolbar [role=tab]{font-size:12px;font-weight:400;height:100%;min-height:0;flex:none;gap:7px;padding:0 2px;color:#7d8872;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;box-shadow:none;--tw-ring-shadow:0 0 #0000}
 .replica-inbox-toolbar [role=tab][data-state=active]{color:#33563d;border-bottom-color:#547b4b;font-weight:600}
 .replica-inbox-toolbar [role=tab]::after{display:none}
 .replica-inbox-toolbar [role=tab] [data-slot=badge]{font-size:9px;background:#edf1e7;padding:1px 5px;border:0;border-radius:4px;color:#8c967e}
 .replica-inbox-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.replica-inbox-layout[data-mode="pending"]{grid-template-columns:minmax(0,1fr)}
+@media(min-width:640px){.replica-inbox-layout[data-mode="pending"] .replica-inbox-aside{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .replica-inbox .replica-notice-panel{padding:0!important;gap:0!important;overflow:hidden}
 .replica-notice{border-bottom:1px solid #edf0e6;padding:22px;position:relative;background:#fffefa}
 .replica-notice:last-child{border-bottom:0}
@@ -41,7 +45,7 @@
 .replica-inbox-note p{font-size:11px;line-height:1.9;color:#a1ad92}
 .replica-inbox-body{font-size:13px;line-height:1.95;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:1050px){.replica-inbox-layout{grid-template-columns:1fr}.replica-inbox-aside{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.replica-inbox{gap:18px}.replica-inbox-toolbar{display:grid;grid-template-columns:auto minmax(0,1fr) 36px;gap:8px}.replica-inbox-toolbar>button[role=combobox]{margin-left:0;min-width:0;width:100%}.replica-inbox-aside{grid-template-columns:1fr}.replica-notice{padding:18px 16px}.replica-notice-main{gap:11px}.replica-notice-title h3{font-size:11px}.replica-notice-main p{font-size:10px}.replica-notice-icon{width:34px;height:34px;border-radius:10px}.replica-inbox-toolbar button:not([data-size="icon"]){min-height:39px}.replica-inbox-toolbar [role=tablist]{gap:19px}.replica-inbox-toolbar [role=tab]{font-size:11px;min-height:0}.replica-notice-main small{font-size:9px}}
+@media(width < 640px){.replica-inbox{gap:18px}.replica-inbox-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--form-gap)}.replica-inbox-toolbar>span{width:auto;min-width:0}.replica-inbox-aside{grid-template-columns:1fr}.replica-notice{padding:18px 16px}.replica-notice-main{gap:11px}.replica-notice-title h3{font-size:11px}.replica-notice-main p{font-size:10px}.replica-notice-icon{width:34px;height:34px;border-radius:10px}.replica-inbox-toolbar [role=tablist]{gap:19px}.replica-inbox-toolbar [role=tab]{font-size:11px;min-height:0}.replica-notice-main small{font-size:9px}}
 .replica-management{display:grid;gap:0;min-width:0}
 .replica-management-layout{display:grid;grid-template-columns:180px minmax(0,1fr);gap:28px;align-items:start}
 .replica-management-nav{display:grid;gap:5px;position:sticky;top:24px}
@@ -52,7 +56,8 @@
 .replica-management .settings-group[hidden]{display:none!important}
 .replica-management .settings-group{padding:24px!important;gap:18px!important;scroll-margin-top:20px}
 .replica-settings-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.replica-management-section-header,.replica-page--managed .replica-data-main>.replica-settings-head{position:sticky;top:0;z-index:10;background:#f7f8f4}
+/* Inset divider preserves the sticky header's layout height at every viewport width. */
+.replica-management-section-header,.replica-page--managed .replica-data-main>.replica-settings-head{position:sticky;top:0;z-index:10;background:#f7f8f4;box-shadow:inset 0 -1px 0 var(--border)}
 .replica-management-section-header{display:grid;gap:20px}
 .replica-settings-head h2{font-size:18px;font-weight:550;color:#405936}
 .replica-settings-head p{font-size:12px;color:#96a18b;margin-top:8px;line-height:1.8}
@@ -66,11 +71,11 @@
 .replica-management .settings-save-bar>p{flex:1;font-size:12px}
 .replica-management .settings-group h2{font-size:14px;font-weight:600;color:#4c6241}
 .replica-management .muted{font-size:11px;line-height:1.8;color:#96a18b}
-.replica-management [data-slot=tabs-list]{background:transparent;width:100%;height:auto;padding:0;border-bottom:1px solid #e3e8dd;justify-content:flex-start;gap:23px}.replica-management [data-slot=tabs-list] [role=tab]{height:auto;min-height:0;flex:none;padding:0 2px 12px;border:0;border-radius:0;color:#7d8872;box-shadow:none}.replica-management [data-slot=tabs-list] [role=tab][data-state=active]{color:#33563d;font-weight:600}.replica-management [data-slot=tabs-list] [role=tab]::after{bottom:-1px;background:#547b4b}
-.replica-management [role=tab]{font-size:12px}
+.replica-configuration-content [data-slot=tabs-list]{background:transparent;width:100%;height:auto;padding:0;border-bottom:1px solid #e3e8dd;justify-content:flex-start;gap:23px}.replica-configuration-content [data-slot=tabs-list] [role=tab]{height:auto;min-height:0;flex:none;padding:0 2px 12px;border:0;border-radius:0;color:#7d8872;box-shadow:none}.replica-configuration-content [data-slot=tabs-list] [role=tab][data-state=active]{color:#33563d;font-weight:600}.replica-configuration-content [data-slot=tabs-list] [role=tab]::after{bottom:-1px;background:#547b4b}
+.replica-configuration-content [role=tab]{font-size:12px}
 .replica-management .settings-group>.form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:950px){.replica-management-layout{grid-template-columns:1fr;gap:22px}.replica-management-nav{position:static;display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;min-width:0}.replica-management-nav button{width:auto;flex:none;white-space:nowrap;font-size:11px;padding:9px 12px}.replica-settings-head{align-items:flex-start;flex-direction:column}.replica-management .settings-group{padding:18px!important}}
-@media(max-width:700px){.replica-management .replica-settings-head>small{display:none}.replica-management .form-grid,.replica-management .settings-group>.form-grid{grid-template-columns:1fr}.replica-management .settings-save-bar{flex-wrap:wrap;bottom:4px;padding:12px}.replica-management .settings-save-bar>p,.replica-management .settings-save-bar>[role=alert]{flex-basis:100%}.replica-management .management-block{padding:15px}.replica-management [role=tab],.replica-management button:not([data-size="icon"]):not([role=switch]):not([role=checkbox]):not([role=slider]){min-height:44px}.replica-management .replica-page-actions{justify-content:flex-start}}
+@media(max-width:700px){.replica-management .replica-settings-head>small{display:none}.replica-management .form-grid,.replica-management .settings-group>.form-grid{grid-template-columns:1fr}.replica-management .settings-save-bar{flex-wrap:wrap;bottom:4px;padding:12px}.replica-management .settings-save-bar>p,.replica-management .settings-save-bar>[role=alert]{flex-basis:100%}.replica-management .management-block{padding:15px}.replica-configuration-content [role=tab],.replica-management button:not([data-size="icon"]):not([role=switch]):not([role=checkbox]):not([role=slider]){min-height:44px}.replica-management .replica-page-actions{justify-content:flex-start}}
 .replica-diagnostics{display:grid;gap:20px;min-width:0}
 .replica-diagnostic-calls{display:grid;gap:16px;min-width:0}
 .replica-data-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
@@ -102,6 +107,7 @@
 @media(max-width:700px){.replica-data-stats{gap:8px}.replica-data-stats>section{padding:12px!important}.replica-data-stats strong{font-size:22px}.replica-data-stats small{font-size:9px}.replica-task-row{grid-template-columns:30px minmax(0,1fr) auto;gap:10px}.replica-task-row>svg{display:none}.replica-task-summary{padding:17px}.replica-task-detail button{min-height:44px}.replica-task-detail .replica-page-heading{gap:15px}}
 .replica-data{display:grid;gap:28px;min-width:0}
 .replica-data-main,.replica-data .data-tools-grid{display:grid;gap:20px;min-width:0;grid-template-columns:1fr}
+.replica-data-main{grid-auto-rows:max-content;align-content:start}
 .replica-data-domain .replica-management-nav a{justify-content:flex-start;text-align:left;gap:10px;padding:12px 14px;height:auto;min-height:44px;font-size:12px!important;color:#7d8875!important;border:1px solid transparent!important;white-space:normal;background:transparent!important;width:100%;border-radius:8px}
 .replica-data-domain .replica-management-nav a[aria-current=page]{background:#eaf0e2!important;color:#4b663e!important;border-color:#dce5d3!important;font-weight:600}
 .replica-data-domain [data-slot=card]{padding:24px;border-radius:11px;min-width:0}
@@ -250,7 +256,7 @@
 .replica-task-times:not([data-continued])>div:last-child{border-bottom:0}
 .replica-task-source-info{display:grid;gap:20px;min-width:0}
 .replica-task-footer-target{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.replica-task-footer-target>.replica-task-recovery-controls{flex:1}
+.replica-task-footer-target>.replica-task-recovery-controls{flex:1 1 100%}
 .replica-task-more{order:-1;flex:none}
 @media(max-width:700px){.replica-task-detail [data-slot=tabs-list]{gap:19px}.replica-task-detail [data-slot=tabs-trigger]{font-size:11px;min-height:0}.replica-task-times>div{grid-template-columns:86px minmax(0,1fr)}}
 .replica-task-source-info>[data-slot=button]{height:auto;min-height:0;padding:0;font-size:11px;font-weight:400;justify-content:flex-start;gap:4px}
@@ -266,9 +272,7 @@
 /* r21: the KEV editor keeps the directory values in the Demo's single-card layout. */
 .replica-management .settings-kev-card .replica-settings-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .settings-value-source{flex:none;font-size:10px;line-height:1.8;color:#8c9c7e;background:#f2f5ec;border-radius:5px;padding:3px 7px}
-.replica-management .settings-kev-toggles{display:grid;gap:0}
-.replica-management .settings-kev-toggles>[data-slot=field]{flex-direction:row;align-items:center;justify-content:space-between;gap:16px;padding:15px 0;border-bottom:1px solid #edf0e8;min-height:54px}
-.replica-management .settings-kev-toggles>[data-slot=field]>label{flex:1}
+.replica-management .settings-kev-toggles{display:grid;gap:12px}
 .replica-management .settings-kev-fields>[data-setting-field='["kev","endpoint"]']{grid-column:1/-1}
 .replica-management .settings-kev-hint{font-size:11px;line-height:1.8;color:#93a085;margin:8px 0 0}
 .react-workspace .replica-management .settings-save-bar{padding:16px 0;border:0;border-top:1px solid #e2e7da;border-radius:0;box-shadow:none;background:transparent;gap:10px}
@@ -289,3 +293,21 @@
 .replica-inbox .replica-notice-panel > .replica-page-empty { padding:45px 20px; }
 
 .replica-inbox-aside .replica-inbox-caption { padding:4px 0; }
+
+/* Reuse the scroll state owned by App; keep the narrow fixed stack compact. */
+@media(max-width:700px){
+ .react-workspace.replica-workspace .replica-page--managed:has(.replica-page-heading.is-scrolled){padding-top:4px}
+ .replica-page--managed .replica-page-heading.is-scrolled{margin-bottom:4px;gap:8px}
+ .react-workspace .replica-page--managed .replica-page-heading.is-scrolled h1{font-size:18px;line-height:24px;transform:none}
+ .replica-page--managed .replica-page-heading.is-scrolled .replica-page-actions [data-slot=button]{min-height:36px;height:auto;padding-block:4px}
+ .replica-page--managed:has(.replica-page-heading.is-scrolled) .replica-management-layout{gap:4px}
+ .replica-page--managed:has(.replica-page-heading.is-scrolled) .replica-management-nav{padding-block:0}
+ .replica-page--managed:has(.replica-page-heading.is-scrolled) .replica-management-section-header{gap:4px}
+ .replica-page--managed:has(.replica-page-heading.is-scrolled) .replica-settings-head{flex-direction:row;align-items:center;gap:8px}
+ .replica-page--managed:has(.replica-page-heading.is-scrolled) .replica-settings-head h2{line-height:24px}
+ .replica-page--managed:has(.replica-page-heading.is-scrolled) .replica-settings-head :is(p,small,.replica-settings-section-icon){display:none}
+}
+
+@media (width < 640px) {
+  .replica-management .settings-range-head > [data-slot="input"] {min-height:46px;height:auto;font-size:16px;}
+}

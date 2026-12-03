@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { createServer } from "./support/module-server.mjs";
 import { fileURLToPath } from "node:url";
 import { proxy, snapshot, subscribe } from "valtio/vanilla";
 import { act, installDOM, mountReact } from "./helpers/react-dom.mjs";
@@ -24,8 +24,9 @@ const button = (root, text) =>
       (n) => n.textContent.trim() === text,
     ),
   dialog = () =>
-    document.querySelector('[data-slot="workspace-command-inline"]') ||
-    [...document.querySelectorAll("[role=dialog]")].at(-1),
+    [...document.querySelectorAll("[role=dialog]")].at(-1) ||
+    document.querySelector('[data-slot="workspace-command-inline"]:not([data-layout="composer"])') ||
+    document.querySelector('[data-layout="composer"]'),
   clone = (v) => JSON.parse(JSON.stringify(v));
 const entry = (id, date = "2026-10-26") => ({
   id,
@@ -248,13 +249,13 @@ test("changing favorite keeps both previously loaded directory caches consistent
     await v.dispose();
   }
 });
-test('compact diary filter uses the same favorite reader and preserves the search draft',async()=>{
+test('diary favorite switch uses the same reader and preserves the search draft',async()=>{
  const w=workspace(),v=await mount(w);try{
   const field=v.host.querySelector('[aria-label="搜索日记"]');await v.input(field,'未提交的阅读条件');
-  await act(async()=>v.host.querySelector('[aria-label="日记筛选"]').dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})));await v.flush();
-  const item=document.querySelector('[role=menuitemcheckbox]');assert.ok(item);assert.equal(item.getAttribute('aria-checked'),'false');await v.click(item);await v.flush();
-  assert.equal(v.host.querySelector('.replica-diary-options [role=switch]').getAttribute('aria-checked'),'true');assert.equal(field.value,'未提交的阅读条件');assert.ok(w.calls.some(c=>c[0]==='list'&&c[3]?.favorite===true));
-  await act(async()=>v.host.querySelector('[aria-label="日记筛选"]').dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})));await v.flush();assert.equal(document.querySelector('[role=menuitemcheckbox]').getAttribute('aria-checked'),'true');await v.click(document.querySelector('[role=menuitemcheckbox]'));assert.equal(v.host.querySelector('.replica-diary-options [role=switch]').getAttribute('aria-checked'),'false');
+  const toggle=v.host.querySelector('.replica-diary-options [role=switch]');
+  assert.ok(toggle);assert.equal(toggle.getAttribute('aria-checked'),'false');await v.click(toggle);
+  assert.equal(toggle.getAttribute('aria-checked'),'true');assert.equal(field.value,'未提交的阅读条件');assert.ok(w.calls.some(c=>c[0]==='list'&&c[3]?.favorite===true));
+  await v.click(toggle);assert.equal(toggle.getAttribute('aria-checked'),'false');
  }finally{await v.dispose();}
 });
 test("annotation conflict requires explicit latest baseline review while preserving draft and a new reviewed key", async () => {
@@ -325,13 +326,13 @@ test("reply uses diary day revision and displays the real pending request withou
     v = await mount(w);
   try {
     assert.ok(v.host.querySelector('section[aria-label="留言与实际处理记录"]'));
-    await v.click(button(v.host, "读完后，想对林青说"));
+    assert.ok(v.host.querySelector('[data-layout="composer"] input[aria-label="日记留言"]'));
     assert.equal(document.querySelectorAll('[role=dialog]').length,0);
     await v.input(
       dialog().querySelector('[aria-label="日记留言"]'),
       "我也喜欢这段平常的日子。",
     );
-    await v.click(button(dialog(), "发送留言"));
+    await v.click(button(dialog(), "留言"));
     const sent = w.calls.find((c) => c[0] === "reply")[3];
     assert.equal(sent.expectedRevision, 3);
     assert.equal(sent.text, "我也喜欢这段平常的日子。");
@@ -343,7 +344,10 @@ test("reply uses diary day revision and displays the real pending request withou
     await v.dispose();
   }
 });
-test("generation rejects an unclosed date and observes actual ready/no_content vocabulary rather than a fake completed body", async () => {
+test("generation rejects an unclosed date and observes actual ready/no_content vocabulary rather than a fake completed body", async (t) => {
+  // Both selected dates stay in the same calendar view, including when the
+  // suite runs at a month boundary. Real timers still drive React updates.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 10, 15, 4) });
   const w = workspace(),
     v = await mount(w);
   try {
@@ -392,6 +396,7 @@ test("generation rejects an unclosed date and observes actual ready/no_content v
       document.dispatchEvent(new window.Event("visibilitychange")),
     );
     await v.flush();
+    await v.click(button(v.host, "最近一次整理"));
     assert.match(v.host.textContent, /没有形成正文/);
     assert.equal(w.calls.filter((c) => c[0] === "generate").length, 1);
   } finally {

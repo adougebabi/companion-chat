@@ -1,7 +1,7 @@
 import {userInstant} from '../../presentation-time.mjs';
 import { esc, icon, badge } from './controls.js';
 import { attributes } from './forms.js';
-import {JsonDetails} from './records.js';
+
 import {Avatar} from './avatar.js';
 
 export function Card({ body = '', title = '', heading, tone = '', attrs = {}, footer = '' } = {}) {
@@ -46,7 +46,7 @@ export function IntentionRow(intention,{fid,goals=[],profiles=[]}={}){
  const action=[value.action_intent,value.action,value.description].find(v=>typeof v==='string'&&v.trim())||'尚未记录意向内容';
  const goal=goals.find(g=>g.id===value.goal_id),profile=profiles.find(p=>p.id===value.profile_id);
  const confidence=typeof value.confidence==='number'&&Number.isFinite(value.confidence)&&value.confidence>=0&&value.confidence<=1?`把握 ${Math.round(value.confidence*100)}%`:'';
- return `<div data-domain-ui="item" class="lrow intention-row"><div class="grow"><div class="row"><b class="grow">${esc(action)}</b>${badge(intentionLabels[value.status]||'状态待确认','plain')}</div><div class="row small muted">${value.goal_id&&fid?`<a href="#/c/${encodeURIComponent(fid)}/life/goal/${encodeURIComponent(value.goal_id)}">${esc(goal?.desired_outcome||goal?.description||goal?.title||'查看关联目标')}</a>`:''}${profile?.name?`<span>人格：${esc(profile.name)}</span>`:''}${confidence?`<span>${esc(confidence)}</span>`:''}</div>${JsonDetails(value,'意向来源与技术记录')}</div></div>`;
+ return `<div data-domain-ui="item" class="lrow intention-row"><div class="grow"><div class="row"><b class="grow">${esc(action)}</b>${badge(intentionLabels[value.status]||'状态待确认','plain')}</div><div class="row small muted">${value.goal_id&&fid?`<a href="#/c/${encodeURIComponent(fid)}/life/goal/${encodeURIComponent(value.goal_id)}">${esc(goal?.desired_outcome||goal?.description||goal?.title||'查看关联目标')}</a>`:''}${profile?.name?`<span>人格：${esc(profile.name)}</span>`:''}${confidence?`<span>${esc(confidence)}</span>`:''}</div></div></div>`;
 }
 export function IntentionList(values,options={}){
  const rows=Array.isArray(values)?values:[];

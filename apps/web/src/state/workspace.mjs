@@ -32,7 +32,8 @@ import {
 } from "../v3/proto/services.js";
 import { persistentCommand } from "../v3/providers/persistent-command.mjs";
 import { randomId } from "../random-id.mjs";
-import { errorMessage } from "../v3/domain-presentation.mjs";
+import { errorMessage, errorRecord } from "../v3/domain-presentation.mjs";
+import { readErrorCause } from "../approved-ui/service-unavailable.mjs";
 import { profileSnapshotFromDetail } from "../v3/proto/data/profile.js";
 import { scheduleProjection } from "../approved-ui/presentation.mjs";
 import { userInstant } from "../v3/presentation-time.mjs";
@@ -180,6 +181,7 @@ export function createWorkspace({ observable = proxy } = {}) {
     session: null,
     characters: [],
     selectedId: "",
+    chatCharacter: null,
     page: "聊天",
     worlds: [],
     media: [],
@@ -191,7 +193,7 @@ export function createWorkspace({ observable = proxy } = {}) {
     notificationCountError: "",
     pending: [],
     errors: {},
-    loading: {},readSuccesses:{},errorScopes:{},
+    loading: {},readSuccesses:{},errorScopes:{},errorCauses:{},
     toast: null,
     managementTab: "配置中心",
     managementSection: "",
@@ -210,7 +212,7 @@ export function createWorkspace({ observable = proxy } = {}) {
   const current = selector(
     () =>
       state.characters.find((c) => c.id === state.selectedId) ||
-      emptyCharacter,
+      (state.chatCharacter?.id === state.selectedId ? state.chatCharacter : emptyCharacter),
   );
   const currentScope = () =>
     JSON.stringify([state.session?.actorId, state.selectedId]);
@@ -231,6 +233,7 @@ export function createWorkspace({ observable = proxy } = {}) {
       notificationCounter.reset(owner?.actorId);
       generation++;
       state.characters = [];
+      state.chatCharacter = null;
       channels.clear();
       state.operations = [];
       state.worlds = [];
@@ -238,7 +241,7 @@ export function createWorkspace({ observable = proxy } = {}) {
       state.notifications = [];
       state.pending = [];
       state.errors = {};
-      state.readSuccesses={};state.errorScopes={};
+      state.readSuccesses={};state.errorScopes={};state.errorCauses={};
       state.loading = {};
     }
     state.session = owner;
@@ -257,7 +260,7 @@ export function createWorkspace({ observable = proxy } = {}) {
         _directory: row,
       };
     });
-    if (!state.characters.some((c) => c.id === state.selectedId))
+    if (!state.characters.some((c) => c.id === state.selectedId) && state.chatCharacter?.id !== state.selectedId)
       state.selectedId = get("ui")?.charId || state.characters[0]?.id || "";
     if(ownerChanged&&owner?.actorId)void notificationCounter.refresh();
   }
@@ -291,11 +294,11 @@ export function createWorkspace({ observable = proxy } = {}) {
     try {
       const result = await run(live);
       if (!live()) return;
-      delete state.errors[key];delete state.errorScopes[key];
+      delete state.errors[key];delete state.errorScopes[key];if(state.errorCauses)delete state.errorCauses[key];
       state.readSuccesses[readScope]??={};state.readSuccesses[readScope][key]=true;
       return result;
     } catch (error) {
-      if (live()){state.errors[key] = errorMessage(error);state.errorScopes[key]=readScope;}
+      if (live()){state.errors[key] = errorMessage(error);state.errorScopes[key]=readScope;(state.errorCauses??={})[key]=readErrorCause(error);}
       throw error;
     } finally {
       if (live()) state.loading[key] = false;
@@ -738,6 +741,7 @@ export function createWorkspace({ observable = proxy } = {}) {
         input: safeText(value),
         status: "pending",
         reason: "",
+        failure: null,
         response: "",
         run: null,
         actionText: "重试",
@@ -748,6 +752,7 @@ export function createWorkspace({ observable = proxy } = {}) {
       viewGeneration = generation;
       record.status = "pending";
       record.reason = "";
+      record.failure = null;
       record.admissionPending=!acknowledged;record.outcomeUnknown=false;record.rejected=false;
       try {
         if (acknowledged) {
@@ -811,6 +816,7 @@ export function createWorkspace({ observable = proxy } = {}) {
           record.status = "error";
           record.admissionPending=false;
           record.reason = errorMessage(error);
+          record.failure = errorRecord(error);
           let original;try{original=channel.pending();}catch{record.outcomeUnknown=true;}
           record.outcomeUnknown=record.outcomeUnknown||!!original&&!original.rejection;
           record.rejected=!!original?.rejection;
@@ -1025,8 +1031,7 @@ export function createWorkspace({ observable = proxy } = {}) {
     resumeRequests();
     try {
       if (page === "聊天") {
-        await detail();
-        await loadWardrobe();
+        await Promise.allSettled([detail(), loadWardrobe()]);
       } else if (page === "此刻")
         await Promise.allSettled([loadLife({currentOnly:true}), loadWardrobe()]);
       else if (["日程", "目标", "日记", "记忆"].includes(page))
@@ -1057,13 +1062,24 @@ export function createWorkspace({ observable = proxy } = {}) {
       /* Domain error stays on the current work surface. */
     }
   }
+  // Resolve direct chat links without adding closed characters to the directory.
+  async function resolveChatCharacter(id, live) {
+    const owner = state.session?.actorId;
+    const raw = await client.detail(id);
+    if (!active || state.session?.actorId !== owner || !live()) return;
+    const name = raw.identity?.name || raw.core_persona?.identity?.name || "未命名角色";
+    state.chatCharacter = {...blankCharacter(), id, name, initial: avatarInitial(name), status: ({active:"正常",paused:"已暂停",retired:"已退休",archived:"已归档",created:"未启动",failed:"异常"}[raw.status] || "状态未读取"), detail: raw};
+    generation++;
+    state.loading = {};
+    state.selectedId = id;
+  }
   function select(id) {
-    if (state.selectedId === id || !state.characters.some((c) => c.id === id))
+    if (state.selectedId === id || (!state.characters.some((c) => c.id === id) && state.chatCharacter?.id !== id))
       return;
     generation++;
     state.loading = {};
     state.selectedId = id;
-    setUi({ charId: id });
+    if (state.characters.some((c) => c.id === id)) setUi({ charId: id });
   }
   return {
     state,
@@ -1088,6 +1104,7 @@ export function createWorkspace({ observable = proxy } = {}) {
     command,
     notify,
     select,
+    resolveChatCharacter,
     isCurrent,
     currentScope,
     navigatePath,

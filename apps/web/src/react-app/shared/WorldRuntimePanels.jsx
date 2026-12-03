@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import {FormField} from '@/components/patterns';
 import {
   Surface,
   Badge,
@@ -22,7 +23,7 @@ import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
 import useWorkspaceRead from "./useWorkspaceRead";
 import WorldField, { WorldForm, WorldReader } from "./WorldFields";
 import SemanticTree from "./SemanticTree";
-import JsonDetails from "./JsonDetails";
+
 import WorkspaceGarmentArt from "./WorkspaceGarmentArt";
 import { EmptyState, InlineFeedback } from "./Presentation";
 import { WorldItemSuggestion } from "@/v3/proto/components/world-items.js";
@@ -161,17 +162,14 @@ export function WorldItemsPanel({ model: m }) {
       },
       fields: (d, edit) => (
         <WorldForm>
-          <div className="r-switch-row">
-            <div>
-              <h3>允许提出取得请求</h3>
-              <p>角色是否取得、何时行动，以实际处理为准。</p>
-            </div>
+          <FormField inline label="允许提出取得请求" hint="角色是否取得、何时行动，以实际处理为准。">{control=>(
             <Switch
+              {...control}
               aria-label="允许提出取得请求"
               checked={d.available}
               onCheckedChange={(available) => edit({ available })}
             />
-          </div>
+          )}</FormField>
           <label className="replica-field">
             <span>取得地点</span>
             <ChoiceSelect
@@ -365,10 +363,7 @@ export function WorldItemsPanel({ model: m }) {
               <WorkspaceInfo>
                 提出请求会写入聊天草稿，确认发送后才交给角色处理。目录记录不证明已经拥有、穿上或使用。
               </WorkspaceInfo>
-              <JsonDetails
-                value={current}
-                title="完整物品定义、版本与本地差异"
-              />
+
             </>
           )}
         </div>
@@ -675,7 +670,8 @@ export function WorldEventsPanel({ model: m }) {
                 · 模板 v{row.revision}
               </small>
             </div>
-            <Switch
+            <FormField inline label={<span className="sr-only">{"启用"+row.name}</span>}>{control=><Switch
+              {...control}
               aria-label={"启用" + row.name}
               disabled={m.readOnly}
               checked={row.enabled}
@@ -684,7 +680,7 @@ export function WorldEventsPanel({ model: m }) {
                   currentTarget: document.activeElement,
                 })
               }
-            />
+            />}</FormField>
             <Button
               variant="outline"
               size="sm"
@@ -775,7 +771,7 @@ export function WorldEventsPanel({ model: m }) {
             </>
           )}
           <Disclosure title="执行记录与来源" open={hasQueued || runs.items.some(row => row.status === "failed") ? true : undefined}>
-          {current && <><p>模板 v{current.revision}{current.source_resource_id && <> · <a href={"#/studio/edit/" + encodeURIComponent(current.source_resource_id)}>事件底稿</a> · {current.source_version}</>}</p><JsonDetails value={current} title="完整模板与运行状态" /></>}
+          {current && <><p>模板 v{current.revision}{current.source_resource_id && <> · <a href={"#/studio/edit/" + encodeURIComponent(current.source_resource_id)}>事件底稿</a> · {current.source_version}</>}</p></>}
           <div className="r-inline-actions">
             <h3>实际执行记录</h3>
             <Button
@@ -813,7 +809,7 @@ export function WorldEventsPanel({ model: m }) {
                       查看实际生活事件
                     </Button>
                   )}
-                  <JsonDetails value={row} title="执行结果、窗口与恢复记录" />
+
                   {row.status === "failed" && current && (
                     <Button
                       variant="outline"
@@ -866,10 +862,7 @@ export function WorldEventsPanel({ model: m }) {
               <SemanticTree value={event.items[0].result.effects} />
             )}
             <WorkspaceInfo>关联依据以已保存的直接记录为准。</WorkspaceInfo>
-            <JsonDetails
-              value={event.items[0]}
-              title="完整结果、证据与影响记录"
-            />
+
           </div>
         )}
       </WorkspaceDialog>

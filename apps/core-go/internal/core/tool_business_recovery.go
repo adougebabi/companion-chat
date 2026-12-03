@@ -65,8 +65,28 @@ func recoverToolBusinessResult(inv CapabilityInvocation, result CapabilityResult
 	if staleReply {
 		output["recovery_anchor"] = "stale_reply"
 	}
+	if disposition == "needs_input" && err != nil && output["detail"] == nil {
+		// Say what was wrong with the arguments, so the model can fix them
+		// instead of guessing (validation codes only; no stored data).
+		detail := []rune(err.Error())
+		if len(detail) > 300 {
+			detail = detail[:300]
+		}
+		output["detail"] = string(detail)
+	}
 	if code == "reply_control_value_invalid" {
 		output["detail"] = "Control text was ignored; no message published. Use response_intent for the final silent decision."
+	}
+	if code == "direct_media_delivery_unverified" || code == "direct_media_delivery_stale" {
+		output["detail"] = "This reply was not published: the claimed image delivery lacks matching current evidence. Reconsider the reply using actual results; do not invent delivery."
+		var rejection *directMediaClaimRejection
+		if errors.As(err, &rejection) {
+			output["rejected_claim"], output["rejection_reason"] = rejection.Quote, rejection.Reason
+			output["detail"] = "This text was not published. Check rejected_claim and rejection_reason against the actual delivery receipts. If no image was sent, say so or express only future intent; do not repeat an unsupported completion claim. Ordinary image descriptions and text-message narration do not prove image delivery."
+		}
+		if inv.CapabilityName == "moment.publish" {
+			output["detail"] = "This Moment was not published: the claimed image delivery lacks matching current evidence. Reconsider the post using actual results; do not invent delivery."
+		}
 	}
 	if inv.CapabilityName == goalPlannerCommit {
 		for key, value := range goalPlannerCommitFeedback(code) {

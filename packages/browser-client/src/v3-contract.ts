@@ -1,4 +1,4 @@
-import type { BrowserStudioJob, BrowserStudioJobBody, BrowserStudioJobCommandBody, BrowserStudioJobPage, BrowserStudioMaterialPage, BrowserStudioMaterialReceipt } from "./index.js";
+import type { BrowserStudioReviewedMediaBody, BrowserStudioJob, BrowserStudioJobBody, BrowserStudioJobCommandBody, BrowserStudioJobPage, BrowserStudioMaterialPage, BrowserStudioMaterialReceipt } from "./index.js";
 import type { BrowserPersonaSwitchRequest, BrowserPersonaSwitchResult } from "./index.js";
 // 摇光浏览器契约 v0.1（uploads/fluctlight-backend-contract.md）。
 // 响应字段 snake_case。JSON 写操作把幂等键放在请求体 idempotencyKey（Q1 待裁决：
@@ -130,6 +130,9 @@ export type ReflectionCatalog = CursorPage<ReflectionSummary> & {window:Record<s
 export type ReflectionFeedbackBody = {text:string;stance?:'agree'|'disagree';idempotencyKey:string};
 
 export type WorldCatalog = import("./index.js").BrowserWorldCatalog;
+export type OwnerWorld = { id: string; name: string; background?: string; rules?: string; timezone?: string; revision: number; source_resource_id?: string | null; source_version?: string | null; creator_fluctlight_id?: string | null; members: Array<{ fluctlight_id: string; name: string }>; npc_count: number; place_count: number };
+export type OwnerWorldDirectory = { items: OwnerWorld[]; next_cursor: null };
+export type OwnerWorldView = { available: true; world: { id: string; name: string; background?: string; rules?: string; flavor?: string; description?: string; timezone?: string; revision: number }; places: Array<import("./index.js").BrowserRuntimePlace> };
 export type WorldCreateBody = import("./index.js").BrowserWorldCreateBody;
 export type WorldSelectBody = import("./index.js").BrowserWorldSelectBody;
 export type WorldDeleteBody = import("./index.js").BrowserWorldDeleteBody;
@@ -380,6 +383,7 @@ export const v3ContractMethods = {
   async diaryReplies(this:object,fluctlightId:string,id:string,cursor=''):Promise<import("./index.js").BrowserDiaryReplies>{return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/diary/${encodeURIComponent(id)}/replies${q({cursor})}`) as Promise<import("./index.js").BrowserDiaryReplies>;},
   async replyToDiary(this:object,fluctlightId:string,id:string,body:import("./index.js").BrowserDiaryReplyBody):Promise<OwnerRequestEnvelope>{return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/diary/${encodeURIComponent(id)}/replies`,{method:'POST',body}) as Promise<OwnerRequestEnvelope>;},
   async sharedExperiences(this:object,fluctlightId:string,cursor=''):Promise<import("./index.js").BrowserSharedExperiencePage>{return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/shared-experiences${q({cursor})}`) as Promise<import("./index.js").BrowserSharedExperiencePage>;},
+  async sharedExperience(this:object,fluctlightId:string,experienceId:string):Promise<import("./index.js").BrowserSharedExperienceDetail>{return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/shared-experiences/items/${encodeURIComponent(experienceId)}`) as Promise<import("./index.js").BrowserSharedExperienceDetail>;},
   async createDiaryEntry(this: object, fluctlightId: string, body: DiaryWriteBody): Promise<{ id: string; revision: number; source: string; audit_id: string }> {
     return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/diary`, { method: "POST", body }) as Promise<{ id: string; revision: number; source: string; audit_id: string }>;
   },
@@ -391,6 +395,12 @@ export const v3ContractMethods = {
   },
   async submitReflectionFeedback(this: object, fluctlightId: string, reflectionId: string, body: ReflectionFeedbackBody): Promise<OwnerRequestEnvelope> {
     return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/reflections/${encodeURIComponent(reflectionId)}/feedback`, { method: "POST", body }) as Promise<OwnerRequestEnvelope>;
+  },
+  async ownerWorlds(this: object): Promise<OwnerWorldDirectory> {
+    return clientOf(this).json("/api/worlds") as Promise<OwnerWorldDirectory>;
+  },
+  async ownerWorld(this: object, worldId: string): Promise<OwnerWorldView> {
+    return clientOf(this).json(`/api/worlds/${encodeURIComponent(worldId)}`) as Promise<OwnerWorldView>;
   },
   async worldCatalog(this: object, fluctlightId: string): Promise<WorldCatalog> {
     return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/world/catalog`) as Promise<WorldCatalog>;
@@ -475,6 +485,7 @@ export const v3ContractMethods = {
   async studioJob(this: object,id:string):Promise<BrowserStudioJob>{ return clientOf(this).json(`/api/studio/jobs/${encodeURIComponent(id)}`) as Promise<BrowserStudioJob>; },
   async listStudioJobs(this:object,options:{resource_id?:string;cursor?:string}={}):Promise<BrowserStudioJobPage>{ return clientOf(this).json(`/api/studio/jobs${q(options)}`) as Promise<BrowserStudioJobPage>; },
   async listStudioMaterials(this:object,options:{resource_id?:string;cursor?:string;released?:boolean}={}):Promise<BrowserStudioMaterialPage>{ return clientOf(this).json(`/api/studio/materials${q(options)}`) as Promise<BrowserStudioMaterialPage>; },
+  async resumeReviewedStudioMedia(this:object,id:string,body:BrowserStudioReviewedMediaBody):Promise<BrowserStudioJob>{return clientOf(this).json(`/api/studio/jobs/${encodeURIComponent(id)}/resume-reviewed`,{method:'POST',body}) as Promise<BrowserStudioJob>;},
   async retryStudioJob(this:object,id:string,body:BrowserStudioJobCommandBody):Promise<BrowserStudioJob>{return clientOf(this).json(`/api/studio/jobs/${encodeURIComponent(id)}/retry`,{method:'POST',body}) as Promise<BrowserStudioJob>;},
   async discardStudioJob(this:object,id:string,body:BrowserStudioJobCommandBody):Promise<BrowserStudioJob>{return clientOf(this).json(`/api/studio/jobs/${encodeURIComponent(id)}/discard`,{method:'POST',body}) as Promise<BrowserStudioJob>;},
   async saveStudioMaterial(this:object,id:string,body:BrowserStudioJobCommandBody):Promise<BrowserStudioMaterialReceipt>{return clientOf(this).json(`/api/studio/jobs/${encodeURIComponent(id)}/save-material`,{method:'POST',body}) as Promise<BrowserStudioMaterialReceipt>;},
@@ -595,11 +606,14 @@ declare module "./index.ts" {
     diaryReplies(fluctlightId:string,id:string,cursor?:string):Promise<import("./index.js").BrowserDiaryReplies>;
     replyToDiary(fluctlightId:string,id:string,body:import("./index.js").BrowserDiaryReplyBody):Promise<OwnerRequestEnvelope>;
     sharedExperiences(fluctlightId:string,cursor?:string):Promise<import("./index.js").BrowserSharedExperiencePage>;
+    sharedExperience(fluctlightId:string,experienceId:string):Promise<import("./index.js").BrowserSharedExperienceDetail>;
     createDiaryEntry(fluctlightId: string, body: DiaryWriteBody): Promise<{ id: string; revision: number; source: string; audit_id: string }>;
     updateDiaryEntry(fluctlightId: string, entryId: string, body: DiaryWriteBody): Promise<{ id: string; revision: number; source: string; audit_id: string }>;
     reflection(fluctlightId: string, reflectionId: string): Promise<ReflectionDetail>;
     submitReflectionFeedback(fluctlightId: string, reflectionId: string, body: ReflectionFeedbackBody): Promise<OwnerRequestEnvelope>;
     reflectionFeedback(fluctlightId:string,reflectionId:string,options?:{cursor?:string;limit?:number}):Promise<CursorPage<OwnerRequest>>;
+    ownerWorlds(): Promise<OwnerWorldDirectory>;
+    ownerWorld(worldId: string): Promise<OwnerWorldView>;
     worldCatalog(fluctlightId: string): Promise<WorldCatalog>;
     catalogWorld(fluctlightId: string, worldId: string): Promise<WorldView>;
     createCatalogWorld(fluctlightId: string, body: WorldCreateBody): Promise<WorldWriteResult>;
@@ -633,6 +647,7 @@ declare module "./index.ts" {
     studioJob(id:string):Promise<BrowserStudioJob>;
     listStudioJobs(options?:{resource_id?:string;cursor?:string}):Promise<BrowserStudioJobPage>;
     listStudioMaterials(options?:{resource_id?:string;cursor?:string;released?:boolean}):Promise<BrowserStudioMaterialPage>;
+    resumeReviewedStudioMedia(id:string,body:BrowserStudioReviewedMediaBody):Promise<BrowserStudioJob>;
     retryStudioJob(id:string,body:BrowserStudioJobCommandBody):Promise<BrowserStudioJob>;
     discardStudioJob(id:string,body:BrowserStudioJobCommandBody):Promise<BrowserStudioJob>;
     saveStudioMaterial(id:string,body:BrowserStudioJobCommandBody):Promise<BrowserStudioMaterialReceipt>;

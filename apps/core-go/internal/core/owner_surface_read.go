@@ -67,6 +67,9 @@ func (a *App) DispatchOwnerSurface(ctx context.Context, method, path string, que
 	if method == "POST" && len(configParts) == 3 && strings.Join(configParts, "/") == "settings/media/test-connection" {
 		return a.TestSavedMediaConnection(ctx, owner)
 	}
+	if method == "POST" && len(configParts) == 3 && strings.Join(configParts, "/") == "settings/moment/test-health" {
+		return a.TestMomentPluginHealth(ctx, owner)
+	}
 	if matchMomentFeed(method, path) {
 		return a.dispatchMomentFeed(ctx, method, path, query, owner, body)
 	}
@@ -83,6 +86,32 @@ func (a *App) DispatchOwnerSurface(ctx context.Context, method, path string, que
 		return a.DispatchOwnerMediaSurface(ctx, method, path, query, owner, body)
 	}
 	parts := surfaceParts(path)
+	if op, ok := matchSurface(method, parts); ok {
+		switch op.name {
+		case "expression_learning":
+			settings, err := a.OwnerExpressionLearningSettings(ctx, owner, op.fid)
+			if err != nil {
+				return nil, err
+			}
+			candidates, err := a.OwnerExpressionLearningCandidates(ctx, owner, op.fid)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"settings": settings, "items": candidates["items"]}, nil
+		case "expression_sources":
+			return a.OwnerExpressionLearningSources(ctx, owner, op.fid, query)
+		case "expression_source":
+			return a.OwnerExpressionLearningSource(ctx, owner, op.fid, op.a)
+		case "expression_settings":
+			return a.UpdateOwnerExpressionLearningSettings(ctx, owner, op.fid, body)
+		case "expression_extract":
+			return a.ExtractOwnerExpressionCandidates(ctx, owner, op.fid, body)
+		case "expression_extraction_status":
+			return a.OwnerExpressionExtractionStatus(ctx, owner, op.fid, query.Get("key"))
+		case "expression_review":
+			return a.ReviewOwnerExpressionLearningCandidate(ctx, owner, op.fid, op.a, op.c, body)
+		}
+	}
 	if method == "GET" && len(parts) >= 2 && parts[0] == "studio" && parts[1] == "resources" {
 		if len(parts) == 2 {
 			return a.OwnerStudioResources(ctx, owner, query)
@@ -101,6 +130,9 @@ func (a *App) DispatchOwnerSurface(ctx context.Context, method, path string, que
 		if len(parts) == 4 && method == "POST" && (parts[3] == "copy" || parts[3] == "restore") {
 			return a.studioCatalogCommand(ctx, owner, parts[2], parts[3], body)
 		}
+	}
+	if method == "POST" && len(parts) == 5 && parts[0] == "fluctlights" && parts[2] == "visual-sessions" && parts[4] == "resume-reviewed" {
+		return a.resumeReviewedVisualSubmission(ctx, owner, parts[1], parts[3], body)
 	}
 	if op, ok := matchSurface(method, surfaceParts(path)); ok && op.name == "visual_manual_review" {
 		return a.dispatchOwnerVisualReview(ctx, method, path, query, owner, body)
@@ -162,6 +194,7 @@ func (a *App) surfaceHooks() SurfaceHooks {
 		DiaryDetail:          a.OwnerDiary,
 		DiaryReplies:         a.OwnerDiaryReplies,
 		SharedExperiences:    a.OwnerSharedExperiences,
+		SharedExperience:     a.OwnerSharedExperience,
 		StoryOverview:        a.OwnerStoryOverview,
 		GenerateDiary:        a.RequestOwnerDiary,
 		AnnotateDiary:        a.AnnotateOwnerDiary,
@@ -372,18 +405,32 @@ func (a *App) ListBrowserMedia(ctx context.Context, owner, fid, cursor string, l
 }
 
 func (a *App) BrowserSidebar(ctx context.Context, owner, fid string) (map[string]any, error) {
-	detail, err := a.FluctlightDetail(ctx, owner, fid)
+	var ownedID string
+	err := a.DB.Pool().QueryRow(ctx, `SELECT id FROM public.fluctlights WHERE id=$1 AND created_by_actor_id=$2`, fid, owner).Scan(&ownedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
-	a.DecorateBrowserDetail(ctx, owner, detail)
-	contextState := mapValue(detail["context"])
+	schedule, contextState, err := a.readLifeContextSnapshotAt(ctx, fid, a.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	goals, err := a.readSidebarIDs(ctx, `SELECT id FROM public.fluctlight_goals WHERE fluctlight_id=$1 ORDER BY created_at`, fid)
+	if err != nil {
+		return nil, err
+	}
+	memories, err := a.readSidebarIDs(ctx, `SELECT id FROM public.memories WHERE owner_fluctlight_id=$1 AND status='active' AND provenance_status NOT IN ('pending','invalid') ORDER BY created_at DESC,id DESC LIMIT 100`, fid)
+	if err != nil {
+		return nil, err
+	}
 	sidebar := map[string]any{
 		"location":      nil,
 		"doing":         nil,
 		"next_schedule": nil,
-		"goal_ids":      idsOf(detail["goals"]),
-		"memory_ids":    idsOf(detail["memories"]),
+		"goal_ids":      goals,
+		"memory_ids":    memories,
 	}
 	if value, exists := contextState["location"]; exists {
 		sidebar["location"] = value
@@ -391,13 +438,30 @@ func (a *App) BrowserSidebar(ctx context.Context, owner, fid string) (map[string
 	if value, exists := contextState["activity"]; exists {
 		sidebar["doing"] = value
 	}
-	if next := nextScheduleItem(detail["schedule"]); next != nil {
+	if next := nextScheduleItem(schedule); next != nil {
 		sidebar["next_schedule"] = next
 	}
 	if worn, ok := a.wornItemIDs(ctx, owner, fid); ok {
 		sidebar["worn_item_ids"] = worn
 	}
 	return sidebar, nil
+}
+
+func (a *App) readSidebarIDs(ctx context.Context, query, fid string) ([]any, error) {
+	rows, err := a.DB.Pool().Query(ctx, query, fid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]any, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (a *App) DecorateBrowserDetail(ctx context.Context, owner string, detail map[string]any) {
@@ -680,16 +744,6 @@ func annotateMoment(owner string, item map[string]any) {
 	if _, exists := item["source_action_id"]; !exists {
 		item["source_action_id"] = nil
 	}
-}
-
-func idsOf(value any) []any {
-	ids := make([]any, 0)
-	for _, item := range arrayValue(value) {
-		if id := stringValue(mapValue(item)["id"]); id != "" {
-			ids = append(ids, id)
-		}
-	}
-	return ids
 }
 
 func nextScheduleItem(value any) map[string]any {

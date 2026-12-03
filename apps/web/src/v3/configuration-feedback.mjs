@@ -1,4 +1,8 @@
 // Test receipts report actual call outcomes independently of saved configuration.
+// Codes with a specific remedy; the raw receipt keeps the original code.
+const knownTestFailures={
+ authorization_invalid:{reason:'授权令牌缺失或无效',remedy:'请在“决策模型（System 1）”设置中填写或更换授权令牌后保存，再重新测试。'},
+};
 export function configurationTestSummary(value) {
  const failures=[],successes=[];
  const visit=(node,path='',depth=0)=>{
@@ -15,6 +19,8 @@ export function configurationTestSummary(value) {
   }
  };
  visit(value);
+ const known=failures.map(failure=>knownTestFailures[failure.value]).find(Boolean);
+ if(known)return {state:'failed',text:'测试未通过：'+known.reason+'。'+known.remedy,reason:known.reason,failures};
  return failures.length?{state:'failed',text:'测试未通过，请检查连接、凭据与服务状态。',failures}:successes.length?{state:'success',text:'测试已通过，已保存连接返回成功回执。实际生成与业务结果仍以各自任务为准。',failures:[]}:{state:'unknown',text:'已收到测试回执，但没有明确的成功结论。请展开实际结果核对。',failures:[]};
 }
 

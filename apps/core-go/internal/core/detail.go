@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/jsonvalue"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -207,7 +208,11 @@ func (a *App) readInitializationSource(ctx context.Context, actorID, fluctlightI
 }
 
 func (a *App) readWakeUpHistory(ctx context.Context, fluctlightID string) ([]map[string]any, error) {
-	rows, err := a.DB.Pool().Query(ctx, `SELECT id,cycle,trigger_type,occurred_at,internal_dynamics,attention,thought,desire,agency,action_type,action_id,result,reflection_intent_id,status FROM public.cognition_wakeups WHERE fluctlight_id=$1 ORDER BY occurred_at DESC,id DESC LIMIT 100`, fluctlightID)
+	// Execution context belongs to the opt-in, single-record Owner audit. Do
+	// not transfer or decode every invocation snapshot for an ordinary detail.
+	rows, err := a.DB.Pool().Query(ctx, `SELECT id,cycle,trigger_type,occurred_at,internal_dynamics,attention,thought,desire,agency,action_type,action_id,
+		CASE WHEN jsonb_typeof(result)='object' THEN result-'capability_invocations' ELSE result END,
+		reflection_intent_id,status FROM public.cognition_wakeups WHERE fluctlight_id=$1 ORDER BY occurred_at DESC,id DESC LIMIT 100`, fluctlightID)
 	if err != nil {
 		return nil, err
 	}
@@ -224,6 +229,7 @@ func (a *App) readWakeUpHistory(ctx context.Context, fluctlightID string) ([]map
 		}
 		result = append(result, map[string]any{
 			"id": id, "cycle": cycle, "trigger_type": triggerType, "occurred_at": occurred.Format(instantLayout),
+			"diagnostic_kind": "wakeups", "diagnostic_ref": diagnosticRecordRef("wakeups", id),
 			"internal_dynamics": decodeJSONValue(internalDynamics), "attention": decodeJSONValue(attention), "thought": decodeJSONValue(thought), "desire": decodeJSONValue(desire), "agency": decodeJSONValue(agency),
 			"action_type": actionType, "action_id": actionID, "result": decodeObject(wakeResult), "reflection_intent_id": reflectionIntent, "status": status,
 		})
@@ -413,7 +419,7 @@ func scheduleContextNumber(value string) any {
 
 func decodeJSONValue(value []byte) any {
 	var result any
-	if len(value) == 0 || json.Unmarshal(value, &result) != nil {
+	if len(value) == 0 || jsonvalue.Unmarshal(value, &result) != nil {
 		return nil
 	}
 	return result
@@ -481,7 +487,8 @@ func (a *App) readCognitionHistory(ctx context.Context, fluctlightID string) ([]
 }
 
 func (a *App) readFoundationRevisions(ctx context.Context, fluctlightID string) ([]map[string]any, error) {
-	rows, err := a.DB.Pool().Query(ctx, `SELECT id,revision,source,status,changes,core_persona,created_at,accepted_at,reason FROM public.fluctlight_foundation_revisions WHERE fluctlight_id=$1 ORDER BY revision DESC`, fluctlightID)
+	// Complete immutable personas remain available through OwnerGovernanceObject.
+	rows, err := a.DB.Pool().Query(ctx, `SELECT id,revision,source,status,changes,created_at,accepted_at,reason FROM public.fluctlight_foundation_revisions WHERE fluctlight_id=$1 ORDER BY revision DESC`, fluctlightID)
 	if err != nil {
 		return nil, err
 	}
@@ -490,10 +497,10 @@ func (a *App) readFoundationRevisions(ctx context.Context, fluctlightID string) 
 	for rows.Next() {
 		var id, source, status string
 		var rev int
-		var changes, corePersona []byte
+		var changes []byte
 		var created, accepted *time.Time
 		var reason *string
-		if err := rows.Scan(&id, &rev, &source, &status, &changes, &corePersona, &created, &accepted, &reason); err != nil {
+		if err := rows.Scan(&id, &rev, &source, &status, &changes, &created, &accepted, &reason); err != nil {
 			return nil, err
 		}
 		var c, a any
@@ -503,7 +510,7 @@ func (a *App) readFoundationRevisions(ctx context.Context, fluctlightID string) 
 		if accepted != nil {
 			a = accepted.Format(instantLayout)
 		}
-		out = append(out, map[string]any{"id": id, "revision": rev, "source": source, "status": status, "changes": decodeObject(changes), "core_persona": decodeObject(corePersona), "created_at": c, "accepted_at": a, "reason": reason})
+		out = append(out, map[string]any{"id": id, "revision": rev, "source": source, "status": status, "changes": decodeObject(changes), "created_at": c, "accepted_at": a, "reason": reason})
 	}
 	return out, nil
 }

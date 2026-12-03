@@ -1,12 +1,14 @@
+import {assertBusinessRecordMoved,centralRecordValue} from './support/diagnostic-record.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { createServer } from "./support/module-server.mjs";
 import { fileURLToPath } from "node:url";
 import { proxy, snapshot, subscribe } from "valtio/vanilla";
 import { React, act, installDOM, mountReact } from "./helpers/react-dom.mjs";
 const env = installDOM(),
   vite = await createServer({
     root: fileURLToPath(new URL("../", import.meta.url)),
+    envFile: false,
     appType: "custom",
     logLevel: "silent",
     server: { middlewareMode: true },
@@ -256,7 +258,8 @@ test("schedule failed refresh retains the correct date; an older date response c
       }),
     );
     await v.flush();
-    assert.equal(v.host.querySelector('[aria-label="查看日程日期"]').value, "2026-10-29");
+    assert.equal(v.host.querySelector('[aria-label="查看日程日期"]').textContent, "2026年10月29日");
+    assert.equal(v.host.querySelector('[aria-label="查看日程日期"]').getAttribute('role'),'combobox');
     assert.doesNotMatch(v.host.textContent, /过期日期的内容/);
     assert.match(v.host.textContent, /空白的一页/);
   } finally {
@@ -571,7 +574,7 @@ test('suggestion details retain the submitted interval, place and reason without
  }finally{await v.dispose();}
 });
 
-test('rejected item review emphasizes the frozen proposal and keeps protocol fields in an explicit disclosure',async()=>{
+test('rejected item review emphasizes the frozen proposal and keeps protocol fields in a diagnostic download',async()=>{
  const w=workspace(),original={operation:'update',scheduleId:'schedule',itemId:'slot',request:{expectedRevision:1,expectedLifeContextRevision:'old-context',activity:'在窗边读诗',startAt:today+'T17:30:00+08:00',endAt:today+'T18:30:00+08:00',location:'书店窗边',reason:'保留晚餐前的空档'}};
  w.setPending({idempotencyKey:'rejected-item-key',rejection:{code:'revision_conflict'},value:original});
  let rebased;
@@ -583,7 +586,7 @@ test('rejected item review emphasizes the frozen proposal and keeps protocol fie
   const fields=review.querySelector('.replica-key-values');
   assert.match(fields.textContent,/在窗边读诗/);assert.match(fields.textContent,/17:30/);assert.match(fields.textContent,/18:30/);assert.match(fields.textContent,/书店窗边/);assert.match(fields.textContent,/保留晚餐前的空档/);
   assert.doesNotMatch(review.textContent,/expectedRevision/);assert.equal(rebased,undefined);
-  await v.click(button(review,'原建议的完整请求与版本'));assert.match(review.textContent,/expectedRevision/);
+  assertBusinessRecordMoved(review,{original,latest_schedule_revision:3});
   await v.click(button(review,'保留原建议并重新提交'));assert.equal(rebased[0],'A');assert.equal(rebased[2],'rejected-item-key');assert.equal(original.request.activity,'在窗边读诗');
  }finally{await v.dispose();}
 });

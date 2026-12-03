@@ -10,11 +10,16 @@ export function acknowledgeConfiguration(
   catalog.versions = { ...versions };
   if (operation.operation === "endpoint") {
     const source = {
+      ...catalog.endpoints.find((e) => e.id === body.endpointId),
       id: body.endpointId,
       kind: body.kind,
       base_url: body.baseUrl.replace(/\/+$/, ""),
       secret_purpose: body.secretPurpose,
     };
+    if (body.clearSecrets?.includes(body.secretPurpose))
+      source.secret_configured = false;
+    else if (body.secrets?.[body.secretPurpose] && body.secrets[body.secretPurpose] !== 'configured')
+      source.secret_configured = true;
     const original = endpoints.find(
       (e) =>
         e.id === operation.formId ||
@@ -31,21 +36,42 @@ export function acknowledgeConfiguration(
     catalog.endpoints = catalog.endpoints
       .filter((e) => e.id !== source.id)
       .concat(source);
-    catalog.bindings = catalog.bindings.filter(
-      (b) => b.endpoint_id !== source.id,
-    );
-    for (const binding of bindings)
-      if (binding._source?.endpoint_id === source.id)
-        binding._source = undefined;
+    if (operation.connectionChanged !== false) {
+      catalog.bindings = catalog.bindings.filter(
+        (b) => b.endpoint_id !== source.id,
+      );
+      for (const binding of bindings)
+        if (binding._source?.endpoint_id === source.id)
+          binding._source = undefined;
+    }
   }
   if (operation.operation === "binding") {
+    if (body.clearOverride) {
+      const field = bindings.find((b) => b.role === body.role);
+      if (field) {
+        field._source = undefined;
+        const previous = operation.previousDraft;
+        if (field.clearOverride && previous && field.endpoint === previous.endpoint && field.model === previous.model && field.timeout === previous.timeout && field.temperature === previous.temperature && field.topP === previous.topP) {
+          field.endpoint = "";
+          field.model = "";
+          field.timeout = "";
+          field.temperature = "";
+          field.topP = "";
+        }
+        field.clearOverride = false;
+      }
+      catalog.bindings = catalog.bindings.filter((b) => b.role !== body.role);
+      return;
+    }
+    const field = bindings.find((b) => b.role === body.role);
     const source = {
       role: body.role,
       endpoint_id: body.endpointId,
       model_id: body.modelId,
       timeout_seconds: body.timeoutSeconds,
+      temperature: Object.hasOwn(body, "temperature") ? body.temperature : field?._source?.temperature ?? null,
+      top_p: Object.hasOwn(body, "topP") ? body.topP : field?._source?.top_p ?? null,
     };
-    const field = bindings.find((b) => b.role === source.role);
     if (field) {
       field._source = source;
     }
@@ -93,4 +119,26 @@ export function clearAcknowledgedCredentials(endpoints, submitted, body) {
     if (endpoint.clearSecret === original.clearSecret)
       endpoint.clearSecret = false;
   }
+}
+
+/** A settings secret receipt updates only its purpose's configured state and
+ * clears the matching input when it is still what was submitted. */
+export function acknowledgeSettingSecrets(catalog, settings, submitted, body) {
+  const set = Object.entries(body.secrets || {}).filter(([, value]) => typeof value === "string" && value && value !== "configured").map(([purpose]) => purpose),
+    cleared = body.clearSecrets || [];
+  if (!set.length && !cleared.length) return;
+  const configured = new Set(catalog.configured_secrets || []);
+  for (const purpose of set) configured.add(purpose);
+  for (const purpose of cleared) configured.delete(purpose);
+  catalog.configured_secrets = [...configured].sort();
+  const original = new Map(submitted.flatMap((group) => group.fields).filter((field) => field.type === "secret").map((field) => [field._secretPurpose, field]));
+  for (const group of settings)
+    for (const field of group.fields) {
+      const purpose = field._secretPurpose;
+      if (field.type !== "secret" || (!set.includes(purpose) && !cleared.includes(purpose))) continue;
+      field.configured = configured.has(purpose);
+      const sent = original.get(purpose);
+      if (sent && field.value === sent.value) field.value = "";
+      if (sent && !!field.clear === !!sent.clear) field.clear = false;
+    }
 }

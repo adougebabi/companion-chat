@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { createServer } from "./support/module-server.mjs";
 import { fileURLToPath } from "node:url";
 import { React, act, installDOM, mountReact } from "./helpers/react-dom.mjs";
 import { worldFixture } from "./fixtures/world-fixture.mjs";
@@ -757,5 +757,93 @@ test("Studio real editor applies linked world and result navigation retains orig
     await f.v.click(button(dialog(), "查看角色中的结果"));
     assert.deepEqual(f.moves, ["/c/A/worlds"]);
     assert.equal(f.writes().filter(c => c.path.endsWith("/apply")).length, 1);
+  } finally { await f.dispose(); }
+});
+
+for (const legacy of [false, true]) test(`Studio shows an uncertain ${legacy ? "legacy" : "new"} renderer submission as paused`, async () => {
+  const api = studioFixture(), resource = api.resources.get("studio-world");
+  const f = await fixture({api, Component: Jobs, props: {resource, readDraft: () => ({name: "测试", body: {background: "测试"}}), adopt() {}}});
+  try {
+    await f.v.input(f.v.host.querySelector('[aria-label="创作请求"]'), "生成场景");
+    await f.v.click(button(f.v.host, "开始创作"));
+    const job = [...api.jobs.values()][0];
+    job.status = legacy ? "failed" : "running";
+    job.error_code = legacy ? "studio_media_generation_failed" : "media_submission_ambiguous";
+    job.submission_uncertain = true;
+    await f.v.click(button(f.v.host, "刷新任务状态"));
+    assert.match(f.v.host.textContent, /生成任务已暂停/);
+    assert.match(f.v.host.textContent, /人工核对原任务/);
+    assert.doesNotMatch(f.v.host.textContent, /正在展开这段想象/);
+    assert.equal(button(f.v.host, "重试这个任务"), undefined);
+    assert.ok(button(f.v.host, "核对后丢弃此任务"));
+    await f.v.click(button(f.v.host, "核对后丢弃此任务"));
+    const confirmation = document.querySelector('[role="alertdialog"]');
+    assert.match(confirmation.textContent, /不会撤回可能已接收的生成请求/);
+    await f.v.click(button(confirmation, "取消"));
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Studio reviews only the current ready image and replays an uncertain recovery after remount', async () => {
+  const api = studioFixture(), resource = api.resources.get('studio-world'), writes = [];
+  let reviewJob, savedRecovery;
+  const options = {
+    api, Component: Jobs,
+    props: {resource, initialKind: 'image_preview', readDraft: () => ({name: '隔离场景', body: {background: '空房间'}})},
+    intercept: async ({url, method, body}) => {
+      if (reviewJob && method === 'GET' && url.pathname === '/api/studio/jobs/' + reviewJob.id) return Response.json(reviewJob);
+      if (method === 'POST' && url.pathname.endsWith('/resume-reviewed')) {
+        writes.push(structuredClone(body));
+        if (writes.length === 1) {
+          reviewJob.revision++;
+          reviewJob.submission_uncertain = false;
+          reviewJob.error_code = null;
+          reviewJob.attempts[0].output.workflow_id = 'reviewed-workflow';
+          Object.assign(reviewJob.media_requests[0], {status: 'reviewed_ready', submission_uncertain: false, workflow_id: 'reviewed-workflow', revision: 4});
+          savedRecovery = structuredClone(reviewJob);
+          return Response.json({code: 'controlled_lost_receipt'}, {status: 503});
+        }
+        return Response.json(savedRecovery);
+      }
+    },
+  };
+  let f = await fixture(options);
+  try {
+    await f.v.input(f.v.host.querySelector('[aria-label="创作请求"]'), '生成隔离场景');
+    await f.v.click(button(f.v.host, '开始创作'));
+    reviewJob = [...api.jobs.values()][0];
+    Object.assign(reviewJob, {
+      kind: 'image_preview', status: 'running', revision: 8, latest_attempt: 1,
+      error_code: 'media_submission_ambiguous', submission_uncertain: true,
+      attempts: [{id: 'original-attempt', attempt: 1, status: 'running', output: {media_intent_id: 'original-media', workflow_id: 'original-workflow'}}],
+      media_requests: [{id: 'original-media', workflow_id: 'original-workflow', status: 'submission_unknown', submission_uncertain: true, revision: 3, review_ready: false}],
+    });
+    await f.v.click(button(f.v.host, '刷新任务状态'));
+    assert.equal(button(f.v.host, '核对后恢复已有图片'), undefined);
+    reviewJob.media_requests[0].review_ready = true;
+    await f.v.click(button(f.v.host, '刷新任务状态'));
+    await f.v.click(button(f.v.host, '核对后恢复已有图片'));
+    let confirmation = document.querySelector('[role=alertdialog]');
+    assert.match(confirmation.textContent, /原质量结论/);
+    await f.v.click(button(confirmation, '取消'));
+    assert.equal(writes.length, 0);
+    await f.v.click(button(f.v.host, '核对后恢复已有图片'));
+    confirmation = document.querySelector('[role=alertdialog]');
+    await f.v.click(button(confirmation, '已人工核对，恢复已有图片'));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].expectedRevision, 8);
+    assert.equal(writes[0].expectedAttempt, 1);
+    assert.equal(writes[0].expectedMediaRevision, 3);
+    assert.equal(writes[0].submissionReviewed, true);
+    assert.ok(writes[0].idempotencyKey);
+    await f.dispose();
+    f = await fixture({...options, retainStorage: true});
+    assert.ok(button(f.v.host, '重试原任务提交'));
+    await f.v.click(button(f.v.host, '重试原任务提交'));
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[1], writes[0]);
+    assert.equal(button(f.v.host, '核对后恢复已有图片'), undefined);
+    assert.equal(reviewJob.latest_attempt, 1);
   } finally { await f.dispose(); }
 });

@@ -1,8 +1,8 @@
 // Read-only projections. Never infer a physical call's sequence from list order.
 const purposes = {
-  admin_connection_test:'Kev 连接测试',
+  admin_connection_test:'决策模型 · 连接测试',
   'life.world.event':'世界事件感知','life.world.changed':'世界日程关联整理','life.world.schedule_reconcile':'世界日程关联整理',
-  world_event_generation:'世界随机事件生成',kev_decision:'Kev 决策','media.subject_route':'Kev 入镜范围决策','media.capture_plan':'Kev 拍摄方式决策','media.view_plan':'Kev 视图构图决策','world.event.admit':'Kev 世界事件入库审核','tools.select':'Kev 工具选择','context.select':'Kev 上下文选择','runtime.wakeup':'Kev 唤醒判断','runtime.reflection':'Kev 反思判断','goal.completion_check':'Kev 目标评估判断','goal.replenish_plan':'Kev 目标补充判断','persona.switch':'Kev 人格切换判断',
+  world_event_generation:'世界随机事件生成',kev_decision:'决策模型（System 1）','media.subject_route':'决策模型 · 入镜范围决策','media.capture_plan':'决策模型 · 拍摄方式决策','media.view_plan':'决策模型 · 视图构图决策','world.event.admit':'决策模型 · 世界事件入库审核','tools.select':'决策模型 · 工具选择','context.select':'决策模型 · 上下文选择','runtime.wakeup':'决策模型 · 唤醒判断','runtime.reflection':'决策模型 · 反思判断','goal.completion_check':'决策模型 · 目标评估判断','goal.replenish_plan':'决策模型 · 目标补充判断','persona.switch':'决策模型 · 人格切换判断',
   initialization:'人物初始化',persona_compilation:'人格资料整理',wardrobe_preparation:'初始穿搭准备',wardrobe_preparation_v1:'初始穿搭准备',
   schedule_generation:'日程生成',schedule_response:'日程生成',schedule_replan:'日程重排',schedule_replan_planner:'日程重排',schedule_replan_plan:'日程重排',
   conversation_cognition:'对话思考',conversation:'对话思考',fact_only_reply:'聊天回复',conversation_reply:'聊天回复',reply_action_consistency:'回复动作核验',reply_action_check:'回复动作核验',
@@ -15,9 +15,9 @@ const purposes = {
 };
 
 export function callPurpose(call, fallback='模型调用') {
-  if(call.metrics?.kev_agent==='admin_connection_test')return {label:'Kev 连接测试',code:'admin_connection_test',codes:['admin_connection_test','kev_decision'],known:true};
+  if(call.metrics?.kev_agent==='admin_connection_test')return {label:'决策模型 · 连接测试',code:'admin_connection_test',codes:['admin_connection_test','kev_decision'],known:true};
   const points=call.metrics?.decision_points;
-  if(Array.isArray(points)&&points.length>1)return {label:'Kev 组合决策',code:'kev_decision',codes:['kev_decision',...points.filter(value=>typeof value==='string')],known:true};
+  if(Array.isArray(points)&&points.length>1)return {label:'决策模型 · 组合决策',code:'kev_decision',codes:['kev_decision',...points.filter(value=>typeof value==='string')],known:true};
   const codes=[call.metrics?.decision_point,call.metrics?.native_event_type,call.scenario,call.trigger_scenario,call.metrics?.scenario,call.metrics?.trigger_scenario,call.metrics?.context_projection?.schema,call.role,call.binding_role].filter(value=>typeof value==='string'&&value.trim());
   for(const code of codes)if(Object.hasOwn(purposes,code))return {label:purposes[code],code,codes,known:true};
   const specific=codes.find(code=>!['generic_llm','cognitive_assessment'].includes(code));
@@ -62,4 +62,36 @@ export function callStageLabel(call) {
   const stage = recordedCallValue(call, 'stage');
   const labels = {tool_request:'工具请求',tool_response:'工具响应',final_response:'最终响应',pending:'等待中',failed:'失败',cancelled:'已取消',timeout:'超时',unknown:'阶段未知'};
   return (typeof stage === 'string' && Object.hasOwn(labels, stage) ? labels[stage] : callValueLabel(stage, '阶段未记录'));
+}
+
+/** Display groups only: a run association does not prove a task or Loop finished. */
+export function modelCallGroups(records) {
+  const groups=new Map(),text=value=>typeof value==='string'&&value.trim()?value:'';
+  records.forEach((record,index)=>{
+    const call=record.data||{},metrics=call.metrics||{};
+    const run=text(metrics.run_id)||text(call.logical_run_id),role=text(call.role)||text(call.binding_role);
+    const kev=metrics.source==='kev'||call.role==='kev_decision'||call.binding_role==='kev';
+    // Parent correlation may include cognition, Writer, Kev and multiple attempts.
+    // Keep their explicit role/source/subject boundaries, and keep missing IDs separate.
+    const associated=record.kind==='model-runs'&&!!run&&!!role&&!kev;
+    const key=associated
+      ?JSON.stringify(['run',run,call.fluctlight_id||metrics.fluctlight_id||'',call.world_id||metrics.world_id||'',call.role||'',call.binding_role||'',call.agent_id||metrics.agent_id||'',call.scenario||metrics.scenario||'',metrics.source||call.source||''])
+      :JSON.stringify(['record',record.kind,record.ref||record.id||index]);
+    if(!groups.has(key))groups.set(key,{key,associated,records:[]});
+    groups.get(key).records.push(record);
+  });
+  return [...groups.values()].map(group=>{
+    const instant=record=>Date.parse(record.data?.started_at||record.occurred_at||record.data?.created_at||'');
+    const ordered=group.records.map((record,index)=>({record,index})).sort((a,b)=>{
+      const left=instant(a.record),right=instant(b.record);
+      if(Number.isFinite(left)!==Number.isFinite(right))return Number.isFinite(left)?-1:1;
+      if(Number.isFinite(left)&&left!==right)return left-right;
+      const first=recordedCallValue(a.record.data||{},'sequence'),second=recordedCallValue(b.record.data||{},'sequence');
+      return Number.isFinite(left)&&Number.isFinite(right)&&Number.isInteger(first)&&Number.isInteger(second)&&first!==second?first-second:a.index-b.index;
+    }).map(({record})=>record);
+    const failed=ordered.filter(record=>['failed','error','dead_letter','timeout'].includes(record.data?.status)).length;
+    const pending=ordered.filter(record=>['pending','queued','started','running'].includes(record.data?.status)).length;
+    const sequences=ordered.map(record=>recordedCallValue(record.data||{},'sequence')).filter(Number.isInteger);
+    return {...group,records:ordered,failed,pending,repeatedSequence:new Set(sequences).size<sequences.length,summary:[`已读取 ${ordered.length} 次调用`,failed?`${failed} 次失败`:'',pending?`${pending} 次处理中`:''].filter(Boolean).join(' · '),missingTime:ordered.some(record=>!Number.isFinite(instant(record)))};
+  });
 }

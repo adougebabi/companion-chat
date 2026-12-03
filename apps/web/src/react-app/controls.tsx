@@ -5,12 +5,7 @@ import {ClockIcon} from 'lucide-react';
 import {MinusIcon,PlusIcon} from 'lucide-react';
 import ControlHint from './shared/ControlHint';
 import DateField from './shared/DateField';
-import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
+import { ResponsiveSheet } from "@/components/ui/responsive-sheet";
 import * as React from "react";
 import { Slot } from "radix-ui";
 import { ChevronDownIcon } from "lucide-react";
@@ -155,7 +150,7 @@ function FieldControl({
   }
   if (type === "datetime-local")return <DateTimeField value={value} onChange={onChange} onInput={onInput} {...props}/>;
   if (type === "date") return <DateField value={value} onChange={onChange} onInput={onInput} {...props}/>;
-  if (type === "time") return <InputGroup className="h-auto min-h-11"><InputGroupAddon><ClockIcon/></InputGroupAddon><DraftTextControl {...props} type="text" inputMode="numeric" placeholder={props.placeholder||'HH:mm'} pattern={props.pattern||'(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?'} value={value} onChange={onChange} onInput={onInput} className={cn('border-0 shadow-none focus-visible:ring-0',className)} data-slot="input-group-control"/></InputGroup>;
+  if (type === "time") return <InputGroup className="h-auto min-h-11"><InputGroupAddon><ClockIcon/></InputGroupAddon><DraftTextControl {...props} type="text" inputMode="numeric" placeholder={props.placeholder||'例如 09:30'} pattern={props.pattern||'(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?'} value={value} onChange={onChange} onInput={onInput} className={cn('border-0 shadow-none focus-visible:ring-0',className)} data-slot="input-group-control"/></InputGroup>;
   if (type === "file") return <FilePicker onChange={onChange} onInput={onInput} {...props}/>;
   if (type === "number") return <NumberControl className={className} value={value} onChange={onChange} onInput={onInput} {...props}/>;
   return <DraftTextControl type={type} className={className} value={value} onChange={onChange} onInput={onInput} {...props}/>;
@@ -317,7 +312,12 @@ function headingText(children: React.ReactNode): React.ReactNode {
   }
   return null;
 }
-export function DialogFrame({ children, onClose, className, ...props }: any) {
+/**
+ * `description` is read by assistive technology only. Omit it when the title
+ * already says what the dialog is for: no description is announced then,
+ * instead of a generic sentence that fits every dialog.
+ */
+export function DialogFrame({ children, onClose, className, description, ...props }: any) {
   const [trigger] = React.useState(
     () => document.activeElement as HTMLElement | null,
   );
@@ -331,6 +331,7 @@ export function DialogFrame({ children, onClose, className, ...props }: any) {
     >
       <DialogContent
         className="react-workspace product-dialog max-h-[90dvh] overflow-y-auto"
+        {...(description ? {} : { "aria-describedby": undefined })}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           (trigger?.isConnected
@@ -340,42 +341,39 @@ export function DialogFrame({ children, onClose, className, ...props }: any) {
         }}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <DialogDescription className="sr-only">
-          查看并处理当前内容
-        </DialogDescription>
+        {description && (
+          <DialogDescription className="sr-only">{description}</DialogDescription>
+        )}
         {children}
       </DialogContent>
     </Dialog>
   );
 }
 
-export function DrawerFrame({ children, onClose, title }: any) {
+export function DrawerFrame({ children, onClose, title, description }: any) {
   const [trigger] = React.useState(
     () => document.activeElement as HTMLElement | null,
   );
+  // Layout is owned by the shared ResponsiveSheet.
   return (
-    <Sheet
+    <ResponsiveSheet
       open
-      onOpenChange={(open) => {
-        if (!open) onClose?.();
+      onOpenChange={(open) => { if (!open) onClose?.(); }}
+      title={title || headingText(children) || "编辑详情"}
+      description={description}
+      hideDescription
+      // Untitled callers render their own visible heading inside children.
+      hideHeader={!title}
+      className="react-workspace product-sheet"
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        (trigger?.isConnected
+          ? trigger
+          : document.querySelector<HTMLElement>("main")
+        )?.focus({ preventScroll: true });
       }}
     >
-      <SheetContent
-        className="react-workspace product-sheet overflow-y-auto"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          (trigger?.isConnected
-            ? trigger
-            : document.querySelector<HTMLElement>("main")
-          )?.focus({ preventScroll: true });
-        }}
-      >
-        {!title&&<SheetTitle className="sr-only">{headingText(children) || "编辑详情"}</SheetTitle>}
-        <SheetDescription className="sr-only">
-          编辑当前对象，取消时保留未提交内容
-        </SheetDescription>
-        <div className="p-6">{title&&<SheetTitle className="mb-4 pr-8 text-lg">{title}</SheetTitle>}{children}</div>
-      </SheetContent>
-    </Sheet>
+      {children}
+    </ResponsiveSheet>
   );
 }

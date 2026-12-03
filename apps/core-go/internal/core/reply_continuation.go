@@ -86,15 +86,14 @@ func (a *App) ProcessReplyContinuation(ctx context.Context, ref string) (map[str
 	}
 	// Credentials stay in their existing encrypted store. The endpoint/model and
 	// generation parameters remain the snapshot accepted by the original run.
-	if binding.Assignment.EndpointID != "" {
-		var purpose string
-		if err := a.DB.Pool().QueryRow(ctx, `SELECT secret_purpose FROM public.provider_endpoints WHERE id=$1`, binding.Assignment.EndpointID).Scan(&purpose); err != nil {
+	if binding.Assignment.EndpointID != "" || binding.Assignment.SecretPurpose != "" {
+		if err := a.restoreAssignmentCredential(ctx, &binding.Assignment); err != nil {
 			return nil, err
 		}
-		binding.Assignment.Secret, err = a.Provider.secret(ctx, purpose)
-		if err != nil {
-			return nil, err
-		}
+	} else {
+		// An older binding without an endpoint cannot prove a current secret
+		// version; do not report its stored revision as a fresh read.
+		binding.Assignment.CredentialRevision = 0
 	}
 	ctx, release, leaseErr := a.enterLogicalRun(ctx, fluctlight, "reply_continuation")
 	if leaseErr != nil {
@@ -114,6 +113,13 @@ func (a *App) ProcessReplyContinuation(ctx context.Context, ref string) (map[str
 	}
 	ctx = context.WithValue(ctx, privateReplyRunKey{}, run)
 	ctx = context.WithValue(ctx, replyContinuationKey{}, ref)
+	ctx, frozenCognition, err := a.restoreReplyCognitionSnapshot(ctx, decodeObject(bindingBytes))
+	if err != nil {
+		return nil, err
+	}
+	if !frozenCognition && stored.Scope.Surface != CapabilitySurfaceWakeUp {
+		a.recordDiagnosticEvent(ctx, "reply_continuation.model_binding.legacy_unfrozen", "warn", fluctlight, source, ref, map[string]any{"reason_code": "legacy_model_binding_unavailable"})
+	}
 	if source != "" && stored.Scope.Surface != CapabilitySurfaceWakeUp {
 		var sourceStatus string
 		if err := a.DB.Pool().QueryRow(ctx, `SELECT status FROM public.cognition_inbox WHERE id=$1`, source).Scan(&sourceStatus); err != nil {

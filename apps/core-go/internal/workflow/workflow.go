@@ -48,8 +48,37 @@ const (
 	minWakeUpIntervalSeconds      = 10 * 60
 	maxWakeUpIntervalSeconds      = 10 * 60
 	dispatcherIntentOrder         = "CASE WHEN intent_type = 'persona.compile' THEN 0 WHEN intent_type LIKE 'cognition.%' THEN 0 WHEN intent_type LIKE 'media.%' THEN 1 WHEN intent_type LIKE 'schedule.%' THEN 2 WHEN intent_type LIKE 'wake_up.%' THEN 3 WHEN intent_type LIKE 'daily_review.%' THEN 4 WHEN intent_type LIKE 'autonomy.%' THEN 5 WHEN intent_type LIKE 'capability.%' THEN 6 WHEN intent_type LIKE 'reflection.%' THEN 7 WHEN intent_type LIKE 'visual_identity.%' THEN 8 ELSE 9 END"
-	reconcileIntentQuery          = `SELECT intent_id,workflow_id,intent_type,payload,COALESCE(status,'pending'),COALESCE(attempt_count,0) FROM public.platform_workflow_intents WHERE intent_id > $2 AND ((status='pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR status IN ('started','cancel_requested') OR (status='retry' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR (status='failed' AND intent_type IN ('wake_up.current','schedule.current_day','wardrobe.initialize','cognition.processing','intention.trigger','autonomy.action','capability.action','reflection.run','goal.evaluate','goal.plan','visual_identity.initialize','persona.compile','conversation.segment','conversation.daily_memory'))) ORDER BY intent_id LIMIT $1`
+	reconcileIntentQuery          = `SELECT intent_id,workflow_id,intent_type,payload,COALESCE(status,'pending'),COALESCE(attempt_count,0) FROM public.platform_workflow_intents WHERE intent_id > $2 AND ((status='pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR status IN ('started','cancel_requested') OR (status='retry' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR (status='failed' AND intent_type IN ('wake_up.current','schedule.current_day','wardrobe.initialize','cognition.processing','intention.trigger','autonomy.action','capability.action','reflection.run','goal.evaluate','goal.plan','visual_identity.initialize','persona.compile','conversation.segment','conversation.daily_memory')) OR (status='failed' AND intent_type='memory.embedding' AND (next_attempt_at IS NULL OR next_attempt_at <= now()) AND ` + memoryEmbeddingProviderAvailableSQL + `)) ORDER BY intent_id LIMIT $1`
 )
+
+// memoryEmbeddingProviderAvailableSQL gates the failed-embedding backfill.
+// An intent pinned to an endpoint needs that endpoint; an unpinned one needs a
+// configured embedding role. Without a provider, failed embeddings are not
+// selected at all, so reconciliation neither churns Temporal nor dead-letters
+// work that becomes runnable once an embedding model is configured.
+const memoryEmbeddingProviderAvailableSQL = `(CASE WHEN COALESCE(platform_workflow_intents.payload->>'provider_endpoint_id','')='' THEN EXISTS(SELECT 1 FROM public.model_roles r JOIN public.provider_endpoints e ON e.id=r.provider_endpoint_id WHERE r.role='embedding' AND e.capability_status<>'failed') ELSE EXISTS(SELECT 1 FROM public.provider_endpoints e WHERE e.id=platform_workflow_intents.payload->>'provider_endpoint_id' AND e.capability_status<>'failed') END)`
+
+const (
+	memoryEmbeddingRetryBaseDelay = 5 * time.Minute
+	memoryEmbeddingRetryMaxDelay  = 6 * time.Hour
+)
+
+// memoryEmbeddingRetryDelay backs off failed embedding backfills
+// exponentially (5m, 10m, 20m ... capped at 6h). Embeddings are derived data,
+// so retries never dead-letter; the cap bounds cost during a long outage.
+func memoryEmbeddingRetryDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	delay := memoryEmbeddingRetryBaseDelay
+	for step := 1; step < attempt; step++ {
+		delay *= 2
+		if delay >= memoryEmbeddingRetryMaxDelay {
+			return memoryEmbeddingRetryMaxDelay
+		}
+	}
+	return delay
+}
 
 func workflowIntentMaximumAttempts(intentType string) int {
 	switch strings.TrimSpace(intentType) {
@@ -71,6 +100,11 @@ func workflowIntentMaximumAttempts(intentType string) int {
 		// An active scheduled activity may outlast a Provider outage. Its
 		// domain state, rather than an attempt count, decides when retry ends.
 		return 0
+	case "memory.embedding":
+		// Derived and idempotent: backfill after a provider outage is bounded by
+		// memoryEmbeddingRetryDelay and the configured-provider gate, not by a
+		// dead-letter count.
+		return 0
 	case "wake_up.current":
 		return wakeUpMaximumAttempts
 	case "schedule.current_day", "wardrobe.initialize":
@@ -86,6 +120,9 @@ func workflowIntentRetryExhausted(intentType string, attemptCount int) bool {
 }
 
 func visualIdentityFailureIsTerminal(reason string) bool {
+	if core.ProviderCapacityFailure(reason) {
+		return false
+	}
 	text := strings.ToLower(reason)
 	for _, needle := range []string{
 		"insufficient_user_quota",
@@ -126,9 +163,13 @@ func visualIdentityReconcileDelay(attempt int) time.Duration {
 }
 
 func conversationLifecycleAwaitingNewRun(intentType, currentIntentStatus, terminalStatus string) bool {
-	return (intentType == "conversation.segment" || intentType == "conversation.daily_memory") &&
+	return conversationGenerationFencedIntent(intentType) &&
 		(terminalStatus == "completed" || terminalStatus == "failed") &&
 		(currentIntentStatus == "pending" || currentIntentStatus == "retry")
+}
+
+func conversationGenerationFencedIntent(intentType string) bool {
+	return intentType == "conversation.segment" || intentType == "conversation.daily_memory"
 }
 
 // ApplicationService specifies the narrow operations invoked by Temporal activities.
@@ -145,10 +186,10 @@ type ApplicationService interface {
 	ProcessReflection(ctx context.Context, fluctlightID, triggerEventID string) (map[string]any, error)
 	ProcessMemoryEmbeddingIntentAt(ctx context.Context, intentID, memoryID string, revision int, providerEndpointID, modelID string) (map[string]any, error)
 	ProcessConversationSummaryIntent(ctx context.Context, intentID, fluctlightID, conversationID, sourceMessageID string, sourceSequence, fromSequence, toSequence int, sourceDigest string, sourceMessageRefs []string) (map[string]any, error)
-	ProcessConversationSegmentIntent(ctx context.Context, intentID string) (map[string]any, error)
+	ProcessConversationSegmentIntentAt(ctx context.Context, intentID string, generation int64) (map[string]any, error)
 	ProcessGoalEvaluationIntent(ctx context.Context, intentID string) (map[string]any, error)
 	ProcessGoalPlanningIntent(ctx context.Context, intentID string) (map[string]any, error)
-	ProcessConversationDailyMemoryIntent(ctx context.Context, intentID string) (map[string]any, error)
+	ProcessConversationDailyMemoryIntentAt(ctx context.Context, intentID string, generation int64) (map[string]any, error)
 	EnsureCurrentDaySchedule(ctx context.Context, fluctlightID string) (map[string]any, error)
 	ProcessVisualIdentity(ctx context.Context, sessionID string) (map[string]any, error)
 	EnsureVisualIdentityInitializationWithPersona(ctx context.Context, fluctlightID, personaID, visualIdentityID string, options map[string]any) (string, error)
@@ -270,6 +311,8 @@ type Input struct {
 	FromSequence       int      `json:"from_sequence"`
 	ToSequence         int      `json:"to_sequence"`
 	SourceDigest       string   `json:"source_digest"`
+	SourceGeneration   int64    `json:"source_generation,omitempty"`
+	GenerationBound    bool     `json:"conversation_generation_bound,omitempty"`
 	SourceMessageRefs  []string `json:"source_message_refs"`
 }
 
@@ -296,6 +339,15 @@ func VisualIdentityWorkflow(ctx workflow.Context, input Input) (map[string]any, 
 	status := stringValue(result["status"])
 	if status == "completed" || status == "failed" || status == "cancelled" || status == "awaiting_review" {
 		return result, nil
+	}
+	stage := stringValue(result["stage"])
+	if stage == "image_submission_unknown" || stage == "character_sheet_submission_unknown" {
+		version := workflow.GetVersion(ctx, "visual-media-submission-unknown-pause", workflow.DefaultVersion, 1)
+		if version != workflow.DefaultVersion {
+			// A person must review the uncertain submission before the parent
+			// continues. Replaying older workflow histories keeps their old path.
+			control.paused = true
+		}
 	}
 	if err := control.waitUntilResumed(ctx); err != nil {
 		return nil, err
@@ -409,6 +461,11 @@ func CognitionProcessingWorkflow(ctx workflow.Context, input Input) (map[string]
 			return nil, err
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, CognitionProcessingWorkflow, input)
+	}
+	// Old histories keep their recorded successful completion; new executions
+	// must not turn a durable business failure into Temporal success.
+	if workflow.GetVersion(ctx, "cognition-business-outcome-v1", workflow.DefaultVersion, 1) >= 1 && stringValue(result["status"]) == "failed" {
+		return nil, temporal.NewNonRetryableApplicationError("聊天回合未完成", "cognition_business_failed", nil, stringValue(result["error_code"]))
 	}
 	return result, nil
 }
@@ -1196,19 +1253,25 @@ func ProcessConversationSummaryActivity(ctx context.Context, input Input) (map[s
 }
 
 func ProcessConversationSegmentActivity(ctx context.Context, input Input) (map[string]any, error) {
+	if !input.GenerationBound {
+		return nil, errors.New("conversation_segment_legacy_workflow_unbound")
+	}
 	application := app()
 	if application == nil {
 		return nil, fmt.Errorf("Go Core Worker is not configured")
 	}
-	return application.ProcessConversationSegmentIntent(ctx, input.IntentID)
+	return application.ProcessConversationSegmentIntentAt(ctx, input.IntentID, input.SourceGeneration)
 }
 
 func ProcessConversationDailyMemoryActivity(ctx context.Context, input Input) (map[string]any, error) {
+	if !input.GenerationBound {
+		return nil, errors.New("conversation_daily_memory_legacy_workflow_unbound")
+	}
 	application := app()
 	if application == nil {
 		return nil, fmt.Errorf("Go Core Worker is not configured")
 	}
-	return application.ProcessConversationDailyMemoryIntent(ctx, input.IntentID)
+	return application.ProcessConversationDailyMemoryIntentAt(ctx, input.IntentID, input.SourceGeneration)
 }
 
 func EnsureCurrentDayScheduleActivity(ctx context.Context, input Input) (map[string]any, error) {
@@ -1479,7 +1542,7 @@ func (d *Dispatcher) ReconcileOnce(ctx context.Context, limit int) (int, error) 
 		intentID, workflowID, intentType, currentIntentStatus, payload, attemptCount := item.id, item.workflowID, item.kind, item.status, item.payload, item.attempts
 		// Dispatch starts/adopts these stable clocks. The previous terminal Run
 		// must not close a queued recovery or move its backoff deadline forward.
-		if (intentType == "world.events.generate" || intentType == "schedule.current_day" || intentType == "wardrobe.initialize") && (currentIntentStatus == "pending" || currentIntentStatus == "retry") {
+		if (intentType == "world.events.generate" || intentType == "schedule.current_day" || intentType == "wardrobe.initialize" || providerCapacityQueued(intentType, payload) || conversationGenerationFencedIntent(intentType)) && (currentIntentStatus == "pending" || currentIntentStatus == "retry") {
 			continue
 		}
 		var input Input
@@ -1640,7 +1703,7 @@ func (d *Dispatcher) ReconcileOnce(ctx context.Context, limit int) (int, error) 
 				continue
 			}
 			if currentIntentStatus != "started" {
-				command, err := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='started',started_at=COALESCE(started_at,now()),completed_at=NULL,next_attempt_at=NULL,attempt_count=attempt_count+1,last_error=NULL WHERE intent_id=$1 AND (status IS NULL OR status IN ('pending','retry'))`, intentID)
+				command, err := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='started',started_at=COALESCE(started_at,now()),completed_at=NULL,next_attempt_at=NULL,attempt_count=attempt_count+1,last_error=NULL WHERE intent_id=$1 AND (status IS NULL OR status IN ('pending','retry')) AND (intent_type NOT IN ('conversation.daily_memory','conversation.segment') OR payload=$2::jsonb)`, intentID, payload)
 				if err != nil {
 					return count, err
 				}
@@ -1680,6 +1743,23 @@ func (d *Dispatcher) ReconcileOnce(ctx context.Context, limit int) (int, error) 
 				d.recordIntentLifecycle(ctx, input, intentType, workflowID, runID, core.LifecycleTransitionFailed, "workflow_history", "retry", "workflow_history_read_failed", attemptCount, historyErr)
 				continue
 			}
+		}
+		if intentStatus == "failed" && providerCapacityIntent(intentType) && core.ProviderCapacityFailure(terminalFailure) {
+			decision := providerCapacityRetryDecision(payload, attemptCount)
+			command, err := d.App.DB.Pool().Exec(ctx, providerCapacityRetrySQL, intentID, payload, attemptCount, decision.status, decision.attempts, decision.retries, int64(decision.delay/time.Second), terminalFailure)
+			if err != nil {
+				return count, err
+			}
+			if command.RowsAffected() == 1 {
+				transition, reason := core.LifecycleTransitionRetryScheduled, "provider_capacity_transient"
+				if decision.status == "dead_letter" {
+					transition, reason = core.LifecycleTransitionFailed, "provider_capacity_wait_exhausted"
+				}
+				d.recordIntentLifecycle(ctx, input, intentType, workflowID, runID, transition, "workflow_reconcile", decision.status, reason, decision.attempts, errors.New(terminalFailure))
+				delete(d.Started, intentID)
+				count++
+			}
+			continue
 		}
 		if intentType == "studio.generate" && intentStatus == "failed" {
 			if terminalFailure == "" && status == enumspb.WORKFLOW_EXECUTION_STATUS_TIMED_OUT {
@@ -1781,7 +1861,7 @@ func (d *Dispatcher) ReconcileOnce(ctx context.Context, limit int) (int, error) 
 				continue
 			}
 		}
-		if (intentType == "conversation.segment" || intentType == "conversation.daily_memory") && intentStatus == "failed" {
+		if conversationGenerationFencedIntent(intentType) && intentStatus == "failed" {
 			retryDelay := 5 * time.Minute
 			nextAttemptCount := attemptCount
 			if attemptCount >= 5 {
@@ -1791,12 +1871,31 @@ func (d *Dispatcher) ReconcileOnce(ctx context.Context, limit int) (int, error) 
 			command, err := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents
 				SET status='retry',next_attempt_at=now()+($2 * interval '1 second'),attempt_count=$3,
 				started_at=NULL,completed_at=NULL,last_error=COALESCE(NULLIF($4,''),last_error,'conversation_lifecycle_workflow_terminal')
-				WHERE intent_id=$1 AND status IN ('pending','started','failed')`, intentID, int64(retryDelay/time.Second), nextAttemptCount, terminalFailure)
+				WHERE intent_id=$1 AND status IN ('pending','started','failed')
+				AND (intent_type NOT IN ('conversation.daily_memory','conversation.segment') OR (status IN ('started','failed') AND attempt_count=$5 AND payload=$6::jsonb))`, intentID, int64(retryDelay/time.Second), nextAttemptCount, terminalFailure, attemptCount, payload)
 			if err != nil {
 				return count, err
 			}
 			if command.RowsAffected() == 1 {
 				d.recordIntentLifecycle(ctx, input, intentType, workflowID, runID, core.LifecycleTransitionFailed, "workflow_reconcile", "retry", "conversation_lifecycle_retry_scheduled", attemptCount, errors.New(firstString(terminalFailure, "workflow_terminal_failure")))
+				if d.Started != nil {
+					delete(d.Started, intentID)
+				}
+				count++
+			}
+			continue
+		}
+		if intentType == "memory.embedding" && intentStatus == "failed" {
+			retryDelay := memoryEmbeddingRetryDelay(attemptCount)
+			command, err := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents
+				SET status='retry',next_attempt_at=now()+($2 * interval '1 second'),
+				started_at=NULL,completed_at=NULL,last_error=COALESCE(NULLIF($3,''),last_error,'memory_embedding_workflow_terminal')
+				WHERE intent_id=$1 AND status IN ('started','failed') AND attempt_count=$4`, intentID, int64(retryDelay/time.Second), terminalFailure, attemptCount)
+			if err != nil {
+				return count, err
+			}
+			if command.RowsAffected() == 1 {
+				d.recordIntentLifecycle(ctx, input, intentType, workflowID, runID, core.LifecycleTransitionRetryScheduled, "workflow_reconcile", "retry", "memory_embedding_retry_scheduled", attemptCount, errors.New(firstString(terminalFailure, "memory_embedding_workflow_terminal")))
 				if d.Started != nil {
 					delete(d.Started, intentID)
 				}
@@ -2038,6 +2137,9 @@ func (d *Dispatcher) ReconcileOnce(ctx context.Context, limit int) (int, error) 
 			}
 		}
 		if intentType == "media.generation" && intentStatus != "completed" {
+			if err := d.App.ReconcileUncertainMediaSubmission(ctx, intentID); err != nil {
+				return count, err
+			}
 			if err := d.App.ReconcileStudioMediaTerminal(ctx, intentID, "workflow_"+intentStatus); err != nil {
 				return count, err
 			}
@@ -2061,7 +2163,25 @@ func (d *Dispatcher) ReconcileOnce(ctx context.Context, limit int) (int, error) 
 				}
 			}
 		}
-		command, err := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status=$2::varchar,completed_at=COALESCE(completed_at,now()),last_error=CASE WHEN $2::varchar='failed' THEN COALESCE(NULLIF(last_error,''),NULLIF($3,''),'workflow_terminal_failure') ELSE last_error END WHERE intent_id=$1 AND (status IS NULL OR status IN ('pending','started','cancel_requested','retry','failed'))`, intentID, intentStatus, terminalFailure)
+		// A completed execution can carry a failed durable inbox (including
+		// pre-fix workflow histories). Consult the exact current intent/source.
+		if intentType == "cognition.processing" && intentStatus == "completed" && input.InboxID != "" {
+			var businessStatus, businessError string
+			if err := d.App.DB.Pool().QueryRow(ctx, `SELECT c.status,COALESCE(c.error_code,'') FROM public.cognition_inbox c JOIN public.platform_workflow_intents w ON w.payload->>'inbox_id'=c.id AND w.payload->>'fluctlight_id'=c.fluctlight_id WHERE w.intent_id=$1 AND w.workflow_id=$2 AND c.id=$3`, intentID, workflowID, input.InboxID).Scan(&businessStatus, &businessError); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue
+				}
+				return count, err
+			}
+			if businessStatus == "failed" {
+				intentStatus, terminalFailure = "failed", firstString(businessError, "conversation_turn_failed")
+				if businessError == "user_cancelled" {
+					intentStatus = "cancelled"
+				}
+			}
+		}
+		command, err := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status=$2::varchar,completed_at=COALESCE(completed_at,now()),last_error=CASE WHEN $2::varchar='failed' THEN COALESCE(NULLIF(last_error,''),NULLIF($3,''),'workflow_terminal_failure') ELSE last_error END WHERE intent_id=$1 AND workflow_id=$6 AND (status IS NULL OR status IN ('pending','started','cancel_requested','retry','failed'))
+			AND (intent_type NOT IN ('conversation.daily_memory','conversation.segment','cognition.processing') OR (status IN ('started','cancel_requested','failed') AND attempt_count=$4 AND payload=$5::jsonb))`, intentID, intentStatus, terminalFailure, attemptCount, payload, workflowID)
 		if err != nil {
 			return count, err
 		}
@@ -2257,11 +2377,20 @@ func boundedTemporalFailureMessage(failure *failurepb.Failure) string {
 	// Temporal wraps Activity failures several times. The leaf is the useful
 	// application error (for example the provider/placeholder failure), while
 	// the outer message is usually only "activity task failed".
-	message := ""
+	message, capacityMessage := "", ""
 	for current := failure; current != nil; current = current.GetCause() {
 		if value := strings.TrimSpace(current.GetMessage()); value != "" {
 			message = value
+			if core.ProviderCapacityFailure(value) {
+				capacityMessage = value
+			}
 		}
+	}
+	// A provider HTTP error can unwrap to a response-body read failure. Keep
+	// the deepest capacity evidence instead of replacing it with that I/O cause,
+	// so reconciliation refunds the attempt before ordinary retry exhaustion.
+	if capacityMessage != "" {
+		message = capacityMessage
 	}
 	message = strings.Join(strings.Fields(message), " ")
 	if runes := []rune(message); len(runes) > 1024 {
@@ -2320,6 +2449,11 @@ func workflowIDReusePolicy(intentType string) enumspb.WorkflowIdReusePolicy {
 		return enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY
 	}
 	if intentType == "reflection.run" || intentType == "goal.evaluate" {
+		return enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY
+	}
+	if intentType == "memory.embedding" {
+		// Failed embedding backfills are requeued by reconciliation; a completed
+		// (ready or stale) embedding for the same Memory revision stays closed.
 		return enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY
 	}
 	if intentType == "cognition.processing" || intentType == "intention.trigger" || intentType == "life.activity.resolve" || intentType == "autonomy.action" || intentType == "capability.action" {
@@ -2410,7 +2544,25 @@ func (d *Dispatcher) DispatchOnce(ctx context.Context, limit int) (int, error) {
 			continue
 		}
 		input = hydrateLifecycleInput(intentID, intentType, payload, input)
+		if conversationGenerationFencedIntent(intentType) {
+			// An older Temporal run did not bind a generation at dispatch time.
+			// Only a newly started run can prove which durable generation it owns.
+			input.GenerationBound = true
+		}
 		cognitionEventType := ""
+		// Wake-up repair can reopen any dead letter. Preserve the independent
+		// capacity bound at admission as well, before contacting Temporal.
+		if providerCapacityExhausted(intentType, payload) {
+			command, err := d.App.DB.Pool().Exec(ctx, providerCapacityExhaustedSQL, intentID, payload)
+			if err != nil {
+				return count, err
+			}
+			if command.RowsAffected() == 1 {
+				d.recordIntentLifecycle(ctx, input, intentType, workflowID, "", core.LifecycleTransitionFailed, "workflow_start", "dead_letter", "provider_capacity_wait_exhausted", attemptCount, nil)
+				count++
+			}
+			continue
+		}
 		if intentType != "reflection.run" && intentType != "wake_up.current" && workflowIntentRetryExhausted(intentType, attemptCount) {
 			if exhaustErr := d.deadLetterExhaustedIntent(ctx, input, intentID, workflowID, intentType, "", attemptCount, "workflow_retry_exhausted"); exhaustErr != nil {
 				return count, exhaustErr
@@ -2551,7 +2703,7 @@ func (d *Dispatcher) DispatchOnce(ctx context.Context, limit int) (int, error) {
 				count++
 				continue
 			}
-			command, writeErr := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='retry',last_error=$2,attempt_count=attempt_count+1,next_attempt_at=now()+interval '5 seconds' WHERE intent_id=$1 AND (status IS NULL OR status IN ('pending','retry'))`, intentID, boundedTemporalFailureMessage(&failurepb.Failure{Message: err.Error()}))
+			command, writeErr := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='retry',last_error=$2,attempt_count=attempt_count+1,next_attempt_at=now()+interval '5 seconds' WHERE intent_id=$1 AND (status IS NULL OR status IN ('pending','retry')) AND (intent_type NOT IN ('conversation.daily_memory','conversation.segment') OR payload=$3::jsonb)`, intentID, boundedTemporalFailureMessage(&failurepb.Failure{Message: err.Error()}), payload)
 			if writeErr != nil {
 				return count, fmt.Errorf("settle workflow start failure %s: %w", intentID, writeErr)
 			}
@@ -2560,7 +2712,7 @@ func (d *Dispatcher) DispatchOnce(ctx context.Context, limit int) (int, error) {
 				if statusErr != nil {
 					return count, fmt.Errorf("read workflow start failure settlement %s: %w", intentID, statusErr)
 				}
-				if dispatchIntentRaceSettled(currentStatus) {
+				if dispatchIntentRaceSettled(currentStatus) || (conversationGenerationFencedIntent(intentType) && (currentStatus == "pending" || currentStatus == "retry")) {
 					continue
 				}
 				return count, fmt.Errorf("settle workflow start failure %s: workflow_start_retry_not_written", intentID)
@@ -2570,6 +2722,14 @@ func (d *Dispatcher) DispatchOnce(ctx context.Context, limit int) (int, error) {
 		}
 		alreadyStarted := temporal.IsWorkflowExecutionAlreadyStartedError(err)
 		runID := workflowRunIdentity(execution, err)
+		if alreadyStarted && conversationGenerationFencedIntent(intentType) {
+			// The running execution may belong to a completed older source set.
+			// Do not consume the newly queued generation by adopting that run.
+			if _, retryErr := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET next_attempt_at=now()+interval '5 seconds' WHERE intent_id=$1 AND status IN ('pending','retry') AND payload=$2::jsonb`, intentID, payload); retryErr != nil {
+				return count, retryErr
+			}
+			continue
+		}
 		if alreadyStarted && intentType != "reflection.run" && workflowIntentMaximumAttempts(intentType) > 0 {
 			described, describeErr := d.Client.DescribeWorkflowExecution(ctx, goWorkflowID, runID)
 			running := describeErr == nil && described != nil && described.WorkflowExecutionInfo != nil && described.WorkflowExecutionInfo.GetStatus() == enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING
@@ -2595,7 +2755,7 @@ func (d *Dispatcher) DispatchOnce(ctx context.Context, limit int) (int, error) {
 				continue
 			}
 		}
-		command, statusErr := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='started',started_at=COALESCE(started_at,now()),attempt_count=attempt_count+1,last_error=NULL WHERE intent_id=$1 AND (status IS NULL OR status IN ('pending','retry'))`, intentID)
+		command, statusErr := d.App.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='started',started_at=COALESCE(started_at,now()),attempt_count=attempt_count+1,last_error=NULL WHERE intent_id=$1 AND (status IS NULL OR status IN ('pending','retry')) AND (intent_type NOT IN ('conversation.daily_memory','conversation.segment') OR payload=$2::jsonb)`, intentID, payload)
 		if statusErr != nil || command.RowsAffected() != 1 {
 			// Temporal already accepted the start. Leave the durable row visible
 			// to the next reconciliation pass rather than hiding a DB failure in
@@ -2613,7 +2773,7 @@ func (d *Dispatcher) DispatchOnce(ctx context.Context, limit int) (int, error) {
 			if readErr != nil {
 				return count, fmt.Errorf("read workflow start settlement %s: %w", intentID, readErr)
 			}
-			if dispatchIntentRaceSettled(currentStatus) {
+			if dispatchIntentRaceSettled(currentStatus) || (conversationGenerationFencedIntent(intentType) && (currentStatus == "pending" || currentStatus == "retry")) {
 				if currentStatus == "started" {
 					d.recordIntentLifecycle(ctx, input, intentType, goWorkflowID, runID, core.LifecycleTransitionAlreadyRunning, "workflow_start_settlement", "started", "workflow_start_race_reconciled", attemptCount+1, nil)
 					d.Started[intentID] = struct{}{}
@@ -2912,9 +3072,8 @@ func kevWakeUpWait(ctx workflow.Context, delay time.Duration) (bool, error) {
 }
 
 func mediaActivityFailure(err error) error {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return err
-	}
+	// A business failure can wrap a lost-response timeout/cancellation. Its
+	// nonretryable classification must win; retrying that submission is unsafe.
 	var failure *core.CapabilityError
 	if errors.As(err, &failure) && !failure.Retryable {
 		return temporal.NewNonRetryableApplicationError(err.Error(), failure.Code, err)

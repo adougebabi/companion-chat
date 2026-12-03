@@ -1,3 +1,8 @@
+import useOperationIssue from '../shared/useOperationIssue';
+import {useIsMobile} from '../hooks/use-mobile';
+import {DetailSheet, Feedback, ResponsiveTabsList} from '@/components/patterns';
+import {creationDiagnostic,creationEditLabel} from '@/v3/creation-feedback.mjs';
+import {timezoneLabel,timezoneOptions} from '@/v3/presentation-time.mjs';
 import { useEffect,useId,useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -47,9 +52,8 @@ import { InlineFeedback } from "../shared/Presentation";
 import LoadingState from "../shared/LoadingState";
 import ProfileField from "../shared/ProfileField";
 import PreparationSteps from "../shared/PreparationSteps";
-import TaskRecordDialog from "../shared/TaskRecordDialog";
 import SemanticTree from "../shared/SemanticTree";
-import JsonDetails from "../shared/JsonDetails";
+
 import CreationPreviewValue, {creationPreviewLabel, hasCreationPreviewValue} from "../shared/CreationPreviewValue";
 import CreationStructureEditor from "../shared/CreationStructureEditor";
 import CreationScaleHint, { CreationScaleEnds } from "../shared/CreationScaleHint";
@@ -143,6 +147,7 @@ function Segment({ value, onChange, items, label }) {
   );
 }
 export default function CharacterWizardView({ model: m }) {
+  const mobile=useIsMobile(),[reviewOpen,setReviewOpen]=useState(false),[summaryOpen,setSummaryOpen]=useState(false),[identityGroup,setIdentityGroup]=useState("basic");
   const { c, draft: d, step, busy, pending, currentStep: index } = m,
     locked = !!d.activatedId || !!pending,
     fields = m.previewFields;
@@ -161,7 +166,6 @@ export default function CharacterWizardView({ model: m }) {
     [newWorldSelected, setNewWorldSelected] = useState(false),
     [reviewTab, setReviewTab] = useState(resumedStructure ? (resumedStructure.path[0] === "core_persona" && resumedStructure.path[1] === "life_profile" ? "life" : "relationships") : "identity"),
     [snapshotOpen, setSnapshotOpen] = useState(false),
-    [selectedTask, setSelectedTask] = useState(null),
     [skipStage, setSkipStage] = useState(null),
     [resetOpen, setResetOpen] = useState(false),
     [structured, setStructured] = useState(resumedStructure),
@@ -174,6 +178,16 @@ export default function CharacterWizardView({ model: m }) {
     resetTrigger = useRef(null),
     resetOpeningFromMenu = useRef(false);
   const worldRadioId = useId();
+  useOperationIssue({needed:!!m.error&&!!m.feedback,title:'人物资料整理失败',data:m.feedback?creationDiagnostic(m.feedback):null,persist:true});
+  useOperationIssue({needed:!!(pending||m.recoveryReview),title:'角色创建：待核对',data:{pending,recovery:m.recoveryReview,draft:d.activationSnapshot},persist:true});
+  function editAnalysisInput() {
+    if (!c.editAnalysisInput()) return;
+    const inputId = d.mode === 'json' ? 'create-json' : d.mode === 'description' ? 'create-bio' : null;
+    queueMicrotask(() => {
+      const input = inputId ? document.getElementById(inputId) : document.querySelector('.creation-template-list [aria-pressed="true"]');
+      input?.scrollIntoView?.({block:'center',behavior:'instant'});input?.focus({preventScroll:true});
+    });
+  }
   const showExistingWorlds = !!d.worldSource || !m.worldsConfirmed ||
     !!m.existingWorldLoading || !!m.existingWorldError || m.existingWorlds.length > 0;
   const showPublishedWorlds = !!d.worldResourceId || !m.publishedWorldsConfirmed ||
@@ -190,20 +204,33 @@ export default function CharacterWizardView({ model: m }) {
     ? preferredWorldTab : worldTabs[0][0];
   // A source disappearing only changes the view; it never selects or persists a world.
   useEffect(() => { if (worldTab !== visibleWorldTab) setWorldTab(visibleWorldTab); }, [worldTab, visibleWorldTab]);
-  const headingAnchor = useRef(null);
+  const headingAnchor = useRef(null), mobileHeadingAnchor = useRef(null);
   useEffect(() => {
-    const root = headingAnchor.current;
+    const root = mobile ? mobileHeadingAnchor.current : headingAnchor.current;
     const heading = root?.querySelector('h1');
     if (!heading) return;
     heading.tabIndex = -1;
+    heading.classList.add('outline-none');
     heading.focus({preventScroll:true});
     heading.scrollIntoView?.({block:'start', behavior:'instant'});
     // The shell owns scrolling; revealing a heading alone can leave its
     // eyebrow and the step navigation above the previous reading position.
     root.closest('.workspace-page')?.scrollTo({top:0, behavior:'instant'});
-  }, [index]);
-  const errorRef=useRef(null);
-  useEffect(()=>{if(!m.error)return;const key=Object.keys(m.fieldErrors)[0],id=({name:'create-name',timezone:'create-timezone',bio:'create-bio'})[key],input=id?document.getElementById(id):null;const node=input?.closest('label')||errorRef.current;node?.scrollIntoView({block:'center',behavior:'instant'});input?.focus({preventScroll:true});},[m.error]);
+  }, [index, mobile]);
+  const errorRef=useRef(null),fieldErrorRef=useRef(null);
+  // Field-bound local errors render next to their input; the rest (world,
+  // template) render in one block above the step content.
+  const fieldInputs={name:'create-name',timezone:'create-timezone',bio:'create-bio',json:'create-json'};
+  const blockFieldErrors=Object.entries(m.fieldErrors).filter(([key])=>!Object.hasOwn(fieldInputs,key));
+  const editLabel=creationEditLabel(d.mode),retryLabel=d.mode==='json'?'重新检查资料':'重新整理',rerunVerb=d.mode==='json'?'检查':'整理';
+  const recoveryHint=!m.feedback?'':[
+    m.draftSaveError?'':'本页输入已保留。',
+    d.analysis?.analysis_id&&!m.draftSaveError?'上次可用的预览与修改仍保留，可以继续审阅。':'',
+    m.feedback.recovery==='configure'?`请先到模型设置处理，再回来${retryLabel}。`
+      :m.feedback.recovery==='edit'?`请${editLabel}，修改后再${rerunVerb}。`
+      :`可以${retryLabel}，或${editLabel}后再${rerunVerb}。`,
+  ].join('');
+  useEffect(()=>{if(!m.error)return;const key=Object.keys(m.fieldErrors)[0],id=fieldInputs[key],input=id?document.getElementById(id):null;const node=input?.closest('label')||input||errorRef.current||fieldErrorRef.current;node?.scrollIntoView({block:'center',behavior:'instant'});(input||errorRef.current||fieldErrorRef.current)?.focus({preventScroll:true});},[m.error]);
   const jsonFileInput=useRef(null);
   const exampleScope=useRef(null);exampleScope.current={c,busy,locked,mode:d.mode};
   useEffect(()=>()=>{exampleScope.current=null;},[]);
@@ -392,699 +419,13 @@ export default function CharacterWizardView({ model: m }) {
     <strong>创建新的世界底稿</strong>
     <p>自己定义背景、规则与地点。保存并发布后，<br/>从「角色库」→「继续创建」返回本向导，<br/>再在「已发布的世界底稿」中选择它。</p>
   </label>;
-  return (
-    <div ref={m.rootRef} className="replica-creation creation-page">
-      <div ref={headingAnchor}>
-      <WorkspacePageHeader
-        eyebrow="新的相识"
-        title={
-          [
-            "先为相遇，选一个世界。",
-            "你想怎样认识这个人？",
-            "把轮廓，变成鲜活的人。",
-            m.progress?.complete
-              ? "一切就绪，去相遇吧。"
-              : "生活，正在慢慢展开。",
-          ][index]
-        }
-        description={
-          [
-            "世界是日常的背景。可以复用已有配置，也可以从一份新底稿开始。",
-            "不必一次写完所有细节，预览时还可以继续调整。",
-            "按主题逐组确认。未提供的信息会留白，完整结构与扩展字段都会保留。",
-            "角色、世界与每一项准备各自记录进度，离开页面后也可以回来继续。",
-          ][index]
-        }
-        actions={
-          <Button variant="ghost" asChild>
-            <a href="#/library">
-              <ArrowLeft size={15} />
-              返回角色库
-            </a>
-          </Button>
-        }
-      />
-      </div>
-      <nav className="creation-steps" aria-label="创建步骤">
-        {steps.map(([label, note, Icon], i) => (
-          <Button
-            variant="ghost"
-            type="button"
-            key={label}
-            className={
-              "creation-step" +
-              (index === i ? " active" : "") +
-              (index > i ? " done" : "")
-            }
-            aria-current={index === i ? "step" : undefined}
-            disabled={busy || locked || !!structured || i > index || (i === 3 && index < 3)}
-            onClick={() => m.goStep(i)}
-          >
-            <span className="creation-step-icon">
-              {index > i ? <Check size={17} /> : <Icon size={17} />}
-            </span>
-            <span>
-              <strong>{label}</strong>
-              <small>{note}</small>
-            </span>
-            <em>{String(i + 1).padStart(2, "0")}</em>
-            {i < 3 && (
-              <ChevronRight className="creation-step-arrow" size={14} />
-            )}
-          </Button>
-        ))}
-      </nav>
-      {m.error&&Object.keys(m.fieldErrors).length===0&&<div ref={errorRef}><InlineFeedback role="alert">{m.error}{m.feedback?.type==='configuration'&&<Button variant="outline" asChild><a href={m.configHref('模型用途')}>去配置中心</a></Button>}</InlineFeedback>{m.feedback&&<JsonDetails value={m.feedback} title="本次分析的技术详情"/>}{m.feedback?.correlationId&&<Button variant="ghost" asChild><a href={'#/diag?view=calls&correlationId='+encodeURIComponent(m.feedback.correlationId)+'&returnTo='+encodeURIComponent(globalThis.location?.hash||'#/library/create')}>查看本次关联运行记录</a></Button>}</div>}
-      {Object.entries(m.fieldErrors).filter(([key])=>!['name','timezone','bio'].includes(key)).map(([key,text])=><InlineFeedback key={key}>{text}</InlineFeedback>)}
-      {pending && (
-        <WorkspaceInfo>
-          <p>原激活结果尚未确认，当前资料和请求身份已保留。请先核对原提交。</p>
-          <JsonDetails value={pending.value} title="原激活提交" />
-          {pending.rejection ? (
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => c.reanalyze()}
-            >
-              保留输入并重新整理
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => void c.activate(true)}
-            >
-              查询或重试原激活
-            </Button>
-          )}
-        </WorkspaceInfo>
-      )}
-      <div className="creation-layout">
-        <div className="creation-main">
-          {index === 0 && (
-            <>
-              {worldTabs.length > 1 && <Segment
-                label="生活世界来源"
-                value={visibleWorldTab}
-                onChange={value => { worldTabChosen.current = true; setWorldTab(value); }}
-                items={worldTabs}
-              />}
-              <RadioGroup aria-label="选择生活世界" value={worldChoice} disabled={busy || locked} className="creation-world-choice"
-                onValueChange={value=>{
-                  setNewWorldSelected(value==='new');
-                  if(value==='new')return;
-                  if(value==='daily'){m.chooseWorld(null);return;}
-                  const existing=visibleWorldTab==='existing',row=worldRows.find(row=>rowValue(row,existing)===value);
-                  if(row)(existing?m.chooseExistingWorld(row):m.chooseWorld(row));
-                }}>
-              {visibleWorldTab === "daily" ? (
-                <div className="creation-world-grid">
-                <label
-                  className={
-                    "creation-world-card creation-daily creation-radio-card" +
-                    (worldChoice==='daily'
-                      ? " selected"
-                      : "")
-                  }
-                >
-                  <div>
-                    <WorldArt kind="city" />
-                    <RadioGroupItem id={worldRadioId+'-daily'} value="daily" aria-label="使用日常生活世界" className="creation-card-radio"/>
-                    <Badge variant="outline">轻松开始</Badge>
-                  </div>
-                  <section>
-                    <h3>日常生活世界</h3>
-                    <p>
-                      确认后建立包含居所、商店、公共地点与社区 NPC 的日常生活世界。
-                    </p>
-                    <footer>使用日常生活世界</footer>
-                  </section>
-                </label>
-                {newWorldCard}
-                </div>
-              ) : (
-                <>
-                  <div className="creation-world-toolbar">
-                    <span>
-                      {visibleWorldTab === "existing"
-                        ? "加入同一世界，开启自己的生活"
-                        : "采用明确的已发布版本"}
-                    </span>
-                    <div className="creation-search">
-                      <Search size={15} />
-                      <FieldInput
-                        aria-label="搜索世界名字"
-                        type="search"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="搜索世界名字"
-                      />
-                    </div>
-                  </div>
-                  {visibleWorldTab === "existing" && m.existingWorldLoading && (
-                    <LoadingState label="正在读取已有世界…" />
-                  )}
-                  {visibleWorldTab === "resource" && m.sourceLoading && (
-                    <LoadingState label="正在读取已发布的世界底稿…" />
-                  )}
-                  {(visibleWorldTab === "existing"
-                    ? m.existingWorldError
-                    : m.sourceError) && (
-                    <InlineFeedback role="alert">
-                      {visibleWorldTab === "existing"
-                        ? m.existingWorldError
-                        : m.sourceError}
-                      <Button
-                        variant="outline"
-                        disabled={m.existingWorldLoading}
-                        onClick={() =>
-                          void (visibleWorldTab === "existing"
-                            ? m.loadExistingWorlds(true)
-                            : m.retrySources("world"))
-                        }
-                      >
-                        重新读取世界
-                      </Button>
-                    </InlineFeedback>
-                  )}
-                  {visibleWorldTab === "existing" &&
-                    !m.existingWorldLoading &&
-                    m.worldsConfirmed &&
-                    !m.existingWorlds.length && (
-                      <WorkspaceInfo>
-                        已确认没有已有生活世界，可以选择已发布底稿、日常生活世界，或先创建世界设定。
-                      </WorkspaceInfo>
-                    )}
-                  <div className="creation-world-grid">
-                    {worldRows.map((row) => {
-                      const existing = visibleWorldTab === "existing",
-                        selected = worldChoice === rowValue(row, existing);
-                      return (
-                        <label
-                          className={
-                            "creation-world-card creation-radio-card" +
-                            (selected ? " selected" : "")
-                          }
-                          key={(row.fluctlightId || "resource") + ":" + row.id +
-                            (existing ? "" : ":" + row.published_version)}
-                        >
-                          <div>
-                            <WorldArt
-                              seed={row.id}
-                              kind={
-                                /森林|forest/i.test(row.name)
-                                  ? "forest"
-                                  : "city"
-                              }
-                            />
-                            <RadioGroupItem value={rowValue(row,existing)} aria-label={row.name} className="creation-card-radio"
-                              disabled={busy || locked || row.unavailable || (!existing && !row.publication)}/>
-                            <Badge variant="outline">
-                              {existing ? "共享世界" : "世界底稿"}
-                            </Badge>
-                          </div>
-                          <section>
-                            <h3>{row.name}</h3>
-                            <p>
-                              {row.background ||
-                                row.description ||
-                                row.publication?.body?.background ||
-                                row.publication?.body?.description ||
-                                row.publicationError ||
-                                "选择这份已读配置，核对后让新角色加入这个世界。"}
-                            </p>
-                            <footer>
-                              <span>
-                                {existing
-                                  ? "来自 " + row.characterName
-                                  : row.published_version + " · 已发布"}
-                              </span>
-                              <span>{existing ? "加入共享世界" : "固定版本"}</span>
-                            </footer>
-                          </section>
-                        </label>
-                      );
-                    })}
-                    {newWorldCard}
-                  </div>
-                  {visibleWorldTab === "resource" && m.worldCursor && (
-                    <Button
-                      className="creation-source-action"
-                      variant="outline"
-                      onClick={() => void m.loadSources("world", true)}
-                    >
-                      读取更多世界
-                    </Button>
-                  )}
-                </>
-              )}
-              </RadioGroup>
-              {newWorldSelected && canCreateWorld && <WorkspaceInfo>
-                <p>角色草稿会自动保留。先创建并发布底稿，再从「角色库」的「继续创建」返回，选择已发布的世界底稿后继续。</p>
-                <Button asChild disabled={busy || locked}><a href="#/studio/edit/new?kind=world">去创作中心创建<ArrowRight size={14}/></a></Button>
-              </WorkspaceInfo>}
-              {hasWorldChoice && !(newWorldSelected && canCreateWorld) && (
-                <WorkspaceInfo>
-                  {d.worldSource
-                    ? `将加入「${d.worldSource.name}」的同一世界；地点与 NPC 身份共享，各角色的关系与记忆分别记录。`
-                    : d.worldResourceId
-                      ? `本次固定使用「${worldName} · ${d.worldResourceVersion}」。之后的底稿修改由你明确重新选择。`
-                      : "将为 TA 准备一个日常生活世界"}
-                </WorkspaceInfo>
-              )}
-              {m.selectedPublicationError && (
-                <InlineFeedback role="alert">
-                  {m.selectedPublicationError}
-                  <Button variant="outline" onClick={m.readSelectedPublication}>
-                    重新读取所选世界版本
-                  </Button>
-                </InlineFeedback>
-              )}
-              {m.selectedPublicationLoading && (
-                <LoadingState label="正在读取所选世界的精确发布版本…" />
-              )}
-              {showExistingWorlds && <Button
-                className="creation-source-action"
-                variant="outline"
-                disabled={m.existingWorldLoading}
-                onClick={() => void m.loadExistingWorlds(true)}
-              >
-                <RefreshCw size={14} />
-                重新读取已有世界
-              </Button>}
-            </>
-          )}
-          {index === 1 && (
-            <div className="creation-stack">
-              {d.rejectedPreviewText !== undefined && (
-                <Surface className="creation-stack">
-                  <h2>保留的预览副本</h2>
-                  <p className="creation-muted">
-                    上次创建未被接受，预览中的修改保留在这里。可以修正或导出，使用副本时会重新整理与审阅。
-                  </p>
-                  <Textarea
-                    className="creation-json"
-                    aria-label="保留的预览副本 JSON"
-                    rows={10}
-                    disabled={busy || locked}
-                    value={d.rejectedPreviewText}
-                    onChange={(event) => {
-                      d.rejectedPreviewText = event.target.value;
-                      c.persist();
-                    }}
-                  />
-                  <div className="creation-action-row">
-                    <Button
-                      variant="outline"
-                      disabled={busy || locked}
-                      onClick={() => {
-                        c.changeMode("json");
-                        d.json = d.rejectedPreviewText;
-                        c.persist();
-                      }}
-                    >
-                      使用副本作为 JSON 输入
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onClick={() =>
-                        downloadText(
-                          d.rejectedPreviewText,
-                          "character-preview-copy.json",
-                        )
-                      }
-                    >
-                      导出保留的副本
-                    </Button>
-                  </div>
-                </Surface>
-              )}
-              <div
-                className="creation-source-grid"
-                role="group"
-                aria-label="创建方式"
-              >
-                {sources.map(([value, label, note, Icon]) => (
-                  <button
-                    type="button"
-                    key={value}
-                    disabled={busy || locked}
-                    aria-pressed={d.mode === value}
-                    className={
-                      "creation-source" + (d.mode === value ? " selected" : "")
-                    }
-                    onClick={() => c.changeMode(value)}
-                  >
-                    <Icon size={20} />
-                    <strong>{label}</strong>
-                    <small>{note}</small>
-                    {d.mode === value && <Check size={12} />}
-                  </button>
-                ))}
-              </div>
-              {m.configured===false&&!(m.error&&m.feedback?.type==='configuration')&&['description','json','template'].includes(d.mode)&&<WorkspaceInfo className="creation-model-guidance"><strong>尚未配置通用模型</strong><p>{d.mode==='description'?'描述整理需要模型服务，原输入会保留。也可以选择从空白开始。':'完整标准资料可以直接校验；需要补全或整理其他格式时，请先配置模型。'}</p><Button variant="outline" asChild><a href={m.configHref('模型用途')}>配置通用模型</a></Button></WorkspaceInfo>}
-              <Surface className="creation-input-panel">
-                <fieldset disabled={busy || locked} className="creation-stack">
-                  <div className="creation-form-grid">
-                    <Label htmlFor="create-name">
-                      {d.mode === "blank" ? "角色名字 *" : "角色名字（可选）"}
-                      <FieldInput
-                        id="create-name"
-                        aria-invalid={!!m.fieldErrors.name}
-                        aria-describedby={m.fieldErrors.name?'create-name-error':undefined}
-                        aria-label="角色名字"
-                        data-testid="wizard-name"
-                        maxLength={200}
-                        value={d.name}
-                        onChange={(e) => edit("name", e.target.value)}
-                        placeholder="你想怎么称呼对方？"
-                      />
-                      {m.fieldErrors.name&&<span id="create-name-error" className="creation-field-error" role="alert">{m.fieldErrors.name}</span>}
-                      <small>
-                        {d.mode === "blank"
-                          ? "空白角色需要一个名字。"
-                          : "填写后将作为这次创建的名字。"}
-                      </small>
-                    </Label>
-                    <Label htmlFor="create-timezone">
-                      生活时区 *
-                      <Combobox
-                        id="create-timezone"
-                        invalid={!!m.fieldErrors.timezone}
-                        describedBy={m.fieldErrors.timezone?'create-timezone-error':undefined}
-                        label="生活时区"
-                        value={d.timezone}
-                        disabled={busy || locked}
-                        allowCustom
-                        options={[
-                          "Asia/Shanghai",
-                          "Asia/Hong_Kong",
-                          "Asia/Tokyo",
-                          "Asia/Singapore",
-                          "Europe/London",
-                          "America/New_York",
-                          "UTC",
-                          ...(Intl.supportedValuesOf?.("timeZone") || []),
-                        ]}
-                        onChange={(value) => edit("timezone", value)}
-                      />
-                      {m.fieldErrors.timezone&&<span id="create-timezone-error" className="creation-field-error" role="alert">{m.fieldErrors.timezone}</span>}
-                      <small>日程与生活节奏都以这个时区为准。</small>
-                    </Label>
-                    <Label className="full-field">
-                      角色分组
-                      <ChoiceSelect contentPosition="popper" contentClassName="creation-select-content"
-                        aria-label="角色分组"
-                        disabled={m.groupsLoading}
-                        value={d.groupId || ""}
-                        onChange={(e) => {
-                          d.groupId = e.target.value;
-                          c.persist();
-                        }}
-                      >
-                        <option value="">未分组</option>
-                        {d.groupId &&
-                          !m.groups.some((g) => g.id === d.groupId) && (
-                            <option value={d.groupId}>
-                              原选择（待读取核对）
-                            </option>
-                          )}
-                        {m.groups.map((group) => (
-                          <option key={group.id} value={group.id}>
-                            {group.name}
-                          </option>
-                        ))}
-                      </ChoiceSelect>
-                    </Label>
-                    {m.groupsLoading && (
-                      <p className="creation-muted full-field" role="status">
-                        正在读取角色分组…
-                      </p>
-                    )}
-                    {m.groupsError && (
-                      <InlineFeedback role="alert" className="full-field">
-                        {m.groupsError}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => void m.loadGroups()}
-                        >
-                          重新读取分组
-                        </Button>
-                      </InlineFeedback>
-                    )}
-                  </div>
-                  <div className="creation-divider" />
-                  {d.mode === "blank" && (
-                    <WorkspaceInfo>
-                      <strong>把未知，留给以后的相处。</strong>
-                      <p>
-                        这条路径跳过分析，只确认名字与时区。更多认识会在后续生活中逐渐形成。
-                      </p>
-                    </WorkspaceInfo>
-                  )}
-                  {d.mode === "description" && (
-                    <>
-                      <div className="creation-section-heading">
-                        <h2>说说这个人</h2>
-                        <Button type="button" variant="ghost" size="sm" onClick={()=>edit('bio','雨禾在城里经营一家小书店，喜欢阅读和散步。她说话自然温和，重视彼此的边界，也愿意慢慢分享日常。')}>填入示例</Button>
-                      </div>
-                      <Textarea
-                        id="create-bio"
-                        aria-label="角色描述"
-                        aria-invalid={!!m.fieldErrors.bio}
-                        aria-describedby={m.fieldErrors.bio?'create-bio-error':undefined}
-                        data-testid="wizard-description"
-                        rows={8}
-                        value={d.bio}
-                        onChange={(e) => edit("bio", e.target.value)}
-                        placeholder="TA 是谁，在哪里生活？有什么经历、性格、习惯，或者不愿被触碰的边界？"
-                      />
-                      {m.fieldErrors.bio&&<span id="create-bio-error" className="creation-field-error" role="alert">{m.fieldErrors.bio}</span>}
-                      <div className="creation-field-foot">
-                        <span>
-                          可以写身份、性格、经历、生活偏好与相处方式。
-                        </span>
-                        <span>{[...d.bio].length} 字</span>
-                      </div>
-                      <Disclosure title="还有一些相处期待？">
-                        <div className="creation-form-grid">
-                          <Label>
-                            性格期待
-                            <FieldInput
-                              aria-label="性格期待"
-                              value={d.traits || ""}
-                              onChange={(e) => edit("traits", e.target.value)}
-                            />
-                          </Label>
-                          <Label>
-                            说话方式
-                            <FieldInput
-                              aria-label="说话方式"
-                              value={d.speakingStyle || ""}
-                              onChange={(e) =>
-                                edit("speakingStyle", e.target.value)
-                              }
-                            />
-                          </Label>
-                          <Label className="full-field">
-                            核心价值观
-                            <FieldInput
-                              aria-label="核心价值观期望"
-                              value={d.coreValues || ""}
-                              onChange={(e) =>
-                                edit("coreValues", e.target.value)
-                              }
-                            />
-                          </Label>
-                        </div>
-                      </Disclosure>
-                    </>
-                  )}
-                  {d.mode === "json" && (
-                    <>
-                      <div className="creation-section-heading">
-                        <h2>结构化的角色设定</h2>
-                        <div className="creation-action-row">
-                        <Button variant="ghost" size="sm" asChild>
-                          <a
-                            href="/templates/yaoguang-character-init-template.v2.json"
-                            download
-                          >
-                            下载模板
-                          </a>
-                        </Button>
-                        <Button type="button" variant="outline" size="sm" onClick={()=>jsonFileInput.current?.click()}>选择文件</Button>
-                          <input
-                            ref={jsonFileInput}
-                            hidden
-                            aria-label="选择 JSON 文件"
-                            type="file"
-                            accept="application/json,.json"
-                            onChange={(e) =>
-                              void c.importFile(e.target.files?.[0])
-                            }
-                          />
-                        </div>
-                      </div>
-                      <Textarea
-                        className="creation-json"
-                        aria-label="创建 JSON"
-                        data-testid="wizard-json"
-                        rows={12}
-                        spellCheck={false}
-                        value={d.json}
-                        onChange={(e) => edit("json", e.target.value)}
-                      />
-                      <div className="creation-field-foot">
-                        <span>{d.fileName || "也可以直接粘贴并修正 JSON"}</span>
-                        <span>
-                          {new TextEncoder()
-                            .encode(d.json)
-                            .length.toLocaleString()}{" "}
-                          / 60,000 字节
-                        </span>
-                      </div>
-                      <p className="creation-muted">
-                        填写已知的人物资料，保留模板结构；不要导入聊天存档或分析凭证。
-                      </p>
-                      <Button type="button" variant="ghost" onClick={()=>void fillJsonExample()}>填入完整示例</Button>
-                      {exampleError&&<InlineFeedback>{exampleError}</InlineFeedback>}
-                    </>
-                  )}
-                  {d.mode === "template" && (
-                    <>
-                      <div className="creation-section-heading">
-                        <h2>已发布的角色模板</h2>
-                        <Button variant="ghost" size="sm" asChild>
-                          <a href="#/studio/edit/new?kind=character_template">
-                            <Plus size={14} />
-                            创建模板
-                          </a>
-                        </Button>
-                      </div>
-                      <div className="creation-template-list">
-                        {m.templates.map((t) => (
-                          <button
-                            type="button"
-                            className={d.templateId === t.id ? "selected" : ""}
-                            aria-pressed={d.templateId === t.id}
-                            key={t.id}
-                            disabled={!t.publication}
-                            onClick={() =>
-                              m.templateChanged({ target: { value: t.id } })
-                            }
-                          >
-                            <span className="creation-template-icon">
-                              <BookOpen size={19} />
-                            </span>
-                            <span>
-                              <strong>{t.name}</strong>
-                              <small>
-                                {t.publication?.body?.description ||
-                                  t.publicationError ||
-                                  "已发布的角色底稿"}
-                              </small>
-                            </span>
-                            <Badge variant="outline">
-                              {t.published_version}
-                            </Badge>
-                            {d.templateId === t.id && <Check size={14} />}
-                          </button>
-                        ))}
-                      </div>
-                      {d.templateId && (
-                        <WorkspaceInfo>
-                          使用精确发布版本 {d.templateVersion}
-                        </WorkspaceInfo>
-                      )}
-                      {m.templateError && (
-                        <InlineFeedback role="alert">
-                          {m.templateError}
-                          <Button
-                            variant="outline"
-                            onClick={() =>
-                              void m.retrySources("character_template")
-                            }
-                          >
-                            重新读取模板
-                          </Button>
-                        </InlineFeedback>
-                      )}
-                      {m.templateLoading && (
-                        <LoadingState label="正在读取已发布的角色模板…" />
-                      )}
-                      {!m.templates.length &&
-                        !m.templateError &&
-                        !m.templateLoading && (
-                          <p className="creation-muted">
-                            还没有读到已发布模板，可重新读取或选择其他方式。
-                          </p>
-                        )}
-                      {m.templateCursor && (
-                        <Button
-                          variant="outline"
-                          onClick={() =>
-                            void m.loadSources("character_template", true)
-                          }
-                        >
-                          读取更多模板
-                        </Button>
-                      )}
-                    </>
-                  )}
-                </fieldset>
-              </Surface>
-              {step === "analysis" && (
-                <Surface className="creation-analyzing">
-                  <LoaderCircle className="animate-spin" size={24} />
-                  <div>
-                    <strong>正在整理这次的角色设定…</strong>
-                    <p>
-                      原输入保留，已等待{" "}
-                      {Math.max(
-                        0,
-                        Math.floor(
-                          (m.analysisNow -
-                            (m.analysisStartedAt || m.analysisNow)) /
-                            1000,
-                        ),
-                      )}{" "}
-                      秒。
-                    </p>
-                  </div>
-                  <Button variant="ghost" onClick={() => c.cancelAnalysis()}>
-                    停止本次等待
-                  </Button>
-                </Surface>
-              )}
-            </div>
-          )}
-          {index === 2 &&
-            (d.mode === "blank" ? (
-              <Surface className="creation-blank-preview">
-                <span>
-                  <UserRound size={30} />
-                </span>
-                <h2>{d.name}</h2>
-                <p>一位等待慢慢认识的新朋友</p>
-                <div>
-                  <KeyValue label="生活时区">{d.timezone}</KeyValue>
-                  <KeyValue label="生活世界">{worldName}</KeyValue>
-                  <KeyValue label="角色分组">{groupName}</KeyValue>
-                </div>
-                <WorkspaceInfo>
-                  空白初始化不携带分析来源或完整人物设定。名字与时区确认后，分组和世界按各自准备流程完成。
-                </WorkspaceInfo>
-              </Surface>
-            ) : (
-              <Surface className="creation-review">
-                <Segment
+  const reviewContent = (              <Surface className="creation-review">
+                {!mobile && <Segment
                   label="资料预览主题"
                   value={reviewTab}
                   onChange={setReviewTab}
                   items={sections}
-                />
+                />}
                 {definitionError && (
                   <InlineFeedback role="alert">
                     {definitionError}
@@ -1097,9 +438,14 @@ export default function CharacterWizardView({ model: m }) {
                       <h2>身份与背景</h2>
                       <p>先认识是谁，再了解一路走来的经历。</p>
                     </div>
+                    {mobile && <Tabs value={identityGroup} onValueChange={setIdentityGroup}>
+                      <ResponsiveTabsList value={identityGroup} aria-label="身份分组">
+                        {[["basic","基本资料"],["background","生活背景"],["values","经历与价值观"]].map(([value,label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
+                      </ResponsiveTabsList>
+                    </Tabs>}
                     <div className="creation-form-grid">
                       {fields
-                        .filter((f) => f.path[0] === "identity")
+                        .filter((f) => f.path[0] === "identity" && (!mobile || (identityGroup === 'basic' ? ['name','nickname','gender','age','birthday','height_cm','blood_type'].includes(f.path[1]) : identityGroup === 'background' ? ['occupation','timezone','residence','birthplace'].includes(f.path[1]) : !['name','nickname','gender','age','birthday','height_cm','blood_type','occupation','timezone','residence','birthplace'].includes(f.path[1]))))
                         .sort((a,b)=>(identityOrder.indexOf(a.path[1])<0?identityOrder.length:identityOrder.indexOf(a.path[1]))-(identityOrder.indexOf(b.path[1])<0?identityOrder.length:identityOrder.indexOf(b.path[1])))
                         .map((f) => (
                           <ProfileField
@@ -1411,19 +757,764 @@ export default function CharacterWizardView({ model: m }) {
                         导出本次预览
                       </Button>
                     </div>
-                    <JsonDetails
-                      value={
-                        d.analysis && {
-                          analysis_id: d.analysis.analysis_id,
-                          correlation_id: d.analysis.correlation_id,
-                          schema_version: d.analysis.schema_version,
-                        }
-                      }
-                      title="原分析来源"
-                    />
+
                   </div>
                 )}
+              </Surface>);
+  const summaryContent = (        <div className="creation-summary-content">
+          <Surface>
+            <div className="replica-eyebrow">新的篇章</div>
+            {index >= 2 && d.mode !== "blank" ? (
+              <div className="creation-portrait">
+                <WorkspaceCharacterSketch />
+                <span>形象示意 · 非实际形象</span>
+              </div>
+            ) : hasWorldChoice ? (
+              <div className="creation-aside-world">
+                <WorldArt
+                  seed={d.worldSource?.worldId || d.worldResourceId || undefined}
+                  kind={/森林|forest/i.test(worldName) ? "forest" : "city"}
+                />
+              </div>
+            ) : (
+              <div className="creation-aside-empty">
+                <Globe2 size={38} />
+              </div>
+            )}
+            <h3>
+              {index >= 2
+                ? name
+                : worldName}
+            </h3>
+            <p>
+              {index >= 2
+                ? fields.find((f) => f.path.join(".") === "identity.occupation")
+                    ?.value || "一位等待慢慢认识的新朋友"
+                : "给日常一个可以发生的地方。"}
+            </p>
+            <div className="creation-divider" />
+            <KeyValue label="生活世界">{worldName}</KeyValue>
+            <KeyValue label="认识方式">
+              {sources.find((s) => s[0] === d.mode)?.[1]}
+            </KeyValue>
+            {index >= 1 && <KeyValue label="生活时区">{timezoneLabel(d.timezone)}</KeyValue>}
+            {index >= 2 && <KeyValue label="角色分组">{groupName}</KeyValue>}
+            <div className="creation-aside-note">
+              <Sprout size={23} />
+              每一个细节，
+              <br />
+              都可以成为日后相处的回声。
+            </div>
+          </Surface>
+          <div className="creation-local-note">
+            <ShieldCheck size={13} />
+            <span>{m.draftSaveError?'本页修改尚未确认保存':'草稿与原请求按当前账号保留'}</span>
+          </div>
+        </div>);
+  return (
+    <div ref={m.rootRef} className="replica-creation creation-page">
+      {mobile && <header className="creation-mobile-header"><Button asChild variant="ghost" size="icon"><a href="#/library" aria-label="返回角色库"><ArrowLeft/></a></Button><div><strong>新的相识</strong><small>{m.draftSaveError?'草稿保存待确认，请先保留输入':'慢慢来，每一步都会保存'}</small></div><Button variant="ghost" onClick={() => setSummaryOpen(true)}>摘要</Button></header>}
+      <div ref={headingAnchor} className="creation-desktop-heading">
+      <WorkspacePageHeader
+        eyebrow="新的相识"
+        title={
+          [
+            "先为相遇，选一个世界。",
+            "你想怎样认识这个人？",
+            "把轮廓，变成鲜活的人。",
+            m.progress?.complete
+              ? "一切就绪，去相遇吧。"
+              : "生活，正在慢慢展开。",
+          ][index]
+        }
+        description={
+          [
+            "世界是日常的背景。可以复用已有配置，也可以从一份新底稿开始。",
+            "不必一次写完所有细节，预览时还可以继续调整。",
+            "按主题逐组确认。未提供的信息会留白，完整结构与扩展字段都会保留。",
+            "角色、世界与每一项准备各自记录进度，离开页面后也可以回来继续。",
+          ][index]
+        }
+        actions={
+          <Button variant="ghost" asChild>
+            <a href="#/library">
+              <ArrowLeft size={15} />
+              返回角色库
+            </a>
+          </Button>
+        }
+      />
+      </div>
+      <nav className="creation-steps" aria-label="创建步骤">
+        {steps.map(([label, note, Icon], i) => (
+          <Button
+            variant="ghost"
+            type="button"
+            key={label}
+            className={
+              "creation-step" +
+              (index === i ? " active" : "") +
+              (index > i ? " done" : "")
+            }
+            aria-current={index === i ? "step" : undefined}
+            disabled={busy || locked || !!structured || i > index || (i === 3 && index < 3)}
+            onClick={() => m.goStep(i)}
+          >
+            <span className="creation-step-icon">
+              {index > i ? <Check size={17} /> : <Icon size={17} />}
+            </span>
+            <span>
+              <strong>{mobile ? ["世界","导入","资料","准备"][i] : label}</strong>
+              <small>{note}</small>
+            </span>
+            <em>{String(i + 1).padStart(2, "0")}</em>
+            {i < 3 && (
+              <ChevronRight className="creation-step-arrow" size={14} />
+            )}
+          </Button>
+        ))}
+      </nav>
+      {mobile && <div ref={mobileHeadingAnchor} className="creation-mobile-intro"><h1>{['先选一个生活世界','你想怎样认识这个人？','让轮廓，变得鲜活','可以去说你好了'][index]}</h1><p>{m.draftSaveError?'本页内容仍在，离开前请先保留输入。':['世界是日常的背景。','可以先留白，也可以带来已有的设定。','按主题确认，返回会保留修改。','准备会继续运行，随时可以回来查看。'][index]}</p></div>}
+      {m.error && Object.keys(m.fieldErrors).length === 0 && <div ref={errorRef} tabIndex={-1} className="outline-none">
+        <Feedback kind="error" title={m.feedback?.title} actions={<>
+          {m.feedback?.settings && <Button variant={m.feedback.recovery === 'configure' ? 'default' : 'outline'} asChild><a href={m.configHref('模型用途')} data-testid="creation-analysis-settings">去模型设置</a></Button>}
+          {m.feedback && !locked && <>
+            {d.mode !== 'blank' && m.feedback.recovery === 'retry' && <Button type="button" data-testid="creation-analysis-retry" disabled={busy || !m.canContinue || m.draftSaveError} onClick={() => void c.analyze()}>
+              {retryLabel}
+            </Button>}
+            <Button type="button" variant={m.feedback.recovery === 'edit' ? 'default' : 'outline'} data-testid="creation-analysis-edit" disabled={busy} onClick={editAnalysisInput}>{editLabel}</Button>
+            {d.analysis?.analysis_id && <Button type="button" variant="outline" data-testid="creation-analysis-review" disabled={busy || m.draftSaveError} onClick={() => c.reviewAnalysis()}>继续审阅上次预览</Button>}
+          </>}
+        </>}>
+          <p>{m.error}</p>
+          {m.feedback && <>
+            <p>{recoveryHint}</p>
+
+          </>}
+        </Feedback>
+      </div>}
+      {m.draftSaveError && <Feedback kind="error" title="草稿保存状态暂未确认" actions={<Button type="button" variant="outline" disabled={busy} onClick={() => { try { c.persist(); } catch { /* The save error stays visible. */ } }}>重新保存草稿</Button>}>
+        本页内容仍在，请先复制需要保留的输入。保存恢复前，离开或刷新页面可能无法找回这次修改。
+      </Feedback>}
+      {blockFieldErrors.length > 0 && <div ref={fieldErrorRef} tabIndex={-1} className="outline-none">
+        {blockFieldErrors.map(([key,text])=><Feedback key={key} kind="error" data-testid={'creation-field-error-'+key} actions={key==='world'&&index>0?<Button type="button" variant="outline" disabled={busy||locked} onClick={()=>m.goStep(0)}>返回选择世界</Button>:undefined}>{text}</Feedback>)}
+      </div>}
+      {pending && (
+        <WorkspaceInfo>
+          <p>原激活结果尚未确认，当前资料和请求身份已保留。请先核对原提交。</p>
+
+          {pending.rejection ? (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => c.reanalyze()}
+            >
+              保留输入并重新整理
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => void c.activate(true)}
+            >
+              查询或重试原激活
+            </Button>
+          )}
+        </WorkspaceInfo>
+      )}
+      <div className="creation-layout">
+        <div className="creation-main">
+          {index === 0 && (
+            <>
+              {worldTabs.length > 1 && <Segment
+                label="生活世界来源"
+                value={visibleWorldTab}
+                onChange={value => { worldTabChosen.current = true; setWorldTab(value); }}
+                items={worldTabs}
+              />}
+              <RadioGroup aria-label="选择生活世界" value={worldChoice} disabled={busy || locked} className="creation-world-choice"
+                onValueChange={value=>{
+                  setNewWorldSelected(value==='new');
+                  if(value==='new')return;
+                  if(value==='daily'){m.chooseWorld(null);return;}
+                  const existing=visibleWorldTab==='existing',row=worldRows.find(row=>rowValue(row,existing)===value);
+                  if(row)(existing?m.chooseExistingWorld(row):m.chooseWorld(row));
+                }}>
+              {visibleWorldTab === "daily" ? (
+                <div className="creation-world-grid">
+                <label
+                  className={
+                    "creation-world-card creation-daily creation-radio-card" +
+                    (worldChoice==='daily'
+                      ? " selected"
+                      : "")
+                  }
+                >
+                  <div>
+                    <WorldArt kind="city" />
+                    <RadioGroupItem id={worldRadioId+'-daily'} value="daily" aria-label="使用日常生活世界" className="creation-card-radio"/>
+                    <Badge variant="outline">轻松开始</Badge>
+                  </div>
+                  <section>
+                    <h3>日常生活世界</h3>
+                    <p>
+                      确认后建立包含居所、商店、公共地点与社区 NPC 的日常生活世界。
+                    </p>
+                    <footer>使用日常生活世界</footer>
+                  </section>
+                </label>
+                {newWorldCard}
+                </div>
+              ) : (
+                <>
+                  <div className="creation-world-toolbar">
+                    <span>
+                      {visibleWorldTab === "existing"
+                        ? "加入同一世界，开启自己的生活"
+                        : "采用明确的已发布版本"}
+                    </span>
+                    <div className="creation-search">
+                      <Search size={15} />
+                      <FieldInput
+                        aria-label="搜索世界名字"
+                        type="search"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="搜索世界名字"
+                      />
+                    </div>
+                  </div>
+                  {visibleWorldTab === "existing" && m.existingWorldLoading && (
+                    <LoadingState label="正在读取已有世界…" />
+                  )}
+                  {visibleWorldTab === "resource" && m.sourceLoading && (
+                    <LoadingState label="正在读取已发布的世界底稿…" />
+                  )}
+                  {(visibleWorldTab === "existing"
+                    ? m.existingWorldError
+                    : m.sourceError) && (
+                    <InlineFeedback role="alert">
+                      {visibleWorldTab === "existing"
+                        ? m.existingWorldError
+                        : m.sourceError}
+                      <Button
+                        variant="outline"
+                        disabled={m.existingWorldLoading}
+                        onClick={() =>
+                          void (visibleWorldTab === "existing"
+                            ? m.loadExistingWorlds(true)
+                            : m.retrySources("world"))
+                        }
+                      >
+                        重新读取世界
+                      </Button>
+                    </InlineFeedback>
+                  )}
+                  {visibleWorldTab === "existing" &&
+                    !m.existingWorldLoading &&
+                    m.worldsConfirmed &&
+                    !m.existingWorlds.length && (
+                      <WorkspaceInfo>
+                        已确认没有已有生活世界，可以选择已发布底稿、日常生活世界，或先创建世界设定。
+                      </WorkspaceInfo>
+                    )}
+                  <div className="creation-world-grid">
+                    {worldRows.map((row) => {
+                      const existing = visibleWorldTab === "existing",
+                        selected = worldChoice === rowValue(row, existing);
+                      return (
+                        <label
+                          className={
+                            "creation-world-card creation-radio-card" +
+                            (selected ? " selected" : "")
+                          }
+                          key={(row.fluctlightId || "resource") + ":" + row.id +
+                            (existing ? "" : ":" + row.published_version)}
+                        >
+                          <div>
+                            <WorldArt
+                              seed={row.id}
+                              kind={
+                                /森林|forest/i.test(row.name)
+                                  ? "forest"
+                                  : "city"
+                              }
+                            />
+                            <RadioGroupItem value={rowValue(row,existing)} aria-label={row.name} className="creation-card-radio"
+                              disabled={busy || locked || row.unavailable || (!existing && !row.publication)}/>
+                            <Badge variant="outline">
+                              {existing ? "共享世界" : "世界底稿"}
+                            </Badge>
+                          </div>
+                          <section>
+                            <h3>{row.name}</h3>
+                            <p>
+                              {row.background ||
+                                row.description ||
+                                row.publication?.body?.background ||
+                                row.publication?.body?.description ||
+                                row.publicationError ||
+                                "选择这份已读配置，核对后让新角色加入这个世界。"}
+                            </p>
+                            <footer>
+                              <span>
+                                {existing
+                                  ? row.characterName ? "已有成员：" + row.characterName : "暂无角色，世界与 NPC 已保留"
+                                  : row.published_version + " · 已发布"}
+                              </span>
+                              <span>{existing ? "加入共享世界" : "固定版本"}</span>
+                            </footer>
+                          </section>
+                        </label>
+                      );
+                    })}
+                    {newWorldCard}
+                  </div>
+                  {visibleWorldTab === "resource" && m.worldCursor && (
+                    <Button
+                      className="creation-source-action"
+                      variant="outline"
+                      onClick={() => void m.loadSources("world", true)}
+                    >
+                      读取更多世界
+                    </Button>
+                  )}
+                </>
+              )}
+              </RadioGroup>
+              {newWorldSelected && canCreateWorld && <WorkspaceInfo>
+                <p>{m.draftSaveError?'草稿保存状态尚未确认，离开前请先复制输入或重新保存。':'角色草稿会自动保留。'}先创建并发布底稿，再从「角色库」的「继续创建」返回，选择已发布的世界底稿后继续。</p>
+                <Button asChild disabled={busy || locked}><a href="#/studio/edit/new?kind=world">去创作中心创建<ArrowRight size={14}/></a></Button>
+              </WorkspaceInfo>}
+              {hasWorldChoice && !(newWorldSelected && canCreateWorld) && (
+                <WorkspaceInfo>
+                  {d.worldSource
+                    ? `将加入「${d.worldSource.name}」的同一世界；地点与 NPC 身份共享，各角色的关系与记忆分别记录。`
+                    : d.worldResourceId
+                      ? `本次固定使用「${worldName} · ${d.worldResourceVersion}」。之后的底稿修改由你明确重新选择。`
+                      : "将为 TA 准备一个日常生活世界"}
+                </WorkspaceInfo>
+              )}
+              {m.selectedPublicationError && (
+                <InlineFeedback role="alert">
+                  {m.selectedPublicationError}
+                  <Button variant="outline" onClick={m.readSelectedPublication}>
+                    重新读取所选世界版本
+                  </Button>
+                </InlineFeedback>
+              )}
+              {m.selectedPublicationLoading && (
+                <LoadingState label="正在读取所选世界的精确发布版本…" />
+              )}
+              {showExistingWorlds && <Button
+                className="creation-source-action"
+                variant="outline"
+                disabled={m.existingWorldLoading}
+                onClick={() => void m.loadExistingWorlds(true)}
+              >
+                <RefreshCw size={14} />
+                重新读取已有世界
+              </Button>}
+            </>
+          )}
+          {index === 1 && (
+            <div className="creation-stack">
+              {d.rejectedPreviewText !== undefined && (
+                <Surface className="creation-stack">
+                  <h2>保留的预览副本</h2>
+                  <p className="creation-muted">
+                    之前预览中的修改保留在这里。可以修正或导出；使用副本时会重新整理与审阅，不能直接跳过校验创建。
+                  </p>
+                  <Textarea
+                    className="creation-json"
+                    aria-label="保留的预览副本 JSON"
+                    rows={10}
+                    disabled={busy || locked}
+                    value={d.rejectedPreviewText}
+                    onChange={(event) => {
+                      d.rejectedPreviewText = event.target.value;
+                      c.persist();
+                    }}
+                  />
+                  <div className="creation-action-row">
+                    <Button
+                      variant="outline"
+                      disabled={busy || locked}
+                      onClick={() => c.useRejectedPreview()}
+                    >
+                      使用副本作为 JSON 输入
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        downloadText(
+                          d.rejectedPreviewText,
+                          "character-preview-copy.json",
+                        )
+                      }
+                    >
+                      导出保留的副本
+                    </Button>
+                  </div>
+                </Surface>
+              )}
+              <div
+                className="creation-source-grid"
+                role="group"
+                aria-label="创建方式"
+              >
+                {sources.map(([value, label, note, Icon]) => (
+                  <button
+                    type="button"
+                    key={value}
+                    disabled={busy || locked}
+                    aria-pressed={d.mode === value}
+                    className={
+                      "creation-source" + (d.mode === value ? " selected" : "")
+                    }
+                    onClick={() => c.changeMode(value)}
+                  >
+                    <Icon size={20} />
+                    <strong>{label}</strong>
+                    <small>{note}</small>
+                    {d.mode === value && <Check size={12} />}
+                  </button>
+                ))}
+              </div>
+              {m.configured===false&&!(m.error&&m.feedback?.type==='configuration')&&['description','json','template'].includes(d.mode)&&<WorkspaceInfo className="creation-model-guidance"><strong>尚未配置通用模型</strong><p>{d.mode==='description'?'描述整理需要模型服务，原输入会保留。也可以选择从空白开始。':'完整标准资料可以直接校验；需要补全或整理其他格式时，请先配置模型。'}</p><Button variant="outline" asChild><a href={m.configHref('模型用途')}>配置通用模型</a></Button></WorkspaceInfo>}
+              <Surface className="creation-input-panel">
+                <fieldset disabled={busy || locked} className="creation-stack">
+                  <div className="creation-form-grid">
+                    <Label htmlFor="create-name">
+                      {d.mode === "blank" ? "角色名字 *" : "角色名字（可选）"}
+                      <FieldInput
+                        id="create-name"
+                        aria-invalid={!!m.fieldErrors.name}
+                        aria-describedby={m.fieldErrors.name?'create-name-error':undefined}
+                        aria-label="角色名字"
+                        data-testid="wizard-name"
+                        maxLength={200}
+                        value={d.name}
+                        onChange={(e) => edit("name", e.target.value)}
+                        placeholder="你想怎么称呼对方？"
+                      />
+                      {m.fieldErrors.name&&<span id="create-name-error" className="creation-field-error" role="alert">{m.fieldErrors.name}</span>}
+                      <small>
+                        {d.mode === "blank"
+                          ? "空白角色需要一个名字。"
+                          : "填写后将作为这次创建的名字。"}
+                      </small>
+                    </Label>
+                    <Label htmlFor="create-timezone">
+                      生活时区 *
+                      <Combobox
+                        id="create-timezone"
+                        invalid={!!m.fieldErrors.timezone}
+                        describedBy={m.fieldErrors.timezone?'create-timezone-error':undefined}
+                        label="生活时区"
+                        value={d.timezone}
+                        disabled={busy || locked}
+                        allowCustom
+                        options={timezoneOptions(d.timezone)}
+                        onChange={(value) => edit("timezone", value)}
+                      />
+                      {m.fieldErrors.timezone&&<span id="create-timezone-error" className="creation-field-error" role="alert">{m.fieldErrors.timezone}</span>}
+                      <small>日程与生活节奏都以这个时区为准。</small>
+                    </Label>
+                    <Label className="full-field">
+                      角色分组
+                      <ChoiceSelect contentPosition="popper" contentClassName="creation-select-content"
+                        aria-label="角色分组"
+                        disabled={m.groupsLoading}
+                        value={d.groupId || ""}
+                        onChange={(e) => {
+                          d.groupId = e.target.value;
+                          c.persist();
+                        }}
+                      >
+                        <option value="">未分组</option>
+                        {d.groupId &&
+                          !m.groups.some((g) => g.id === d.groupId) && (
+                            <option value={d.groupId}>
+                              原选择（待读取核对）
+                            </option>
+                          )}
+                        {m.groups.map((group) => (
+                          <option key={group.id} value={group.id}>
+                            {group.name}
+                          </option>
+                        ))}
+                      </ChoiceSelect>
+                    </Label>
+                    {m.groupsLoading && (
+                      <p className="creation-muted full-field" role="status">
+                        正在读取角色分组…
+                      </p>
+                    )}
+                    {m.groupsError && (
+                      <InlineFeedback role="alert" className="full-field">
+                        {m.groupsError}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void m.loadGroups()}
+                        >
+                          重新读取分组
+                        </Button>
+                      </InlineFeedback>
+                    )}
+                  </div>
+                  <div className="creation-divider" />
+                  {d.mode === "blank" && (
+                    <WorkspaceInfo>
+                      <strong>把未知，留给以后的相处。</strong>
+                      <p>
+                        这条路径跳过分析，只确认名字与时区。更多认识会在后续生活中逐渐形成。
+                      </p>
+                    </WorkspaceInfo>
+                  )}
+                  {d.mode === "description" && (
+                    <>
+                      <div className="creation-section-heading">
+                        <h2>说说这个人</h2>
+                        <Button type="button" variant="ghost" size="sm" onClick={()=>edit('bio','雨禾在城里经营一家小书店，喜欢阅读和散步。她说话自然温和，重视彼此的边界，也愿意慢慢分享日常。')}>填入示例</Button>
+                      </div>
+                      <Textarea
+                        id="create-bio"
+                        aria-label="角色描述"
+                        aria-invalid={!!m.fieldErrors.bio}
+                        aria-describedby={m.fieldErrors.bio?'create-bio-error':undefined}
+                        data-testid="wizard-description"
+                        rows={8}
+                        value={d.bio}
+                        onChange={(e) => edit("bio", e.target.value)}
+                        placeholder="TA 是谁，在哪里生活？有什么经历、性格、习惯，或者不愿被触碰的边界？"
+                      />
+                      {m.fieldErrors.bio&&<span id="create-bio-error" className="creation-field-error" role="alert">{m.fieldErrors.bio}</span>}
+                      <div className="creation-field-foot">
+                        <span>
+                          可以写身份、性格、经历、生活偏好与相处方式。
+                        </span>
+                        <span>{[...d.bio].length} 字</span>
+                      </div>
+                      <Disclosure title="还有一些相处期待？">
+                        <div className="creation-form-grid">
+                          <Label>
+                            性格期待
+                            <FieldInput
+                              aria-label="性格期待"
+                              value={d.traits || ""}
+                              onChange={(e) => edit("traits", e.target.value)}
+                            />
+                          </Label>
+                          <Label>
+                            说话方式
+                            <FieldInput
+                              aria-label="说话方式"
+                              value={d.speakingStyle || ""}
+                              onChange={(e) =>
+                                edit("speakingStyle", e.target.value)
+                              }
+                            />
+                          </Label>
+                          <Label className="full-field">
+                            核心价值观
+                            <FieldInput
+                              aria-label="核心价值观期望"
+                              value={d.coreValues || ""}
+                              onChange={(e) =>
+                                edit("coreValues", e.target.value)
+                              }
+                            />
+                          </Label>
+                        </div>
+                      </Disclosure>
+                    </>
+                  )}
+                  {d.mode === "json" && (
+                    <>
+                      <div className="creation-section-heading">
+                        <h2>结构化的角色设定</h2>
+                        <div className="creation-action-row">
+                        <Button variant="ghost" size="sm" asChild>
+                          <a
+                            href="/templates/yaoguang-character-init-template.v2.json"
+                            download
+                          >
+                            下载模板
+                          </a>
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" onClick={()=>jsonFileInput.current?.click()}>选择文件</Button>
+                          <input
+                            ref={jsonFileInput}
+                            hidden
+                            aria-label="选择 JSON 文件"
+                            type="file"
+                            accept="application/json,.json"
+                            onChange={(e) =>
+                              void c.importFile(e.target.files?.[0])
+                            }
+                          />
+                        </div>
+                      </div>
+                      <Textarea
+                        id="create-json"
+                        className="creation-json"
+                        aria-label="创建 JSON"
+                        aria-invalid={!!m.fieldErrors.json}
+                        aria-describedby={m.fieldErrors.json?'create-json-error':undefined}
+                        data-testid="wizard-json"
+                        rows={12}
+                        spellCheck={false}
+                        value={d.json}
+                        onChange={(e) => edit("json", e.target.value)}
+                      />
+                      {m.fieldErrors.json&&<span id="create-json-error" className="creation-field-error" role="alert">{m.fieldErrors.json}</span>}
+                      <div className="creation-field-foot">
+                        <span>{d.fileName || "也可以直接粘贴并修正 JSON"}</span>
+                        <span>
+                          {new TextEncoder()
+                            .encode(d.json)
+                            .length.toLocaleString()}{" "}
+                          / 60,000 字节
+                        </span>
+                      </div>
+                      <p className="creation-muted">
+                        填写已知的人物资料，保留模板结构；不要导入聊天存档或分析凭证。
+                      </p>
+                      <Button type="button" variant="ghost" onClick={()=>void fillJsonExample()}>填入完整示例</Button>
+                      {exampleError&&<InlineFeedback>{exampleError}</InlineFeedback>}
+                    </>
+                  )}
+                  {d.mode === "template" && (
+                    <>
+                      <div className="creation-section-heading">
+                        <h2>已发布的角色模板</h2>
+                        <Button variant="ghost" size="sm" asChild>
+                          <a href="#/studio/edit/new?kind=character_template">
+                            <Plus size={14} />
+                            创建模板
+                          </a>
+                        </Button>
+                      </div>
+                      <div className="creation-template-list">
+                        {m.templates.map((t) => (
+                          <button
+                            type="button"
+                            className={d.templateId === t.id ? "selected" : ""}
+                            aria-pressed={d.templateId === t.id}
+                            key={t.id}
+                            disabled={!t.publication}
+                            onClick={() =>
+                              m.templateChanged({ target: { value: t.id } })
+                            }
+                          >
+                            <span className="creation-template-icon">
+                              <BookOpen size={19} />
+                            </span>
+                            <span>
+                              <strong>{t.name}</strong>
+                              <small>
+                                {t.publication?.body?.description ||
+                                  t.publicationError ||
+                                  "已发布的角色底稿"}
+                              </small>
+                            </span>
+                            <Badge variant="outline">
+                              {t.published_version}
+                            </Badge>
+                            {d.templateId === t.id && <Check size={14} />}
+                          </button>
+                        ))}
+                      </div>
+                      {d.templateId && (
+                        <WorkspaceInfo>
+                          使用精确发布版本 {d.templateVersion}
+                        </WorkspaceInfo>
+                      )}
+                      {m.templateError && (
+                        <InlineFeedback role="alert">
+                          {m.templateError}
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              void m.retrySources("character_template")
+                            }
+                          >
+                            重新读取模板
+                          </Button>
+                        </InlineFeedback>
+                      )}
+                      {m.templateLoading && (
+                        <LoadingState label="正在读取已发布的角色模板…" />
+                      )}
+                      {!m.templates.length &&
+                        !m.templateError &&
+                        !m.templateLoading && (
+                          <p className="creation-muted">
+                            还没有读到已发布模板，可重新读取或选择其他方式。
+                          </p>
+                        )}
+                      {m.templateCursor && (
+                        <Button
+                          variant="outline"
+                          onClick={() =>
+                            void m.loadSources("character_template", true)
+                          }
+                        >
+                          读取更多模板
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </fieldset>
               </Surface>
+              {step === "analysis" && (
+                <Surface className="creation-analyzing">
+                  <LoaderCircle className="animate-spin" size={24} />
+                  <div>
+                    <strong>正在整理这次的角色设定…</strong>
+                    <p>
+                      原输入保留，已等待{" "}
+                      {Math.max(
+                        0,
+                        Math.floor(
+                          (m.analysisNow -
+                            (m.analysisStartedAt || m.analysisNow)) /
+                            1000,
+                        ),
+                      )}{" "}
+                      秒。
+                    </p>
+                  </div>
+                  <Button variant="ghost" onClick={() => c.cancelAnalysis()}>
+                    停止本次等待
+                  </Button>
+                </Surface>
+              )}
+            </div>
+          )}
+          {index === 2 &&
+            (d.mode === "blank" ? (
+              <Surface className="creation-blank-preview">
+                <span>
+                  <UserRound size={30} />
+                </span>
+                <h2>{d.name}</h2>
+                <p>一位等待慢慢认识的新朋友</p>
+                <div>
+                  <KeyValue label="生活时区">{timezoneLabel(d.timezone)}</KeyValue>
+                  <KeyValue label="生活世界">{worldName}</KeyValue>
+                  <KeyValue label="角色分组">{groupName}</KeyValue>
+                </div>
+                <WorkspaceInfo>
+                  空白初始化不携带分析来源或完整人物设定。名字与时区确认后，分组和世界按各自准备流程完成。
+                </WorkspaceInfo>
+              </Surface>
+            ) : (
+              mobile ? <div className="creation-mobile-review"><Surface className="creation-mobile-person"><UserRound/><h2>{name}</h2><p>按主题确认这位新朋友的资料。</p></Surface><div className="creation-mobile-groups">{sections.map(([key,label]) => <Button key={key} variant="outline" onClick={() => {setReviewTab(key);setReviewOpen(true);}}><span>{label}</span><ChevronRight/></Button>)}</div>
+                <DetailSheet open={reviewOpen} onOpenChange={setReviewOpen} title={sections.find(([key]) => key===reviewTab)?.[1] || '资料'} busy={busy} footer={<Button onClick={() => setReviewOpen(false)} disabled={busy || !!structured}>完成，返回资料</Button>}>{reviewContent}</DetailSheet>
+              </div> : reviewContent
             ))}
           {index === 3 && (
             <>
@@ -1437,10 +1528,7 @@ export default function CharacterWizardView({ model: m }) {
                     <InlineFeedback role="alert">{entry.error}</InlineFeedback>
                   ) : (
                     <>
-                      <JsonDetails
-                        value={entry.original.value}
-                        title="原恢复提交"
-                      />
+
                       <Button
                         variant="outline"
                         disabled={busy}
@@ -1487,6 +1575,7 @@ export default function CharacterWizardView({ model: m }) {
                 {m.progress ? (
                   <PreparationSteps
                     stages={m.progress.stages}
+                    compact={mobile}
                     busy={busy}
                     onRecover={c.recoverStage}
                     onSkip={(stage, trigger) => {
@@ -1494,10 +1583,7 @@ export default function CharacterWizardView({ model: m }) {
                       setSkipStage(stage);
                     }}
                     replica
-                    onOpenTask={(taskId, trigger) => {
-                      taskTrigger.current = trigger;
-                      setSelectedTask({ taskId, returnTo: globalThis.location?.hash || "#/library/create" });
-                    }}
+
                   />
                 ) : pending && !busy ? (
                   <WorkspaceInfo>
@@ -1635,66 +1721,18 @@ export default function CharacterWizardView({ model: m }) {
             </>
           )}
         </div>
-        <aside className="creation-aside">
-          <Surface>
-            <div className="replica-eyebrow">新的篇章</div>
-            {index >= 2 && d.mode !== "blank" ? (
-              <div className="creation-portrait">
-                <WorkspaceCharacterSketch />
-                <span>形象示意 · 非实际形象</span>
-              </div>
-            ) : hasWorldChoice ? (
-              <div className="creation-aside-world">
-                <WorldArt
-                  seed={d.worldSource?.worldId || d.worldResourceId || undefined}
-                  kind={/森林|forest/i.test(worldName) ? "forest" : "city"}
-                />
-              </div>
-            ) : (
-              <div className="creation-aside-empty">
-                <Globe2 size={38} />
-              </div>
-            )}
-            <h3>
-              {index >= 2
-                ? name
-                : worldName}
-            </h3>
-            <p>
-              {index >= 2
-                ? fields.find((f) => f.path.join(".") === "identity.occupation")
-                    ?.value || "一位等待慢慢认识的新朋友"
-                : "给日常一个可以发生的地方。"}
-            </p>
-            <div className="creation-divider" />
-            <KeyValue label="生活世界">{worldName}</KeyValue>
-            <KeyValue label="认识方式">
-              {sources.find((s) => s[0] === d.mode)?.[1]}
-            </KeyValue>
-            {index >= 1 && <KeyValue label="生活时区">{d.timezone}</KeyValue>}
-            {index >= 2 && <KeyValue label="角色分组">{groupName}</KeyValue>}
-            <div className="creation-aside-note">
-              <Sprout size={23} />
-              每一个细节，
-              <br />
-              都可以成为日后相处的回声。
-            </div>
-          </Surface>
-          <div className="creation-local-note">
-            <ShieldCheck size={13} />
-            <span>草稿与原请求按当前账号保留</span>
-          </div>
-        </aside>
+        {!mobile && <aside className="creation-aside">{summaryContent}</aside>}
+        <DetailSheet open={mobile && summaryOpen} onOpenChange={setSummaryOpen} title="这次相遇的摘要">{summaryContent}</DetailSheet>
       </div>
       {index < 3 && (
         <footer className="creation-footer">
           <div>
             <span className="creation-saved-notice">
               <ShieldCheck size={13} />
-              草稿自动保留
+              {m.draftSaveError?'草稿保存待确认':'草稿自动保留'}
             </span>
             <small>
-              {structured ? "分组修改已保留，请先应用或取消。" : index === 2
+              {m.draftSaveError ? "本页内容仍在，离开或刷新前请先复制输入。" : structured ? "分组修改已保留，请先应用或取消。" : index === 2
                 ? "确认后将创建角色，并开始准备生活。"
                 : "返回与切换页面，保留这次输入。"}
             </small>
@@ -1715,6 +1753,7 @@ export default function CharacterWizardView({ model: m }) {
               disabled={
                 busy ||
                 locked ||
+                m.draftSaveError ||
                 !!structured ||
                 !m.canContinue ||
                 (index === 0 && newWorldSelected && canCreateWorld) ||
@@ -1745,13 +1784,6 @@ export default function CharacterWizardView({ model: m }) {
           </div>
         </footer>
       )}
-      {selectedTask && <TaskRecordDialog
-        taskId={selectedTask.taskId}
-        returnTo={selectedTask.returnTo}
-        presentation="sheet"
-        returnFocus={() => taskTrigger.current}
-        onClose={() => setSelectedTask(null)}
-      />}
       <WorkspaceDialog open={!!skipStage} onOpenChange={open => !open && setSkipStage(null)}
         title={skipStage ? `暂时跳过「${skipStage.title}」` : '暂时跳过此环节'}
         description="跳过本次等待，原任务与恢复入口保留。此操作不会将未完成的准备标记为完成，后续依赖仍需在恢复后继续。"
@@ -1792,10 +1824,7 @@ export default function CharacterWizardView({ model: m }) {
         }
       >
         <SemanticTree value={m.recoveryReview?.actual} />
-        <JsonDetails
-          value={m.recoveryReview?.original}
-          title="已拒绝的原恢复提交"
-        />
+
       </WorkspaceDialog>
       <WorkspaceDialog
         open={snapshotOpen}
@@ -1805,29 +1834,12 @@ export default function CharacterWizardView({ model: m }) {
         wide
         className="replica-creation"
         returnFocus={() => snapshotTrigger.current}
-        footer={
-          (d.activationSnapshot || pending?.value) && (
-            <Button
-              variant="outline"
-              onClick={() =>
-                download(
-                  d.activationSnapshot || pending.value,
-                  "creation-snapshot.json",
-                )
-              }
-            >
-              导出原创建资料
-            </Button>
-          )
-        }
+
       >
         {d.activationSnapshot || pending?.value ? (
           <div className="creation-stack">
             <SemanticTree value={d.activationSnapshot || pending.value} />
-            <JsonDetails
-              value={d.activationSnapshot || pending.value}
-              title="原请求完整 JSON"
-            />
+
           </div>
         ) : (
           <WorkspaceInfo>

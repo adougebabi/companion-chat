@@ -9,6 +9,7 @@ import (
 
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/capability"
 	"github.com/jackc/pgx/v5"
+	"time"
 )
 
 // ToolExecutionRequest is the application-facing Tool boundary shared by
@@ -58,6 +59,12 @@ type DirectToolTarget = capability.DirectToolTarget
 type DirectToolCapability interface {
 	Capability
 	ExecuteDirectTx(context.Context, pgx.Tx, CapabilityInvocation, CapabilityContext, DirectToolTarget) (CapabilityResult, error)
+}
+
+// A capability that owns a turn-level settlement can finish it after its
+// durable Tool receipt is written, in the same transaction as its effect.
+type atomicToolSettlement interface {
+	SettleToolTx(context.Context, pgx.Tx, ToolExecutionRequest, CapabilityInvocation, CapabilityResult) error
 }
 
 // ToolExecutionReceipt keeps business idempotency and model correlation
@@ -123,7 +130,10 @@ func (a *App) ExecuteTool(ctx context.Context, request ToolExecutionRequest) (To
 	if authorizationErr != nil {
 		return ToolExecutionReceipt{}, fmt.Errorf("authorize tool resource: %w", authorizationErr)
 	}
-	var scopeErr error
+	ctx, scopeErr := a.withDomainPluginScope(ctx)
+	if scopeErr != nil {
+		return ToolExecutionReceipt{}, scopeErr
+	}
 	ctx, scopeErr = a.withPrivateReplyRun(ctx, request, "")
 	if scopeErr != nil {
 		return ToolExecutionReceipt{}, scopeErr
@@ -237,6 +247,13 @@ func (a *App) ExecuteTool(ctx context.Context, request ToolExecutionRequest) (To
 			return receipt, nil
 		}
 	}
+	if !domainCapabilityEnabled(ctx, definition.Name) {
+		err := domainPluginDisabledError()
+		return toolExecutionReceipt(request, callID, failedCapabilityResult(invocation, "domain_plugin_disabled", false)), err
+	}
+	if definition.Name == "moment.publish" {
+		ctx = context.WithValue(ctx, momentPublicationScopeKey{}, request)
+	}
 	prepared, resolved, err := runtime.Prepare(ctx, invocation)
 	if err != nil {
 		code, retryable, detail := classifyToolPrepareError(err)
@@ -266,6 +283,12 @@ func (a *App) ExecuteTool(ctx context.Context, request ToolExecutionRequest) (To
 			Kind:                 strings.TrimSpace(request.TargetKind),
 			Ref:                  strings.TrimSpace(request.TargetRef),
 		}
+		var settle func(pgx.Tx, CapabilityResult) error
+		if atomic, ok := implementation.(atomicToolSettlement); ok {
+			settle = func(tx pgx.Tx, result CapabilityResult) error {
+				return atomic.SettleToolTx(ctx, tx, request, prepared, result)
+			}
+		}
 		result, authority, replayed, err = a.executeToolMutation(ctx, request, func(tx pgx.Tx) (CapabilityResult, error) {
 			if result, handled, markerErr := preparedHandledCapabilityResult(prepared); markerErr != nil {
 				return CapabilityResult{}, markerErr
@@ -285,7 +308,7 @@ func (a *App) ExecuteTool(ctx context.Context, request ToolExecutionRequest) (To
 				}
 			}
 			return result, nil
-		})
+		}, settle)
 	} else {
 		switch executionClass {
 		case CapabilityExecutionPureQuery:
@@ -341,7 +364,78 @@ func (a *App) ExecuteTool(ctx context.Context, request ToolExecutionRequest) (To
 			a.recordDiagnosticEvent(ctx, "conversation.publication.followup.degraded", "warning", request.FluctlightID, stringValue(output["target_ref"]), result.CorrelationID, map[string]any{"error_code": "followup_schedule_failed"})
 		}
 	}
+	if err == nil && result.Status == "completed" && request.CapabilityName == scheduleActivityCapabilityName && stringValue(output["status"]) == "scheduled" && toolRequestStartsNow(request) {
+		receipt.Result.Output = a.startScheduledActivityNow(ctx, request, output)
+		if stringValue(mapValue(mapValue(receipt.Result.Output)["activity"])["status"]) == "activity_started" {
+			a.advanceStartedNowReceipt(ctx, request, &receipt)
+		}
+	}
 	return receipt, err
+}
+
+func toolRequestStartsNow(request ToolExecutionRequest) bool {
+	var args map[string]any
+	if json.Unmarshal(request.Arguments, &args) != nil {
+		return false
+	}
+	startNow, _ := args["start_now"].(bool)
+	return startNow
+}
+
+// startScheduledActivityNow runs the scheduled trigger's own start step right
+// after a start_now booking commits, so the location event, the activity run
+// and its result settlement exist within the same turn. The step is keyed by
+// the schedule item ("scheduled-start:<item>"); when the Temporal trigger fires
+// later it replays this receipt instead of starting twice. It runs detached from
+// the caller's model/tool trace, like the trigger workflow does.
+// advanceStartedNowReceipt folds the immediate start into this tool's
+// receipt. The start changed the current life after the schedule commit;
+// settlement chains each receipt's before/after revisions, so the receipt must
+// end where the started activity left life, or the reply looks stale.
+func (a *App) advanceStartedNowReceipt(ctx context.Context, request ToolExecutionRequest, receipt *ToolExecutionReceipt) {
+	foundation, currentState, life, err := readCognitionAuthorityRevisionsWith(ctx, a.DB.Pool(), request.FluctlightID, a.now().UTC())
+	if err != nil {
+		a.recordDiagnosticEvent(ctx, "life.activity.start_now.receipt_failed", "warning", request.FluctlightID, request.OperationID, "", map[string]any{"error": err.Error()})
+		return
+	}
+	facts, err := readCurrentFactsRevisionWith(ctx, a.DB.Pool(), request.FluctlightID)
+	if err != nil {
+		a.recordDiagnosticEvent(ctx, "life.activity.start_now.receipt_failed", "warning", request.FluctlightID, request.OperationID, "", map[string]any{"error": err.Error()})
+		return
+	}
+	authority := receipt.AuthorityRevisions
+	authority.Foundation, authority.CurrentState, authority.LifeContext = foundation, currentState, life
+	if authority.CurrentFacts != "" {
+		authority.CurrentFacts = facts
+	}
+	if _, err := a.DB.Pool().Exec(ctx, `UPDATE public.tool_executions SET invocation=jsonb_set(invocation,'{authority_revisions}',$4::jsonb),result=$5 WHERE fluctlight_id=$1 AND capability_name=$2 AND operation_id=$3`,
+		request.FluctlightID, request.CapabilityName, request.OperationID, jsonBytes(authority), jsonBytes(receipt.Result)); err != nil {
+		a.recordDiagnosticEvent(ctx, "life.activity.start_now.receipt_failed", "warning", request.FluctlightID, request.OperationID, "", map[string]any{"error": err.Error()})
+		return
+	}
+	receipt.AuthorityRevisions = authority
+}
+
+func (a *App) startScheduledActivityNow(ctx context.Context, request ToolExecutionRequest, output map[string]any) map[string]any {
+	result := cloneMap(output)
+	startCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	started, handled, err := a.processScheduledIntentionTrigger(startCtx, stringValue(output["intention_id"]), request.FluctlightID, request.AuthorizationActorID)
+	switch {
+	case err != nil:
+		a.recordDiagnosticEvent(ctx, "life.activity.start_now.failed", "warning", request.FluctlightID, stringValue(output["schedule_item_id"]), "", map[string]any{"error": err.Error()})
+		code, _ := capabilityErrorInfo(err, "activity_start_failed", true)
+		result["activity"] = map[string]any{"status": "start_failed", "cause": code, "detail": "the trip is on the schedule but did not start; it will start from the schedule trigger"}
+	case !handled:
+		result["activity"] = map[string]any{"status": "start_pending"}
+	default:
+		started = cloneMap(started)
+		if started["status"] == "activity_started" {
+			started["detail"] = "You are there now and the trip has begun. What you buy is settled when it ends (not_before); do not claim purchases or failures yet."
+		}
+		result["activity"] = started
+	}
+	return result
 }
 
 func classifyToolPrepareError(err error) (code string, retryable bool, detail string) {
@@ -356,6 +450,14 @@ func classifyToolPrepareError(err error) (code string, retryable bool, detail st
 }
 
 func safeToolArgumentFeedback(err error) string {
+	var influenceErr *directInfluenceRefError
+	if errors.As(err, &influenceErr) {
+		return jsonString(map[string]any{
+			"field":          fmt.Sprintf("decision.influences[%d].ref", influenceErr.position),
+			"detail":         "This influence ref is not in the current context. Use an available ref or omit this influence; use an empty influences array when none apply.",
+			"available_refs": influenceErr.available,
+		})
+	}
 	if err == nil {
 		return "arguments do not match tool schema"
 	}

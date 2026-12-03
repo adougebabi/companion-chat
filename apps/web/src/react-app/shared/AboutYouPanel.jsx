@@ -18,7 +18,7 @@ import {
   ChoiceSelect,
 } from "../controls";
 import WorkspaceCommandDialog from "./WorkspaceCommandDialog";
-import PeopleSourceSheet, { SourceValue, SourceFact, SourceDownload } from "./PeopleSourceSheet";
+import PeopleSourceSheet, { SourceValue, SourceFact } from "./PeopleSourceSheet";
 import WorkspaceInfo from "./WorkspaceInfo";
 import CharacterAvatar from "./CharacterAvatar";
 import { EmptyState } from "./Presentation";
@@ -42,6 +42,22 @@ import {
 import { userInstant } from "@/v3/presentation-time.mjs";
 const meaningful = (value) =>
   value !== null && value !== undefined && value !== "";
+// Select business fields explicitly; unknown and nested source data stay in the download.
+export function AboutYouSummary({ background, operation, reason }) {
+  const hasValue = (value) =>
+    typeof value === "string" ? !!value.trim() :
+      typeof value === "number" || typeof value === "boolean";
+  return <div className="companion-fact-grid">
+    {[...aboutFields, ...extraAboutFields].map(([key, label]) =>
+      hasValue(background?.[key]) && <PeopleFact key={key} label={label}>
+        {typeof background[key] === "boolean" ? (background[key] ? "是" : "否") : String(background[key])}
+      </PeopleFact>)}
+    {operation === "change" || operation === "correct" ? <PeopleFact label="修改含义">
+      {operation === "correct" ? "之前写错了" : "现在情况变了"}
+    </PeopleFact> : null}
+    {hasValue(reason) && <PeopleFact label="修改说明">{String(reason)}</PeopleFact>}
+  </div>;
+}
 export default function AboutYouPanel({ model: m, section = "you" }) {
   const { w, fid, owner, actorId } = m,
     isOwner = actorId === owner,
@@ -145,6 +161,12 @@ export default function AboutYouPanel({ model: m, section = "you" }) {
         initial: authoredDraft(data),
         validate: (d) => validateAuthoredDraft(d, isOwner),
         build: authoredWrite,
+        pendingSummary: (value) => <AboutYouSummary
+          background={value?.input?.background}
+          operation={value?.input?.operation}
+          reason={value?.input?.reason}
+        />,
+        reviewSummary: (object) => <AboutYouSummary background={object?.background} />,
         preAdmissionConflicts: [
           "actor_user_background_conflict",
           "revision_conflict",
@@ -203,7 +225,7 @@ export default function AboutYouPanel({ model: m, section = "you" }) {
         <PeopleFact label="关系称呼">
           {relationshipRoleLabel(relation.role)}
         </PeopleFact>
-        <SourceDownload value={relation} label="下载完整关系与来源" />
+
       </>
     ) : (
       <EmptyState variant="page">
@@ -449,13 +471,16 @@ export default function AboutYouPanel({ model: m, section = "you" }) {
                         "/c/" +
                           encodeURIComponent(fid) +
                           "/growth/memory/" +
-                          encodeURIComponent(row.id),
+                          encodeURIComponent(row.id) + '?' + new URLSearchParams({
+                            returnTo: window.location.hash,
+                            returnLabel: isOwner ? '返回关于你' : '返回人物资料',
+                          }),
                       )
                     }
                   >
                     查看记忆与来源
                   </Button>
-                  <SourceDownload value={row} label="下载这条记忆的原记录" />
+
                 </div>
               ))}
               {data &&
@@ -503,7 +528,7 @@ export default function AboutYouPanel({ model: m, section = "you" }) {
           <PeopleFact label="修订时间">{row.created_at ? userInstant(row.created_at) : "尚未记录时间"}</PeopleFact>
           <PeopleFact label="关系说明"><SourceValue value={row.summary} /></PeopleFact>
           <PeopleFact label="关系称呼">{relationshipRoleLabel(row.role)}</PeopleFact>
-          <SourceDownload value={row} />
+
         </article>)}</PeopleSection>}
         {data && !authoredHistory.length && (
           <EmptyState variant="page">

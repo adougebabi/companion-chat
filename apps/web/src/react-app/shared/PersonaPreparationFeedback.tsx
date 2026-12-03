@@ -1,3 +1,4 @@
+import useOperationIssue from './useOperationIssue';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Feedback} from './Presentation';
@@ -12,6 +13,7 @@ export default function PersonaPreparationFeedback({character}:{character:any}) 
   useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
   const live=()=>active.current&&workspace.currentScope()===scope;
   const preparation=character.detail?.persona_preparation;
+  useOperationIssue({needed:preparation?.status==='failed',title:'人格资料准备失败',data:{...preparation,task_id:preparation?.id||preparation?.intent_id||preparation?.task_id},persist:true});
   if(!preparation||preparation.status==='ready')return null;
   const failed=preparation.status==='failed',revision=character.detail?.current_revision;
   async function recover() {
@@ -53,7 +55,7 @@ export default function PersonaPreparationFeedback({character}:{character:any}) 
   return <Feedback aria-label="人格准备与恢复" kind={failed?'action-required':'progress'} title={failed?'人格资料准备失败':'人格资料正在准备'} actions={<>
     {preparation.can_recover&&<Button type="button" variant="outline" disabled={busy||!Number.isSafeInteger(revision)||character.status==='已退休'} onClick={()=>void recover()}>{busy?'处理中…':record?.readbackPending?'重新读取准备结果':record?.outcomeUnknown?'重试原准备请求':'继续准备人格'}</Button>}
     <Button type="button" variant="link" disabled={busy} onClick={()=>void reread()}>重新读取准备状态</Button>
-    {taskId&&<Button variant="link" asChild><a href={'#/diag?view=tasks&taskId='+encodeURIComponent(taskId)+'&returnTo='+encodeURIComponent(chatPath)}>查看人格准备任务</a></Button>}
+    {taskId&&null}
     {failed&&<Button variant="link" asChild><a href={'#/settings?section='+encodeURIComponent('模型用途')}>检查模型用途</a></Button>}
     <Button variant="link" asChild><a href={'#/c/'+encodeURIComponent(fid)+'/profile'}>查看角色资料</a></Button>
   </>}>

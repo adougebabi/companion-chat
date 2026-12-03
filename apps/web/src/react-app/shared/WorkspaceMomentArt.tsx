@@ -43,7 +43,7 @@ export default function WorkspaceMomentArt({
         </span>
       </div>
       <div className="companion-scene-caption">
-        <span>A LITTLE MOMENT</span>
+        <span>生活中的小片刻</span>
         <strong>
           {kind === "books"
             ? "把时间，留给喜欢的事。"

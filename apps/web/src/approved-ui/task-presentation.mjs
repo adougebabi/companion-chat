@@ -11,7 +11,7 @@ export const taskStatusGroups=Object.freeze([
 ]);
 const statusGroups={
  attention:['failed','dead_letter','deadletter','error','paused','blocked','timed_out','timeout'],
- running:['started','running','processing','generating'],
+ running:['started','running','processing','generating','cancel_requested'],
  waiting:['pending','queued','waiting','retry','manual_prepared','awaiting_kev'],
  completed:['completed','succeeded','success','admitted','no_event','applied'],
  ended:['cancelled','canceled','terminated','superseded','skipped','interrupted','expired','rejected','continued_as_new'],
@@ -21,6 +21,8 @@ export const taskRunningStaleAfterMs=15*60*1000;
 export function taskStatusPresentation(task={},now=Date.now()){
  const rawStatus=typeof task.status==='string'?task.status:'',kind=task.kind||task.intent_type||task.type;
  let status=rawStatus;
+ const turnStatus=task.turn_status||task.source?.turn_status;
+ if(kind==='cognition.processing'&&['failed','cancelled','pending','running','completed'].includes(turnStatus))status=turnStatus;
  if(kind==='world.events.generate'&&['started','running','processing','generating','waiting'].includes(status)){
   const cycle=task.payload?.cycle_status||task.source?.last_cycle_status||task.last_cycle_status;
   if(cycle==='generating')status='generating';
@@ -34,7 +36,13 @@ export function taskStatusPresentation(task={},now=Date.now()){
  const started=times.map(value=>Date.parse(value||'')).find(Number.isFinite);
  const stale=group==='running'&&Number.isFinite(started)&&now-started>taskRunningStaleAfterMs;
  const statusLabel=taskStatusLabel(status),groupLabel={attention:'需要处理',running:'进行中',waiting:'等待开始',completed:'已完成',ended:'已经结束'};
- const label=group==='unknown'?'状态待确认':status==='generating'?'生成中':status==='waiting'&&kind!=='world.events.generate'?'等待中':statusLabel==='状态待确认'?groupLabel[group]:statusLabel;
+ let label=group==='unknown'?'状态待确认':status==='generating'?'生成中':status==='waiting'&&kind!=='world.events.generate'?'等待中':statusLabel==='状态待确认'?groupLabel[group]:statusLabel;
+ const turnId=task.turn_id||task.source?.turn_id,delivered=task.reply_delivered??task.source?.reply_delivered;
+ if(kind==='cognition.processing'&&turnId){
+  if(status==='failed')label=delivered===true?'回复已发送，后续处理失败':'回复未发送';
+  else if(status==='completed'&&delivered===true)label='回复已发送';
+  else if(status==='completed'&&delivered===false)label='本轮未发送回复';
+ }
  /** @type {'neutral'|'green'|'amber'|'red'|'blue'} */
  const tone=stale?'amber':({attention:'red',running:'blue',completed:'green',unknown:'amber'})[group]||'neutral';
  return {status,rawStatus,group,label,tone,stale,warning:stale?'运行超过 15 分钟，请核对执行记录':''};
@@ -49,18 +57,17 @@ export function taskStatusLabel(status){
 }
 export function taskDisplayTitle(task,characters=[]){
  if(!task)return '任务详情';
- if(typeof task.title==='string'&&task.title&&task.title!==task.kind&&task.title!==task.type)return task.title;
+ if(typeof task.title==='string'&&task.title&&task.title!==task.kind&&task.title!==task.type){const title=domainName(task.title,'');if(title)return title;}
  const character=characters.find(row=>row.id===task.fluctlight_id)?.name;
  return [character,domainName(task.kind||task.type||task.title,'后台任务')].filter(Boolean).join(' · ');
 }
 export function diagnosticInstant(value){
- if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))return '未记录时间';
- const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3,hourCycle:'h23'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));
- return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}（北京时间）`;
+ const parts=diagnosticParts(value);if(!parts)return '未记录时间';
+ return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}（北京时间）`;
 }
 function diagnosticParts(value){
  if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))return null;
- return Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3,hourCycle:'h23'}).formatToParts(new Date(value)).map(part=>[part.type,part.value]));
+ return Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value)).map(part=>[part.type,part.value]));
 }
 export function diagnosticDateLabel(value,now=Date.now()){
  const parts=diagnosticParts(value);if(!parts)return '未记录时间';
@@ -69,7 +76,7 @@ export function diagnosticDateLabel(value,now=Date.now()){
  const date=sameDay?'今天':parts.year===today.year?`${parts.month}-${parts.day}`:`${parts.year}-${parts.month}-${parts.day}`;
  return `${date} ${parts.hour}:${parts.minute}`;
 }
-export function diagnosticTimeLabel(value){const parts=diagnosticParts(value);return parts?`${parts.hour}:${parts.minute}:${parts.second}${parts.fractionalSecond==='000'?'':'.'+parts.fractionalSecond}`:'未记录时间';}
+export function diagnosticTimeLabel(value){const parts=diagnosticParts(value);return parts?`${parts.hour}:${parts.minute}:${parts.second}`:'未记录时间';}
 // Keep the original timestamp as evidence and explain its hourly slot without
 // changing the backend clock or substituting a different lifecycle timestamp.
 export function worldEventClockLabel(startedAt,slotAt,includeDate=false){
@@ -126,7 +133,7 @@ export function mediaTaskStageRecords(task,media){
  const result=[];
  if(typeof media.provider_prompt==='string'&&media.provider_prompt.trim())result.push({id:'media-prompt',name:'保存生成提示词',status:'completed'});
  if(typeof media.provider_job_id==='string'&&media.provider_job_id)result.push({id:'media-submission',name:'提交生成请求',status:'completed',detail:'生成服务已返回任务编号，生成结果仍需核对。'});
- if(media.quality_checked_at&&media.quality_verdict)result.push({id:'media-quality',name:'记录质量检查结果',status:'completed',detail:media.quality_verdict==='pass'?'检查通过':media.quality_verdict==='skip'?'本次质量检查未执行或不可用':media.quality_verdict==='retry_accepted'?'已保留再次生成后的结果':'已记录质量检查结论'});
+ if(media.quality_checked_at&&media.quality_verdict)result.push({id:'media-quality',name:'记录质量检查结果',status:'completed',detail:media.quality_verdict==='pass'?'检查通过':['skip','skipped'].includes(media.quality_verdict)?'本次质量检查未执行或不可用':media.quality_verdict==='retry_accepted'?'复核未通过，结果按旧策略保留':media.quality_verdict==='reject'?'检查未通过':media.quality_verdict==='retry'?'检查未通过，需要重新生成':'已记录质量检查结论'});
  const status=media.status||task.status||'unknown';
  const failure=['failed','dead_letter','error','timeout'].includes(status)?taskFailureReason({...task,status}):'';
  result.push({id:'media-result',name:'媒体任务结果',status,detail:failure?`失败原因：${failure}`:undefined});
@@ -139,23 +146,47 @@ export function taskNeedsModelConfiguration(task,preparation){
  const cause=[task?.source?.last_error,task?.last_error].filter(Boolean).join(' ');
  return /initialization_role_unconfigured|wardrobe_provider_unconfigured|provider role [\w.-]+ preflight failed|provider role [\w.-]+ unavailable:[^\n]*no rows in result set/.test(cause);
 }
+function recordedProviderFailure(raw){
+ // This marker is emitted by the Provider transport, not inferred from model
+ // prose. Keep the recorded status while leaving URL/body/stack in downloads.
+ const match=/\bprovider HTTP ([45]\d{2})\b/.exec(String(raw||''));
+ return match?`模型服务${match[1][0]==='4'?'未接受本次请求':'处理本次请求时返回错误'}（HTTP ${match[1]}）。`:'';
+}
+function safeDiagnosticReason(raw,code,fallback){
+ const transport=recordedProviderFailure(raw);if(transport)return transport;
+ const text=typeof raw==='string'?raw:'';
+ // Real model-run records carry only error_code. In a task/model-call context a
+ // provider outage is the model service failing, not a read the owner can repeat.
+ if(!text&&/^provider_(?:unavailable|request_failed|overloaded|rate_limited)$/.test(code||''))return '模型服务暂时不可用，本次请求未完成。';
+ // An error containing Chinese can still carry a private endpoint or stack.
+ // Keep an owned summary instead of editing pieces out of the original record.
+ const technical=/https?:\/\/|\bsql:|\b(?:node path|stacktrace|traceback|sqlstate|goroutine)\b|(?:^|\n)\s*at\s+\S+|\/(?:Users|home|private|tmp)\//i.test(text);
+ return errorMessage(technical?{code}:{message:text,code},fallback);
+}
+export function taskModelFailureReason(call){
+ return safeDiagnosticReason(typeof call.error==='string'?call.error:call.error?.message,call.error_code||call.error?.code,'本次模型调用未完成，详细原因已保留在原始记录中。');
+}
 export function taskFailureReason(task,preparation){
  const current=preparation?.task_id===task?.task_id?preparation:null;
- const raw=task?.source?.last_error||task?.last_error;
+ const raw=task?.source?.error_code||task?.error_code||task?.source?.last_error||task?.last_error;
  const isMedia=(task?.kind||task?.type)==='media.generation';
+ // The transport marker can sit in last_error while error_code holds a generic
+ // code; the recorded HTTP status is the more precise cause.
+ const transport=recordedProviderFailure(raw)||recordedProviderFailure(task?.source?.last_error||task?.last_error);if(transport)return transport;
+ if((task?.kind||task?.type)==='goal.plan'&&/^\s*sql:\s*no rows in result set\s*$/i.test(String(raw||'')))return ['failed','dead_letter'].includes(task?.status)?'规划任务没有找到对应资料，已停止。':'规划任务没有找到对应资料，请重新读取任务状态。';
  if(['wardrobe_preparation_context_failed','wardrobe_provider_assignment_unavailable','wardrobe_provider_unconfigured'].includes(current?.error_code)&&current?.result?.failure_reason)return current.result.failure_reason;
- if(taskNeedsModelConfiguration(task,current)){const reason=errorMessage({code:current?.error_code,message:raw}).replace('原资料与已完成步骤会保留。','已有角色、世界与准备记录会保留。'),summary=reason.includes('已有角色、世界')?reason:reason+' 已有角色、世界与准备记录会保留。';return isMedia&&raw?`${summary} 详细原因：${raw}`:summary;}
+ if(taskNeedsModelConfiguration(task,current)){const reason=safeDiagnosticReason(raw,current?.error_code,'模型配置暂时无法读取，请核对原始记录。').replace('原资料与已完成步骤会保留。','已有角色、世界与准备记录会保留。'),summary=reason.includes('已有角色、世界')?reason:reason+' 已有角色、世界与准备记录会保留。';return summary;}
  if(current?.result?.failure_reason)return current.result.failure_reason;
  const failed=['failed','dead_letter','error','timeout'].includes(task?.status);
  if(isMedia){
-  if(raw){const message=errorMessage(raw,'');return message&&message!==raw?`${message} 详细原因：${raw}`:message||raw;}
+  if(raw)return safeDiagnosticReason(raw,task?.error_code,'本次媒体任务未完成，详细原因已保留在原始记录中。');
   return failed?'失败原因尚未记录。':'';
  }
  const fallback='本次任务未完成，原资料和已确认的结果仍保留。请查看执行记录与业务恢复入口。';
  // A legacy assignment-read wrapper can contain a DB/connection failure. Do not
  // let the general message formatter turn it back into an unassigned-model claim.
  if(/provider role [\w.-]+ unavailable:/.test(String(raw||'')))return fallback;
- return errorMessage(raw,fallback);
+ return safeDiagnosticReason(raw,task?.error_code,fallback);
 }
 export function taskSourceHref(task){
  if(!task?.fluctlight_id)return '';
@@ -169,8 +200,12 @@ export function taskEventReason(entry){
  const reason=typeof entry.safe_cause==='string'&&entry.safe_cause?entry.safe_cause:typeof entry.reason==='string'?entry.reason:'';
  const code=typeof entry.reason_code==='string'?entry.reason_code:'';
  if(!reason&&!code)return '';
+ // Dispatcher/start codes describe routing, not a failure. Without a recorded
+ // cause, only an actual failure state may receive the failure fallback.
+ const failed=['failed','dead_letter','error','timeout','timed_out'].includes(entry.status);
+ if(!failed)return reason?safeDiagnosticReason(reason,'',''):'';
  const fallback='';
- const message=errorMessage({message:reason,code},fallback);if(entry.safe_cause&&reason&&message&&message!==reason)return `${message} 详细原因：${reason}`;return typeof message==='string'&&message?message:reason||fallback;
+ const message=safeDiagnosticReason(reason,code,fallback);return typeof message==='string'&&message?message:'本次执行未完成，详细原因已保留在原始记录中。';
 }
 export function taskRecoveryStrategy(snapshot,recovery){
  if(snapshot?.intent?.intent_type==='media.generation')return '按媒体任务的实际状态选择可用操作；恢复会保留已保存结果，受理后仍需核对执行结果。';

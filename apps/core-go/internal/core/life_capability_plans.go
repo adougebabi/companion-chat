@@ -60,7 +60,14 @@ func presenceMutationDigest(plan preparedPresenceMutation) string {
 	return stableDigest(jsonString(plan))
 }
 
-func (a *App) prepareSceneCapability(_ context.Context, invocation CapabilityInvocation, resolved CapabilityContext) (CapabilityInvocation, error) {
+func (a *App) prepareSceneCapability(ctx context.Context, invocation CapabilityInvocation, resolved CapabilityContext) (CapabilityInvocation, error) {
+	return a.prepareSceneCapabilityUntil(ctx, invocation, resolved, time.Time{})
+}
+
+// prepareSceneCapabilityUntil prepares a scene mutation whose event ends no
+// later than until (zero means the default scene duration). A scene that
+// follows a schedule item must not outlive that item and mask the next one.
+func (a *App) prepareSceneCapabilityUntil(_ context.Context, invocation CapabilityInvocation, resolved CapabilityContext, until time.Time) (CapabilityInvocation, error) {
 	if err := requireCapabilityContext(resolved, SlotCurrentLife); err != nil {
 		return invocation, err
 	}
@@ -98,6 +105,13 @@ func (a *App) prepareSceneCapability(_ context.Context, invocation CapabilityInv
 		return invocation, errors.New("scene_runtime_evidence_invalid")
 	}
 	occurredAt := a.now().UTC()
+	endsAt := occurredAt.Add(sceneDefaultDuration)
+	if !until.IsZero() && until.Before(endsAt) {
+		endsAt = until.UTC()
+	}
+	if !endsAt.After(occurredAt) {
+		return invocation, newCapabilityError("scene_window_ended", false, ErrConflict)
+	}
 	place := ""
 	if operation != "end" {
 		// Scene/activity wording may change at the same known location. An
@@ -111,7 +125,7 @@ func (a *App) prepareSceneCapability(_ context.Context, invocation CapabilityInv
 		SchemaVersion: sceneMutationPlanVersion, Operation: operation, Scene: scene, Activity: activity,
 		Location: stringValue(args["location"]), Confidence: confidence, EvidenceRefs: evidence,
 		PlaceID:    place,
-		OccurredAt: occurredAt, EndsAt: occurredAt.Add(sceneDefaultDuration),
+		OccurredAt: occurredAt, EndsAt: endsAt,
 		ExpectedLifeContextRevision: expectedRevision, ExpectedSource: expectedSource,
 		ExpectedEventID: stringValue(life["event_id"]), ExpectedEventRevision: intValue(life["event_revision"]),
 		IdempotencyKey: "scene:" + stableDigest(invocation.Metadata.FluctlightID+"\x1f"+capabilityOperationID(invocation)),

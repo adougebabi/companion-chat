@@ -22,7 +22,7 @@ func TestRuntimeContextRefreshPreservesRawADKHistoryAndMultimodalInput(t *testin
 		t.Fatal(err)
 	}
 	refreshes := 0
-	refresh := &runtimeContextRefresh{refresh: func(context.Context) (modelContextRefreshContent, error) {
+	refresh := &runtimeContextRefresh{runtimeOriginIndex: 1, refresh: func(context.Context) (modelContextRefreshContent, error) {
 		refreshes++
 		return modelContextRefreshContent{System: "trusted new persona and task", Runtime: "[RUNTIME CONTEXT]\nshort hair\n[/RUNTIME CONTEXT]"}, nil
 	}}
@@ -47,7 +47,7 @@ func TestRuntimeContextRefreshPreservesRawADKHistoryAndMultimodalInput(t *testin
 	if len(second[2].UserInputMultiContent) != 2 || second[2].Content != "" || second[3].ToolCalls[0].ID != second[4].ToolCallID || second[4].Content != toolResult.Content {
 		t.Fatalf("multimodal input or Tool protocol changed: %#v", second)
 	}
-	mapping := physicalModelSourceMap(second)
+	mapping := physicalModelSourceMap(second, []any{map[string]any{"role": "system", "source": "trusted_task_configuration"}, map[string]any{"role": "user", "source": "scoped_runtime_projection"}, map[string]any{"role": "user", "source": "current_task_input"}})
 	if stringValue(mapping[0]["source"]) != "trusted_task_configuration" || stringValue(mapping[1]["source"]) != "scoped_runtime_projection" || stringValue(mapping[3]["source"]) != "agent_tool_call" || stringValue(mapping[4]["source"]) != "tool_result" || stringValue(mapping[4]["tool_call_id"]) != "call-1" {
 		t.Fatalf("physical source map lost Tool pairing: %#v", mapping)
 	}
@@ -62,7 +62,7 @@ func TestRuntimeContextRefreshFailsBeforePhysicalRequest(t *testing.T) {
 		{Role: schema.System, Content: "system"},
 		{Role: schema.User, Content: "[RUNTIME CONTEXT]\nold\n[/RUNTIME CONTEXT]"},
 	}
-	refresh := &runtimeContextRefresh{refresh: func(context.Context) (modelContextRefreshContent, error) {
+	refresh := &runtimeContextRefresh{runtimeOriginIndex: 1, refresh: func(context.Context) (modelContextRefreshContent, error) {
 		return modelContextRefreshContent{}, errors.New("source_revision_stale")
 	}}
 	if _, err := refresh.prepare(context.Background(), input); err != nil {
@@ -115,35 +115,30 @@ func TestPrivateReplyWaitsForFreshScheduleAfterSameBatchPlanning(t *testing.T) {
 	}
 }
 
-func TestSameBatchSideEffectMustPrecedeVisibleReply(t *testing.T) {
+func TestSameBatchRecordingAndMediaToolsDoNotBlockVisibleReply(t *testing.T) {
 	app := &App{}
 	registry, err := NewCapabilityRegistry(builtinCapabilities(app)...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	app.Capabilities = registry
-	for _, name := range []string{"memory_event", actorFactCapabilityName, "active_memory_event"} {
-		trace := &ADKCapabilityTrace{}
+	for _, name := range []string{"memory_event", actorFactCapabilityName, "active_memory_event", "media.image.generate"} {
 		refresh := &runtimeContextRefresh{}
-		calls := []schema.ToolCall{
+		refresh.noteModelToolCalls(1, []schema.ToolCall{
 			{ID: "reply-first", Function: schema.FunctionCall{Name: conversationReplyCapabilityName}},
 			{ID: "effect-second", Function: schema.FunctionCall{Name: name}},
+		})
+		if code, _, blocked := replyBlockedBySameBatchSideEffect(refresh, 1, "reply-first", app); blocked {
+			t.Fatalf("%s in the same batch blocked the reply: %s", name, code)
 		}
-		trace.RecordModelToolCalls("provider-request-1", 1, calls)
-		refresh.noteModelToolCalls(1, calls)
-		invoker := newAppADKCapabilityInvoker(app, ADKCapabilityRequest{
-			FluctlightID: "fluctlight-1", ConversationID: "conversation-1", SourceFactID: "fact-1", ActionID: "turn-1",
-			Surface: CapabilitySurfaceConversation,
-		}, trace)
-		ctx := withADKCapabilityContext(context.Background(), invoker, trace, refresh)
-		result, err := invoker.(ADKCapabilityInvokerWithID).ExecuteWithID(ctx, "reply-first", conversationReplyCapabilityName, `{"text":"我先回复，稍后记录"}`)
-		if err != nil || !strings.Contains(result, "side_effect_before_reply_required") {
-			t.Fatalf("%s same-batch reply was not rejected: result=%s err=%v", name, result, err)
-		}
-		_, results := trace.Snapshot()
-		if len(results) != 1 || results[0].Status != "rejected" || results[0].ErrorCode != "side_effect_before_reply_required" {
-			t.Fatalf("%s rejection result=%#v", name, results)
-		}
+	}
+	wardrobe := &runtimeContextRefresh{}
+	wardrobe.noteModelToolCalls(1, []schema.ToolCall{
+		{ID: "reply", Function: schema.FunctionCall{Name: conversationReplyCapabilityName}},
+		{ID: "wear", Function: schema.FunctionCall{Name: wardrobeWearCapabilityName}},
+	})
+	if code, _, blocked := replyBlockedBySameBatchSideEffect(wardrobe, 1, "reply", app); !blocked || code != "wardrobe_context_refresh_required" {
+		t.Fatalf("a reply depending on a same-batch wardrobe change was not deferred: %s", code)
 	}
 	refresh := &runtimeContextRefresh{}
 	refresh.noteModelToolCalls(1, []schema.ToolCall{
