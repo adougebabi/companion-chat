@@ -108,7 +108,7 @@ func TestWorldGenerationDeadlinePersistsTerminalFailureAndReleasesHourLock(t *te
 	}
 }
 
-func TestIncompleteWorldsSkipEventsWithoutModelOrKev(t *testing.T) {
+func TestIncompleteWorldsSkipEventsWithoutModelOrSystemOne(t *testing.T) {
 	for _, missing := range []string{"places", "npcs"} {
 		t.Run(missing, func(t *testing.T) {
 			f, _, _, _ := seedNPCEncounterRuntime(t, false)

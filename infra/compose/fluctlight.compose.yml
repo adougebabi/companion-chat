@@ -150,7 +150,7 @@ services:
       FLUCTLIGHT_TRUSTED_ORIGIN: ${FLUCTLIGHT_TRUSTED_ORIGIN:?set FLUCTLIGHT_TRUSTED_ORIGIN in private env}
       FLUCTLIGHT_DIAGNOSTIC_DEBUG_READ: ${FLUCTLIGHT_DIAGNOSTIC_DEBUG_READ:-false}
       CORE_GO_LISTEN_ADDRESS: :8080
-      FLUCTLIGHT_KEV_SPOOL_DIR: /var/lib/fluctlight/kev
+      FLUCTLIGHT_SYSTEM_ONE_SPOOL_DIR: /var/lib/fluctlight/kev
       S3_ENDPOINT: http://minio:9000
       S3_REGION: us-east-1
       S3_BUCKET: ${S3_BUCKET:-fluctlight-media}

@@ -195,12 +195,12 @@ func TestDomainPluginPostgresNativeAgentReceiptReplay(t *testing.T) {
 	definitions := app.capabilityRegistry().Catalog(CapabilitySurfaceConversation)
 	invoke := func(root, callID string) CapabilityResult {
 		t.Helper()
-		selection := &kevRunSelection{original: definitions, loaded: map[string]bool{}}
+		selection := &systemOneRunSelection{original: definitions, loaded: map[string]bool{}}
 		callCtx, err := app.withDomainPluginScope(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		callCtx = context.WithValue(callCtx, kevRunSelectionKey{}, selection)
+		callCtx = context.WithValue(callCtx, systemOneRunSelectionKey{}, selection)
 		trace := &ADKCapabilityTrace{}
 		trace.RecordModelToolCalls("controlled-native-request", 1, []schema.ToolCall{{ID: callID, Function: schema.FunctionCall{Name: "moment.publish"}}})
 		invoker := newAppADKCapabilityInvokerForContext(callCtx, app, ADKCapabilityRequest{AuthorizationActorID: owner, SubjectActorID: owner, FluctlightID: fid, OperationID: root, Surface: CapabilitySurfaceConversation, Projection: ContextProjection{OwnerActorID: owner, FluctlightID: fid}}, trace).(*appADKCapabilityInvoker)

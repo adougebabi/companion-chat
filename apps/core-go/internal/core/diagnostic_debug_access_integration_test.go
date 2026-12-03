@@ -16,8 +16,8 @@ func TestDiagnosticDebugReadDeniedByDefaultAcrossRawEntrypoints(t *testing.T) {
 		})
 	}
 	checks := map[string]func() error{
-		"kev":                 func() error { _, err := f.app.KevDecisions(f.ctx, f.ownerID, nil); return err },
-		"kev-page":            func() error { _, err := f.app.KevDecisionsPage(f.ctx, f.ownerID, nil); return err },
+		"system_one":                 func() error { _, err := f.app.SystemOneDecisions(f.ctx, f.ownerID, nil); return err },
+		"system-one-page":            func() error { _, err := f.app.SystemOneDecisionsPage(f.ctx, f.ownerID, nil); return err },
 		"workflow-status":     func() error { _, err := f.app.WorkflowStatus(f.ctx, f.ownerID, "missing"); return err },
 		"workflow-inspection": func() error { _, err := f.app.OwnerWorkflowInspection(f.ctx, f.ownerID, "missing"); return err },
 

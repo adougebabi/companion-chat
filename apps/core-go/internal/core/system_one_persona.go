@@ -13,16 +13,16 @@ import (
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/decision"
 )
 
-type kevPersonaKey struct{}
-type kevPersonaExpectedRevisionKey struct{}
-type kevPersonaDomain interface {
+type systemOnePersonaKey struct{}
+type systemOnePersonaExpectedRevisionKey struct{}
+type systemOnePersonaDomain interface {
 	preparePersonalityDecision(context.Context, string, map[string]any) (*personalityDecisionPlan, error)
 	ExecuteTool(context.Context, ToolExecutionRequest) (ToolExecutionReceipt, error)
 }
-type kevPersonaAdmission struct {
+type systemOnePersonaAdmission struct {
 	mu           sync.Mutex
 	app          *App
-	domain       kevPersonaDomain
+	domain       systemOnePersonaDomain
 	request      ADKCapabilityRequest
 	evaluated    bool
 	denied       map[string]bool
@@ -31,15 +31,15 @@ type kevPersonaAdmission struct {
 	switched     bool
 }
 
-func kevPersona(ctx context.Context) *kevPersonaAdmission {
-	g, _ := ctx.Value(kevPersonaKey{}).(*kevPersonaAdmission)
+func systemOnePersona(ctx context.Context) *systemOnePersonaAdmission {
+	g, _ := ctx.Value(systemOnePersonaKey{}).(*systemOnePersonaAdmission)
 	return g
 }
 
 // inspect runs before the complete native response is released to Eino's tool
 // node. A rejected proposal is never installed as an assistant ToolCall batch.
-func (g *kevPersonaAdmission) inspect(ctx context.Context, message *schema.Message) (*schema.Message, bool, error) {
-	if g == nil || message == nil || !g.app.kevService().Enabled(ctx, "persona.switch") {
+func (g *systemOnePersonaAdmission) inspect(ctx context.Context, message *schema.Message) (*schema.Message, bool, error) {
+	if g == nil || message == nil || !g.app.systemOneService().Enabled(ctx, "persona.switch") {
 		return message, false, ctx.Err()
 	}
 	g.mu.Lock()
@@ -79,7 +79,7 @@ func (g *kevPersonaAdmission) inspect(ctx context.Context, message *schema.Messa
 	// Include the actual current user event, not full private conversation.
 	input["current_input"] = projection.CurrentUserText
 	input["current_state"] = compactCurrentStateForSurface(projection, ProviderContextSurfaceNativeCognition)
-	results, err := g.app.kevService().Decide(ctx, "persona.switch", g.app.kevScope(ctx, projection, "persona.switch"), jsonString(input), candidates)
+	results, err := g.app.systemOneService().Decide(ctx, "persona.switch", g.app.systemOneScope(ctx, projection, "persona.switch"), jsonString(input), candidates)
 	if err != nil {
 		return nil, false, err
 	}
@@ -145,8 +145,8 @@ func (g *kevPersonaAdmission) inspect(ctx context.Context, message *schema.Messa
 	g.winnerRecord = r
 	g.mu.Unlock()
 	definition, _ := formalAgentDefinitionFromContext(ctx)
-	commitCtx := context.WithValue(ctx, kevPersonaExpectedRevisionKey{}, plan.ExpectedRevision)
-	receipt, err := domain.ExecuteTool(commitCtx, ToolExecutionRequest{CapabilityName: personaSwitchCapabilityName, OperationID: "kev_switch_" + r.Record.ID, AuthorizationActorID: g.request.AuthorizationActorID, SubjectActorID: g.request.SubjectActorID, FluctlightID: g.request.FluctlightID, ConversationID: g.request.ConversationID, EvidenceID: g.request.SourceFactID, Surface: g.request.Surface, AuthorizationPolicy: g.request.AuthorizationPolicy, AgentID: definition.ID, RunID: g.request.OperationID, Arguments: jsonBytes(map[string]any{"decision": "switch", "source_profile_id": current, "target_profile_id": winner.TargetProfileID, "trigger_id": winner.RuleID, "reason": "Declared condition selected by Kev"})})
+	commitCtx := context.WithValue(ctx, systemOnePersonaExpectedRevisionKey{}, plan.ExpectedRevision)
+	receipt, err := domain.ExecuteTool(commitCtx, ToolExecutionRequest{CapabilityName: personaSwitchCapabilityName, OperationID: "system_one_switch_" + r.Record.ID, AuthorizationActorID: g.request.AuthorizationActorID, SubjectActorID: g.request.SubjectActorID, FluctlightID: g.request.FluctlightID, ConversationID: g.request.ConversationID, EvidenceID: g.request.SourceFactID, Surface: g.request.Surface, AuthorizationPolicy: g.request.AuthorizationPolicy, AgentID: definition.ID, RunID: g.request.OperationID, Arguments: jsonBytes(map[string]any{"decision": "switch", "source_profile_id": current, "target_profile_id": winner.TargetProfileID, "trigger_id": winner.RuleID, "reason": "Declared condition selected by SystemOne"})})
 	if err != nil {
 		return nil, false, err
 	}
@@ -160,19 +160,19 @@ func (g *kevPersonaAdmission) inspect(ctx context.Context, message *schema.Messa
 	_ = r.Finish(ctx, "applied", "", receipt.ExecutionCallID)
 	adkContext, ok := adkCapabilityContext(ctx)
 	if !ok || adkContext.Refresh == nil {
-		return nil, false, errors.New("kev_persona_refresh_unavailable")
+		return nil, false, errors.New("system_one_persona_refresh_unavailable")
 	}
 	adkContext.Refresh.markDirty()
 	return nil, true, nil
 }
 
-func kevRejectNativeTool(ctx context.Context, name string, arguments json.RawMessage) string {
-	// Kev selects recommendations and prompt disclosure, never resource rights.
+func systemOneRejectNativeTool(ctx context.Context, name string, arguments json.RawMessage) string {
+	// System One selects recommendations and prompt disclosure, never resource rights.
 	// The native invoker already resolved the installed, surface-scoped registry;
 	// persona business rules are checked by the persona capability itself.
 	// Installed disabled capabilities must reach ExecuteTool: it first replays
 	// a durable receipt, then rejects any new work with domain_plugin_disabled.
-	if selection := kevSelection(ctx); selection != nil && !selection.installed(name) {
+	if selection := systemOneSelection(ctx); selection != nil && !selection.installed(name) {
 		var lookup func(string) (CapabilityDefinition, bool)
 		if bridge, ok := adkCapabilityContext(ctx); ok {
 			if invoker, ok := bridge.Invoker.(*appADKCapabilityInvoker); ok && invoker.app != nil {
@@ -184,15 +184,15 @@ func kevRejectNativeTool(ctx context.Context, name string, arguments json.RawMes
 	return ""
 }
 
-func (g *kevPersonaAdmission) needsCheck(ctx context.Context) bool {
-	if g == nil || !g.app.kevService().Enabled(ctx, "persona.switch") {
+func (g *systemOnePersonaAdmission) needsCheck(ctx context.Context) bool {
+	if g == nil || !g.app.systemOneService().Enabled(ctx, "persona.switch") {
 		return false
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return !g.evaluated
 }
-func consumeKevCandidateStream(ctx context.Context, stream *schema.StreamReader[*schema.Message]) (*schema.Message, error) {
+func consumeSystemOneCandidateStream(ctx context.Context, stream *schema.StreamReader[*schema.Message]) (*schema.Message, error) {
 	defer stream.Close()
 	messages := []*schema.Message{}
 	bytes := 0
@@ -215,25 +215,25 @@ func consumeKevCandidateStream(ctx context.Context, stream *schema.StreamReader[
 			bytes += len(call.Function.Arguments) + len(call.Function.Name)
 		}
 		if bytes > 2*1024*1024 {
-			return nil, errors.New("kev_persona_proposal_too_large")
+			return nil, errors.New("system_one_persona_proposal_too_large")
 		}
 		messages = append(messages, message)
 	}
 	if len(messages) == 0 {
-		return nil, errors.New("kev_persona_proposal_empty")
+		return nil, errors.New("system_one_persona_proposal_empty")
 	}
 	return concatEinoObservedMessages(messages...)
 }
 
-func (g *kevPersonaAdmission) adoptedRevision(ctx context.Context) (int, bool) {
+func (g *systemOnePersonaAdmission) adoptedRevision(ctx context.Context) (int, bool) {
 	g.mu.Lock()
 	revision := intValue(g.request.Projection.PersonalityRuntime["revision"])
 	adopted := g.winner != ""
 	g.mu.Unlock()
-	return revision, adopted && g.app.kevService().Enabled(ctx, "persona.switch")
+	return revision, adopted && g.app.systemOneService().Enabled(ctx, "persona.switch")
 }
 
-func (g *kevPersonaAdmission) nativeResult(ctx context.Context, result CapabilityResult) {
+func (g *systemOnePersonaAdmission) nativeResult(ctx context.Context, result CapabilityResult) {
 	g.mu.Lock()
 	record := g.winnerRecord
 	g.mu.Unlock()
@@ -247,7 +247,7 @@ func (g *kevPersonaAdmission) nativeResult(ctx context.Context, result Capabilit
 	_ = record.Finish(ctx, status, result.ErrorCode, result.CallID)
 }
 
-func kevPersonaInstalled(definitions []CapabilityDefinition) bool {
+func systemOnePersonaInstalled(definitions []CapabilityDefinition) bool {
 	for _, definition := range definitions {
 		if definition.Name == personaSwitchCapabilityName {
 			return true

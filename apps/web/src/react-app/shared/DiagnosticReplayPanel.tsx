@@ -15,7 +15,7 @@ const sourceLabels = {
   'media-prompts': '媒体任务',
   'workflow-intents': '异步任务',
   'media-recoveries': '媒体恢复',
-  kev: '决策记录',
+  system_one: '决策记录',
 };
 type SourceKind = keyof typeof sourceLabels;
 const sourceKinds = Object.keys(sourceLabels) as SourceKind[];

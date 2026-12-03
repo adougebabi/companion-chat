@@ -190,8 +190,8 @@ export function configurationPlan({
       }catch(cause){cause.settingField={settingKey:field._settingKey,key:field._key};throw cause;}
     }
   if(values['media.comfyui'])validateComfySetting(values['media.comfyui']);
-  const kev=values.kev&&{...catalog.effective_values.kev,...values.kev};
-  if(kev&&kev.budget_ms<kev.timeout_ms)throw Error('决策模型阶段总等待时间不能短于单次请求超时');
+  const system_one=values.system_one&&{...catalog.effective_values.system_one,...values.system_one};
+  if(system_one&&system_one.budget_ms<system_one.timeout_ms)throw Error('决策模型阶段总等待时间不能短于单次请求超时');
   const original =
     quiet._policy?.quiet_hours ||
     catalog.effective_values["product.autonomy"]?.quiet_hours ||

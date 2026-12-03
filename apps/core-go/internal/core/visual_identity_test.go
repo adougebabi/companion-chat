@@ -234,7 +234,7 @@ func TestVisualIdentityStageCatalogExposesOnlyExpectedCanonicalTool(t *testing.T
 			t.Fatalf("stage %q is not the registered canonical tool: %v", action, err)
 		}
 	}
-	if stage := visualIdentityStageDefinitions(full, "kev.decide"); len(stage) != 0 {
+	if stage := visualIdentityStageDefinitions(full, "system_one.decide"); len(stage) != 0 {
 		t.Fatalf("foreign Tool entered Visual Identity stage catalog: %#v", stage)
 	}
 }

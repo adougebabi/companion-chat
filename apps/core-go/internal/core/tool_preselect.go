@@ -16,9 +16,9 @@ import (
 // new features join the second tier and are found here by their purpose.
 //
 //  1. Embeddings rank every second-tier tool against the recent dialogue.
-//  2. With Kev (System One) on, Kev answers one multiple-choice question over
+//  2. With System One (System One) on, System One answers one multiple-choice question over
 //     the top candidates (which tool, or none).
-//  3. Kev off, slow or undecided: the chat's text model answers the same
+//  3. System One off, slow or undecided: the chat's text model answers the same
 //     question.
 //  4. Neither decided: the top embedding matches are used.
 //  5. No embeddings either: nothing is preselected; the catalog remains.
@@ -54,9 +54,9 @@ func chatToolPreselectRemaining(stage time.Duration, deadline, now time.Time) ti
 	return stage
 }
 
-// Kev is a remote System One and can be slow; the chat must not wait for its
+// System One is a remote System One and can be slow; the chat must not wait for its
 // general 60s stage budget. Past this, the embedding ranking decides.
-var chatToolPreselectKevBudget = 20 * time.Second
+var chatToolPreselectSystemOneBudget = 20 * time.Second
 
 type toolPurposeVectorCache struct {
 	mu      sync.Mutex
@@ -79,7 +79,7 @@ func (c *toolPurposeVectorCache) put(key string, v []float64) {
 }
 
 // chatToolPurposesZH describe second-tier chat tools in the words a chat
-// would use, for embedding matching and for Kev. A new feature adds one line
+// would use, for embedding matching and for SystemOne. A new feature adds one line
 // here instead of joining the first round.
 var chatToolPurposesZH = map[string]string{
 	"promise.propose":       "记录和对方约定的见面、约会或一起做的事（时间、地点）",
@@ -112,7 +112,7 @@ var chatToolPurposesZH = map[string]string{
 	"capability.request":    "申请一个目前没有的新能力",
 }
 
-// chatToolPurpose is the one-line purpose used for matching and for Kev.
+// chatToolPurpose is the one-line purpose used for matching and for SystemOne.
 func chatToolPurpose(definition CapabilityDefinition) string {
 	if zh := chatToolPurposesZH[definition.Name]; zh != "" {
 		return definition.Name + "：" + zh
@@ -242,21 +242,21 @@ func (a *App) preselectChatTools(ctx context.Context, projection ContextProjecti
 		}
 	}
 
-	service := a.kevService()
-	if service != nil && chatToolPreselectBudget(ctx, chatToolPreselectKevBudget) <= 0 {
-		trace["budget_exhausted"] = "kev"
+	service := a.systemOneService()
+	if service != nil && chatToolPreselectBudget(ctx, chatToolPreselectSystemOneBudget) <= 0 {
+		trace["budget_exhausted"] = "system_one"
 	} else if service != nil && service.Enabled(ctx, "tools.select") {
 		started := time.Now()
-		selected, decided, kevTrace := kevSelectChatTools(ctx, service, scope, query, pool)
-		kevTrace["elapsed_ms"] = time.Since(started).Milliseconds()
-		trace["kev"] = kevTrace
+		selected, decided, systemOneTrace := systemOneSelectChatTools(ctx, service, scope, query, pool)
+		systemOneTrace["elapsed_ms"] = time.Since(started).Milliseconds()
+		trace["system_one"] = systemOneTrace
 		if decided {
-			trace["method"] = "kev"
+			trace["method"] = "system_one"
 			trace["selected"] = selected
 			return selected, trace
 		}
 	}
-	// Kev off, slow or without a usable answer: the chat's text model answers
+	// System One off, slow or without a usable answer: the chat's text model answers
 	// the same multiple-choice question.
 	if a.Provider != nil && a.DB != nil && !a.skipChatToolPreselectLLM && chatToolPreselectBudget(ctx, chatToolPreselectLLMBudget) <= 0 {
 		trace["budget_exhausted"] = "llm"
@@ -284,12 +284,12 @@ func (a *App) preselectChatTools(ctx context.Context, projection ContextProjecti
 	return selected, trace
 }
 
-// kevSelectChatTools asks Kev one short multiple-choice question: which of
+// systemOneSelectChatTools asks System One one short multiple-choice question: which of
 // these tools does the character need for the latest message, or none. One
 // request, one classification (measured ~8-9s on the remote System One with
 // clear answers, versus timeouts for one yes/no question per tool). It reports
-// decided=false when Kev gave no usable answer, so the embedding ranking is used.
-func kevSelectChatTools(ctx context.Context, service *decision.Service, scope decision.Scope, query string, pool []rankedTool) ([]string, bool, map[string]any) {
+// decided=false when System One gave no usable answer, so the embedding ranking is used.
+func systemOneSelectChatTools(ctx context.Context, service *decision.Service, scope decision.Scope, query string, pool []rankedTool) ([]string, bool, map[string]any) {
 	criteria := map[string]string{chatToolPreselectNone: "只需要正常聊天回复，不需要以上任何工具"}
 	known := map[string]bool{}
 	tools := map[string]string{}
@@ -298,8 +298,8 @@ func kevSelectChatTools(ctx context.Context, service *decision.Service, scope de
 		criteria[item.Name], tools[item.Name], known[item.Name] = purpose, purpose, true
 	}
 	question := decision.Question{Type: "choice", Instructions: "根据最近的对话，角色这一轮最需要用哪个工具来行动？只是聊天就选 none。", Criteria: criteria}
-	kevCtx := decision.WithFreshStageBudget(ctx, chatToolPreselectBudget(ctx, chatToolPreselectKevBudget))
-	results, err := service.Decide(kevCtx, "tools.select", scope, jsonString(map[string]any{"recent_dialogue": query}), []decision.Candidate{{ID: "chat_tool", Question: question}})
+	systemOneCtx := decision.WithFreshStageBudget(ctx, chatToolPreselectBudget(ctx, chatToolPreselectSystemOneBudget))
+	results, err := service.Decide(systemOneCtx, "tools.select", scope, jsonString(map[string]any{"recent_dialogue": query}), []decision.Candidate{{ID: "chat_tool", Question: question}})
 	trace := map[string]any{"options": len(pool)}
 	if err != nil {
 		trace["error"] = err.Error()
@@ -325,10 +325,10 @@ func kevSelectChatTools(ctx context.Context, service *decision.Service, scope de
 				selected = append(selected, choice)
 			}
 		} else if admitErr == nil && result.Record.Reason == "abstained_or_guarded" {
-			// Below the single-answer guard Kev's distribution still says a lot:
+			// Below the single-answer guard SystemOne's distribution still says a lot:
 			// two close tools ("动态" → recall 0.48 / moments 0.44) are both
 			// useful; "none" being most likely means plain chat.
-			if picks, ok := kevToolsFromDistribution(result.Record.RawResponse, known); ok {
+			if picks, ok := systemOneToolsFromDistribution(result.Record.RawResponse, known); ok {
 				selected, decided, status = picks, true, "applied"
 				trace["from_distribution"] = true
 			}
@@ -340,10 +340,10 @@ func kevSelectChatTools(ctx context.Context, service *decision.Service, scope de
 
 const chatToolPreselectDistributionFloor = 0.25
 
-// kevToolsFromDistribution reads the probabilities of Kev's one answer and
+// systemOneToolsFromDistribution reads the probabilities of SystemOne's one answer and
 // keeps the tools at or above the floor (most likely first, at most the
 // fallback count). ok=false when the response has no usable distribution.
-func kevToolsFromDistribution(raw string, known map[string]bool) ([]string, bool) {
+func systemOneToolsFromDistribution(raw string, known map[string]bool) ([]string, bool) {
 	answers := mapValue(decodeObject([]byte(raw))["answers"])
 	if len(answers) != 1 {
 		return nil, false
@@ -391,7 +391,7 @@ const chatToolPreselectSchema = "chat_tool_preselect_v1"
 
 const chatToolPreselectLLMBudget = 15 * time.Second
 
-// llmSelectChatTools asks the configured text model the same question Kev
+// llmSelectChatTools asks the configured text model the same question SystemOne
 // gets: which listed tools the character needs for the latest message.
 func (a *App) llmSelectChatTools(ctx context.Context, query string, pool []rankedTool) ([]string, bool, map[string]any) {
 	options := map[string]string{}

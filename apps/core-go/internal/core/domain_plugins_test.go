@@ -92,8 +92,8 @@ func TestDomainPluginDiscoveryAndExecutionAgree(t *testing.T) {
 	registry := app.capabilityRegistry()
 	definitions := registry.Catalog(CapabilitySurfaceConversation)
 	config := decision.DefaultConfig()
-	selection := &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: definitions, loaded: map[string]bool{}, version: 1}
-	ctx := context.WithValue(pluginTestContext(false, true), kevRunSelectionKey{}, selection)
+	selection := &systemOneRunSelection{service: &decision.Service{Settings: &systemOneFixedSettings{config: config}}, original: definitions, loaded: map[string]bool{}, version: 1}
+	ctx := context.WithValue(pluginTestContext(false, true), systemOneRunSelectionKey{}, selection)
 	ctx = withCapabilityRunRegistry(ctx, registry)
 	inv := CapabilityInvocation{CallID: "directory", CapabilityName: capabilityCatalogName, Arguments: json.RawMessage(`{"names":[]}`), Metadata: InvocationMetadata{Surface: CapabilitySurfaceConversation}}
 	catalog := capabilityCatalogCapability{catalog: registry.Catalog, lookup: registry.Definition}
@@ -125,13 +125,13 @@ func TestDomainPluginDiscoveryAndExecutionAgree(t *testing.T) {
 			t.Fatalf("disabled and missing collapsed: %#v", unavailable)
 		}
 	}
-	if got := kevRejectNativeTool(ctx, "media.image.generate", nil); got != "" {
+	if got := systemOneRejectNativeTool(ctx, "media.image.generate", nil); got != "" {
 		t.Fatalf("installed call cannot reach durable receipt replay: %q", got)
 	}
-	if got := kevRejectNativeTool(ctx, "missing.plugin.tool", nil); got != "capability_installation_unknown" {
+	if got := systemOneRejectNativeTool(ctx, "missing.plugin.tool", nil); got != "capability_installation_unknown" {
 		t.Fatalf("missing call reported %q", got)
 	}
-	if got := kevRejectNativeTool(ctx, "moment.publish", nil); got != "" {
+	if got := systemOneRejectNativeTool(ctx, "moment.publish", nil); got != "" {
 		t.Fatalf("independent Moment was disabled with Image: %q", got)
 	}
 	tool := &replyImageRequestTool{}
@@ -147,10 +147,10 @@ func TestDomainPluginDisabledToolsOnPhysicalRequests(t *testing.T) {
 		for _, streaming := range []bool{false, true} {
 			t.Run(fmt.Sprintf("image=%t/moment=%t/stream=%t", settings.Image, settings.Moment, streaming), func(t *testing.T) {
 				config := decision.DefaultConfig()
-				app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}}}
+				app := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: &systemOneMemoryStore{}}}
 				ctx := pluginTestContext(settings.Image, settings.Moment)
 				definitions := app.capabilityRegistry().Catalog(CapabilitySurfaceConversation)
-				ctx, executors, err := app.prepareKevTools(ctx, ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Capability: &ADKCapabilityRequest{Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "self"}}})
+				ctx, executors, err := app.prepareSystemOneTools(ctx, ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Capability: &ADKCapabilityRequest{Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "self"}}})
 				if err != nil {
 					t.Fatal(err)
 				}

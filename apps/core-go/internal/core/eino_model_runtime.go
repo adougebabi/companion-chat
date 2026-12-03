@@ -120,7 +120,7 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 	var err error
 	originalInput := input
 	originalOpts := opts
-	m, opts, err = m.kevModelOptions(ctx, opts)
+	m, opts, err = m.systemOneModelOptions(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -170,11 +170,11 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 		attempt := 0
 		generate := func() (*schema.Message, error) {
 			attemptCtx := runCtx
-			if gate := kevPersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
+			if gate := systemOnePersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
 				// The inner component's raw proposal must not be published as an
 				// Agent event. The outer node will emit only the admitted response;
 				// physical input/output diagnostics remain owned by this adapter.
-				attemptCtx = callbacks.InitCallbacks(attemptCtx, &callbacks.RunInfo{Name: "kev-proposal"})
+				attemptCtx = callbacks.InitCallbacks(attemptCtx, &callbacks.RunInfo{Name: "system-one-proposal"})
 			}
 			if err := m.provider.guardVisionInput(attemptCtx, m.assignment, input); err != nil {
 				return nil, err
@@ -210,7 +210,7 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 		if correctionErr := validateConversationPublicationCorrection(ctx, result); correctionErr != nil {
 			return nil, correctionErr
 		}
-		if gate := kevPersona(ctx); gate != nil {
+		if gate := systemOnePersona(ctx); gate != nil {
 			candidate, regenerate, gateErr := gate.inspect(ctx, result)
 			if gateErr != nil {
 				return nil, gateErr
@@ -258,7 +258,7 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 	var err error
 	originalInput := input
 	originalOpts := opts
-	m, opts, err = m.kevModelOptions(ctx, opts)
+	m, opts, err = m.systemOneModelOptions(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -316,8 +316,8 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 		attempt := 0
 		open := func() (*schema.StreamReader[*schema.Message], error) {
 			attemptCtx := runCtx
-			if gate := kevPersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
-				attemptCtx = callbacks.InitCallbacks(attemptCtx, &callbacks.RunInfo{Name: "kev-proposal"})
+			if gate := systemOnePersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
+				attemptCtx = callbacks.InitCallbacks(attemptCtx, &callbacks.RunInfo{Name: "system-one-proposal"})
 			}
 			if err := m.provider.guardVisionInput(attemptCtx, m.assignment, input); err != nil {
 				return nil, err
@@ -343,7 +343,7 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 	if m.toolCallFallback != nil {
 		// Buffer this final response so no unsolicited ToolCall reaches ADK
 		// before the task can enforce its terminal, tool-free decision.
-		full, err := consumeKevCandidateStream(ctx, stream)
+		full, err := consumeSystemOneCandidateStream(ctx, stream)
 		if err != nil {
 			return nil, err
 		}
@@ -359,8 +359,8 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 		writer.Close()
 		return reader, nil
 	}
-	if gate := kevPersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
-		full, err := consumeKevCandidateStream(ctx, stream)
+	if gate := systemOnePersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
+		full, err := consumeSystemOneCandidateStream(ctx, stream)
 		if err != nil {
 			return nil, err
 		}
@@ -435,12 +435,12 @@ func recordEinoNativeToolCalls(ctx context.Context, requestID string, sequence u
 
 func (m *queuedToolCallingChatModel) preparePhysicalInput(ctx context.Context, input []*schema.Message) ([]*schema.Message, error) {
 	if adkContext, ok := adkCapabilityContext(ctx); ok && adkContext.Refresh != nil {
-		if bridge, ok := adkContext.Invoker.(*appADKCapabilityInvoker); ok && adkContext.Refresh.base.KevContextSelected {
-			_, version, _, err := bridge.app.kevService().Settings.Read(ctx)
+		if bridge, ok := adkContext.Invoker.(*appADKCapabilityInvoker); ok && adkContext.Refresh.base.SystemOneContextSelected {
+			_, version, _, err := bridge.app.systemOneService().Settings.Read(ctx)
 			adkContext.Refresh.mu.Lock()
-			if err == nil && version != adkContext.Refresh.kevVersion {
+			if err == nil && version != adkContext.Refresh.systemOneVersion {
 				adkContext.Refresh.dirty = true
-				adkContext.Refresh.kevVersion = version
+				adkContext.Refresh.systemOneVersion = version
 			}
 			adkContext.Refresh.mu.Unlock()
 		}

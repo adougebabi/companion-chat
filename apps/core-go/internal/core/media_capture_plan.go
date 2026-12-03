@@ -133,7 +133,7 @@ func isBranchedMedia(concept map[string]any) bool {
 
 // A structural Tool declaration is authority for this request. Natural text is
 // data, never classified with word matching. The original model handles fields
-// which Kev cannot reliably decide, through the same media task foundation.
+// which System One cannot reliably decide, through the same media task foundation.
 func explicitMediaPlan(args map[string]any) map[string]any {
 	result := cloneMap(mapValue(args["media_plan"]))
 	if result == nil {
@@ -243,7 +243,7 @@ func mediaQuestion(key string) decision.Question {
 	return decision.Question{Type: "choice", Instructions: descriptions[key], Criteria: criteria}
 }
 
-// ResolveMediaCapturePlan is shared by the real Tool and the independent Kev
+// ResolveMediaCapturePlan is shared by the real Tool and the independent SystemOne
 // probe. It reads no persona, appearance, history, life facts or image assets.
 func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, scope decision.Scope, intent string, explicit map[string]any, original func(context.Context, map[string]any) (map[string]any, error)) (map[string]any, map[string]any, error) {
 	if err := ctx.Err(); err != nil {
@@ -323,7 +323,7 @@ func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, sco
 			}
 			plan[key] = value
 			adopted = append(adopted, r)
-			sources[key] = "kev"
+			sources[key] = "system_one"
 			_ = r.Finish(ctx, "applied", "", scope.RunID)
 		}
 		return nil
@@ -400,7 +400,7 @@ func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, sco
 				}
 				plan[r.Record.CandidateID] = string(out)
 				adopted = append(adopted, r)
-				sources[r.Record.CandidateID] = "kev"
+				sources[r.Record.CandidateID] = "system_one"
 				_ = r.Finish(ctx, "applied", "", scope.RunID)
 			}
 		}
@@ -418,7 +418,7 @@ func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, sco
 	}
 	if revoked {
 		for key, source := range sources {
-			if source == "kev" {
+			if source == "system_one" {
 				delete(plan, key)
 				delete(sources, key)
 			}
@@ -694,7 +694,7 @@ func (a *App) upgradeLegacyMediaConcept(ctx context.Context, intent mediaIntent,
 		return nil, errors.New("media_legacy_intent_missing")
 	}
 	explicit := explicitMediaPlan(map[string]any{"capture": legacy["capture"]})
-	plan, sources, err := ResolveMediaCapturePlan(withMediaCaptureHints(ctx, mapValue(legacy["capture"])), a.kevService(), decision.Scope{ActorSelf: intent.Owner, Agent: "media_prompt", RunID: intent.ID, CorrelationID: "media:" + intent.ID}, text, explicit, a.parseMediaPlan)
+	plan, sources, err := ResolveMediaCapturePlan(withMediaCaptureHints(ctx, mapValue(legacy["capture"])), a.systemOneService(), decision.Scope{ActorSelf: intent.Owner, Agent: "media_prompt", RunID: intent.ID, CorrelationID: "media:" + intent.ID}, text, explicit, a.parseMediaPlan)
 	if err != nil {
 		return nil, err
 	}

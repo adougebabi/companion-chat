@@ -7,7 +7,7 @@
 消费的来源证据。`无`表示该任务不自动加载或安装，不表示人物没有这种资料。
 
 人格、历史、状态列依次描述：人格来源；真实聊天历史范围；当前状态范围。
-所有 `surface` 工具都以调用方实际安装集合为上限，再受插件、Kev 和权限约束；
+所有 `surface` 工具都以调用方实际安装集合为上限，再受插件、System One 和权限约束；
 注册表的 `MandatoryTools` 只是已安装工具收窄时的保留交集，不授予新能力。
 结果为内部候选时，只有对应 Core 校验和真实工具回执才能产生业务效果。
 
@@ -36,7 +36,7 @@ Moment 默认背景采用同源类型视图；当前外貌的事件标识核对�
 | `reply_action_check` | `reply_action_consistency` | 未生效换装回执、当前状态、未发布候选 | 无 | 通用人格、记忆和聊天 | `reply_action_consistency.go` 的真实回执与候选 | 无；无；当前动作相关状态 | 无 | 内部一致性判断，外层决定修复或停止 |
 | `reply_action_check` | `direct_media_delivery_check_v1` | 未发布私聊或动态候选、当前输入、作用域内已提交的私聊/历史动态图片交付及当前待附图片的局部引用；未知附件交付时间保留未知 | 已授权会话历史 | 原始数据库身份、其他会话资料、媒体执行或发布权限 | `direct_media_delivery_check.go`、`moment_media_delivery_evidence.go` 的候选与 Core 交付投影 | 无；仅用于解释指代的历史；无完整生活状态 | 无 | 内部提取声明和局部引用；Core 在事务中重查具体交付。音视频不证明有图片，当前动态、历史动态和私聊不能相互冒充；生成意图不是画面事实 |
 | `reply_action_check` | `direct_image_discovery_v1` | Direct 私聊当前输入、同一会话的已授权近期对话 | 无 | 其他会话、私有工具执行、内部数据库标识 | `direct_image_discovery.go` 的同会话历史投影 | 无；近期对话用于理解照片指代；无生活状态 | 无 | 返回需要发现的图片能力名或 `none`。图片生成和回复由后续原生工具执行 |
-| `reply_action_check` | `chat_tool_preselect_v1` | Direct 私聊当前输入与最近几条已授权消息（至多 1200 字）、二层工具名与中文用途 | 无 | 其他会话、生活状态、记忆、内部数据库标识 | `tool_preselect.go` 的 chatPreselectQuery 与 chatToolPurposesZH | 无 | 无 | Kev 关闭、超时或无可用回答时，返回本轮需要的二层工具名（至多 3 个，可为空）；被选工具从首轮提供给聊天模型，工具执行仍走原生调用 |
+| `reply_action_check` | `chat_tool_preselect_v1` | Direct 私聊当前输入与最近几条已授权消息（至多 1200 字）、二层工具名与中文用途 | 无 | 其他会话、生活状态、记忆、内部数据库标识 | `tool_preselect.go` 的 chatPreselectQuery 与 chatToolPurposesZH | 无 | 无 | System One 关闭、超时或无可用回答时，返回本轮需要的二层工具名（至多 3 个，可为空）；被选工具从首轮提供给聊天模型，工具执行仍走原生调用 |
 | `expression_learning` | `expression_learning_v1` | Owner 选取的已发送 Human 消息原文与局部引用 | 适用情境 | 通用人格、关系、生活、其他聊天 | `expression_learning_extract.go`、`expression_learning_task.go` | 无；仅指定源消息；无 | 无 | 原文摘录候选交 Core 校验和 Owner 审核 |
 | `wake_up` | `wake_up_response` | 真实周期事件、授权角色与任务范围 | 目标交接、记忆、摘要和范围内历史 | 将历史当新用户输入、无依据行动结果 | `agent_result_adapter.go` 的唤醒事件和投影 | 当前 Working Persona；范围内历史作为历史；生活与任务状态 | 实际安装的 WakeUp surface | 内部认知或静默；真实动作由工具产生 |
 | `takeover_judge` | `takeover_judge_response` | caller 提供的本轮输入、候选和规则 | recent references、关系与控制事实 | 全量人格 roster、无关记忆和工具 | `turn_takeover.go`、`conversation_runtime.go`；生产上游未确认 | 无自动人格；仅 caller 提供的参考；仅 caller 提供的事实 | 无 | 内部接管判断，不直接切换或发布 |
@@ -73,14 +73,14 @@ Moment 默认背景采用同源类型视图；当前外貌的事件标识核对�
 | `goal_planner` | `goal_planner_v1` | run/mode、目标集快照 | query 返回的目标、承诺、人格和关系资料 | 全量私聊、虚构进度或证据 | `goal_planner.go` 的冻结快照和真实 query 回执 | 初始人格摘要，query 可取完整资料；无自动聊天；按 query 提供 | `goal_planner.query`、`goal_planner.commit`，按模式及权限 | 建议或真实提交结果交 Core 读回 |
 | `goal_evaluation` | `goal_evaluation_v1` | 冻结目标、原 criteria、授权引用和当前目标状态 | 来源证据、review、已接受提交及纠错反馈 | 未提供引用、通用聊天、虚构成功 | `goal_evaluation_task.go`、`goal_evaluation_wire.go` | 当前 Working Persona；仅指定消息证据；相关状态 | evaluation、object、plan 的专用 submit 工具 | 真实提交回执交 Core 校验覆盖 |
 | `virtual_activity_result` | `virtual_activity_result` | 已启动且到期活动、冻结请求、开始/最早结束时间 | 外貌、生活和近期结果 | 人格聊天、虚构现实支付或未到期完成 | `model_tasks.go`、`life_activity_capabilities.go` | 无；无；活动相关外貌和生活 | 无 | 活动结果候选交 Capability 校验结算 |
-| `world_event_generation` | `world_event_generation_v1` | 世界规则/时区、真实地点与 NPC、当前时间及在场角色 | 近期已发生事件 | 任一角色私有人格/聊天、推定同场 | `world_event_generation.go` 的世界快照 | 无；无；世界事件与实际在场 | 无 | no-event 或候选，经 Kev 准入及 Core 复核后生效 |
+| `world_event_generation` | `world_event_generation_v1` | 世界规则/时区、真实地点与 NPC、当前时间及在场角色 | 近期已发生事件 | 任一角色私有人格/聊天、推定同场 | `world_event_generation.go` 的世界快照 | 无；无；世界事件与实际在场 | 无 | no-event 或候选，经 System One 准入及 Core 复核后生效 |
 
 `media_prompt_normalized` 的质量重试没有看到上一轮反馈的静态缺口已单独登记在
 `media-normalization-quality-retry-feedback`，本表不把期望写成现有行为。
 
 ## 非正式 Agent 的模型入口
 
-- Kev 的 context/tools 选择、人格及自动/媒体 gate 使用各自候选和 `{state,questions}`，
+- System One 的 context/tools 选择、人格及自动/媒体 gate 使用各自候选和 `{state,questions}`，
   不自动获取完整私聊；它们不授予超出安装和授权范围的能力。
 - embedding 只接收指定检索文本或待持久化记忆文本，输出向量给检索或存储；不使用聊天人格。
   对话记忆检索的检索文本仅为本轮用户可见输入（`current_message`）；生活、状态、目标、

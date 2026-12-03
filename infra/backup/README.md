@@ -35,7 +35,7 @@ versions. It then cleanly stops the remaining services and archives:
 
 - `fluctlight_postgres`: the whole cluster, including all three databases;
 - `fluctlight_minio`: original objects and version metadata;
-- Redis and both Core/Worker KEV spool volumes;
+- Redis and both Core/Worker SYSTEM_ONE spool volumes;
 - exact deployed container images, the private Compose env and resolved runtime
   env, and the complete source database/media probe.
 

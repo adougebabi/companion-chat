@@ -1,10 +1,10 @@
 package migrations
 
-const MediaKevPreviousHead = "0059_fact_generation_provenance"
+const MediaSystemOnePreviousHead = "0059_fact_generation_provenance"
 
 // Released 0056 SQL remains immutable. This additive upgrade widens only the
 // diagnostic decision-point constraint; existing rows and settings are kept.
-const mediaKevSchemaSQL = `
+const mediaSystemOneSchemaSQL = `
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_constraint
     WHERE conrelid='public.kev_decisions'::regclass

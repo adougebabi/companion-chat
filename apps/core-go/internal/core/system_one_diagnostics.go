@@ -9,7 +9,7 @@ import (
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/decision"
 )
 
-func (a *App) KevDecisionsPage(ctx context.Context, actor string, filter map[string]string) (DiagnosticRunPage, error) {
+func (a *App) SystemOneDecisionsPage(ctx context.Context, actor string, filter map[string]string) (DiagnosticRunPage, error) {
 	if err := a.requireDiagnosticDebugRead(ctx, actor); err != nil {
 		return DiagnosticRunPage{}, err
 	}
@@ -33,7 +33,7 @@ func (a *App) KevDecisionsPage(ctx context.Context, actor string, filter map[str
 		return DiagnosticRunPage{}, err
 	}
 	args := []any{}
-	query := `SELECT payload,started_at,id FROM public.kev_decisions WHERE true`
+	query := `SELECT payload,started_at,id FROM public.system_one_decisions WHERE true`
 	for _, pair := range []struct{ key, column string }{{"actor_self", "actor_self"}, {"actor_user", "actor_user"}, {"agent", "agent"}, {"decision_point", "decision_point"}, {"id", "id"}, {"request_id", "request_id"}, {"policy_outcome", "payload->>'policy_outcome'"}, {"call_status", "payload->>'call_status'"}, {"application_status", "payload->>'application_status'"}, {"correlation_id", "payload->'scope'->>'correlation_id'"}, {"run_id", "run_id"}} {
 		if value := identity[pair.key]; value != "" {
 			args = append(args, value)
@@ -88,31 +88,31 @@ func (a *App) KevDecisionsPage(ctx context.Context, actor string, filter map[str
 	return finishDiagnosticPage(items, limit, cursor), nil
 }
 
-type explicitKevSettings struct {
+type explicitSystemOneSettings struct {
 	config  decision.Config
 	version int64
 	secret  string
 }
 
-func (s explicitKevSettings) Read(context.Context) (decision.Config, int64, string, error) {
+func (s explicitSystemOneSettings) Read(context.Context) (decision.Config, int64, string, error) {
 	return s.config, s.version, s.secret, nil
 }
-func (a *App) TestKevConnection(ctx context.Context, actor string) (map[string]any, error) {
+func (a *App) TestSystemOneConnection(ctx context.Context, actor string) (map[string]any, error) {
 	if err := a.requireOwner(ctx, actor); err != nil {
 		return nil, err
 	}
-	c, v, _, err := a.kevService().Settings.Read(ctx)
+	c, v, _, err := a.systemOneService().Settings.Read(ctx)
 	if err != nil {
 		return nil, err
 	}
 	p := ProviderClient{DB: a.DB, SettingsKey: a.SettingsKey}
-	secret, err := p.secret(ctx, "kev:systemone")
+	secret, err := p.secret(ctx, "system_one:systemone")
 	if err != nil {
 		return nil, err
 	}
 	c.Enabled = true
 	c.Points["tools.select"] = true
-	service := &decision.Service{Settings: explicitKevSettings{c, v, secret}, Store: a.kevService().Store, HTTP: a.kevService().HTTP, ID: func() string { return randomID("kev_test_") }}
+	service := &decision.Service{Settings: explicitSystemOneSettings{c, v, secret}, Store: a.systemOneService().Store, HTTP: a.systemOneService().HTTP, ID: func() string { return randomID("system_one_test_") }}
 	results, err := service.Decide(ctx, "tools.select", decision.Scope{ActorUser: actor, Agent: "admin_connection_test"}, "This is an explicit administrator protocol test without any business action.", []decision.Candidate{{ID: "protocol_test", Question: decision.Choice("Is this a protocol test?")}})
 	if err != nil {
 		return nil, err
@@ -123,14 +123,14 @@ func (a *App) TestKevConnection(ctx context.Context, actor string) (map[string]a
 	r := &results[0]
 	r.Record.RuleReason = "connection_test"
 	_ = r.Finish(ctx, "not_applied", "", "")
-	return map[string]any{"call_status": r.Record.CallStatus, "policy_outcome": r.Record.Outcome, "decision_id": r.Record.ID, "config_version": v, "error_code": kevConnectionErrorCode(r.Record.Reason, r.Record.HTTPStatus)}, nil
+	return map[string]any{"call_status": r.Record.CallStatus, "policy_outcome": r.Record.Outcome, "decision_id": r.Record.ID, "config_version": v, "error_code": systemOneConnectionErrorCode(r.Record.Reason, r.Record.HTTPStatus)}, nil
 }
 
-// kevConnectionErrorCode keeps the stored decision reason intact and only
+// systemOneConnectionErrorCode keeps the stored decision reason intact and only
 // sharpens the administrator test receipt: a 401/403 from the decision service
-// means the saved Authorization token (secret purpose kev:systemone) is
+// means the saved Authorization token (secret purpose system_one:systemone) is
 // missing or rejected, which the browser presents as a specific remedy.
-func kevConnectionErrorCode(reason string, httpStatus int) string {
+func systemOneConnectionErrorCode(reason string, httpStatus int) string {
 	if httpStatus == 401 || httpStatus == 403 {
 		return "authorization_invalid"
 	}

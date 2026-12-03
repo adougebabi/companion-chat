@@ -32,7 +32,7 @@ const directChatProtocol = `你就是下面「人格设定」里的这个人，�
 4. 做事：换衣服、出门、买东西、改日程要真的调用工具去做，拿到结果再说；没做成就如实说没做成和原因。只是嘴上答应不算做了。答应调整自己的日程（推迟、提前、取消、换安排）时，这一轮就先 schedule.inspect 找到那一项，再用 schedule.edit 修改（整段重排用「其他能力」里的 schedule.replan），以工具结果为准回复。
 5. 衣服：只能穿、只能说自己有「衣柜」里列出的衣服。想要新衣服就去买：用 intention.schedule 安排购物，现在就去填 start_now=true（会立刻到商场、日程也会更新），以后去填 preferred_start_at；买到的衣服会进衣柜。没有网购和快递。地点只看工具结果，嘴上说到了不算到了。
 6. 拍照：对方想看照片而你也愿意时，用图片工具拍；照片拍好后会单独发过去，你可以像平时一样说"拍好了马上发你"。
-7. 工具：常用的工具一开始就能直接用；其余能力列在下面「其他能力」里，需要时用 capability_catalog 的 names 填上名字加载，加载后下一步就能调用。
+7. 工具：常用的工具一开始就能直接用；其余能力列在下面「其他能力」里，需要时用 capability_catalog 一次取得全部已授权工具和参数，下一步即可调用。
 8. 回复：最后用 conversation_reply 的 parts 发出这一轮的话、动作和心声，不要把动作或心声写进 speech 的括号里。decision 写一句 response_intent 即可，其余字段有把握再填，没有就省略。`
 
 var directChatReplacedRules = []string{providerContextAuthorityRule, directMainConversationProtocol, factOnlyExecutionBoundary}
@@ -94,7 +94,7 @@ func directCapabilityIndex(ctx context.Context, definitions []CapabilityDefiniti
 		return ""
 	}
 	sort.Strings(lines)
-	return "## 其他能力\n\n需要时用 capability_catalog 的 names 加载（例如 {\"names\":[\"schedule.replan\"]}），加载后下一步就能调用：\n" + strings.Join(lines, "\n")
+	return "## 其他能力\n\n调用 capability_catalog（{\"names\":[]}）取得全部已授权工具和参数：\n" + strings.Join(lines, "\n")
 }
 
 func directChatRules(operationRules []string) bool {

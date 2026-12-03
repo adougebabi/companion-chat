@@ -84,7 +84,7 @@ export function createDataset():ScenarioDataset{
    call(2,'failed',4,30,{role:'conversation_cognition',logical_run_id:'loop-main',round_count:3,error_code:'provider_unavailable',error:'provider HTTP 503',prompt:'Loop 第 2 次请求'}),
    call(1,'completed',3,2.1,{role:'conversation_cognition',logical_run_id:'loop-main',round_count:3,stage:'tool_request',prompt:'Loop 第 1 次请求',response:{tool_calls:[{id:'recorded-tool',function:{name:'wardrobe.inspect',arguments:'{}'}}]}}),
    call(1,'completed',6,1.4,{role:'fact_only_reply',logical_run_id:'writer-child',prompt:'Writer 请求',response:'这周末一起去。'}),
-   call(1,'completed',2,.8,{role:'kev_decision',logical_run_id:'loop-main',prompt:'Kev 请求',response:{accepted:true}}),
+   call(1,'completed',2,.8,{role:'system_one_decision',logical_run_id:'loop-main',prompt:'System One 请求',response:{accepted:true}}),
   ],
   // Chat turns (correlation id turn:<turnId>), read by the chat 本轮详情 drawer.
   'turn:turn-ok':[call(1,'completed',10,2.2,{role:'conversation_cognition',prompt:{messages:[{role:'user',content:'今天去看展了吗？'}]},response:{content:'想先回忆一下今天的安排。'}}),call(2,'completed',10,1.6,{role:'fact_only_reply',prompt:{messages:[{role:'user',content:'今天去看展了吗？'}]},response:{content:'去了，人不多，下次一起去。'}})],
@@ -154,7 +154,7 @@ export const scenarios:Scenario[]=[
  {id:'calls-read-error',label:'9c 模型调用读取失败（第一次），重试后恢复',hash:'#/diag?view=tasks&taskId=failed',failFirst:{pattern:/^\/api\/diagnostic-records\/model-runs\?.*correlationId=corr-failed/,times:1}},
  {id:'calls-failed',label:'诊断 · 多次调用部分失败（调用列表）',hash:'#/diag?view=calls&correlationId=corr-failed'},
  {id:'calls-loop-paged',label:'诊断 · Loop 跨页补齐（保留已打开详情与焦点）',hash:'#/diag?view=calls&correlationId=corr-loop',delayMs:300},
- {id:'calls-loop',label:'诊断 · 同一 Loop 多轮调用与 Writer / Kev 边界',hash:'#/diag?view=calls&correlationId=corr-loop'},
+ {id:'calls-loop',label:'诊断 · 同一 Loop 多轮调用与 Writer / System One 边界',hash:'#/diag?view=calls&correlationId=corr-loop'},
  {id:'calls-long',label:'诊断 · 超长调用内容（调用列表）',hash:'#/diag?view=calls&correlationId=corr-long'},
  {id:'task-list',label:'任务中心列表',hash:'#/diag?view=tasks'},
  {id:'visual-submission-review',label:'视觉身份 · 候选图接单待人工核对',hash:'#/media?tab=identity&fid='+scenarioCharacter.id},

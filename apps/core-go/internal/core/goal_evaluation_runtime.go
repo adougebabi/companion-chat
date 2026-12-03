@@ -404,7 +404,7 @@ func (a *App) ProcessGoalEvaluationIntent(ctx context.Context, id string) (map[s
 		}
 		return result, nil
 	}
-	if snapshot.Protocol != goalEvaluationToolProtocol && a.kevService().Enabled(ctx, "goal.completion_check") {
+	if snapshot.Protocol != goalEvaluationToolProtocol && a.systemOneService().Enabled(ctx, "goal.completion_check") {
 		selected := make([]goalEvaluationGoal, 0, len(snapshot.Goals))
 		var notBefore time.Time
 		for _, entry := range snapshot.Goals {
@@ -424,7 +424,7 @@ func (a *App) ProcessGoalEvaluationIntent(ctx context.Context, id string) (map[s
 				continue
 			}
 			candidate := entry.GoalID + ":" + stableDigest(jsonString(map[string]any{"goal": entry.Goal, "sources": snapshot.SourceIDs}))
-			allowed, until, gateErr := a.kevAutomaticGate(ctx, "goal.completion_check", snapshot.FluctlightID, candidate, map[string]any{"goal": entry.Goal, "new_sources": admittedGoalEvaluationSources(snapshot)})
+			allowed, until, gateErr := a.systemOneAutomaticGate(ctx, "goal.completion_check", snapshot.FluctlightID, candidate, map[string]any{"goal": entry.Goal, "new_sources": admittedGoalEvaluationSources(snapshot)})
 			if gateErr != nil {
 				return nil, gateErr
 			}
@@ -445,7 +445,7 @@ func (a *App) ProcessGoalEvaluationIntent(ctx context.Context, id string) (map[s
 			if tag.RowsAffected() != 1 {
 				return nil, ErrConflict
 			}
-			return map[string]any{"status": "deferred", "reason": "kev_deferred", "not_before": notBefore.Format(time.RFC3339Nano)}, nil
+			return map[string]any{"status": "deferred", "reason": "system_one_deferred", "not_before": notBefore.Format(time.RFC3339Nano)}, nil
 		}
 		snapshot.Goals = selected
 	}

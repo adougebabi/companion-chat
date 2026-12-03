@@ -108,7 +108,7 @@ export function installApiScenarios(){
     const offset=Number(q.get('cursor')?.match(/^events:(\d+)$/)?.[1]||0);
     return json(200,{items:rows.slice(offset,offset+3),next_cursor:rows.length>offset+3?'events:'+String(offset+3):'',snapshot:'scenario-events',as_of:'2026-11-24T08:30:00Z',filters:Object.fromEntries(q)});
    }
-   if(['turns','links','media-recoveries','kev','lifecycle'].includes(kind))return page([]);
+   if(['turns','links','media-recoveries','system_one','lifecycle'].includes(kind))return page([]);
   }
   if(method==='GET'&&(match=path.match(/^\/api\/diagnostic-records\/([^/]+)\/(.+)$/))){
    const kind=decodeURIComponent(match[1]),ref=decodeURIComponent(match[2]);

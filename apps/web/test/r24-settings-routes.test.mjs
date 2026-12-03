@@ -19,7 +19,7 @@ test('其他已知旧设置链接映射到现有分区', () => {
   for (const [path, section] of Object.entries({
     models: '服务地址', 'reply-vision': '聊天回复',
     'media-workflows': '图片（ComfyUI）', runtime: '角色自主与主动联系',
-    outreach: '角色自主与主动联系', notifications: '通知', kev: '高级',
+    outreach: '角色自主与主动联系', notifications: '通知', system_one: '高级',
   })) {
     const route = approvedRoute('#/settings/' + path);
     assert.equal(route.query.get('section'), section, path);

@@ -5,7 +5,7 @@ export function acceptancePath(pathname, search = '', characterId = 'c1') {
   if (path === '/') return null;
   if (path === '/instances') return '/library';
   if (path === '/moments') return '/feed';
-  if (path === '/settings/diagnostics' || path === '/diagnostics') return `/diag${section ? '/' + (section === 'kev-decisions' ? 'kev' : section) : ''}`;
+  if (path === '/settings/diagnostics' || path === '/diagnostics') return `/diag${section ? '/' + (['system-one-decisions','kev-decisions'].includes(section) ? 'system_one' : section) : ''}`;
   if (path === '/settings') return `/settings${section ? '/' + section : ''}`;
   if (path === '/chat') return `/c/${characterId}/chat`;
   if (path === '/world') return `/c/${characterId}/world`;

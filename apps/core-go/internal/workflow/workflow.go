@@ -283,7 +283,7 @@ func ensureWorkerDeploymentCurrentVersion(ctx context.Context, handle WorkerDepl
 type Input struct {
 	WorldID            string   `json:"world_id,omitempty"`
 	DiaryAttemptID     string   `json:"diary_attempt_id,omitempty"`
-	KevOriginal        bool     `json:"kev_original,omitempty"`
+	SystemOneOriginal  bool     `json:"kev_original,omitempty"`
 	IntentID           string   `json:"intent_id"`
 	CorrelationID      string   `json:"correlation_id"`
 	CausationID        string   `json:"causation_id"`
@@ -378,18 +378,18 @@ func WakeUpWorkflow(ctx workflow.Context, input Input) (map[string]any, error) {
 	}
 	version := workflow.GetVersion(ctx, "kev-wakeup-deferral", workflow.DefaultVersion, 1)
 	if stringValue(result["status"]) == "deferred" && version == workflow.DefaultVersion {
-		input.KevOriginal = true
+		input.SystemOneOriginal = true
 		if err := workflow.ExecuteActivity(ctx, ProcessWakeUpActivity, input).Get(ctx, &result); err != nil {
 			return nil, err
 		}
 	}
 	if version != workflow.DefaultVersion && stringValue(result["status"]) == "deferred" {
-		manual, err := kevWakeUpWait(ctx, kevWorkflowDelay(ctx, result))
+		manual, err := systemOneWakeUpWait(ctx, systemOneWorkflowDelay(ctx, result))
 		if err != nil {
 			return nil, err
 		}
 		if manual {
-			input.KevOriginal = true
+			input.SystemOneOriginal = true
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, WakeUpWorkflow, input)
 	}
@@ -834,13 +834,13 @@ func ReflectionWorkflow(ctx workflow.Context, input Input) (map[string]any, erro
 	}
 	version := workflow.GetVersion(ctx, "kev-reflection-deferral", workflow.DefaultVersion, 1)
 	if stringValue(result["status"]) == "deferred" && version == workflow.DefaultVersion {
-		input.KevOriginal = true
+		input.SystemOneOriginal = true
 		if err := workflow.ExecuteActivity(ctx, ProcessReflectionActivity, input).Get(ctx, &result); err != nil {
 			return nil, err
 		}
 	}
 	if version != workflow.DefaultVersion && stringValue(result["status"]) == "deferred" {
-		if err := workflow.Sleep(ctx, kevWorkflowDelay(ctx, result)); err != nil {
+		if err := workflow.Sleep(ctx, systemOneWorkflowDelay(ctx, result)); err != nil {
 			return nil, err
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, ReflectionWorkflow, input)
@@ -863,7 +863,7 @@ func GoalEvaluationWorkflow(ctx workflow.Context, input Input) (map[string]any, 
 		return nil, err
 	}
 	if stringValue(result["status"]) == "deferred" {
-		if err := workflow.Sleep(ctx, kevVersionedDelay(ctx, result, "kev-GoalEvaluationWorkflow-timer")); err != nil {
+		if err := workflow.Sleep(ctx, systemOneVersionedDelay(ctx, result, "kev-GoalEvaluationWorkflow-timer")); err != nil {
 			return nil, err
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, GoalEvaluationWorkflow, input)
@@ -893,7 +893,7 @@ func GoalPlanningWorkflow(ctx workflow.Context, input Input) (map[string]any, er
 		return nil, err
 	}
 	if stringValue(result["status"]) == "deferred" {
-		if err := workflow.Sleep(ctx, kevVersionedDelay(ctx, result, "kev-GoalPlanningWorkflow-timer")); err != nil {
+		if err := workflow.Sleep(ctx, systemOneVersionedDelay(ctx, result, "kev-GoalPlanningWorkflow-timer")); err != nil {
 			return nil, err
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, GoalPlanningWorkflow, input)
@@ -1000,8 +1000,8 @@ func ProcessWakeUpActivity(ctx context.Context, input Input) (map[string]any, er
 	if application == nil {
 		return nil, fmt.Errorf("Go Core Worker is not configured")
 	}
-	if input.KevOriginal {
-		ctx = core.WithKevOriginal(ctx)
+	if input.SystemOneOriginal {
+		ctx = core.WithSystemOneOriginal(ctx)
 	}
 	ctx, input = prepareActivityLifecycleContext(ctx, input, "wake_up")
 	ctx = core.WithLifecycleIntentID(ctx, input.IntentID)
@@ -1130,8 +1130,8 @@ func ProcessReflectionActivity(ctx context.Context, input Input) (map[string]any
 	if application == nil {
 		return nil, fmt.Errorf("Go Core Worker is not configured")
 	}
-	if input.KevOriginal {
-		ctx = core.WithKevOriginal(ctx)
+	if input.SystemOneOriginal {
+		ctx = core.WithSystemOneOriginal(ctx)
 	}
 	ctx, input = prepareActivityLifecycleContext(ctx, input, "reflection")
 	ctx = core.WithLifecycleIntentID(ctx, input.IntentID)
@@ -3034,7 +3034,7 @@ func shouldRecordWorkflowDiagnostic(key string, now time.Time) bool {
 	return true
 }
 
-func kevWorkflowDelay(ctx workflow.Context, result map[string]any) time.Duration {
+func systemOneWorkflowDelay(ctx workflow.Context, result map[string]any) time.Duration {
 	if at, err := time.Parse(time.RFC3339Nano, stringValue(result["not_before"])); err == nil {
 		delta := at.Sub(workflow.Now(ctx))
 		if delta > 0 && delta <= 24*time.Hour {
@@ -3043,16 +3043,16 @@ func kevWorkflowDelay(ctx workflow.Context, result map[string]any) time.Duration
 	}
 	return 30 * time.Second
 }
-func kevVersionedDelay(ctx workflow.Context, result map[string]any, change string) time.Duration {
+func systemOneVersionedDelay(ctx workflow.Context, result map[string]any, change string) time.Duration {
 	if workflow.GetVersion(ctx, change, workflow.DefaultVersion, 1) == workflow.DefaultVersion {
 		return 30 * time.Second
 	}
-	return kevWorkflowDelay(ctx, result)
+	return systemOneWorkflowDelay(ctx, result)
 }
 
-// Manual execution interrupts only a Kev deferral; normal model cancellation
+// Manual execution interrupts only a System One deferral; normal model cancellation
 // and lifecycle controls retain their original ownership.
-func kevWakeUpWait(ctx workflow.Context, delay time.Duration) (bool, error) {
+func systemOneWakeUpWait(ctx workflow.Context, delay time.Duration) (bool, error) {
 	timerCtx, cancel := workflow.WithCancel(ctx)
 	defer cancel()
 	timer := workflow.NewTimer(timerCtx, delay)

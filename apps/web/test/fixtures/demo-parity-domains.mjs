@@ -51,7 +51,7 @@ export function parityDomains({data,owner,clock,chars,clone}) {
   'product.goal_retry':{max_attempts:runtime.goalRetries,base_seconds:runtime.retryBase,max_seconds:runtime.retryMax},
   'llm.queue':{generated_concurrency:runtime.generatedConcurrency,embedding_concurrency:runtime.embeddingConcurrency},
   'media.comfyui':{baseUrl:settings.media.url,generation_timeout_seconds:settings.media.timeout,workflow},
-  kev:{enabled:advanced.enabled,media_enabled:advanced.media,endpoint:advanced.endpoint,timeout_ms:advanced.timeout,budget_ms:advanced.budget,concurrency:advanced.concurrency,batch_size:advanced.batchSize,strategy:advanced.strategy,min_probability:advanced.probability,min_margin:advanced.margin,max_deferrals:advanced.deferrals,deferral_seconds:advanced.deferralSeconds,retention_days:advanced.retention,model:advanced.model,model_revision:advanced.revision}
+  system_one:{enabled:advanced.enabled,media_enabled:advanced.media,endpoint:advanced.endpoint,timeout_ms:advanced.timeout,budget_ms:advanced.budget,concurrency:advanced.concurrency,batch_size:advanced.batchSize,strategy:advanced.strategy,min_probability:advanced.probability,min_margin:advanced.margin,max_deferrals:advanced.deferrals,deferral_seconds:advanced.deferralSeconds,retention_days:advanced.retention,model:advanced.model,model_revision:advanced.revision}
  },stored_values:{},versions:Object.fromEntries(settings.services.map(s=>['endpoint:'+s.id,1])),endpoints:settings.services.map(s=>({id:s.id,kind:'openai-compatible',base_url:s.url,secret_configured:s.keyConfigured})),bindings:settings.roles.map(r=>({role:r.id,endpoint_id:r.serviceId,model_id:r.model,timeout_seconds:r.timeout})),configured_secrets:[]};
 
  return {profile,at,pending,configuration,async handle({path,method,url,reply}){

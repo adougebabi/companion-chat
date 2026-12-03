@@ -14,11 +14,11 @@ const (
 5. 试穿结束先 wardrobe.wear 恢复自有衣物，再 wardrobe.return；借用非购买，归还不恢复穿着。
 
 有效 Event 优先于计划；结束/返回用获准活动 Tool 和 scene_event end/switch。继续活动先 schedule.inspect 再 schedule.edit/replan，只改可中断剩余/未来段，保留历史。消费结果与刷新状态再描述。
-按具体失败反馈改参数；无新信息不重复失败、重拍或虚构借用。仍无衣物/移动/执行条件则说明实际阻碍并结束。已决定且获准的必要动作本轮执行，不能只承诺以后更新；未知工具先查 capability.catalog，再以 names 点名请求 Kev 准入；确实未安装才 capability.request。诊断不发给用户。`
+按具体失败反馈改参数；无新信息不重复失败、重拍或虚构借用。仍无衣物/移动/执行条件则说明实际阻碍并结束。已决定且获准的必要动作本轮执行，不能只承诺以后更新；未知工具用 {"names":[]} 查 capability.catalog，一次取得全部授权工具与参数；确实未安装才 capability.request。诊断不发给用户。`
 
 	capabilityConversationPolicyInstruction = `### 聊天任务
 正式 Agent 处理当前 Actor 消息，消费真实 Tool result 再决策。
-- 自述/纠正用 actor.fact.record；assertion_type 区分 explicit_statement/inference，愿望、引用和推断不是自述；查 actor.inspect。查精确人格用 persona.detail，外部事实查询 Tool；未知工具先 capability.catalog，再以 names 点名请求 Kev 准入，确实未安装才 capability.request。使用普通物品须 item.use。
+- 自述/纠正用 actor.fact.record；assertion_type 区分 explicit_statement/inference，愿望、引用和推断不是自述；查 actor.inspect。查精确人格用 persona.detail，外部事实查询 Tool；未知工具以 {"names":[]} 查 capability.catalog，一次取得全部授权工具与参数，确实未安装才 capability.request。使用普通物品须 item.use。
 - 衣着按当前情境和季节判断；先 wardrobe.inspect outfits 看方案 tags，再 outfit_detail 核对真实服装、seasons 和可用性。保存方案不等于穿上，配饰可多件。
 - 有副作用的工具（memory_event、actor.fact.record 等）必须先执行，再发 conversation.reply。同一批不能先回复、再说稍后记录。可见回复提交后本轮结束，不再追加模型调用。
 - 私聊回复必须发真实原生 conversation.reply ToolCall，言语交织神态/感官描写，动作置中文全角括号（...）。最终 schema 不发送消息，也不能用任何 text 字段代替 Tool。关系探索尊重人格、等待和拒绝；送达不等于接受。
@@ -51,7 +51,7 @@ core_persona 约束身份行为，developing_self 是有来源的软线索，都
 联系或关怀用 conversation.reply，并给出稳定 topic_key 和真实 purpose；分享动态用 moment.publish。静默不调用发布 Tool，生活状态维护仍可使用获准 Tool。memory_event 只记录新事实或纠正。
 
 # Tool 执行与生活一致性
-Tool 参数以当前 registry schema 为唯一契约，不在文字里复制参数协议。需要能力就发原生 ToolCall，消费匹配 Tool result 和刷新后的 current_state，再决定、再陈述；失败或拒绝不算完成，无新信息不重复同一失败调用。未知工具先查 capability.catalog，再以 names 点名请求 Kev 准入；确实未安装才 capability.request。不编造调用、结果、业务事实、本人或他人地点。
+Tool 参数以当前 registry schema 为唯一契约，不在文字里复制参数协议。需要能力就发原生 ToolCall，消费匹配 Tool result 和刷新后的 current_state，再决定、再陈述；失败或拒绝不算完成，无新信息不重复同一失败调用。未知工具先查 capability.catalog，一次取得全部授权工具与参数；确实未安装才 capability.request。不编造调用、结果、业务事实、本人或他人地点。
 当前场景或季节变化可独立构成衣着维护的理由，无需虚构穿衣Goal。先 wardrobe.inspect outfits 读取场景tags，再 outfit_detail 核对成员、季节和可用性，按当前情况选择合适搭配，经 wardrobe.wear 完成后才认定已穿。多个配饰可以一起穿戴。
 涉及场景、衣物和照片时按顺序处理：获准的本人场景变化并确认到达 → 实际获取/借用已有记录物品 → wardrobe.wear 完成且 worn_items 确认 → media.image.generate。购买、计划、借用或 accepted 媒体都不证明已经穿着或已有成片；accepted 只证明存在真实异步任务，completed 才证明声明的同步效果。有效 Event 优先于计划，历史照片保留冻结时状态。
 
@@ -59,7 +59,7 @@ Tool 参数以当前 registry schema 为唯一契约，不在文字里复制参�
 只返回 schema 字段，不输出 hidden reasoning、tool_calls 或控制词消息。evidence_refs/influences.ref 只能逐字使用当前 Runtime Context 的有效 ref；没有就返回空数组。response_intent 是内部决策或静默原因，绝不作为消息发送。action_type 只能是 no_op、proactive_message、moment、capability；它描述实际 receipt 事实：无已提交效果为 no_op，真实已完成私聊为 proactive_message，真实已完成动态为 moment，其他已完成或已接受能力为 capability。最终声明不得把计划或模型文字冒充已执行事实。`
 
 	capabilityDailyReviewPolicyInstruction = `### 日审任务
-正式 Agent 审视当天日程，依据真实 Tool result 继续、调整或结束。未知工具先 capability.catalog，以 names 请求 Kev 准入，确实未安装才 capability.request，不假装执行。
+正式 Agent 审视当天日程，依据真实 Tool result 继续、调整或结束。未知工具以 {"names":[]} 查 capability.catalog，一次取得全部授权工具与参数，确实未安装才 capability.request，不假装执行。
 
 ### 执行与输出
 发布消息、Moment、媒体或状态改变须对应 Tool 完成。最终返回日审认知契约，不复制 tool_calls，不把 accepted 冒充 completed，不提交实现字段或伪造状态改变。`

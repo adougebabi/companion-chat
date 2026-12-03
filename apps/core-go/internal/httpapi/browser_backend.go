@@ -240,16 +240,16 @@ func (b *browserBackend) dispatch(ctx context.Context, method, endpoint, session
 		err = b.server.app.ResetPassword(ctx, actorID, stringValue(values["password"]))
 	case path == "/internal/settings/vision/test" && method == http.MethodPost:
 		return b.server.app.TestVisionUnderstanding(ctx, actorID)
-	case path == "/internal/settings/kev/test-connection" && method == http.MethodPost:
-		return b.server.app.TestKevConnection(ctx, actorID)
-	case path == "/internal/diagnostics/kev-decisions" && method == http.MethodGet:
+	case (path == "/internal/settings/system-one/test-connection" || path == "/internal/settings/kev/test-connection") && method == http.MethodPost:
+		return b.server.app.TestSystemOneConnection(ctx, actorID)
+	case (path == "/internal/diagnostics/system-one-decisions" || path == "/internal/diagnostics/kev-decisions") && method == http.MethodGet:
 		filter := map[string]string{}
 		for key, values := range parsed.Query() {
 			if len(values) > 0 {
 				filter[key] = values[0]
 			}
 		}
-		return b.server.app.KevDecisionsPage(ctx, actorID, filter)
+		return b.server.app.SystemOneDecisionsPage(ctx, actorID, filter)
 	case path == "/internal/worlds" && method == http.MethodGet:
 		return b.server.app.OwnerWorlds(ctx, actorID)
 	case strings.HasPrefix(path, "/internal/worlds/") && method == http.MethodGet:

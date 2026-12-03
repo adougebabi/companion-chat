@@ -84,23 +84,23 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 	if a == nil || a.DB == nil || a.Provider == nil {
 		return PromptAssemblyResult{}, projection, errors.New("prompt_assembler_dependencies_missing")
 	}
-	if config, version, _, readErr := a.kevService().Settings.Read(ctx); readErr == nil && config.Enabled {
+	if config, version, _, readErr := a.systemOneService().Settings.Read(ctx); readErr == nil && config.Enabled {
 		ctx = decision.WithStageBudget(ctx, time.Duration(config.BudgetMS)*time.Millisecond)
 
 		if config.Allows("context.select") {
-			projection.KevContextSelected = true
-			projection.KevContextVersion = version
+			projection.SystemOneContextSelected = true
+			projection.SystemOneContextVersion = version
 		}
 	}
 	if surface != ProviderContextSurfaceDefault && len(definitions) > 0 {
 		agentID, _ := formalAgentForSchema(schemaName)
-		selectedCtx, _, selectionErr := a.prepareKevTools(ctx, ADKStructuredTaskInput{AgentID: agentID, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": currentInput}}}, Capability: &ADKCapabilityRequest{Projection: projection, Surface: capabilitySurfaceForProviderSurface(surface)}})
+		selectedCtx, _, selectionErr := a.prepareSystemOneTools(ctx, ADKStructuredTaskInput{AgentID: agentID, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": currentInput}}}, Capability: &ADKCapabilityRequest{Projection: projection, Surface: capabilitySurfaceForProviderSurface(surface)}})
 		if selectionErr != nil {
 			return PromptAssemblyResult{}, projection, selectionErr
 		}
 		ctx = selectedCtx
-		if selection := kevSelection(ctx); selection != nil {
-			projection.KevTools = selection
+		if selection := systemOneSelection(ctx); selection != nil {
+			projection.SystemOneTools = selection
 			definitions, selectionErr = selection.definitions(ctx)
 			if selectionErr != nil {
 				return PromptAssemblyResult{}, projection, selectionErr
@@ -167,7 +167,7 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 		includeRelationshipInfluences = true
 	}
 	workingInput := workingMemoryInputForSurface(projection, surface, activeResult.Items, summaries, includeRelationshipInfluences)
-	contextSelection := a.startKevContextSelection(ctx, projection, surface, currentInput, workingInput)
+	contextSelection := a.startSystemOneContextSelection(ctx, projection, surface, currentInput, workingInput)
 	defer contextSelection.cancel()
 	policy, err := promptBudgetPolicyForAssignment(assignment)
 	if err != nil {

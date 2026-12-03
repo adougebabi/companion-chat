@@ -231,7 +231,7 @@ func TestStaleReplyIsRecoverableFeedbackAndCancellationRemainsCancellation(t *te
 	}
 }
 
-func TestADKFinalRepairIsolatesKevToolsAndPersona(t *testing.T) {
+func TestADKFinalRepairIsolatesSystemOneToolsAndPersona(t *testing.T) {
 	for _, streaming := range []bool{false, true} {
 		t.Run(fmt.Sprint(streaming), func(t *testing.T) {
 			var requests atomic.Int32
@@ -269,11 +269,11 @@ func TestADKFinalRepairIsolatesKevToolsAndPersona(t *testing.T) {
 			defer server.Close()
 			config := decision.DefaultConfig()
 			config.Enabled = true
-			state := &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: defs, loaded: map[string]bool{"hidden": true}, version: 1}
-			invoker := &kevDiscoveryInvoker{state: state}
+			state := &systemOneRunSelection{service: &decision.Service{Settings: &systemOneFixedSettings{config: config}}, original: defs, loaded: map[string]bool{"hidden": true}, version: 1}
+			invoker := &systemOneDiscoveryInvoker{state: state}
 			ctx := withADKCapabilityContext(context.Background(), invoker, &ADKCapabilityTrace{}, nil)
-			ctx = context.WithValue(ctx, kevRunSelectionKey{}, state)
-			ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{evaluated: true, app: &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}}}})
+			ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, state)
+			ctx = context.WithValue(ctx, systemOnePersonaKey{}, &systemOnePersonaAdmission{evaluated: true, app: &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}}}})
 			ctx = withPhysicalModelRequestPolicy(ctx, physicalModelRequestPolicyFunc(func(context.Context) (physicalModelRequestDecision, error) {
 				return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced}, nil
 			}))

@@ -35,18 +35,18 @@ test('explicit clear is atomic with an address edit and blanks preserve credenti
  const blank=form();blank.endpoints[0].url='https://new.invalid/v1';assert.equal(configurationPlan(blank)[0].body.secrets,undefined);
 });
 
-test('decision model Authorization token plans set, replace and clear as kev:systemone settings secrets and never as a setting value',()=>{
- const field=(over={})=>({label:'授权令牌（Authorization）',type:'secret',value:'',clear:false,configured:false,_key:'authorization',_settingKey:'kev',_secretPurpose:'kev:systemone',_definition:{key:'authorization'},...over});
+test('decision model Authorization token plans set, replace and clear as system_one:systemone settings secrets and never as a setting value',()=>{
+ const field=(over={})=>({label:'授权令牌（Authorization）',type:'secret',value:'',clear:false,configured:false,_key:'authorization',_settingKey:'system_one',_secretPurpose:'system_one:systemone',_definition:{key:'authorization'},...over});
  const plan=over=>{const input=form();input.settings=[{title:'高级',fields:[field(over)]}];return configurationPlan(input);};
  assert.deepEqual(plan({}),[]);
- assert.deepEqual(plan({value:' token-a '}),[{kind:'secret:kev:systemone',operation:'settings',body:{secrets:{'kev:systemone':'token-a'}}}]);
- assert.deepEqual(plan({configured:true,clear:true}),[{kind:'secret:kev:systemone',operation:'settings',body:{clearSecrets:['kev:systemone']}}]);
+ assert.deepEqual(plan({value:' token-a '}),[{kind:'secret:system_one:systemone',operation:'settings',body:{secrets:{'system_one:systemone':'token-a'}}}]);
+ assert.deepEqual(plan({configured:true,clear:true}),[{kind:'secret:system_one:systemone',operation:'settings',body:{clearSecrets:['system_one:systemone']}}]);
  assert.throws(()=>plan({configured:true,clear:true,value:'x'}),error=>error.settingField?.key==='authorization');
  assert.throws(()=>plan({value:'configured'}),/实际令牌/);
  const catalog={configured_secrets:['provider:service']},settings=[{fields:[field({value:'token-a'})]}],submitted=structuredClone(settings);
- acknowledgeSettingSecrets(catalog,settings,submitted,{secrets:{'kev:systemone':'token-a'}});
- assert.deepEqual(catalog.configured_secrets,['kev:systemone','provider:service']);assert.equal(settings[0].fields[0].configured,true);assert.equal(settings[0].fields[0].value,'');
+ acknowledgeSettingSecrets(catalog,settings,submitted,{secrets:{'system_one:systemone':'token-a'}});
+ assert.deepEqual(catalog.configured_secrets,['system_one:systemone','provider:service']);assert.equal(settings[0].fields[0].configured,true);assert.equal(settings[0].fields[0].value,'');
  settings[0].fields[0].clear=true;const cleared=structuredClone(settings);settings[0].fields[0].value='typed-later';
- acknowledgeSettingSecrets(catalog,settings,cleared,{clearSecrets:['kev:systemone']});
+ acknowledgeSettingSecrets(catalog,settings,cleared,{clearSecrets:['system_one:systemone']});
  assert.deepEqual(catalog.configured_secrets,['provider:service']);assert.equal(settings[0].fields[0].configured,false);assert.equal(settings[0].fields[0].clear,false);assert.equal(settings[0].fields[0].value,'typed-later');
 });

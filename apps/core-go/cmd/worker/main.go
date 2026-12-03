@@ -222,8 +222,8 @@ func main() {
 	})
 	defer stopDelivery()
 	stopRetention := startWorkerLoop(ctx, 15*time.Minute, func(ctx context.Context) {
-		if err := application.MaintainKevDiagnostics(ctx); err != nil {
-			logger.Warn("Kev diagnostics maintenance failed")
+		if err := application.MaintainSystemOneDiagnostics(ctx); err != nil {
+			logger.Warn("System One diagnostics maintenance failed")
 		}
 		if recovered, err := application.RecoverStaleModelRuns(ctx, 15*time.Minute); err != nil {
 			logger.Warn("Go Worker stale model-run recovery retry", "error", err)

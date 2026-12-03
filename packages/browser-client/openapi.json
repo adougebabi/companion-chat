@@ -6,7 +6,7 @@
   },
   "components": {
     "schemas": {
-      "BrowserKevDecisionPage": {
+      "BrowserSystemOneDecisionPage": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -30,7 +30,7 @@
           "snapshot"
         ]
       },
-      "BrowserKevConnectionTest": {
+      "BrowserSystemOneConnectionTest": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -21551,9 +21551,9 @@
         "operationId": "clearDiagnostics"
       }
     },
-    "/api/diagnostics/kev-decisions": {
+    "/api/diagnostics/system-one-decisions": {
       "get": {
-        "operationId": "kevDecisions",
+        "operationId": "systemOneDecisions",
         "parameters": [
           {
             "name": "actor_self",
@@ -21667,7 +21667,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BrowserKevDecisionPage"
+                  "$ref": "#/components/schemas/BrowserSystemOneDecisionPage"
                 }
               }
             }
@@ -21724,9 +21724,9 @@
         }
       }
     },
-    "/api/settings/kev/test-connection": {
+    "/api/settings/system-one/test-connection": {
       "post": {
-        "operationId": "testKevConnection",
+        "operationId": "testSystemOneConnection",
         "requestBody": {
           "required": true,
           "content": {
@@ -21744,7 +21744,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BrowserKevConnectionTest"
+                  "$ref": "#/components/schemas/BrowserSystemOneConnectionTest"
                 }
               }
             }
@@ -73372,6 +73372,160 @@
             }
           }
         ]
+      }
+    },
+    "/api/diagnostics/kev-decisions": {
+      "get": {
+        "operationId": "systemOneDecisionsLegacyPath",
+        "parameters": [
+          {
+            "name": "actor_self",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actor_user",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "decision_point",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "policy_outcome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "call_status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "application_status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "correlation_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserSystemOneDecisionPage"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/settings/kev/test-connection": {
+      "post": {
+        "operationId": "testSystemOneConnectionLegacyPath",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserSystemOneConnectionTest"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
       }
     }
   }

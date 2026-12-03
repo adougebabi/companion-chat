@@ -22111,9 +22111,9 @@
         }
       }
     },
-    "/internal/diagnostics/kev-decisions": {
+    "/internal/diagnostics/system-one-decisions": {
       "get": {
-        "operationId": "kevDecisions",
+        "operationId": "systemOneDecisions",
         "responses": {
           "200": {
             "description": "Owner-only decision page",
@@ -22148,9 +22148,9 @@
         }
       }
     },
-    "/internal/settings/kev/test-connection": {
+    "/internal/settings/system-one/test-connection": {
       "post": {
-        "operationId": "testKevConnection",
+        "operationId": "testSystemOneConnection",
         "responses": {
           "200": {
             "description": "Explicit protocol connection test"
@@ -44467,6 +44467,55 @@
             }
           }
         ]
+      }
+    },
+    "/internal/diagnostics/kev-decisions": {
+      "get": {
+        "operationId": "systemOneDecisionsLegacyPath",
+        "responses": {
+          "200": {
+            "description": "Owner-only decision page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "next_cursor": {
+                      "type": "string"
+                    },
+                    "snapshot": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor",
+                    "snapshot"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/internal/settings/kev/test-connection": {
+      "post": {
+        "operationId": "testSystemOneConnectionLegacyPath",
+        "responses": {
+          "200": {
+            "description": "Explicit protocol connection test"
+          }
+        },
+        "deprecated": true
       }
     }
   }

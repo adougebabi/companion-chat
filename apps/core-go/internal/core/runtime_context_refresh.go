@@ -33,7 +33,7 @@ func runtimeContextRefreshPlan(ctx context.Context) func(context.Context) (model
 }
 
 type runtimeContextRefresh struct {
-	kevVersion         int64
+	systemOneVersion         int64
 	mu                 sync.Mutex
 	systemOriginIndex  int
 	runtimeOriginIndex int

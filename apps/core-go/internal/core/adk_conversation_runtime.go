@@ -202,7 +202,7 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		i.trace.Append(invocation, result)
 		return jsonString(map[string]any{"status": result.Status, "output": result.Output}), nil
 	}
-	selection := kevSelection(ctx)
+	selection := systemOneSelection(ctx)
 	runDenied := i.runTools != nil && !i.runTools[capabilityName] || selection != nil && !selection.installed(capabilityName)
 	if !knownCapability || surfaceDenied || runDenied {
 		if previous, found := i.trace.FindResult(callID); found {
@@ -352,7 +352,7 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		i.recordADKToolDiagnostic(ctx, "adk.tool.result", callID, capabilityName, result.Status, chatToolProgressStalledCode, argumentsJSON)
 		return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
 	}
-	if selection := kevSelection(ctx); selection != nil && selection.permits(ctx, capabilityName) {
+	if selection := systemOneSelection(ctx); selection != nil && selection.permits(ctx, capabilityName) {
 		selection.mu.Lock()
 		loaded := selection.loaded[capabilityName]
 		selection.mu.Unlock()
@@ -361,7 +361,7 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		}
 	}
 	i.trace.AppendInvocation(invocation)
-	if rejection := kevRejectNativeTool(ctx, capabilityName, arguments); rejection != "" {
+	if rejection := systemOneRejectNativeTool(ctx, capabilityName, arguments); rejection != "" {
 		result := failedCapabilityResultDetail(invocation, rejection, false, "The capability was not admitted for this request")
 		i.trace.AppendResult(result)
 		return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
@@ -378,9 +378,9 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 			}
 		}
 	}
-	if gate := kevPersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName {
+	if gate := systemOnePersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName {
 		if revision, adopted := gate.adoptedRevision(ctx); adopted {
-			ctx = context.WithValue(ctx, kevPersonaExpectedRevisionKey{}, revision)
+			ctx = context.WithValue(ctx, systemOnePersonaExpectedRevisionKey{}, revision)
 		}
 	}
 
@@ -455,10 +455,10 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		}
 	}
 	i.trace.AppendResultWithFailure(result, runFailure)
-	if gate := kevPersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName {
+	if gate := systemOnePersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName {
 		gate.nativeResult(ctx, result)
 	}
-	if gate := kevPersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName && result.Status == "completed" && stringValue(mapValue(result.Output)["disposition"]) == "applied" {
+	if gate := systemOnePersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName && result.Status == "completed" && stringValue(mapValue(result.Output)["disposition"]) == "applied" {
 		gate.mu.Lock()
 		gate.switched = true
 		gate.mu.Unlock()
@@ -740,7 +740,7 @@ func (a *App) RunADKStructuredTask(ctx context.Context, input ADKStructuredTaskI
 		return ADKStructuredTaskResult{}, err
 	}
 	var selectionErr error
-	ctx, input.Definitions, selectionErr = a.prepareKevTools(ctx, input)
+	ctx, input.Definitions, selectionErr = a.prepareSystemOneTools(ctx, input)
 	if selectionErr != nil {
 		return ADKStructuredTaskResult{}, selectionErr
 	}
@@ -769,13 +769,13 @@ func (a *App) RunADKStructuredTask(ctx context.Context, input ADKStructuredTaskI
 	}
 	var refresh *runtimeContextRefresh
 	if plan := runtimeContextRefreshPlan(ctx); plan != nil {
-		refresh = &runtimeContextRefresh{refresh: plan, base: request.Projection, kevVersion: request.Projection.KevContextVersion,
+		refresh = &runtimeContextRefresh{refresh: plan, base: request.Projection, systemOneVersion: request.Projection.SystemOneContextVersion,
 			systemOriginIndex:  promptMessageOriginIndex(input.Prompt, "trusted_task_configuration"),
 			runtimeOriginIndex: promptMessageOriginIndex(input.Prompt, "scoped_runtime_projection")}
 	}
 	ctx = withADKCapabilityContextRefs(ctx, invoker, trace, refresh, refs)
-	if input.Capability != nil && refresh != nil && kevPersonaInstalled(input.Definitions) && a.kevService().Enabled(ctx, "persona.switch") {
-		ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{app: a, request: request, denied: map[string]bool{}})
+	if input.Capability != nil && refresh != nil && systemOnePersonaInstalled(input.Definitions) && a.systemOneService().Enabled(ctx, "persona.switch") {
+		ctx = context.WithValue(ctx, systemOnePersonaKey{}, &systemOnePersonaAdmission{app: a, request: request, denied: map[string]bool{}})
 	}
 	if strings.TrimSpace(input.Scenario) != "" {
 		ctx = WithProviderScenario(ctx, input.Scenario)

@@ -176,43 +176,43 @@ test('the native history deep route waits for its role directory, retries the or
 });
 
 
-test('r21 clean settings disable writes and preserve actual KEV fields across edits and discard',async()=>{
+test('r21 clean settings disable writes and preserve actual SYSTEM_ONE fields across edits and discard',async()=>{
  const {default:Management}=await load('react-app/pages/ManagementPage.jsx');let writes=0;
- const initial={enabled:false,media_enabled:true,endpoint:'https://actual-kev.invalid/v1',min_probability:0,min_margin:0,timeout_ms:10000,budget_ms:10000,concurrency:1,batch_size:8,retention_days:7,model:'actual-model',model_revision:'actual-version',max_deferrals:3,deferral_seconds:60,strategy:'choice_argmax',request_bytes:262144,response_bytes:1048576,custom:{zero:0,disabled:false}};
- const catalog={effective_values:{kev:initial},versions:{kev:7},value_sources:{kev:'runtime_default'},endpoints:[],bindings:[]};
- const w=configurationWorkspace('r21-kev-read',{read:async()=>structuredClone(catalog),save:async()=>{writes++;},endpoint:async()=>{writes++;}});w.state.managementSection='高级';
+ const initial={enabled:false,media_enabled:true,endpoint:'https://actual-system-one.invalid/v1',min_probability:0,min_margin:0,timeout_ms:10000,budget_ms:10000,concurrency:1,batch_size:8,retention_days:7,model:'actual-model',model_revision:'actual-version',max_deferrals:3,deferral_seconds:60,strategy:'choice_argmax',request_bytes:262144,response_bytes:1048576,custom:{zero:0,disabled:false}};
+ const catalog={effective_values:{system_one:initial},versions:{system_one:7},value_sources:{system_one:'runtime_default'},endpoints:[],bindings:[]};
+ const w=configurationWorkspace('r21-system-one-read',{read:async()=>structuredClone(catalog),save:async()=>{writes++;},endpoint:async()=>{writes++;}});w.state.managementSection='高级';
  const ui=await mountReact(vite,Management,{workspace:w});
  try{
-  const main=ui.host.querySelector('#config-高级 .settings-kev-card'),save=ui.host.querySelector('[data-testid=config-save]');
-  assert.equal(main.querySelector('h2').textContent,'决策模型（System 1）');assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(main.querySelector('[aria-label="最低置信概率精确值"]').value,'0');assert.equal(main.querySelector('[aria-label="领先候选最小差值精确值"]').value,'0');
+  const main=ui.host.querySelector('#config-高级 .settings-system-one-card'),save=ui.host.querySelector('[data-testid=config-save]');
+  assert.equal(main.querySelector('h2').textContent,'决策模型（System One）');assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(main.querySelector('[aria-label="最低置信概率精确值"]').value,'0');assert.equal(main.querySelector('[aria-label="领先候选最小差值精确值"]').value,'0');
   assert.ok(!main.querySelector('[data-slot=collapsible]'));assert.equal(main.querySelector('[aria-label="启用决策模型"]').getAttribute('aria-checked'),'false');assert.equal(main.querySelector('[aria-label="用于媒体决策"]').getAttribute('aria-checked'),'true');
   assert.equal(save.disabled,true);assert.equal(button(ui.host,'放弃修改').disabled,true);assert.match(ui.host.querySelector('[data-testid=config-save-bar]').textContent,/系统默认/);
-  await ui.click(save);await act(async()=>ui.host.querySelector('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true})));assert.equal(writes,0);assert.deepEqual(catalog.effective_values.kev,initial);
+  await ui.click(save);await act(async()=>ui.host.querySelector('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true})));assert.equal(writes,0);assert.deepEqual(catalog.effective_values.system_one,initial);
   await ui.input(main.querySelector('[aria-label="服务地址"]'),'https://edited.invalid/v1');assert.equal(save.disabled,false);assert.equal(button(ui.host,'放弃修改').disabled,false);await ui.click(button(ui.host,'放弃修改'));assert.equal(main.querySelector('[aria-label="服务地址"]').value,initial.endpoint);assert.equal(save.disabled,true);assert.equal(writes,0);
  }finally{await ui.dispose();}
 });
 
-test('decision model Authorization token shows only configured state and writes set, replace and clear under kev:systemone',async()=>{
+test('decision model Authorization token shows only configured state and writes set, replace and clear under system_one:systemone',async()=>{
  const {default:Management}=await load('react-app/pages/ManagementPage.jsx');const writes=[];
- const kev={enabled:true,media_enabled:false,endpoint:'https://system-one.invalid/v1/systemone',min_probability:0.65,min_margin:0.15,timeout_ms:10000,budget_ms:10000,concurrency:1,batch_size:8,retention_days:7,model:'m',model_revision:'r',max_deferrals:3,deferral_seconds:60,strategy:'choice_guarded',request_bytes:262144,response_bytes:1048576};
+ const system_one={enabled:true,media_enabled:false,endpoint:'https://system-one.invalid/v1/systemone',min_probability:0.65,min_margin:0.15,timeout_ms:10000,budget_ms:10000,concurrency:1,batch_size:8,retention_days:7,model:'m',model_revision:'r',max_deferrals:3,deferral_seconds:60,strategy:'choice_guarded',request_bytes:262144,response_bytes:1048576};
  for(const configured of [false,true]){
   writes.length=0;
-  const catalog={effective_values:{kev},versions:{kev:3,...(configured?{'secret:kev:systemone':2}:{})},value_sources:{kev:'stored'},endpoints:[],bindings:[],configured_secrets:configured?['kev:systemone','provider:S']:['provider:S']};
-  const w=configurationWorkspace('kev-token-'+configured,{read:async()=>structuredClone(catalog),save:async body=>{writes.push(structuredClone(body));return {};},command:async()=>({applied_versions:{}})});w.state.managementSection='高级';
+  const catalog={effective_values:{system_one},versions:{system_one:3,...(configured?{'secret:system_one:systemone':2}:{})},value_sources:{system_one:'stored'},endpoints:[],bindings:[],configured_secrets:configured?['system_one:systemone','provider:S']:['provider:S']};
+  const w=configurationWorkspace('system-one-token-'+configured,{read:async()=>structuredClone(catalog),save:async body=>{writes.push(structuredClone(body));return {};},command:async()=>({applied_versions:{}})});w.state.managementSection='高级';
   const ui=await mountReact(vite,Management,{workspace:w});
   try{
-   const main=ui.host.querySelector('#config-高级 .settings-kev-card'),token=main.querySelector('[aria-label="授权令牌（Authorization）"]'),status=main.querySelector('[data-secret-status]'),save=ui.host.querySelector('[data-testid=config-save]');
-   assert.equal(main.querySelector('h2').textContent,'决策模型（System 1）');
+   const main=ui.host.querySelector('#config-高级 .settings-system-one-card'),token=main.querySelector('[aria-label="授权令牌（Authorization）"]'),status=main.querySelector('[data-secret-status]'),save=ui.host.querySelector('[data-testid=config-save]');
+   assert.equal(main.querySelector('h2').textContent,'决策模型（System One）');
    assert.equal(token.type,'password');assert.equal(token.value,'');assert.equal(status.dataset.secretStatus,configured?'configured':'unconfigured');assert.match(status.textContent,configured?/已配置/:/未配置/);
    assert.equal(!!main.querySelector('[aria-label="清除已保存的令牌"]'),configured);assert.equal(save.disabled,true);
    await ui.input(token,'  new-token  ');assert.equal(save.disabled,false);
    await ui.click(save);for(let i=0;i<50&&!writes.length;i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
-   assert.equal(writes.length,1);assert.deepEqual(writes[0].secrets,{'kev:systemone':'new-token'});assert.equal(writes[0].clearSecrets,undefined);assert.equal(writes[0].values,undefined);assert.equal(writes[0].expectedVersions['secret:kev:systemone'],configured?2:0);
+   assert.equal(writes.length,1);assert.deepEqual(writes[0].secrets,{'system_one:systemone':'new-token'});assert.equal(writes[0].clearSecrets,undefined);assert.equal(writes[0].values,undefined);assert.equal(writes[0].expectedVersions['secret:system_one:systemone'],configured?2:0);
    for(let i=0;i<50&&token.value;i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
    assert.equal(token.value,'');assert.equal(main.querySelector('[data-secret-status]').dataset.secretStatus,'configured');assert.ok(!ui.host.textContent.includes('new-token'));
    const clear=main.querySelector('[aria-label="清除已保存的令牌"]');assert.ok(clear);await ui.click(clear);
    await ui.click(save);for(let i=0;i<50&&writes.length<2;i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
-   assert.equal(writes.length,2);assert.deepEqual(writes[1].clearSecrets,['kev:systemone']);assert.equal(writes[1].secrets,undefined);
+   assert.equal(writes.length,2);assert.deepEqual(writes[1].clearSecrets,['system_one:systemone']);assert.equal(writes[1].secrets,undefined);
    for(let i=0;i<50&&main.querySelector('[data-secret-status]').dataset.secretStatus!=='unconfigured';i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
    assert.equal(main.querySelector('[data-secret-status]').dataset.secretStatus,'unconfigured');assert.equal(main.querySelector('[aria-label="清除已保存的令牌"]'),null);
   }finally{await ui.dispose();}

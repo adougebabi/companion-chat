@@ -306,7 +306,7 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 			"properties": map[string]any{"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 32000, "description": "The message itself."}},
 		}
 	case capabilityCatalogName:
-		full.Description = "Load tools under 其他能力 by name, e.g. {\"names\":[\"schedule.replan\"]}; callable in the next step. Empty names lists all purposes."
+		full.Description = "Call {\"names\":[]} once for all authorized tools and their parameters. All are callable in the next step."
 	case scheduleActivityCapabilityName:
 		// stage_id/commitment_id carry Goal Planner stage execution, not chat.
 		full.InputSchema = cloneMap(full.InputSchema)

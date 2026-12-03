@@ -70,14 +70,14 @@ type FormalAgentDefinition struct {
 	MaxIterations   int
 	EnableStreaming bool
 	DefaultSurface  CapabilitySurface
-	// MandatoryTools are the installed Tools that remain visible when Kev
+	// MandatoryTools are the installed Tools that remain visible when SystemOne
 	// narrows this Agent's catalog. The list is Agent-owned and is intersected
 	// with the typed task's actual installation; it never grants a Tool.
 	MandatoryTools []string
 }
 
 var formalAgentRegistry = map[FormalAgentID]FormalAgentDefinition{
-	FormalAgentWorldEventGeneration:  {ID: FormalAgentWorldEventGeneration, Name: "world-event-generation", Description: "Propose an hourly world event from real places and participants; Kev admission and Core execution are separate.", Role: "cognitive_assessment", Scenario: "world_event_generation", OutputKind: FormalAgentOutputStructured, MandatoryTools: []string{}},
+	FormalAgentWorldEventGeneration:  {ID: FormalAgentWorldEventGeneration, Name: "world-event-generation", Description: "Propose an hourly world event from real places and participants; System One admission and Core execution are separate.", Role: "cognitive_assessment", Scenario: "world_event_generation", OutputKind: FormalAgentOutputStructured, MandatoryTools: []string{}},
 	FormalAgentWardrobePreparation:   {ID: FormalAgentWardrobePreparation, Name: "fluctlight-wardrobe-preparation", Description: "Prepare persona-appropriate sourced starter clothing and select a tagged outfit for the current situation; actual wear remains a separate Tool effect.", Role: "cognitive_assessment", Scenario: "wardrobe_preparation", OutputKind: FormalAgentOutputStructured, MandatoryTools: []string{}},
 	FormalAgentStudioAssistant:       {ID: FormalAgentStudioAssistant, Name: "fluctlight-studio-assistant", Description: "Suggest a complete definition from an isolated Owner draft without life access or tools.", Role: "cognitive_assessment", Scenario: "studio_assistant", OutputKind: FormalAgentOutputStructured, MandatoryTools: []string{}},
 	FormalAgentStudioTextPreview:     {ID: FormalAgentStudioTextPreview, Name: "fluctlight-studio-text-preview", Description: "Express an explicitly fictional isolated resource preview without life access or tools.", Role: conversationReplyModelRole, Scenario: "studio_text_preview", OutputKind: FormalAgentOutputText, MandatoryTools: []string{}},

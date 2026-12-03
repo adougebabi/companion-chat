@@ -1,8 +1,8 @@
 package migrations
 
-// Upgrade saved Kev settings once without enabling Kev or changing other
+// Upgrade saved System One settings once without enabling System One or changing other
 // options. A longer saved stage budget remains valid; later edits stay intact.
-const kevOneMinuteSQL = `
+const systemOneOneMinuteSQL = `
 UPDATE public.runtime_settings
 SET value_json=jsonb_set(
       jsonb_set(value_json::jsonb,'{timeout_ms}','60000'::jsonb,true),

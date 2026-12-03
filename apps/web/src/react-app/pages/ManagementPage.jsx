@@ -54,7 +54,7 @@ const groupSpecs = [
   ],
   ["资源与预算", ["llm.queue"]],
   ["通知", ["product.notifications"]],
-  ["高级", ["kev"]],
+  ["高级", ["system_one"]],
 ];
 const roleNames = {
   generic_llm: "思考与通用分析",
@@ -311,7 +311,7 @@ function createManagementPageController(props, context, lifecycle) {
       ["后台任务", "workflow-intents"],
       ["生命周期", "lifecycle"],
       ["回合诊断", "turns"],
-      ["决策模型（System 1）", "kev"],
+      ["决策模型（System One）", "system_one"],
       ["世界事件生成与审核","world-event-generations"],
       ["系统事件与主动触达", "events"],
       ["重试耗尽的后台任务", "workflow-intents"],
@@ -897,7 +897,7 @@ function createManagementPageController(props, context, lifecycle) {
       const result = endpoint
         ? await config.models(endpoint._source.id)
         : await config.test(
-            name === "高级" ? "kev" : name === "看图理解" ? "vision" : name === "动态（Moment）" ? "moment" : "media",
+            name === "高级" ? "system_one" : name === "看图理解" ? "vision" : name === "动态（Moment）" ? "moment" : "media",
           );
       if (live()) {
         if(endpoint&&token!==endpoint.modelsEpoch)return;
@@ -1064,8 +1064,8 @@ function createManagementPageController(props, context, lifecycle) {
         selectReference:value=>{reference.value=value;selectedId.value=null;referenceRecord.value=null;},
         loadMoreReference:()=>readReference(reference.value,true),
         retryReference:()=>readReference(reference.value,referenceSections.value.find(section=>section.title===reference.value)?.failedMore||false),
-        referenceTitle:record=>record.kind==='world-event-generations'?(record.data?.world_name?record.data.world_name+' · ':'')+(record.data?.title||'世界事件生成'):domainName(record.data?.event_type||record.data?.intent_type||record.data?.agent_id||record.data?.boundary,({"agent-runs":"逻辑执行记录",events:"系统事件",links:"关联信息",kev:"辅助决策",harm:"安全拦截"})[record.kind]||"后台运行记录"),
-        referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待决策模型审核',awaiting_kev:'待决策模型审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
+        referenceTitle:record=>record.kind==='world-event-generations'?(record.data?.world_name?record.data.world_name+' · ':'')+(record.data?.title||'世界事件生成'):domainName(record.data?.event_type||record.data?.intent_type||record.data?.agent_id||record.data?.boundary,({"agent-runs":"逻辑执行记录",events:"系统事件",links:"关联信息",system_one:"辅助决策",harm:"安全拦截"})[record.kind]||"后台运行记录"),
+        referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待决策模型审核',awaiting_system_one:'待决策模型审核',awaiting_kev:'待决策模型审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
         currentSection,
         packSuggestion,adoptPackSuggestion,canAdoptPackSuggestion:selector(canAdoptPackSuggestion),retryPackSuggestion:()=>void readPackSuggestion(true),
         dirty:selector(()=>loaded&&confirmedEditable()!==editableConfiguration(settings.value,endpoints.value,bindings.value,quiet.value)),

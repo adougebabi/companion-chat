@@ -9,31 +9,31 @@ import (
 
 // Context selection includes settings, queue and audit in the same one-minute
 // wall-clock boundary. Earlier parent or configured request deadlines still win.
-const kevContextSelectionWait = 60 * time.Second
+const systemOneContextSelectionWait = 60 * time.Second
 
-type kevContextSelectionResult struct {
+type systemOneContextSelectionResult struct {
 	input WorkingMemoryInput
 	err   error
 }
 
-type kevContextSelection struct {
+type systemOneContextSelection struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	original WorkingMemoryInput
-	ready    chan kevContextSelectionResult
+	ready    chan systemOneContextSelectionResult
 	adopted  chan bool
 	finished chan struct{}
 }
 
-func (a *App) startKevContextSelection(ctx context.Context, projection ContextProjection, surface ProviderContextSurface, currentInput string, input WorkingMemoryInput) *kevContextSelection {
-	return a.startKevContextSelectionWithWait(ctx, projection, surface, currentInput, input, kevContextSelectionWait)
+func (a *App) startSystemOneContextSelection(ctx context.Context, projection ContextProjection, surface ProviderContextSurface, currentInput string, input WorkingMemoryInput) *systemOneContextSelection {
+	return a.startSystemOneContextSelectionWithWait(ctx, projection, surface, currentInput, input, systemOneContextSelectionWait)
 }
 
-func (a *App) startKevContextSelectionWithWait(ctx context.Context, projection ContextProjection, surface ProviderContextSurface, currentInput string, input WorkingMemoryInput, wait time.Duration) *kevContextSelection {
+func (a *App) startSystemOneContextSelectionWithWait(ctx context.Context, projection ContextProjection, surface ProviderContextSurface, currentInput string, input WorkingMemoryInput, wait time.Duration) *systemOneContextSelection {
 	child, cancel := context.WithTimeout(ctx, wait)
-	selection := &kevContextSelection{
+	selection := &systemOneContextSelection{
 		ctx: child, cancel: cancel, original: input,
-		ready: make(chan kevContextSelectionResult), adopted: make(chan bool, 1), finished: make(chan struct{}),
+		ready: make(chan systemOneContextSelectionResult), adopted: make(chan bool, 1), finished: make(chan struct{}),
 	}
 	// The worker can outlive prompt assembly while its audit write completes.
 	// Freeze its data so a late response cannot read or alter the live prompt.
@@ -49,14 +49,14 @@ func (a *App) startKevContextSelectionWithWait(ctx context.Context, projection C
 		}
 		*section = fragments
 	}
-	scope := a.kevScope(ctx, projection, string(surface))
+	scope := a.systemOneScope(ctx, projection, string(surface))
 	go func() {
 		defer close(selection.finished)
 		defer cancel()
-		selected, pending, err := a.filterKevContext(decision.WithStageBudget(child, wait), scope, currentInput, snapshot)
+		selected, pending, err := a.filterSystemOneContext(decision.WithStageBudget(child, wait), scope, currentInput, snapshot)
 		accepted := false
 		select {
-		case selection.ready <- kevContextSelectionResult{selected, err}:
+		case selection.ready <- systemOneContextSelectionResult{selected, err}:
 			accepted = <-selection.adopted
 		case <-child.Done():
 		}
@@ -81,7 +81,7 @@ func (a *App) startKevContextSelectionWithWait(ctx context.Context, projection C
 	return selection
 }
 
-func (s *kevContextSelection) wait(ctx context.Context) (WorkingMemoryInput, error) {
+func (s *systemOneContextSelection) wait(ctx context.Context) (WorkingMemoryInput, error) {
 	select {
 	case result := <-s.ready:
 		accepted := result.err == nil && s.ctx.Err() == nil && ctx.Err() == nil
@@ -104,8 +104,8 @@ func (s *kevContextSelection) wait(ctx context.Context) (WorkingMemoryInput, err
 	}
 }
 
-func (a *App) selectKevContext(ctx context.Context, projection ContextProjection, surface ProviderContextSurface, currentInput string, input WorkingMemoryInput) (WorkingMemoryInput, error) {
-	selection := a.startKevContextSelection(ctx, projection, surface, currentInput, input)
+func (a *App) selectSystemOneContext(ctx context.Context, projection ContextProjection, surface ProviderContextSurface, currentInput string, input WorkingMemoryInput) (WorkingMemoryInput, error) {
+	selection := a.startSystemOneContextSelection(ctx, projection, surface, currentInput, input)
 	defer selection.cancel()
 	return selection.wait(ctx)
 }

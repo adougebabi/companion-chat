@@ -1,9 +1,9 @@
 package migrations
 
-// The Owner explicitly requested a ten-second Kev request timeout. Upgrade the
+// The Owner explicitly requested a ten-second System One request timeout. Upgrade the
 // existing setting once, retain every other option, and fence stale snapshots.
-// A fresh database must not create/enable a Kev configuration implicitly.
-const kevTimeoutSQL = `
+// A fresh database must not create/enable a System One configuration implicitly.
+const systemOneTimeoutSQL = `
 UPDATE public.runtime_settings
 SET value_json=jsonb_set(
       jsonb_set(value_json::jsonb,'{timeout_ms}','10000'::jsonb,true),

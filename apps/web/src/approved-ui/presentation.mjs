@@ -163,7 +163,7 @@ export function diagnosticProjection(
     fid = d.fluctlight_id || d.metrics?.fluctlight_id,
     character =
       characters.find((c) => c.id === fid)?.name ||
-      (fid ? "角色名称未读取" : d.metrics?.kev_agent==='admin_connection_test'?"管理操作":d.metrics?.world_name?"世界 · "+d.metrics.world_name:d.metrics?.world_id?"世界调用": ['initialization','persona_compilation'].includes(scenario)?"创建中的人物":"未记录角色来源"),
+      (fid ? "角色名称未读取" : (d.metrics?.system_one_agent||d.metrics?.kev_agent)==='admin_connection_test'?"管理操作":d.metrics?.world_name?"世界 · "+d.metrics.world_name:d.metrics?.world_id?"世界调用": ['initialization','persona_compilation'].includes(scenario)?"创建中的人物":"未记录角色来源"),
     start = Date.parse(d.started_at || d.queued_at || record.occurred_at) || 0,
     queued = Date.parse(d.queued_at) || start,
     completed = Date.parse(d.completed_at || ""),

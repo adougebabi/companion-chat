@@ -283,7 +283,7 @@ function turnRecords(state: string): { modelRuns: TurnRecord[]; agentRuns: TurnR
     modelRuns: [
       modelRun(4, { role: 'fact_only_reply', seconds: 3.1 }),
       modelRun(3, { role: 'fact_only_reply', status: 'failed', stage: 'failed', seconds: 30, response: undefined, error_code: 'provider_unavailable', error: 'provider HTTP 503: upstream overloaded' }),
-      modelRun(2, { scenario: 'tools.select', role: 'kev_decision', seconds: 0.9, response: { tools: ['wardrobe.read'] } }),
+      modelRun(2, { scenario: 'tools.select', role: 'system_one_decision', seconds: 0.9, response: { tools: ['wardrobe.read'] } }),
       modelRun(1, { role: 'conversation_cognition', seconds: 2.1 }),
     ],
     agentRuns: [agentRun('ar-1', 'conversation_cognition', { status: 'failed', failure_code: 'agent_run_failed', failure_stage: 'reply' }), agentRun('ar-2', 'reflection')],

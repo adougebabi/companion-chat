@@ -29,9 +29,9 @@ func toolNamesForTest(definitions []CapabilityDefinition) []string {
 	return names
 }
 
-type kevRejectingAudit struct{}
+type systemOneRejectingAudit struct{}
 
-type kevFlakySettings struct {
+type systemOneFlakySettings struct {
 	mu      sync.Mutex
 	config  decision.Config
 	version int64
@@ -40,7 +40,7 @@ type kevFlakySettings struct {
 	failAll bool
 }
 
-func (s *kevFlakySettings) Read(context.Context) (decision.Config, int64, string, error) {
+func (s *systemOneFlakySettings) Read(context.Context) (decision.Config, int64, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reads++
@@ -49,14 +49,14 @@ func (s *kevFlakySettings) Read(context.Context) (decision.Config, int64, string
 	}
 	return s.config, s.version, "", nil
 }
-func TestKevTransientSettingsReadsKeepNamedWindowConsistent(t *testing.T) {
+func TestSystemOneTransientSettingsReadsKeepNamedWindowConsistent(t *testing.T) {
 	for _, failAt := range []int{1, 3} {
 		for _, choice := range []string{"yes", "no"} {
 			t.Run(fmt.Sprintf("read=%d/%s", failAt, choice), func(t *testing.T) {
-				service := controlledKevToolService(t, choice)
-				settings := &kevFlakySettings{config: service.Settings.(*kevFixedSettings).config, version: 1, failAt: failAt}
+				service := controlledSystemOneToolService(t, choice)
+				settings := &systemOneFlakySettings{config: service.Settings.(*systemOneFixedSettings).config, version: 1, failAt: failAt}
 				service.Settings = settings
-				state := &kevRunSelection{service: service, original: []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: "optional"}}, loaded: map[string]bool{}, version: 1}
+				state := &systemOneRunSelection{service: service, original: []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: "optional"}}, loaded: map[string]bool{}, version: 1}
 				loaded, unavailable, err := state.load(context.Background(), []string{"optional"})
 				if err != nil || len(loaded) != 1 || len(unavailable) != 0 {
 					t.Fatalf("transient read treated as change: %v %v %v", loaded, unavailable, err)
@@ -66,7 +66,7 @@ func TestKevTransientSettingsReadsKeepNamedWindowConsistent(t *testing.T) {
 				if err != nil || item.Status != "available" || item.Admission != "catalog_fallback" || len(defs) != 2 || !state.permits(context.Background(), "optional") {
 					t.Fatalf("loaded/availability/schema/guard drifted: %+v %v %v", item, toolNamesForTest(defs), err)
 				}
-				for _, record := range service.Store.(*kevMemoryStore).records {
+				for _, record := range service.Store.(*systemOneMemoryStore).records {
 					if record.Reason == "config_changed" {
 						t.Fatal("transient read mislabeled in audit")
 					}
@@ -75,15 +75,15 @@ func TestKevTransientSettingsReadsKeepNamedWindowConsistent(t *testing.T) {
 		}
 	}
 }
-func TestKevObservedRevocationCannotReturnAfterReadFailure(t *testing.T) {
+func TestSystemOneObservedRevocationCannotReturnAfterReadFailure(t *testing.T) {
 	for _, observe := range []string{"schema", "availability"} {
 		t.Run(observe, func(t *testing.T) {
-			service := controlledKevToolService(t, "yes")
-			config := service.Settings.(*kevFixedSettings).config
+			service := controlledSystemOneToolService(t, "yes")
+			config := service.Settings.(*systemOneFixedSettings).config
 			config.Enabled = false
-			settings := &kevFlakySettings{config: config, version: 1}
+			settings := &systemOneFlakySettings{config: config, version: 1}
 			service.Settings = settings
-			state := &kevRunSelection{service: service, original: []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: "optional"}}, loaded: map[string]bool{}, version: 1}
+			state := &systemOneRunSelection{service: service, original: []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: "optional"}}, loaded: map[string]bool{}, version: 1}
 			if _, _, err := state.load(context.Background(), []string{"optional"}); err != nil {
 				t.Fatal(err)
 			}
@@ -113,25 +113,25 @@ func TestKevObservedRevocationCannotReturnAfterReadFailure(t *testing.T) {
 	}
 }
 
-func TestKevFailedAuditDoesNotAdoptUnauditedNo(t *testing.T) {
-	service := controlledKevToolService(t, "no")
-	service.Store = kevRejectingAudit{}
-	state := &kevRunSelection{service: service, original: []CapabilityDefinition{{Name: "optional"}}, loaded: map[string]bool{}, version: 1}
+func TestSystemOneFailedAuditDoesNotAdoptUnauditedNo(t *testing.T) {
+	service := controlledSystemOneToolService(t, "no")
+	service.Store = systemOneRejectingAudit{}
+	state := &systemOneRunSelection{service: service, original: []CapabilityDefinition{{Name: "optional"}}, loaded: map[string]bool{}, version: 1}
 	loaded, unavailable, err := state.load(context.Background(), []string{"optional"})
 	if err != nil || len(loaded) != 1 || len(unavailable) != 0 {
 		t.Fatalf("unaudited answer adopted: %v %v %v", loaded, unavailable, err)
 	}
 	item, _ := state.availabilityFor(context.Background(), "optional")
 	if item.Admission != "catalog_fallback" {
-		t.Fatal("fallback misreported as Kev decision", item)
+		t.Fatal("fallback misreported as System One decision", item)
 	}
 }
 
-func TestKevStableDisabledNamedCatalogLoadsRequestedTools(t *testing.T) {
+func TestSystemOneStableDisabledNamedCatalogLoadsRequestedTools(t *testing.T) {
 	for _, globalDisabled := range []bool{true, false} {
 		t.Run(fmt.Sprint(globalDisabled), func(t *testing.T) {
-			service := controlledKevToolService(t, "yes")
-			settings := service.Settings.(*kevFixedSettings)
+			service := controlledSystemOneToolService(t, "yes")
+			settings := service.Settings.(*systemOneFixedSettings)
 			settings.config.Enabled = !globalDisabled
 			settings.config.Points["tools.select"] = false
 			original := []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: conversationReplyCapabilityName}, {Name: "moment.publish"}}
@@ -142,7 +142,7 @@ func TestKevStableDisabledNamedCatalogLoadsRequestedTools(t *testing.T) {
 				names = append(names, name)
 			}
 			original = append(original, CapabilityDefinition{Name: "unrequested"})
-			state := &kevRunSelection{service: service, original: original, loaded: map[string]bool{}, version: 1}
+			state := &systemOneRunSelection{service: service, original: original, loaded: map[string]bool{}, version: 1}
 			loaded, unavailable, err := state.load(context.Background(), names)
 			if err != nil || len(loaded) != 8 || len(unavailable) != 0 {
 				t.Fatalf("stable config misclassified as changed: loaded=%v unavailable=%v err=%v", loaded, unavailable, err)
@@ -151,36 +151,36 @@ func TestKevStableDisabledNamedCatalogLoadsRequestedTools(t *testing.T) {
 			if err != nil || len(defs) != 9 || !state.permits(context.Background(), "unrequested") {
 				t.Fatalf("explicit window not preserved/bounded: %v %v", toolNamesForTest(defs), err)
 			}
-			if len(service.Store.(*kevMemoryStore).records) != 0 {
-				t.Fatal("disabled selector called Kev")
+			if len(service.Store.(*systemOneMemoryStore).records) != 0 {
+				t.Fatal("disabled selector called SystemOne")
 			}
 		})
 	}
 }
 
-func (kevRejectingAudit) Save(context.Context, decision.Record) error {
+func (systemOneRejectingAudit) Save(context.Context, decision.Record) error {
 	return errors.New("controlled audit failure")
 }
 
-func TestKevNamedCatalogAdmissionHasBoundedFallbackAndRespectsNo(t *testing.T) {
+func TestSystemOneNamedCatalogAdmissionHasBoundedFallbackAndRespectsNo(t *testing.T) {
 	for _, scenario := range []string{"yes", "no", "unclear", "disabled", "audit_failed", "settings_failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			choice := scenario
 			if choice != "no" && choice != "unclear" {
 				choice = "yes"
 			}
-			service := controlledKevToolService(t, choice)
+			service := controlledSystemOneToolService(t, choice)
 			if scenario == "disabled" {
-				service.Settings.(*kevFixedSettings).config.Enabled = false
+				service.Settings.(*systemOneFixedSettings).config.Enabled = false
 			}
 			if scenario == "audit_failed" {
-				service.Store = kevRejectingAudit{}
+				service.Store = systemOneRejectingAudit{}
 			}
 			if scenario == "settings_failed" {
-				service.Settings = &kevReadSequenceSettings{reads: 1}
+				service.Settings = &systemOneReadSequenceSettings{reads: 1}
 			}
 			original := []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: conversationReplyCapabilityName}, {Name: "moment.publish"}, {Name: "optional"}}
-			state := &kevRunSelection{service: service, original: original, loaded: map[string]bool{}, version: 1}
+			state := &systemOneRunSelection{service: service, original: original, loaded: map[string]bool{}, version: 1}
 			ctx := decision.WithStageBudget(context.Background(), -time.Minute)
 			loaded, unavailable, err := state.load(ctx, []string{"optional"})
 			if err != nil {
@@ -206,7 +206,7 @@ func TestKevNamedCatalogAdmissionHasBoundedFallbackAndRespectsNo(t *testing.T) {
 				t.Fatalf("window unbounded: %v", toolNamesForTest(defs))
 			}
 			if scenario == "yes" {
-				service.Settings.(*kevFixedSettings).config.Enabled = false
+				service.Settings.(*systemOneFixedSettings).config.Enabled = false
 				if !state.permits(ctx, "optional") {
 					t.Fatal("revoked disclosure blocked installed execution")
 				}
@@ -217,12 +217,12 @@ func TestKevNamedCatalogAdmissionHasBoundedFallbackAndRespectsNo(t *testing.T) {
 			}
 		})
 	}
-	service := controlledKevToolService(t, "yes")
+	service := controlledSystemOneToolService(t, "yes")
 	original := []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: conversationReplyCapabilityName}, {Name: "moment.publish"}}
 	for i := 0; i < 16; i++ {
 		original = append(original, CapabilityDefinition{Name: fmt.Sprintf("optional.%d", i)})
 	}
-	state := &kevRunSelection{service: service, original: original, loaded: map[string]bool{}, version: 1}
+	state := &systemOneRunSelection{service: service, original: original, loaded: map[string]bool{}, version: 1}
 	for offset := 0; offset < 16; offset += 8 {
 		names := []string{}
 		for i := offset; i < offset+8; i++ {
@@ -247,13 +247,13 @@ func TestKevNamedCatalogAdmissionHasBoundedFallbackAndRespectsNo(t *testing.T) {
 	}
 }
 
-func controlledKevToolService(t *testing.T, choice string) *decision.Service {
+func controlledSystemOneToolService(t *testing.T, choice string) *decision.Service {
 	t.Helper()
 	config := decision.DefaultConfig()
 	config.Enabled = true
-	config.Endpoint = "http://controlled-kev.invalid"
+	config.Endpoint = "http://controlled-system-one.invalid"
 	ids := 0
-	return &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}, ID: func() string { ids++; return fmt.Sprint(ids) }, HTTP: &http.Client{Transport: providerErrorTestTransport(func(r *http.Request) (*http.Response, error) {
+	return &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: &systemOneMemoryStore{}, ID: func() string { ids++; return fmt.Sprint(ids) }, HTTP: &http.Client{Transport: providerErrorTestTransport(func(r *http.Request) (*http.Response, error) {
 		var request decision.Request
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			return nil, err
@@ -268,13 +268,13 @@ func controlledKevToolService(t *testing.T, choice string) *decision.Service {
 	})}}
 }
 
-func TestKevThreeToolBaselineOnActualWireWhenDisabled(t *testing.T) {
+func TestSystemOneThreeToolBaselineOnActualWireWhenDisabled(t *testing.T) {
 	for _, streaming := range []bool{false, true} {
 		t.Run(fmt.Sprint(streaming), func(t *testing.T) {
 			config := decision.DefaultConfig()
-			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}}}
+			app := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: &systemOneMemoryStore{}}}
 			definitions := capabilityCatalog(app.capabilityRegistry(), CapabilitySurfaceConversation)
-			ctx, executors, err := app.prepareKevTools(context.Background(), ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Capability: &ADKCapabilityRequest{Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "self"}}})
+			ctx, executors, err := app.prepareSystemOneTools(context.Background(), ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Capability: &ADKCapabilityRequest{Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "self"}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -311,24 +311,27 @@ func TestKevThreeToolBaselineOnActualWireWhenDisabled(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if streaming {
-				reader, err := m.Stream(ctx, []*schema.Message{schema.UserMessage("ordinary conversation")}, model.WithTools(infos))
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer reader.Close()
-				for {
-					_, err := reader.Recv()
-					if err == io.EOF {
-						break
-					}
+			send := func() {
+				if streaming {
+					reader, err := m.Stream(ctx, []*schema.Message{schema.UserMessage("ordinary conversation")}, model.WithTools(infos))
 					if err != nil {
 						t.Fatal(err)
 					}
+					defer reader.Close()
+					for {
+						_, err := reader.Recv()
+						if err == io.EOF {
+							break
+						}
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+				} else if _, err := m.Generate(ctx, []*schema.Message{schema.UserMessage("ordinary conversation")}, model.WithTools(infos)); err != nil {
+					t.Fatal(err)
 				}
-			} else if _, err := m.Generate(ctx, []*schema.Message{schema.UserMessage("ordinary conversation")}, model.WithTools(infos)); err != nil {
-				t.Fatal(err)
 			}
+			send()
 			sort.Strings(seen)
 			want := []string{}
 			for name := range formalAgentMandatoryTools(FormalAgentConversationCognition) {
@@ -337,6 +340,29 @@ func TestKevThreeToolBaselineOnActualWireWhenDisabled(t *testing.T) {
 			sort.Strings(want)
 			if !reflect.DeepEqual(seen, want) {
 				t.Fatalf("first physical request disclosed %d tools; want only %v; actual=%v", len(seen), want, seen)
+			}
+			catalog, _ := app.capabilityRegistry().Lookup(capabilityCatalogName)
+			receipt, err := catalog.Execute(ctx, CapabilityInvocation{CallID: "catalog", CapabilityName: capabilityCatalogName, Arguments: json.RawMessage(`{"names":[]}`), Metadata: InvocationMetadata{Surface: CapabilitySurfaceConversation}}, CapabilityContext{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want = nil
+			for _, raw := range arrayValue(mapValue(receipt.Output)["items"]) {
+				item := mapValue(raw)
+				if item["status"] == "disabled" {
+					continue
+				}
+				if item["parameters"] == nil {
+					t.Fatalf("missing parameters for %v", item["name"])
+				}
+				want = append(want, capabilitycontract.CapabilityWireName(stringValue(item["name"])))
+			}
+			seen = nil
+			send()
+			sort.Strings(seen)
+			sort.Strings(want)
+			if len(want) <= 8 || !reflect.DeepEqual(seen, want) {
+				t.Fatalf("second wire request: got %v, want full catalog %v", seen, want)
 			}
 
 		})

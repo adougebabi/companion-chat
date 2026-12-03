@@ -1,8 +1,8 @@
 package migrations
 
-const KevDecisionsPreviousHead = "0055_goal_planner_cadence"
+const SystemOneDecisionsPreviousHead = "0055_goal_planner_cadence"
 
-const kevDecisionsSchemaSQL = `
+const systemOneDecisionsSchemaSQL = `
 ALTER TABLE public.runtime_settings ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1 CHECK(revision>0);
 CREATE TABLE IF NOT EXISTS public.kev_decisions (
  id varchar(128) PRIMARY KEY,

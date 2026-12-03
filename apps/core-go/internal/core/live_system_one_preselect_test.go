@@ -12,24 +12,24 @@ import (
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/decision"
 )
 
-// Opt-in: FLUCTLIGHT_LIVE_KEV_ENDPOINT=https://.../v1/systemone (optional
-// FLUCTLIGHT_LIVE_KEV_TOKEN for a Bearer-protected gateway). Measures the
+// Opt-in: FLUCTLIGHT_LIVE_SYSTEM_ONE_ENDPOINT=https://.../v1/systemone (optional
+// FLUCTLIGHT_LIVE_SYSTEM_ONE_TOKEN for a Bearer-protected gateway). Measures the
 // real System One on chat tool preselection; logs answers and latency.
-func TestLiveKevChatToolPreselection(t *testing.T) {
-	endpoint := strings.TrimSpace(os.Getenv("FLUCTLIGHT_LIVE_KEV_ENDPOINT"))
+func TestLiveSystemOneChatToolPreselection(t *testing.T) {
+	endpoint := strings.TrimSpace(os.Getenv("FLUCTLIGHT_LIVE_SYSTEM_ONE_ENDPOINT"))
 	if endpoint == "" {
-		t.Skip("set FLUCTLIGHT_LIVE_KEV_ENDPOINT to call the real Kev")
+		t.Skip("set FLUCTLIGHT_LIVE_SYSTEM_ONE_ENDPOINT to call the real SystemOne")
 	}
-	if raw := os.Getenv("FLUCTLIGHT_LIVE_KEV_BUDGET"); raw != "" {
+	if raw := os.Getenv("FLUCTLIGHT_LIVE_SYSTEM_ONE_BUDGET"); raw != "" {
 		if budget, err := time.ParseDuration(raw); err == nil {
-			chatToolPreselectKevBudget = budget
+			chatToolPreselectSystemOneBudget = budget
 		}
 	}
 	config := decision.DefaultConfig()
 	config.Enabled, config.Endpoint = true, endpoint
 	ids := 0
-	store := &kevMemoryStore{}
-	service := &decision.Service{Settings: &kevFixedSettings{config: config, secret: strings.TrimSpace(os.Getenv("FLUCTLIGHT_LIVE_KEV_TOKEN"))}, Store: store, HTTP: &http.Client{Timeout: 70 * time.Second}, ID: func() string { ids++; return fmt.Sprint(ids) }}
+	store := &systemOneMemoryStore{}
+	service := &decision.Service{Settings: &systemOneFixedSettings{config: config, secret: strings.TrimSpace(os.Getenv("FLUCTLIGHT_LIVE_SYSTEM_ONE_TOKEN"))}, Store: store, HTTP: &http.Client{Timeout: 70 * time.Second}, ID: func() string { ids++; return fmt.Sprint(ids) }}
 	names := []string{"promise.propose", "moment.inspect", "relationship.lookup", "memory.recall", "schedule.replan", "scene_event", "persona.detail", "capability.request"}
 	pool := []rankedTool{}
 	for _, name := range names {
@@ -45,7 +45,7 @@ func TestLiveKevChatToolPreselection(t *testing.T) {
 		"哈哈哈你好可爱",
 	} {
 		started := time.Now()
-		selected, decided, trace := kevSelectChatTools(context.Background(), service, decision.Scope{ActorSelf: "live-kev", RunID: fmt.Sprint(time.Now().UnixNano())}, dialogue, pool)
+		selected, decided, trace := systemOneSelectChatTools(context.Background(), service, decision.Scope{ActorSelf: "live-system-one", RunID: fmt.Sprint(time.Now().UnixNano())}, dialogue, pool)
 		for _, record := range store.records {
 			t.Logf("  record %s outcome=%s reason=%s raw=%.500s", record.CandidateID, record.Outcome, record.Reason, record.RawResponse)
 		}

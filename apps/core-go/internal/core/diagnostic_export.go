@@ -29,7 +29,7 @@ func (a *App) ExportOwnerDiagnostics(ctx context.Context, owner string, q url.Va
 	if err != nil {
 		return err
 	}
-	kinds := []string{"events", "model-runs", "agent-runs", "media-prompts", "kev", "workflow-intents", "audit", "harm", "turns", "links", "media-recoveries"}
+	kinds := []string{"events", "model-runs", "agent-runs", "media-prompts", "system_one", "workflow-intents", "audit", "harm", "turns", "links", "media-recoveries"}
 	if selected := q.Get("dataset"); selected != "" && selected != "all" {
 		if !containsString(append(append([]string{}, kinds...), "lifecycle"), selected) {
 			return ErrDiagnosticsFilterInvalid

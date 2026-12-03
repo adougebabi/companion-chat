@@ -101,6 +101,21 @@ func (a *App) ReadSettings(ctx context.Context, actorID string) (map[string]any,
 	return map[string]any{"values": values, "configured_secrets": secrets, "versions": versions}, nil
 }
 
+// Old clients may retry a frozen settings command after the naming migration.
+// Keep its original digest and CAS keys; translate only the storage lookup/write.
+func systemOneStorageKey(key string) string {
+	switch key {
+	case "kev":
+		return "system_one"
+	case "kev:systemone":
+		return "system_one:systemone"
+	case "secret:kev:systemone":
+		return "secret:system_one:systemone"
+	default:
+		return key
+	}
+}
+
 func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[string]any) (map[string]any, error) {
 	current, err := a.ReadSettings(ctx, actorID)
 	if err != nil {
@@ -129,12 +144,14 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 		}
 		values[domainPluginsSettingKey] = config
 	}
-	if raw, exists := values["kev"]; exists {
-		config, err := decodeKevConfig(jsonBytes(raw))
-		if err != nil {
-			return nil, err
+	for _, key := range []string{"system_one", "kev"} {
+		if raw, exists := values[key]; exists {
+			config, err := decodeSystemOneConfig(jsonBytes(raw))
+			if err != nil {
+				return nil, err
+			}
+			values[key] = config
 		}
-		values["kev"] = config
 	}
 	if raw, exists := values["product.summary"]; exists {
 		setting := mapValue(raw)
@@ -216,6 +233,14 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 		}
 		resources = append(resources, "secret:"+purpose)
 	}
+	seenResources := map[string]string{}
+	for _, resource := range resources {
+		storageKey := systemOneStorageKey(resource)
+		if previous, exists := seenResources[storageKey]; exists && previous != resource {
+			return nil, invalid("Conflicting configuration resource aliases")
+		}
+		seenResources[storageKey] = resource
+	}
 	sort.Strings(resources)
 	var command map[string]any
 
@@ -227,7 +252,8 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			return err
 		}
 		for key, value := range values {
-			if key != "product.notifications" && key != "kev" && key != "media.comfyui" && key != "product.autonomy" && key != "product.wakeup" && key != "product.goal_retry" && key != "product.summary" && key != "diagnostics.retention" && key != "media.h3" && key != "llm.queue" && key != conversationReplySettingKey && key != visionUnderstandingSettingKey && key != domainPluginsSettingKey {
+			key = systemOneStorageKey(key)
+			if key != "product.notifications" && key != "system_one" && key != "media.comfyui" && key != "product.autonomy" && key != "product.wakeup" && key != "product.goal_retry" && key != "product.summary" && key != "diagnostics.retention" && key != "media.h3" && key != "llm.queue" && key != conversationReplySettingKey && key != visionUnderstandingSettingKey && key != domainPluginsSettingKey {
 				return fmt.Errorf("unknown setting %s", key)
 			}
 			if key == "product.goal_retry" {
@@ -263,6 +289,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			}
 		}
 		for purpose, value := range secrets {
+			purpose = systemOneStorageKey(purpose)
 			plain, ok := value.(string)
 			if !ok || plain == "" || plain == "configured" {
 				continue
@@ -276,7 +303,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			}
 		}
 		for _, raw := range clear {
-			purpose := stringValue(raw)
+			purpose := systemOneStorageKey(stringValue(raw))
 			if purpose == "" {
 				continue
 			}

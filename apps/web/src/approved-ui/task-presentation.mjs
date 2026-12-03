@@ -12,7 +12,7 @@ export const taskStatusGroups=Object.freeze([
 const statusGroups={
  attention:['failed','dead_letter','deadletter','error','paused','blocked','timed_out','timeout'],
  running:['started','running','processing','generating','cancel_requested'],
- waiting:['pending','queued','waiting','retry','manual_prepared','awaiting_kev'],
+ waiting:['pending','queued','waiting','retry','manual_prepared','awaiting_system_one'],
  completed:['completed','succeeded','success','admitted','no_event','applied'],
  ended:['cancelled','canceled','terminated','superseded','skipped','interrupted','expired','rejected','continued_as_new'],
 };
@@ -51,7 +51,7 @@ export function taskStatusSummary(rows=[]){
  return taskStatusGroups.map(group=>({...group,count:rows.filter(row=>row.presentation.group===group.id).length}));
 }
 export function taskStatusLabel(status){
- const labels={waiting:'等待下一小时',generating:'正在生成',started:'进行中',admitted:'已通过审核',no_event:'本小时无事件',skipped:'已跳过',interrupted:'已中断',expired:'已过期',awaiting_kev:'等待审核',rejected:'未采纳',pending:'等待开始',queued:'等待开始',running:'进行中',processing:'进行中',paused:'已暂停',completed:'已完成',succeeded:'已完成',failed:'需要处理',dead_letter:'需要处理',cancelled:'已取消'};
+ const labels={waiting:'等待下一小时',generating:'正在生成',started:'进行中',admitted:'已通过审核',no_event:'本小时无事件',skipped:'已跳过',interrupted:'已中断',expired:'已过期',awaiting_system_one:'等待审核',awaiting_kev:'等待审核',rejected:'未采纳',pending:'等待开始',queued:'等待开始',running:'进行中',processing:'进行中',paused:'已暂停',completed:'已完成',succeeded:'已完成',failed:'需要处理',dead_letter:'需要处理',cancelled:'已取消'};
  if(Object.hasOwn(labels,status))return labels[status];
  const fallback=stateLabel(status);return typeof fallback==='string'?fallback:'状态待确认';
 }

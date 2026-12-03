@@ -6,7 +6,7 @@ package core
 var capabilityDirectoryPurposes = map[string]string{
 	"promise.propose":                    "Agree to and record an appointment with them (time, place); it enters that day's schedule.",
 	"moment.inspect":                     "Read your previously published Moments and exact text; creates no new post.",
-	"capability.catalog":                 "List available tools; request named tool details.",
+	"capability.catalog":                 "Load all authorized tools and their parameters.",
 	"capability.request":                 "Request a missing capability for Owner review.",
 	"conversation.reply":                 "Send a private message and finish the turn.",
 	"moment.publish":                     "Create a NEW Moment in the shared feed; use moment.inspect to read prior posts.",

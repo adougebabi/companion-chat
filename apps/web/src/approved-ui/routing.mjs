@@ -51,6 +51,10 @@ export function approvedRoute(hash) {
   if(autonomy){path='/settings';query.set('fid',decodeURIComponent(autonomy[1]));query.set('section','角色自主与主动联系');}
   if(path.startsWith('/studio/media/'))path='/media/'+path.slice('/studio/media/'.length);
   let redirectHash;
+  if(path==='/diag/kev'||path==='/diag/system-one'||path==='/diag'&&['kev-decisions','system-one-decisions'].includes(query.get('section'))){
+    path='/diag/system_one';redirectHash='#'+path+(query.size?'?'+query:'');
+  }
+  if(path==='/settings'&&['kev','system_one','system-one'].includes(query.get('section'))){query.set('section','高级');redirectHash='#'+path+'?'+query;}
   if(path==='/diag/pending'){
     path='/inbox';query.set('mode','pending');query.set('charId',query.get('charId')||'');
     redirectHash='#'+inboxViewPath({mode:'pending',fid:query.get('charId')},query);

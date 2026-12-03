@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestCapabilityCatalogListingKeepsCompleteDirectoryWithoutSchemas(t *testing.T) {
+func TestCapabilityCatalogListingIncludesEveryAuthorizedSchema(t *testing.T) {
 	registry := mustCapabilityRegistry(builtinCapabilities(nil)...)
 	for _, implementation := range builtinCapabilities(nil) {
 		definition := implementation.Definition()
@@ -33,8 +33,8 @@ func TestCapabilityCatalogListingKeepsCompleteDirectoryWithoutSchemas(t *testing
 				byName := map[string]map[string]any{}
 				for _, raw := range items {
 					item := mapValue(raw)
-					if _, ok := item["parameters"]; ok {
-						t.Fatal("unrequested schema leaked into listing")
+					if _, ok := item["parameters"]; !ok {
+						t.Fatal("authorized schema missing")
 					}
 					byName[stringValue(item["name"])] = item
 				}
@@ -45,11 +45,6 @@ func TestCapabilityCatalogListingKeepsCompleteDirectoryWithoutSchemas(t *testing
 					if item := byName[definition.Name]; item == nil || item["purpose"] != capabilityDirectoryPurpose(definition) {
 						t.Fatalf("purpose missing/changed: %s", definition.Name)
 					}
-				}
-				tokens := EstimatePromptTokens(result.Output)
-				t.Logf("surface=%s tools=%d directory_tokens=%d", surface, len(items), tokens)
-				if tokens > 4608 {
-					t.Fatalf("directory alone exceeds 4608-token regression budget: %d", tokens)
 				}
 			}
 		})

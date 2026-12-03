@@ -293,7 +293,7 @@ func (s *mediaProbeStore) Save(_ context.Context, r decision.Record) error {
 	s.records = append(s.records, r)
 	return nil
 }
-func mediaStubKev(t *testing.T, config decision.Config, answer func(decision.Request) map[string]any) (*decision.Service, *mediaProbeStore, *int) {
+func mediaStubSystemOne(t *testing.T, config decision.Config, answer func(decision.Request) map[string]any) (*decision.Service, *mediaProbeStore, *int) {
 	t.Helper()
 	calls := new(int)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -310,7 +310,7 @@ func mediaStubKev(t *testing.T, config decision.Config, answer func(decision.Req
 	t.Cleanup(server.Close)
 	config.Endpoint = server.URL
 	store := &mediaProbeStore{}
-	return &decision.Service{Settings: explicitKevSettings{config: config, version: 1}, Store: store, HTTP: server.Client(), ID: func() string { return randomID("test_") }}, store, calls
+	return &decision.Service{Settings: explicitSystemOneSettings{config: config, version: 1}, Store: store, HTTP: server.Client(), ID: func() string { return randomID("test_") }}, store, calls
 }
 func mediaChoiceResponse(choice string, q decision.Question) map[string]any {
 	probabilities := map[string]float64{}
@@ -328,7 +328,7 @@ func TestMediaBranchM32M33ConflictsM34DisabledFallbackM38MixedM39Mirror(t *testi
 		config.MediaEnabled = disabled != "media"
 		config.Points["media.subject_route"] = disabled != "subject"
 		expected := mediaTestPlan("mixed", "none", "no", "unknown")
-		service, store, calls := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+		service, store, calls := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 			answers := map[string]any{}
 			for id, q := range request.Questions {
 				selected := "unspecified"
@@ -356,7 +356,7 @@ func TestMediaBranchM32M33ConflictsM34DisabledFallbackM38MixedM39Mirror(t *testi
 			t.Fatal("explicit no-human replaced")
 		}
 		if *calls != 0 {
-			t.Fatalf("fully explicit called Kev %d times", *calls)
+			t.Fatalf("fully explicit called System One %d times", *calls)
 		}
 		_ = store
 	}
@@ -364,7 +364,7 @@ func TestMediaBranchM32M33ConflictsM34DisabledFallbackM38MixedM39Mirror(t *testi
 	config.Enabled = true
 	config.MediaEnabled = true // Media integration cases explicitly opt in; r22 defaults keep it off.
 	explicit := map[string]any{"primary_subject": "landscape", "human_presence": "none"}
-	service, store, _ := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+	service, store, _ := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 		answers := map[string]any{}
 		for id, q := range request.Questions {
 			choice := "unspecified"
@@ -402,7 +402,7 @@ func TestMediaBranchM32M33ConflictsM34DisabledFallbackM38MixedM39Mirror(t *testi
 	external["capture_method"] = "external_photo"
 	external["viewpoint"] = "observer"
 	delete(external, "camera_angle")
-	service, store, _ = mediaStubKev(t, config, func(request decision.Request) map[string]any {
+	service, store, _ = mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 		answers := map[string]any{}
 		for id, q := range request.Questions {
 			answers[id] = mediaChoiceResponse("unspecified", q)
@@ -426,7 +426,7 @@ func TestMediaBranchM34FailureUsesOriginalAndM40Cancel(t *testing.T) {
 		config := decision.DefaultConfig()
 		config.Enabled = true
 		config.MediaEnabled = true // Media integration cases explicitly opt in; r22 defaults keep it off.
-		service, _, _ := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+		service, _, _ := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 			out := map[string]any{}
 			if kind == "500" {
 				return map[string]any{"__status": 500}
@@ -481,9 +481,9 @@ func TestMediaBranchInvalidPlanAndForbiddenSource(t *testing.T) {
 }
 
 func TestMediaPlanProbe(t *testing.T) {
-	endpoint := os.Getenv("FLUCTLIGHT_MEDIA_KEV_URL")
+	endpoint := os.Getenv("FLUCTLIGHT_MEDIA_SYSTEM_ONE_URL")
 	if endpoint == "" {
-		t.Skip("set FLUCTLIGHT_MEDIA_KEV_URL for real isolated Kev single-point JSON report")
+		t.Skip("set FLUCTLIGHT_MEDIA_SYSTEM_ONE_URL for real isolated System One single-point JSON report")
 	}
 	config := decision.DefaultConfig()
 	config.Enabled = true
@@ -492,7 +492,7 @@ func TestMediaPlanProbe(t *testing.T) {
 	config.TimeoutMS = 60000
 	config.BudgetMS = 120000
 	store := &mediaProbeStore{}
-	service := &decision.Service{Settings: explicitKevSettings{config: config, version: 1, secret: os.Getenv("FLUCTLIGHT_MEDIA_KEV_API_KEY")}, Store: store, HTTP: &http.Client{}, ID: func() string { return randomID("media_probe_") }}
+	service := &decision.Service{Settings: explicitSystemOneSettings{config: config, version: 1, secret: os.Getenv("FLUCTLIGHT_MEDIA_SYSTEM_ONE_API_KEY")}, Store: store, HTTP: &http.Client{}, ID: func() string { return randomID("media_probe_") }}
 	report := []map[string]any{}
 	for _, fixture := range mediaCases(t) {
 		for _, intent := range []string{fixture.Intent, fixture.Paraphrase} {
@@ -506,13 +506,13 @@ func TestMediaPlanProbe(t *testing.T) {
 	}
 	path := os.Getenv("FLUCTLIGHT_MEDIA_REPORT")
 	if path == "" {
-		path = "/tmp/media-kev-probe.json"
+		path = "/tmp/media-system-one-probe.json"
 	}
 	raw, _ := json.MarshalIndent(map[string]any{"cases": report, "records": store.records}, "", "  ")
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	fmt.Printf("Kev report: %s (accuracy requires reviewing actual vs allowed expectations)\n", path)
+	fmt.Printf("System One report: %s (accuracy requires reviewing actual vs allowed expectations)\n", path)
 }
 
 func TestMediaBranchReviewRegressions(t *testing.T) {
@@ -578,12 +578,12 @@ func TestMediaBranchM35CurrentAppearanceAndScopedRenderer(t *testing.T) {
 	}
 }
 
-func TestMediaBranchKevTwoStagesAndMixedPointAudit(t *testing.T) {
+func TestMediaBranchSystemOneTwoStagesAndMixedPointAudit(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.MediaEnabled = true // Media integration cases explicitly opt in; r22 defaults keep it off.
 	plan := mediaTestPlan("person", "present", "yes", "full")
-	service, store, calls := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+	service, store, calls := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 		answers := map[string]any{}
 		for id, q := range request.Questions {
 			value := "unspecified"
@@ -634,7 +634,7 @@ func TestMediaBranchM40DisableBeforeFreezeRetainsRawAndFallsBack(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.MediaEnabled = true // Media integration cases explicitly opt in; r22 defaults keep it off.
-	service, store, _ := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+	service, store, _ := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 		answers := map[string]any{}
 		for id, q := range request.Questions {
 			choice := "unknown"

@@ -928,11 +928,11 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 	if err := a.DB.Pool().QueryRow(ctx, `SELECT (payload->>'kev_manual_cycle')::integer FROM public.platform_workflow_intents WHERE intent_id=$1`, "wake_up_intent:"+fluctlightID).Scan(&manualCycle); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	kevEnabled, err := wakeUpKevEnabled(ctx, a.kevService(), manualCycle != nil && *manualCycle == cycle)
+	systemOneEnabled, err := wakeUpSystemOneEnabled(ctx, a.systemOneService(), manualCycle != nil && *manualCycle == cycle)
 	if err != nil {
 		return nil, err
 	}
-	if kevEnabled {
+	if systemOneEnabled {
 		_, life, err := a.readLifeContextSnapshotAt(ctx, fluctlightID, a.now().UTC())
 		if err != nil {
 			return nil, err
@@ -940,16 +940,16 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 		if stringValue(life["behavior_state"]) == "sleep" {
 			return a.persistSleepingCycle(ctx, wakeID, fluctlightID, cycle, settings.IntervalSeconds)
 		}
-		state, stateErr := a.kevWakeUpState(ctx, fluctlightID, cycle, life)
+		state, stateErr := a.systemOneWakeUpState(ctx, fluctlightID, cycle, life)
 		if stateErr != nil {
 			return nil, stateErr
 		}
-		allowed, until, err := a.kevAutomaticGate(ctx, "runtime.wakeup", fluctlightID, wakeID, state)
+		allowed, until, err := a.systemOneAutomaticGate(ctx, "runtime.wakeup", fluctlightID, wakeID, state)
 		if err != nil {
 			return nil, err
 		}
 		if !allowed {
-			return map[string]any{"status": "deferred", "reason": "kev_deferred", "not_before": until.Format(time.RFC3339Nano), "cycle": cycle}, nil
+			return map[string]any{"status": "deferred", "reason": "system_one_deferred", "not_before": until.Format(time.RFC3339Nano), "cycle": cycle}, nil
 		}
 	}
 	conversationID, err := a.EnsureDirectConversation(ctx, ownerID, fluctlightID)

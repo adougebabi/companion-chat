@@ -19,23 +19,23 @@ import (
 	capabilitycontract "github.com/fluctlight/local-ai-companion/apps/core-go/internal/capability"
 )
 
-type kevFixedSettings struct {
+type systemOneFixedSettings struct {
 	config decision.Config
 	secret string
 }
 
-func (s *kevFixedSettings) Read(context.Context) (decision.Config, int64, string, error) {
+func (s *systemOneFixedSettings) Read(context.Context) (decision.Config, int64, string, error) {
 	return s.config, 1, s.secret, nil
 }
 
-type kevMemoryStore struct{ records []decision.Record }
+type systemOneMemoryStore struct{ records []decision.Record }
 
-func (s *kevMemoryStore) Save(_ context.Context, r decision.Record) error {
+func (s *systemOneMemoryStore) Save(_ context.Context, r decision.Record) error {
 	s.records = append(s.records, r)
 	return nil
 }
 
-func TestKevContextFiltersOnlyOptionalAndRetainsSource(t *testing.T) {
+func TestSystemOneContextFiltersOnlyOptionalAndRetainsSource(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request decision.Request
 		_ = json.NewDecoder(r.Body).Decode(&request)
@@ -49,12 +49,12 @@ func TestKevContextFiltersOnlyOptionalAndRetainsSource(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.Endpoint = server.URL
-	store := &kevMemoryStore{}
-	settings := &kevFixedSettings{config: config}
+	store := &systemOneMemoryStore{}
+	settings := &systemOneFixedSettings{config: config}
 	ids := 0
-	app := &App{Kev: &decision.Service{Settings: settings, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+	app := &App{SystemOne: &decision.Service{Settings: settings, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 	input := WorkingMemoryInput{RuntimeFacts: []PromptFragment{{Kind: PromptFragmentRuntimeFact, Required: true, Content: "current facts", SourceRefs: []string{"facts"}}}, RetrievedMemories: []PromptFragment{{Kind: PromptFragmentRetrievedMemory, Content: "unrelated optional memory", SourceRefs: []string{"memory-1"}}}, RecentMessages: []PromptFragment{{Kind: PromptFragmentRecentMessage, Content: "native history"}}}
-	selected, err := app.selectKevContext(context.Background(), ContextProjection{FluctlightID: "actor"}, ProviderContextSurfaceConversationMain, "input", input)
+	selected, err := app.selectSystemOneContext(context.Background(), ContextProjection{FluctlightID: "actor"}, ProviderContextSurfaceConversationMain, "input", input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,13 +62,13 @@ func TestKevContextFiltersOnlyOptionalAndRetainsSource(t *testing.T) {
 		t.Fatalf("required or source changed: %+v", selected)
 	}
 	settings.config.Enabled = false
-	restored, err := app.selectKevContext(context.Background(), ContextProjection{}, ProviderContextSurfaceConversationMain, "input", input)
+	restored, err := app.selectSystemOneContext(context.Background(), ContextProjection{}, ProviderContextSurfaceConversationMain, "input", input)
 	if err != nil || len(restored.RetrievedMemories) != 1 || len(store.records) != 2 {
 		t.Fatal("disabled did not restore original source", err)
 	}
 }
 
-func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
+func TestSystemOneContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 	requests := []decision.Request{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request decision.Request
@@ -95,15 +95,15 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.Endpoint = server.URL
-	store := &kevMemoryStore{}
+	store := &systemOneMemoryStore{}
 	ids := 0
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+	app := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 
 	input := WorkingMemoryInput{}
 	for index := 0; index < 11; index++ {
 		input.RetrievedMemories = append(input.RetrievedMemories, PromptFragment{Kind: PromptFragmentRetrievedMemory, Content: fmt.Sprintf("memory-%02d", index), SourceRefs: []string{fmt.Sprintf("source-%02d", index)}})
 	}
-	selected, err := app.selectKevContext(context.Background(), ContextProjection{FluctlightID: "actor"}, ProviderContextSurfaceConversationMain, "current task", input)
+	selected, err := app.selectSystemOneContext(context.Background(), ContextProjection{FluctlightID: "actor"}, ProviderContextSurfaceConversationMain, "current task", input)
 	if err != nil || len(selected.RetrievedMemories) != 11 || len(input.RetrievedMemories) != 11 {
 		t.Fatal("context selection changed caller state", err)
 	}
@@ -141,9 +141,9 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 	for index := range definitions {
 		originalNames[index] = definitions[index].Name
 	}
-	// Kev picks second-tier tools up front with one multiple-choice question
+	// System One picks second-tier tools up front with one multiple-choice question
 	// (no embeddings here, so all 11 candidates are options).
-	toolCtx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": "current task"}}}, Capability: &ADKCapabilityRequest{Projection: ContextProjection{FluctlightID: "actor", CurrentUserText: "下周日两点广场见"}, Surface: CapabilitySurfaceConversation}})
+	toolCtx, prepared, err := app.prepareSystemOneTools(context.WithValue(context.Background(), systemOneAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: FormalAgentConversationCognition, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": "current task"}}}, Capability: &ADKCapabilityRequest{Projection: ContextProjection{FluctlightID: "actor", CurrentUserText: "下周日两点广场见"}, Surface: CapabilitySurfaceConversation}})
 	if err != nil || len(prepared) != 12 {
 		t.Fatal("tool selection failed", err)
 	}
@@ -161,19 +161,19 @@ func TestKevContextAndToolBatchesSendOnlyTheirCandidateState(t *testing.T) {
 	if len(requests) != 3 || options != 12 {
 		t.Fatalf("expected context 8+3 and one preselection question with 11 tools + none, got %d", len(requests))
 	}
-	if selected := kevSelection(toolCtx).preselected; len(selected) != 1 || !selected["test.capability.03"] {
-		t.Fatalf("Kev's choice should be preselected, got %v trace=%v", selected, kevSelection(toolCtx).preselectTrace)
+	if selected := systemOneSelection(toolCtx).preselected; len(selected) != 1 || !selected["test.capability.03"] {
+		t.Fatalf("SystemOne's choice should be preselected, got %v trace=%v", selected, systemOneSelection(toolCtx).preselectTrace)
 	}
-	// A tool the model names itself is loaded without asking Kev again.
-	if _, _, err := kevSelection(toolCtx).load(toolCtx, originalNames[8:]); err != nil {
+	// A tool the model names itself is loaded without asking System One again.
+	if _, _, err := systemOneSelection(toolCtx).load(toolCtx, originalNames[8:]); err != nil {
 		t.Fatal(err)
 	}
 	if len(requests) != 3 {
-		t.Fatal("an explicit catalog request was sent to Kev for approval")
+		t.Fatal("an explicit catalog request was sent to System One for approval")
 	}
 }
 
-func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptionalTool(t *testing.T) {
+func TestSystemOneToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptionalTool(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request decision.Request
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -190,9 +190,9 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.Endpoint = server.URL
-	store := &kevMemoryStore{}
+	store := &systemOneMemoryStore{}
 	ids := 0
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+	app := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 	definitions := []CapabilityDefinition{
 		{Name: conversationReplyCapabilityName, Description: "reply", OutputRole: "conversation_message"},
 		{Name: "moment.publish", Description: "moment", OutputRole: "moment"},
@@ -210,7 +210,7 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 		{Name: wardrobeWearCapabilityName, Description: "wear items"},
 	}
 	definitions = appendCapabilityUtilities(app.capabilityRegistry(), CapabilitySurfaceConversation, definitions)
-	ctx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{
+	ctx, prepared, err := app.prepareSystemOneTools(context.WithValue(context.Background(), systemOneAssemblySelectionKey{}, true), ADKStructuredTaskInput{
 		AgentID: FormalAgentConversationCognition, Definitions: definitions,
 		Prompt:     PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": "current task"}}},
 		Capability: &ADKCapabilityRequest{Projection: ContextProjection{FluctlightID: "actor"}, Surface: CapabilitySurfaceConversation},
@@ -218,7 +218,7 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 	if err != nil || len(prepared) != len(definitions) {
 		t.Fatalf("prepare tools: count=%d err=%v", len(prepared), err)
 	}
-	selection := kevSelection(ctx)
+	selection := systemOneSelection(ctx)
 	visible, err := selection.definitions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -235,13 +235,13 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 	}
 	for _, name := range []string{"visual_identity.initialize", "reply.like.optional", "memory.recall"} {
 		if visibleNames[name] {
-			t.Fatalf("Kev no did not hide optional Tool %q: %#v records=%#v", name, visibleNames, store.records)
+			t.Fatalf("System One no did not hide optional Tool %q: %#v records=%#v", name, visibleNames, store.records)
 		}
 	}
 	if len(store.records) != 0 {
 		t.Fatal("preemptively selected every optional tool")
 	}
-	// Tools the model names itself are loaded directly; Kev chooses only up
+	// Tools the model names itself are loaded directly; System One chooses only up
 	// front (preselection), never as an after-the-fact gate.
 	loaded, _, err := selection.load(ctx, []string{"media.image.generate", "visual_identity.initialize", "reply.like.optional", "memory.recall"})
 	if err != nil {
@@ -252,7 +252,7 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 		candidates[record.CandidateID] = true
 	}
 	if len(candidates) != 0 || len(loaded) != 4 {
-		t.Fatalf("explicit load consulted Kev or lost tools: candidates=%#v loaded=%v", candidates, loaded)
+		t.Fatalf("explicit load consulted System One or lost tools: candidates=%#v loaded=%v", candidates, loaded)
 	}
 	for _, name := range []string{capabilityCatalogName} {
 		if !visibleNames[name] {
@@ -261,22 +261,22 @@ func TestKevToolSelectionAlwaysDisclosesOnlyMandatoryToolsAndOffersEveryOptional
 	}
 	for name := range mandatory {
 		if candidates[name] {
-			t.Fatalf("mandatory Tool %q became a Kev candidate", name)
+			t.Fatalf("mandatory Tool %q became a System One candidate", name)
 		}
 	}
 	for _, name := range []string{capabilityCatalogName} {
 		if candidates[name] {
-			t.Fatalf("recovery utility %q became a Kev candidate", name)
+			t.Fatalf("recovery utility %q became a System One candidate", name)
 		}
 	}
 }
 
-type kevReadSequenceSettings struct {
+type systemOneReadSequenceSettings struct {
 	config decision.Config
 	reads  int
 }
 
-func (s *kevReadSequenceSettings) Read(context.Context) (decision.Config, int64, string, error) {
+func (s *systemOneReadSequenceSettings) Read(context.Context) (decision.Config, int64, string, error) {
 	s.reads++
 	if s.reads > 1 {
 		return decision.Config{}, 0, "", errors.New("settings temporarily unavailable")
@@ -284,17 +284,17 @@ func (s *kevReadSequenceSettings) Read(context.Context) (decision.Config, int64,
 	return s.config, 1, "", nil
 }
 
-func TestKevToolSelectionFallbackKeepsRecoveryUtilitiesAndToolFreeAgentsStayEmpty(t *testing.T) {
+func TestSystemOneToolSelectionFallbackKeepsRecoveryUtilitiesAndToolFreeAgentsStayEmpty(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
-	settings := &kevReadSequenceSettings{config: config}
-	app := &App{Kev: &decision.Service{Settings: settings, Store: &kevMemoryStore{}}}
+	settings := &systemOneReadSequenceSettings{config: config}
+	app := &App{SystemOne: &decision.Service{Settings: settings, Store: &systemOneMemoryStore{}}}
 	input := ADKStructuredTaskInput{
 		AgentID:     FormalAgentConversationCognition,
 		Definitions: []CapabilityDefinition{{Name: "memory.recall", Description: "recall"}},
 		Capability:  &ADKCapabilityRequest{Surface: CapabilitySurfaceConversation},
 	}
-	_, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), input)
+	_, prepared, err := app.prepareSystemOneTools(context.WithValue(context.Background(), systemOneAssemblySelectionKey{}, true), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,26 +308,26 @@ func TestKevToolSelectionFallbackKeepsRecoveryUtilitiesAndToolFreeAgentsStayEmpt
 		}
 	}
 
-	_, prepared, err = app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: FormalAgentInitialization})
+	_, prepared, err = app.prepareSystemOneTools(context.WithValue(context.Background(), systemOneAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: FormalAgentInitialization})
 	if err != nil || len(prepared) != 0 {
 		t.Fatalf("tool-free Agent received recovery utilities: prepared=%#v err=%v", prepared, err)
 	}
 }
 
-func TestKevPhysicalRequestFallbackKeepsRecoveryUtilities(t *testing.T) {
+func TestSystemOnePhysicalRequestFallbackKeepsRecoveryUtilities(t *testing.T) {
 	for _, cause := range []string{"disabled", "version_changed", "settings_error"} {
 		t.Run(cause, func(t *testing.T) {
 			config := decision.DefaultConfig()
 			config.Enabled = cause != "disabled"
-			service := &decision.Service{Settings: &kevFixedSettings{config: config}}
+			service := &decision.Service{Settings: &systemOneFixedSettings{config: config}}
 			version := int64(1)
 			if cause == "version_changed" {
 				version = 2
 			}
 			if cause == "settings_error" {
-				service.Settings = &kevReadSequenceSettings{config: config, reads: 1}
+				service.Settings = &systemOneReadSequenceSettings{config: config, reads: 1}
 			}
-			selection := &kevRunSelection{service: service, original: []CapabilityDefinition{{Name: "memory.recall"}, {Name: conversationReplyCapabilityName}, {Name: "moment.publish"}, (capabilityCatalogCapability{}).Definition()}, loaded: map[string]bool{"memory.recall": true}, version: version, configKnown: true, selectionEnabled: true}
+			selection := &systemOneRunSelection{service: service, original: []CapabilityDefinition{{Name: "memory.recall"}, {Name: conversationReplyCapabilityName}, {Name: "moment.publish"}, (capabilityCatalogCapability{}).Definition()}, loaded: map[string]bool{"memory.recall": true}, version: version, configKnown: true, selectionEnabled: true}
 			definitions, err := selection.definitions(context.Background())
 			if err != nil {
 				t.Fatal(err)
@@ -344,46 +344,46 @@ func TestKevPhysicalRequestFallbackKeepsRecoveryUtilities(t *testing.T) {
 	}
 }
 
-func TestCapabilityCatalogListsRunScopedPurposesWithoutLoadingSchemas(t *testing.T) {
+func TestCapabilityCatalogListsAndLoadsOnlyRunScopedSchemas(t *testing.T) {
 	definition := CapabilityDefinition{Name: "allowed", Description: "Read the allowed fact.", InputSchema: objectSchema(map[string]any{"id": stringSchema()}, []string{"id"}, false)}
-	state := &kevRunSelection{original: []CapabilityDefinition{definition}, loaded: map[string]bool{}}
-	ctx := context.WithValue(context.Background(), kevRunSelectionKey{}, state)
+	state := &systemOneRunSelection{original: []CapabilityDefinition{definition}, loaded: map[string]bool{}}
+	ctx := context.WithValue(context.Background(), systemOneRunSelectionKey{}, state)
 	capability := capabilityCatalogCapability{catalog: func(CapabilitySurface) []CapabilityDefinition {
 		t.Fatal("run-scoped catalog read ambient surface catalog")
 		return nil
 	}}
 	result, err := capability.Execute(ctx, CapabilityInvocation{CallID: "catalog", CapabilityName: capabilityCatalogName}, CapabilityContext{})
 	items := arrayValue(mapValue(result.Output)["items"])
-	if err != nil || len(items) != 1 || stringValue(mapValue(items[0])["name"]) != "allowed" || stringValue(mapValue(items[0])["purpose"]) != definition.Description || mapValue(items[0])["parameters"] != nil {
+	if err != nil || len(items) != 1 || stringValue(mapValue(items[0])["name"]) != "allowed" || stringValue(mapValue(items[0])["purpose"]) != definition.Description || mapValue(items[0])["parameters"] == nil {
 		t.Fatalf("catalog result=%#v err=%v", result, err)
 	}
-	if len(state.loaded) != 0 {
-		t.Fatalf("catalog query loaded schemas: %#v", state.loaded)
+	if !state.catalogTools["allowed"] || len(state.catalogTools) != 1 {
+		t.Fatalf("catalog query omitted allowed schema: %#v", state.loaded)
 	}
 }
 
-func TestKevDedicatedAgentCatalogsBypassSelection(t *testing.T) {
+func TestSystemOneDedicatedAgentCatalogsBypassSelection(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
 	defer server.Close()
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.Endpoint = server.URL
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}, HTTP: server.Client()}}
+	app := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: &systemOneMemoryStore{}, HTTP: server.Client()}}
 	definitions := []CapabilityDefinition{{Name: "dedicated.tool", Description: "dedicated"}}
 	for _, agentID := range []FormalAgentID{FormalAgentGoalPlanner, FormalAgentGoalEvaluation, FormalAgentVisualIdentity, FormalAgentVisualIdentityVision, FormalAgentVisualIdentityPatch} {
-		ctx, prepared, err := app.prepareKevTools(context.WithValue(context.Background(), kevAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: agentID, Definitions: definitions})
-		if err != nil || kevSelection(ctx) != nil || len(prepared) != 1 || prepared[0].Name != "dedicated.tool" {
-			t.Fatalf("agent %s catalog passed through Kev: prepared=%#v err=%v", agentID, prepared, err)
+		ctx, prepared, err := app.prepareSystemOneTools(context.WithValue(context.Background(), systemOneAssemblySelectionKey{}, true), ADKStructuredTaskInput{AgentID: agentID, Definitions: definitions})
+		if err != nil || systemOneSelection(ctx) != nil || len(prepared) != 1 || prepared[0].Name != "dedicated.tool" {
+			t.Fatalf("agent %s catalog passed through System One: prepared=%#v err=%v", agentID, prepared, err)
 		}
 	}
 	if requests != 0 {
-		t.Fatalf("dedicated catalogs made %d Kev requests", requests)
+		t.Fatalf("dedicated catalogs made %d System One requests", requests)
 	}
 }
 
-func TestKevSpoolIsDurableBoundedAndContainsRaw(t *testing.T) {
-	store := &kevStore{directory: t.TempDir()}
+func TestSystemOneSpoolIsDurableBoundedAndContainsRaw(t *testing.T) {
+	store := &systemOneStore{directory: t.TempDir()}
 	at := time.Now().UTC()
 	record := decision.Record{ID: "record", RequestID: "request", QuestionID: "q_0001", Point: "tools.select", RawResponse: `{"answers":{"q_0001":{"choice":"yes"}}}`, StartedAt: at, CompletedAt: at, RecordedAt: at, Outcome: decision.Yes}
 	if err := store.Save(context.Background(), record); err != nil {
@@ -404,7 +404,7 @@ func TestKevSpoolIsDurableBoundedAndContainsRaw(t *testing.T) {
 	if err := f.Truncate(0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.WriteString(strings.Repeat(string(raw), kevSpoolLimit/len(raw))); err != nil {
+	if _, err := f.WriteString(strings.Repeat(string(raw), systemOneSpoolLimit/len(raw))); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()
@@ -413,8 +413,8 @@ func TestKevSpoolIsDurableBoundedAndContainsRaw(t *testing.T) {
 	}
 }
 
-func TestKevSpoolRepairsOnlyIncompleteTerminalAppend(t *testing.T) {
-	store := &kevStore{directory: t.TempDir()}
+func TestSystemOneSpoolRepairsOnlyIncompleteTerminalAppend(t *testing.T) {
+	store := &systemOneStore{directory: t.TempDir()}
 	ctx := context.Background()
 	record := decision.Record{ID: "one", RawResponse: "complete original output"}
 	if err := store.Save(ctx, record); err != nil {
@@ -456,9 +456,9 @@ func TestKevSpoolRepairsOnlyIncompleteTerminalAppend(t *testing.T) {
 
 // Named loading through capability.catalog (the retired capability.discover did
 // the same) never widens the installed set or loads only part of a request.
-func TestKevDiscoveryNeverWidensInstalledSetOrPartiallyLoads(t *testing.T) {
-	state := &kevRunSelection{service: controlledKevToolService(t, "yes"), original: []CapabilityDefinition{{Name: "allowed", Description: "authorized"}}, loaded: map[string]bool{}}
-	ctx := context.WithValue(context.Background(), kevRunSelectionKey{}, state)
+func TestSystemOneDiscoveryNeverWidensInstalledSetOrPartiallyLoads(t *testing.T) {
+	state := &systemOneRunSelection{service: controlledSystemOneToolService(t, "yes"), original: []CapabilityDefinition{{Name: "allowed", Description: "authorized"}}, loaded: map[string]bool{}}
+	ctx := context.WithValue(context.Background(), systemOneRunSelectionKey{}, state)
 	capability := capabilityCatalogCapability{catalog: func(CapabilitySurface) []CapabilityDefinition {
 		t.Fatal("run-scoped discovery read ambient surface catalog")
 		return nil
@@ -468,30 +468,30 @@ func TestKevDiscoveryNeverWidensInstalledSetOrPartiallyLoads(t *testing.T) {
 		t.Fatal(result, err)
 	}
 	result, err = capability.Execute(ctx, CapabilityInvocation{CallID: "call", CapabilityName: capabilityCatalogName, Arguments: json.RawMessage(`{"names":["allowed","foreign"]}`)}, CapabilityContext{})
-	if err != nil || result.Status != "completed" || len(state.loaded) != 1 || len(arrayValue(decodeObject(jsonBytes(result.Output))["unavailable"])) != 1 {
+	if err != nil || result.Status != "completed" || len(state.catalogTools) != 1 || len(arrayValue(decodeObject(jsonBytes(result.Output))["unavailable"])) != 1 {
 		t.Fatal("discovery widened/partially loaded", result, err)
 	}
 }
 
-type kevDiscoveryInvoker struct {
-	state      *kevRunSelection
+type systemOneDiscoveryInvoker struct {
+	state      *systemOneRunSelection
 	executions int
 }
 
-type kevControlledPersonaDomain struct {
+type systemOneControlledPersonaDomain struct {
 	commits int
 	request ToolExecutionRequest
 }
 
-func (d *kevControlledPersonaDomain) preparePersonalityDecision(_ context.Context, owner string, _ map[string]any) (*personalityDecisionPlan, error) {
+func (d *systemOneControlledPersonaDomain) preparePersonalityDecision(_ context.Context, owner string, _ map[string]any) (*personalityDecisionPlan, error) {
 	return &personalityDecisionPlan{ExpectedRevision: 0, FluctlightID: owner}, nil
 }
-func (d *kevControlledPersonaDomain) ExecuteTool(_ context.Context, r ToolExecutionRequest) (ToolExecutionReceipt, error) {
+func (d *systemOneControlledPersonaDomain) ExecuteTool(_ context.Context, r ToolExecutionRequest) (ToolExecutionReceipt, error) {
 	d.commits++
 	d.request = r
 	return ToolExecutionReceipt{ExecutionCallID: "direct-receipt", Result: CapabilityResult{Status: "completed", Output: map[string]any{"disposition": "applied"}}}, nil
 }
-func TestKevPersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
+func TestSystemOnePersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 	for _, choice := range []string{"yes", "no", "unclear"} {
 		t.Run(choice, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -510,15 +510,15 @@ func TestKevPersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 			config.Enabled = true
 			config.Endpoint = server.URL
 			ids := 0
-			store := &kevMemoryStore{}
-			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+			store := &systemOneMemoryStore{}
+			app := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: store, HTTP: server.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 			persona := multiProfileTestPersona()
 			mapValue(persona["personality_system"])["switching"] = map[string]any{"rules": []any{map[string]any{"id": "test-rule", "condition": "The user explicitly asks for Spark", "source_profile_id": "twilight", "target_profile_id": "spark", "priority": 5}}}
-			domain := &kevControlledPersonaDomain{}
-			gate := &kevPersonaAdmission{app: app, domain: domain, denied: map[string]bool{}, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Please let Spark respond"}}}
+			domain := &systemOneControlledPersonaDomain{}
+			gate := &systemOnePersonaAdmission{app: app, domain: domain, denied: map[string]bool{}, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Please let Spark respond"}}}
 			refresh := &runtimeContextRefresh{}
 			ctx := withADKCapabilityContext(context.Background(), &adkFakeInvoker{}, &ADKCapabilityTrace{}, refresh)
-			ctx = context.WithValue(ctx, kevPersonaKey{}, gate)
+			ctx = context.WithValue(ctx, systemOnePersonaKey{}, gate)
 			batch := schema.AssistantMessage("A proposal", []schema.ToolCall{{ID: "reply", Function: schema.FunctionCall{Name: conversationReplyCapabilityName, Arguments: `{"text":"A reply"}`}}, {ID: "switch", Function: schema.FunctionCall{Name: personaSwitchCapabilityName, Arguments: `{"trigger_id":"switch:test-rule","target_profile_id":"spark"}`}}})
 			candidate, regenerate, err := gate.inspect(ctx, batch)
 			if err != nil {
@@ -528,14 +528,14 @@ func TestKevPersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 				if !regenerate || candidate != nil || domain.commits != 1 || domain.request.NativeToolCallID != "" || domain.request.ProviderRequestID != "" || !refresh.dirty {
 					t.Fatalf("old A batch escaped or native identity fabricated: candidate=%+v regenerate=%t commits=%d", candidate, regenerate, domain.commits)
 				}
-				if rejection := kevRejectNativeTool(ctx, personaSwitchCapabilityName, json.RawMessage(`{"trigger_id":"switch:test-rule"}`)); rejection != "" {
+				if rejection := systemOneRejectNativeTool(ctx, personaSwitchCapabilityName, json.RawMessage(`{"trigger_id":"switch:test-rule"}`)); rejection != "" {
 					t.Fatal(rejection)
 				}
 			} else {
 				if regenerate || candidate != batch || domain.commits != 0 {
 					t.Fatal("no/abstention committed a switch")
 				}
-				rejection := kevRejectNativeTool(ctx, personaSwitchCapabilityName, json.RawMessage(`{"trigger_id":"switch:test-rule"}`))
+				rejection := systemOneRejectNativeTool(ctx, personaSwitchCapabilityName, json.RawMessage(`{"trigger_id":"switch:test-rule"}`))
 				if choice == "no" && rejection != "" {
 					t.Fatal("no was overridden", rejection)
 				}
@@ -549,15 +549,15 @@ func TestKevPersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 		})
 	}
 }
-func TestKevPersonaRequiresInstalledToolAndRefresh(t *testing.T) {
-	if kevPersonaInstalled([]CapabilityDefinition{{Name: "memory.recall"}}) || !kevPersonaInstalled([]CapabilityDefinition{{Name: personaSwitchCapabilityName}}) {
+func TestSystemOnePersonaRequiresInstalledToolAndRefresh(t *testing.T) {
+	if systemOnePersonaInstalled([]CapabilityDefinition{{Name: "memory.recall"}}) || !systemOnePersonaInstalled([]CapabilityDefinition{{Name: personaSwitchCapabilityName}}) {
 		t.Fatal("Agent tool installation authority lost")
 	}
 	c := decision.DefaultConfig()
 	c.Enabled = true
-	app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: c}}}
-	domain := &kevControlledPersonaDomain{}
-	gate := &kevPersonaAdmission{app: app, domain: domain}
+	app := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: c}}}
+	domain := &systemOneControlledPersonaDomain{}
+	gate := &systemOnePersonaAdmission{app: app, domain: domain}
 	message := schema.AssistantMessage("proposal", nil)
 	result, regen, err := gate.inspect(context.Background(), message)
 	if err != nil || regen || result != message || domain.commits != 0 {
@@ -565,10 +565,10 @@ func TestKevPersonaRequiresInstalledToolAndRefresh(t *testing.T) {
 	}
 }
 
-func (i *kevDiscoveryInvoker) Execute(ctx context.Context, name, args string) (string, error) {
+func (i *systemOneDiscoveryInvoker) Execute(ctx context.Context, name, args string) (string, error) {
 	return i.ExecuteWithID(ctx, "call", name, args)
 }
-func (i *kevDiscoveryInvoker) ExecuteWithID(ctx context.Context, id, name, args string) (string, error) {
+func (i *systemOneDiscoveryInvoker) ExecuteWithID(ctx context.Context, id, name, args string) (string, error) {
 	if name == capabilityCatalogName {
 		capability := capabilityCatalogCapability{catalog: func(CapabilitySurface) []CapabilityDefinition { return i.state.original }}
 		result, err := capability.Execute(ctx, CapabilityInvocation{CallID: id, CapabilityName: name, Arguments: json.RawMessage(args), Metadata: InvocationMetadata{Surface: CapabilitySurfaceConversation}}, CapabilityContext{})
@@ -577,10 +577,10 @@ func (i *kevDiscoveryInvoker) ExecuteWithID(ctx context.Context, id, name, args 
 	i.executions++
 	return `{"status":"completed","output":{"actual":"hidden-service-result"}}`, nil
 }
-func TestKevNativeLoopDiscoversAndExecutesHiddenTool(t *testing.T) {
+func TestSystemOneNativeLoopDiscoversAndExecutesHiddenTool(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		for _, streaming := range []bool{false, true} {
-			t.Run(fmt.Sprintf("kev=%t/stream=%t", enabled, streaming), func(t *testing.T) {
+			t.Run(fmt.Sprintf("system_one=%t/stream=%t", enabled, streaming), func(t *testing.T) {
 				var mu sync.Mutex
 				requests := [][]string{}
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -619,22 +619,22 @@ func TestKevNativeLoopDiscoversAndExecutesHiddenTool(t *testing.T) {
 					}
 				}))
 				defer server.Close()
-				service := controlledKevToolService(t, "yes")
-				service.Settings.(*kevFixedSettings).config.Enabled = enabled
-				state := &kevRunSelection{service: service, original: []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: "hidden", Version: "v1", Type: CapabilityTypeQuery, Description: "Read hidden service", Surfaces: []CapabilitySurface{CapabilitySurfaceConversation}}}, loaded: map[string]bool{}, version: 1}
-				ctx := context.WithValue(context.Background(), kevRunSelectionKey{}, state)
+				service := controlledSystemOneToolService(t, "yes")
+				service.Settings.(*systemOneFixedSettings).config.Enabled = enabled
+				state := &systemOneRunSelection{service: service, original: []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), {Name: "hidden", Version: "v1", Type: CapabilityTypeQuery, Description: "Read hidden service", Surfaces: []CapabilitySurface{CapabilitySurfaceConversation}}}, loaded: map[string]bool{}, version: 1}
+				ctx := context.WithValue(context.Background(), systemOneRunSelectionKey{}, state)
 				chat, err := NewEinoModelFactory(server.Client()).NewChatModel(ctx, EinoModelConfig{APIKey: "test", BaseURL: server.URL + "/v1", Model: "test", HTTPClient: server.Client(), Timeout: time.Second})
 				if err != nil {
 					t.Fatal(err)
 				}
-				invoker := &kevDiscoveryInvoker{state: state}
+				invoker := &systemOneDiscoveryInvoker{state: state}
 				defs := append([]CapabilityDefinition(nil), state.original...)
 				tools, err := NewADKCapabilityTools(defs, invoker)
 				if err != nil {
 					t.Fatal(err)
 				}
 				model := &queuedToolCallingChatModel{inner: chat, provider: &ProviderClient{HTTP: server.Client()}, role: "cognitive_assessment", assignment: providerAssignment{TokenBudget: 4096, ContextWindowTokens: 131072, MaxInputTokens: 98304, PromptBudgetPolicyVersion: "prompt-budget.v1"}}
-				result, err := RunADKLoop(ctx, ADKLoopConfig{Name: "kev-test", Description: "test actual feedback", Model: model, Tools: tools, MaxIterations: 4, EnableStreaming: streaming}, []*schema.Message{schema.UserMessage("Load hidden and call it")})
+				result, err := RunADKLoop(ctx, ADKLoopConfig{Name: "system-one-test", Description: "test actual feedback", Model: model, Tools: tools, MaxIterations: 4, EnableStreaming: streaming}, []*schema.Message{schema.UserMessage("Load hidden and call it")})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -647,7 +647,7 @@ func TestKevNativeLoopDiscoversAndExecutesHiddenTool(t *testing.T) {
 	}
 }
 
-func TestKevDiscoveryUsesIndependentPureQueryBoundary(t *testing.T) {
+func TestSystemOneDiscoveryUsesIndependentPureQueryBoundary(t *testing.T) {
 	for _, implementation := range []Capability{capabilityCatalogCapability{}} {
 		class, err := classifyCapabilityExecution(implementation, implementation.Definition())
 		if err != nil || class != CapabilityExecutionPureQuery {
@@ -656,20 +656,20 @@ func TestKevDiscoveryUsesIndependentPureQueryBoundary(t *testing.T) {
 	}
 }
 
-type kevReplyTestInvoker struct{ arguments []string }
+type systemOneReplyTestInvoker struct{ arguments []string }
 
-func (i *kevReplyTestInvoker) Execute(ctx context.Context, name, args string) (string, error) {
+func (i *systemOneReplyTestInvoker) Execute(ctx context.Context, name, args string) (string, error) {
 	return i.ExecuteWithID(ctx, "", name, args)
 }
-func (i *kevReplyTestInvoker) ExecuteWithID(_ context.Context, _, _, args string) (string, error) {
+func (i *systemOneReplyTestInvoker) ExecuteWithID(_ context.Context, _, _, args string) (string, error) {
 	i.arguments = append(i.arguments, args)
 	return `{"status":"completed"}`, nil
 }
 
-func TestKevNativePersonaLoopExecutesOnlyRegeneratedB(t *testing.T) {
+func TestSystemOneNativePersonaLoopExecutesOnlyRegeneratedB(t *testing.T) {
 	for _, streaming := range []bool{false, true} {
 		t.Run(fmt.Sprint(streaming), func(t *testing.T) {
-			kevServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			systemOneServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var request decision.Request
 				_ = json.NewDecoder(r.Body).Decode(&request)
 				answers := map[string]any{}
@@ -678,7 +678,7 @@ func TestKevNativePersonaLoopExecutesOnlyRegeneratedB(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 			}))
-			defer kevServer.Close()
+			defer systemOneServer.Close()
 			calls := 0
 			modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var body map[string]any
@@ -704,20 +704,20 @@ func TestKevNativePersonaLoopExecutesOnlyRegeneratedB(t *testing.T) {
 			defer modelServer.Close()
 			config := decision.DefaultConfig()
 			config.Enabled = true
-			config.Endpoint = kevServer.URL
+			config.Endpoint = systemOneServer.URL
 			ids := 0
-			application := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevMemoryStore{}, HTTP: kevServer.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
+			application := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: &systemOneMemoryStore{}, HTTP: systemOneServer.Client(), ID: func() string { ids++; return fmt.Sprint(ids) }}}
 			persona := multiProfileTestPersona()
 			mapValue(persona["personality_system"])["switching"] = map[string]any{"rules": []any{map[string]any{"id": "test-rule", "condition": "The user requests Spark", "source_profile_id": "twilight", "target_profile_id": "spark"}}}
-			domain := &kevControlledPersonaDomain{}
-			gate := &kevPersonaAdmission{app: application, domain: domain, denied: map[string]bool{}, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Spark please"}}}
-			invoker := &kevReplyTestInvoker{}
+			domain := &systemOneControlledPersonaDomain{}
+			gate := &systemOnePersonaAdmission{app: application, domain: domain, denied: map[string]bool{}, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Spark please"}}}
+			invoker := &systemOneReplyTestInvoker{}
 			trace := &ADKCapabilityTrace{}
 			refresh := &runtimeContextRefresh{runtimeOriginIndex: 1, refresh: func(context.Context) (modelContextRefreshContent, error) {
 				return modelContextRefreshContent{System: "B persona", Runtime: "[RUNTIME CONTEXT]\n{}\n[/RUNTIME CONTEXT]"}, nil
 			}}
 			ctx := withADKCapabilityContext(context.Background(), invoker, trace, refresh)
-			ctx = context.WithValue(ctx, kevPersonaKey{}, gate)
+			ctx = context.WithValue(ctx, systemOnePersonaKey{}, gate)
 			chat, err := NewEinoModelFactory(modelServer.Client()).NewChatModel(ctx, EinoModelConfig{APIKey: "test", BaseURL: modelServer.URL + "/v1", Model: "test", HTTPClient: modelServer.Client(), Timeout: time.Second})
 			if err != nil {
 				t.Fatal(err)

@@ -376,7 +376,7 @@ func (p *ProviderClient) completeWithToolsSchemaMode(ctx context.Context, role s
 	}
 	providerRequestID := providerDiagnosticRequestID(role, correlationID)
 	disclosed := definitions
-	if selection := kevSelection(ctx); selection != nil {
+	if selection := systemOneSelection(ctx); selection != nil {
 		disclosed, err = selection.definitions(ctx)
 		if err != nil {
 			return ProviderCompletion{}, err

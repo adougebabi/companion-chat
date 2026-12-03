@@ -123,7 +123,7 @@ func repeatedDiscoveryLoadCount(trace *ADKCapabilityTrace) int {
 		if len(arrayValue(out["loaded"])) == 0 || len(arrayValue(out["unavailable"])) != 0 {
 			break
 		}
-		fingerprint := jsonString(out["loaded"])
+		fingerprint := jsonString([]any{out["loaded"], out["requested"]})
 		if previous != "" && previous != fingerprint {
 			break
 		}

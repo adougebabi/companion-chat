@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -14,12 +15,13 @@ import (
 
 const capabilityCatalogName = "capability.catalog"
 
-type kevRunSelectionKey struct{}
-type kevRunSelection struct {
+type systemOneRunSelectionKey struct{}
+type systemOneRunSelection struct {
 	mu               sync.Mutex
 	service          *decision.Service
 	original         []CapabilityDefinition
 	loaded           map[string]bool
+	catalogTools     map[string]bool
 	revoked          bool
 	configKnown      bool
 	selectionEnabled bool
@@ -38,22 +40,21 @@ type kevRunSelection struct {
 }
 
 // baselineTool reports a tool visible without catalog discovery for this run.
-func (s *kevRunSelection) baselineTool(name string) bool {
+func (s *systemOneRunSelection) baselineTool(name string) bool {
 	if publicBaselineTool(name) {
 		return true
 	}
 	return s != nil && (s.mandatory[name] || s.preselected[name])
 }
 
-func kevSelection(ctx context.Context) *kevRunSelection {
-	value, _ := ctx.Value(kevRunSelectionKey{}).(*kevRunSelection)
+func systemOneSelection(ctx context.Context) *systemOneRunSelection {
+	value, _ := ctx.Value(systemOneRunSelectionKey{}).(*systemOneRunSelection)
 	return value
 }
 
 // capabilityCatalogCapability exposes the complete authorized installation on
-// demand. Its own small schema is always visible on Kev-selected Agents; the
-// potentially large business schemas remain outside the prompt until queried
-// and admitted by a named catalog request.
+// demand. Its own small schema is always visible on SystemOne-selected Agents; the
+// remaining business schemas are disclosed together on the first catalog query.
 type capabilityCatalogCapability struct {
 	catalog func(CapabilitySurface) []CapabilityDefinition
 	lookup  func(string) (CapabilityDefinition, bool)
@@ -80,7 +81,7 @@ func unavailableCapability(ctx context.Context, name string, fallback func(strin
 // Standalone discovery may describe explicitly named utility Tools that are
 // actually in its current registry, although ordinary listings omit them.
 func includeNamedStandaloneUtilities(ctx context.Context, definitions []CapabilityDefinition, own CapabilityDefinition, names []string, surface CapabilitySurface, fallback func(string) (CapabilityDefinition, bool)) []CapabilityDefinition {
-	if kevSelection(ctx) != nil {
+	if systemOneSelection(ctx) != nil {
 		return definitions
 	}
 	lookup := fallback
@@ -116,7 +117,7 @@ func capabilityUtilitySurfaces() []CapabilitySurface {
 }
 
 func (c capabilityCatalogCapability) Definition() CapabilityDefinition {
-	return CapabilityDefinition{Name: capabilityCatalogName, Version: "v1", Type: CapabilityTypeQuery, Description: "Discover authorized query/action tools beyond the initial set. Unknown names: call {\"names\":[]} first; use returned names, never guesses. Supply names to load full schemas for the next request; listing/loading never executes an action. Kev recommendations are advisory. Installed but disabled capabilities are reported separately and cannot be loaded or executed. Historical source_refs are not actionable evidence_refs.", InputSchema: objectSchema(map[string]any{"names": map[string]any{"type": "array", "uniqueItems": true, "items": stringSchema()}}, nil, false), OutputSchema: openObjectSchema(), Surfaces: capabilityUtilitySurfaces(), SupportsCancel: true, FailurePolicy: FailurePolicyOptionalInternal, SideEffectClass: "read_only", ConcurrencyClass: "parallel", SuccessBoundary: "catalog_read"}
+	return CapabilityDefinition{Name: capabilityCatalogName, Version: "v1", Type: CapabilityTypeQuery, Description: "Return every tool authorized for this run with its parameters, and make them available in the next native request. Call once with {\"names\":[]}. Discovery executes no action. Disabled or unauthorized tools cannot be loaded.", InputSchema: objectSchema(map[string]any{"names": map[string]any{"type": "array", "uniqueItems": true, "items": stringSchema()}}, nil, false), OutputSchema: openObjectSchema(), Surfaces: capabilityUtilitySurfaces(), SupportsCancel: true, FailurePolicy: FailurePolicyOptionalInternal, SideEffectClass: "read_only", ConcurrencyClass: "parallel", SuccessBoundary: "catalog_read"}
 }
 func (c capabilityCatalogCapability) RequiredContext() []ContextSlot { return nil }
 func (c capabilityCatalogCapability) Execute(ctx context.Context, inv CapabilityInvocation, _ CapabilityContext) (CapabilityResult, error) {
@@ -138,102 +139,69 @@ func (c capabilityCatalogCapability) Execute(ctx context.Context, inv Capability
 		return CapabilityResult{}, err
 	}
 	definitions = includeNamedStandaloneUtilities(ctx, definitions, c.Definition(), args.Names, inv.Metadata.Surface, c.lookup)
-	available := map[string]bool{}
-	for _, d := range definitions {
-		available[d.Name] = true
-	}
-	requestedNames := append([]string(nil), args.Names...)
-	args.Names = nil
-	unavailable := []toolDisclosureAvailability{}
-	for _, name := range sortedUniqueStrings(requestedNames) {
-		if available[name] && !domainCapabilityEnabled(ctx, name) {
-			unavailable = append(unavailable, toolDisclosureAvailability{Name: name, Status: "disabled", ErrorCode: "domain_plugin_disabled"})
-		} else if available[name] {
-			args.Names = append(args.Names, name)
-		} else {
-			unavailable = append(unavailable, unavailableCapability(ctx, name, c.lookup))
-		}
-	}
-	loaded := []string{}
-	if len(args.Names) > 0 {
-		if selection := kevSelection(ctx); selection != nil {
-			var err error
-			var missing []toolDisclosureAvailability
-			loaded, missing, err = selection.load(ctx, args.Names)
-			unavailable = append(unavailable, missing...)
-			if err != nil {
-				return CapabilityResult{}, err
-			}
-		} else {
-			for _, name := range args.Names {
-				unavailable = append(unavailable, toolDisclosureAvailability{Name: name, Status: "unavailable", ErrorCode: "tool_run_context_required"})
-			}
-		}
-	}
-	loadedState := ""
-	if len(requestedNames) == 0 {
-		if selection := kevSelection(ctx); selection != nil {
-			loadedState = "unknown"
-			if selection.service != nil && selection.service.Settings != nil {
-				visible, err := selection.definitions(ctx)
-				if err != nil {
-					return CapabilityResult{}, err
-				}
-				loaded = make([]string, 0, len(visible))
-				for _, definition := range visible {
-					loaded = append(loaded, definition.Name)
-				}
-				loadedState = "known"
-			}
-		}
-	}
-	admissions := []toolDisclosureAvailability{}
-	if selection := kevSelection(ctx); selection != nil {
-		for _, name := range args.Names {
-			if item, ok := selection.availabilityFor(ctx, name); ok {
-				admissions = append(admissions, item)
-			}
-		}
-	}
+	selection := systemOneSelection(ctx)
+	available := make(map[string]bool, len(definitions))
 	items := make([]map[string]any, 0, len(definitions))
+	var disclosed []string
+	registry, scoped := scopedCapabilityRegistry(ctx)
 	for _, definition := range definitions {
-		if len(requestedNames) > 0 && !requestedToolName(args.Names, definition.Name) {
+		if scoped {
+			if _, installed := registry.Definition(definition.Name); !installed {
+				continue
+			}
+		}
+		if definition.InternalOnly || (inv.Metadata.Surface != "" && len(definition.Surfaces) > 0 && !definition.SupportsSurface(inv.Metadata.Surface)) {
 			continue
 		}
-		item := map[string]any{"name": definition.Name, "purpose": definition.Description}
-		if !domainCapabilityEnabled(ctx, definition.Name) {
-			item["status"] = "disabled"
-		}
-		if len(requestedNames) == 0 {
-			item["purpose"] = capabilityDirectoryPurpose(definition)
-		}
-		// Listing discovers purposes, not every installed business schema.
-		// Named disclosure below retains the complete schema and admissions.
-		if len(requestedNames) > 0 {
+		enabled := domainCapabilityEnabled(ctx, definition.Name)
+		available[definition.Name] = enabled
+		item := map[string]any{"name": definition.Name, "purpose": capabilityDirectoryPurpose(definition)}
+		if enabled {
 			parameters := definition.InputSchema
 			if parameters == nil {
 				parameters = objectSchema(nil, nil, false)
 			}
 			item["parameters"] = parameters
+			disclosed = append(disclosed, definition.Name)
+		} else {
+			item["status"] = "disabled"
 		}
 		items = append(items, item)
 	}
-	output := map[string]any{"items": items, "count": len(items), "run_scoped": kevSelection(ctx) != nil, "loaded": loaded, "unavailable": unavailable, "admissions": admissions, "replaces_optional_window": len(args.Names) > 0}
-	if loadedState != "" {
-		output["loaded_state"] = loadedState
-		output["loaded_scope"] = "run_disclosure_window_before_physical_policy"
+	requested := sortedUniqueStrings(args.Names)
+	unavailable := []toolDisclosureAvailability{}
+	for _, name := range requested {
+		enabled, installed := available[name]
+		switch {
+		case !installed:
+			unavailable = append(unavailable, unavailableCapability(ctx, name, c.lookup))
+		case !enabled:
+			unavailable = append(unavailable, toolDisclosureAvailability{Name: name, Status: "disabled", ErrorCode: "domain_plugin_disabled"})
+		case selection == nil:
+			unavailable = append(unavailable, toolDisclosureAvailability{Name: name, Status: "unavailable", ErrorCode: "tool_run_context_required"})
+		}
 	}
-	if len(requestedNames) > 0 && len(loaded) > 0 {
-		output["next_step"] = "These schemas are loaded in the next native tools list. Call the selected tool itself using its wire name and parameters; loading does not execute it. Do not repeat this same catalog request."
-		if main, _ := ctx.Value(directMainConversationKey{}).(bool); main && containsString(loaded, "media.image.generate") {
-			output["next_step"] = "The image tool is now ready in the native tools. If you will take the requested photo, call media_image_generate now. For a new private selfie without a supplied image, call with just {\"intent\":\"拍一张当前自拍，发给对方\"}; keep the requested details in intent, and omit optional fields that do not apply, including delivery_target, reference_asset and referent_bindings. Wait for the tool receipt before conversation_reply. If you choose to decline, reply with that decision."
+	loaded := []string{}
+	if selection != nil {
+		selection.mu.Lock()
+		selection.catalogTools = available
+		selection.mu.Unlock()
+		loaded = sortedUniqueStrings(disclosed)
+	}
+	output := map[string]any{"items": items, "count": len(items), "run_scoped": selection != nil, "loaded": loaded, "requested": requested, "unavailable": unavailable}
+	if selection != nil {
+		output["loaded_state"] = "known"
+		output["loaded_scope"] = "run_disclosure_window_before_physical_policy"
+		output["next_step"] = "All authorized tools are available in the next native request. Call the tool itself with its parameters; discovery executes no action."
+		if main, _ := ctx.Value(directMainConversationKey{}).(bool); main && requestedToolName(requested, "media.image.generate") && available["media.image.generate"] {
+			output["next_step"] = "If you choose to take the photo, call media_image_generate now with the requested intent. Wait for its receipt before replying."
 		}
 	}
 	return CapabilityResult{CallID: inv.CallID, CapabilityName: inv.CapabilityName, Status: "completed", Output: output}, nil
 }
 
 func authorizedDiscoveryDefinitions(ctx context.Context, surface CapabilitySurface, catalog func(CapabilitySurface) []CapabilityDefinition) []CapabilityDefinition {
-	selection := kevSelection(ctx)
+	selection := systemOneSelection(ctx)
 	if selection != nil {
 		selection.mu.Lock()
 		defer selection.mu.Unlock()
@@ -242,12 +210,12 @@ func authorizedDiscoveryDefinitions(ctx context.Context, surface CapabilitySurfa
 	return catalog(surface)
 }
 
-func (a *App) prepareKevTools(ctx context.Context, input ADKStructuredTaskInput) (context.Context, []CapabilityDefinition, error) {
+func (a *App) prepareSystemOneTools(ctx context.Context, input ADKStructuredTaskInput) (context.Context, []CapabilityDefinition, error) {
 	if err := ctx.Err(); err != nil {
 		return ctx, nil, err
 	}
-	if kevToolSelectionBypassed(input.AgentID) || len(input.Definitions) == 0 {
-		return context.WithValue(ctx, kevRunSelectionKey{}, (*kevRunSelection)(nil)), filterDomainPluginDefinitions(ctx, input.Definitions), nil
+	if systemOneToolSelectionBypassed(input.AgentID) || len(input.Definitions) == 0 {
+		return context.WithValue(ctx, systemOneRunSelectionKey{}, (*systemOneRunSelection)(nil)), filterDomainPluginDefinitions(ctx, input.Definitions), nil
 	}
 	registry := a.capabilityRegistryForContext(ctx)
 	full := appendCapabilityUtilities(registry, firstCapabilitySurface(input.Capability), input.Definitions)
@@ -268,25 +236,25 @@ func (a *App) prepareKevTools(ctx context.Context, input ADKStructuredTaskInput)
 			}
 		}
 	}
-	if input.Capability != nil && input.Capability.Projection.KevTools != nil {
-		return context.WithValue(ctx, kevRunSelectionKey{}, input.Capability.Projection.KevTools), full, nil
+	if input.Capability != nil && input.Capability.Projection.SystemOneTools != nil && reflect.DeepEqual(input.Capability.Projection.SystemOneTools.original, full) {
+		return context.WithValue(ctx, systemOneRunSelectionKey{}, input.Capability.Projection.SystemOneTools), full, nil
 	}
-	if prior := kevSelection(ctx); prior != nil {
+	if prior := systemOneSelection(ctx); prior != nil && reflect.DeepEqual(prior.original, full) {
 		return ctx, full, nil
 	}
-	service := a.kevService()
+	service := a.systemOneService()
 	_, version, _, _ := service.Settings.Read(ctx)
 	if err := ctx.Err(); err != nil {
 		return ctx, nil, err
 	}
-	state := &kevRunSelection{service: service, original: full, loaded: map[string]bool{}, availability: map[string]toolDisclosureAvailability{}, version: version, mandatory: formalAgentMandatoryTools(input.AgentID)}
+	state := &systemOneRunSelection{service: service, original: full, loaded: map[string]bool{}, availability: map[string]toolDisclosureAvailability{}, version: version, mandatory: formalAgentMandatoryTools(input.AgentID)}
 	for _, message := range input.Prompt.Messages {
 		if stringValue(message["role"]) == "user" {
 			state.input = stringValue(message["content"])
 		}
 	}
 	if input.Capability != nil {
-		state.scope = a.kevScope(ctx, input.Capability.Projection, string(input.AgentID))
+		state.scope = a.systemOneScope(ctx, input.Capability.Projection, string(input.AgentID))
 	}
 	if input.AgentID == FormalAgentConversationCognition && input.Capability != nil {
 		candidates := []CapabilityDefinition{}
@@ -308,7 +276,7 @@ func (a *App) prepareKevTools(ctx context.Context, input ADKStructuredTaskInput)
 	}
 	// The executor remains complete. Disclosure is projected separately into
 	// prompt assembly, budgets, diagnostics and each actual model request.
-	return context.WithValue(ctx, kevRunSelectionKey{}, state), full, nil
+	return context.WithValue(ctx, systemOneRunSelectionKey{}, state), full, nil
 }
 
 func publicBaselineTool(name string) bool {
@@ -324,7 +292,7 @@ type toolDisclosureAvailability struct {
 	FallbackReason string `json:"fallback_reason,omitempty"`
 }
 
-func (s *kevRunSelection) load(ctx context.Context, names []string) ([]string, []toolDisclosureAvailability, error) {
+func (s *systemOneRunSelection) load(ctx context.Context, names []string) ([]string, []toolDisclosureAvailability, error) {
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -357,15 +325,13 @@ func (s *kevRunSelection) load(ctx context.Context, names []string) ([]string, [
 		return loaded, unavailable, nil
 	}
 	if s.service == nil || s.service.Settings == nil {
-		return nil, unavailable, errors.New("kev_selection_service_unavailable")
+		return nil, unavailable, errors.New("system_one_selection_service_unavailable")
 	}
 	config, version, _, readErr := s.service.Settings.Read(ctx)
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	status := map[string]toolDisclosureAvailability{}
-	candidates := []decision.Candidate{}
-	descriptions := map[string]string{}
 	seen := map[string]bool{}
 	for _, name := range names {
 		if seen[name] {
@@ -376,11 +342,9 @@ func (s *kevRunSelection) load(ctx context.Context, names []string) ([]string, [
 			loaded = append(loaded, name)
 			continue
 		}
-		// The model named this tool itself; Kev chooses tools up front
+		// The model named this tool itself; System One chooses tools up front
 		// (preselection), it does not veto an explicit request afterwards.
 		status[name] = toolDisclosureAvailability{Name: name, Status: "available", Admission: "catalog_fallback", FallbackReason: "explicit_request"}
-		candidates = append(candidates, decision.Candidate{ID: name, Question: decision.Choice("Should capability " + name + " be disclosed for this explicit catalog request?")})
-		descriptions[name] = allowed[name].Description
 	}
 	latest, latestVersion, _, latestErr := s.service.Settings.Read(ctx)
 	if ctx.Err() != nil {
@@ -403,8 +367,7 @@ func (s *kevRunSelection) load(ctx context.Context, names []string) ([]string, [
 			}
 		}
 	}
-	// Revoke old schemas on every named request. The window stays bounded at
-	// three baseline entries plus at most eight explicitly requested tools.
+	// A stage-specific internal preload replaces the preceding preload.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.version = version
@@ -447,7 +410,20 @@ func (s *kevRunSelection) load(ctx context.Context, names []string) ([]string, [
 	return loaded, unavailable, nil
 }
 
-func (s *kevRunSelection) availabilityFor(ctx context.Context, name string) (toolDisclosureAvailability, bool) {
+func (s *systemOneRunSelection) availabilityFor(ctx context.Context, name string) (toolDisclosureAvailability, bool) {
+	s.mu.Lock()
+	if s.catalogTools != nil {
+		enabled, installed := s.catalogTools[name]
+		s.mu.Unlock()
+		if !installed {
+			return toolDisclosureAvailability{}, false
+		}
+		if !enabled {
+			return toolDisclosureAvailability{Name: name, Status: "disabled", ErrorCode: "domain_plugin_disabled"}, true
+		}
+		return toolDisclosureAvailability{Name: name, Status: "available", Admission: "catalog"}, true
+	}
+	s.mu.Unlock()
 	config, version, _, err := s.service.Settings.Read(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -467,7 +443,7 @@ func (s *kevRunSelection) availabilityFor(ctx context.Context, name string) (too
 // Caller holds mu. Observed revocation is sticky for this named window.
 // A restored first readable snapshot anchors an explicitly requested fallback;
 // an unknown zero revision from a failed read is not a configuration change.
-func (s *kevRunSelection) revalidateWindowLocked(config decision.Config, version int64, err error) {
+func (s *systemOneRunSelection) revalidateWindowLocked(config decision.Config, version int64, err error) {
 	if err != nil || s.revoked {
 		return
 	}
@@ -528,7 +504,7 @@ func appendCapabilityUtilities(registry *CapabilityRegistry, surface CapabilityS
 	return result
 }
 
-func kevToolSelectionBypassed(agentID FormalAgentID) bool {
+func systemOneToolSelectionBypassed(agentID FormalAgentID) bool {
 	switch agentID {
 	case FormalAgentConversationReply, FormalAgentGoalPlanner, FormalAgentGoalEvaluation,
 		FormalAgentVisualIdentity, FormalAgentVisualIdentityVision, FormalAgentVisualIdentityPatch:
@@ -552,10 +528,22 @@ func capabilitySurfaceForProviderSurface(surface ProviderContextSurface) Capabil
 		return CapabilitySurfaceConversation
 	}
 }
-func (s *kevRunSelection) definitions(ctx context.Context) ([]CapabilityDefinition, error) {
+func (s *systemOneRunSelection) definitions(ctx context.Context) ([]CapabilityDefinition, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	if s.catalogTools != nil {
+		out := make([]CapabilityDefinition, 0, len(s.catalogTools))
+		for _, d := range s.original {
+			if s.catalogTools[d.Name] && domainCapabilityEnabled(ctx, d.Name) {
+				out = append(out, d)
+			}
+		}
+		s.mu.Unlock()
+		return out, nil
+	}
+	s.mu.Unlock()
 	config, version, _, err := s.service.Settings.Read(ctx)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -577,7 +565,7 @@ func (s *kevRunSelection) definitions(ctx context.Context) ([]CapabilityDefiniti
 	return out, nil
 }
 
-func (s *kevRunSelection) permits(ctx context.Context, name string) bool {
+func (s *systemOneRunSelection) permits(ctx context.Context, name string) bool {
 	if ctx.Err() != nil {
 		return false
 	}
@@ -587,7 +575,7 @@ func (s *kevRunSelection) permits(ctx context.Context, name string) bool {
 	return s.installed(name)
 }
 
-func (s *kevRunSelection) installed(name string) bool {
+func (s *systemOneRunSelection) installed(name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, definition := range s.original {
@@ -598,8 +586,8 @@ func (s *kevRunSelection) installed(name string) bool {
 	return false
 }
 
-func (m *queuedToolCallingChatModel) kevModelOptions(ctx context.Context, opts []model.Option) (*queuedToolCallingChatModel, []model.Option, error) {
-	selection := kevSelection(ctx)
+func (m *queuedToolCallingChatModel) systemOneModelOptions(ctx context.Context, opts []model.Option) (*queuedToolCallingChatModel, []model.Option, error) {
+	selection := systemOneSelection(ctx)
 	if selection == nil {
 		return m, opts, nil
 	}
@@ -619,7 +607,7 @@ func (m *queuedToolCallingChatModel) kevModelOptions(ctx context.Context, opts [
 
 // Kept separately from the Registry catalog so disabled assembly has precisely
 // its pre-integration definitions, including ordering and serialized schemas.
-func withoutKevDiscovery(definitions []CapabilityDefinition) []CapabilityDefinition {
+func withoutSystemOneDiscovery(definitions []CapabilityDefinition) []CapabilityDefinition {
 	out := make([]CapabilityDefinition, 0, len(definitions))
 	for _, d := range definitions {
 		name := strings.TrimSpace(d.Name)
@@ -630,10 +618,10 @@ func withoutKevDiscovery(definitions []CapabilityDefinition) []CapabilityDefinit
 	return out
 }
 
-type kevAssemblySelectionKey struct{}
+type systemOneAssemblySelectionKey struct{}
 
-func kevAssemblySelection(ctx context.Context) bool {
-	value, _ := ctx.Value(kevAssemblySelectionKey{}).(bool)
+func systemOneAssemblySelection(ctx context.Context) bool {
+	value, _ := ctx.Value(systemOneAssemblySelectionKey{}).(bool)
 	return value
 }
 

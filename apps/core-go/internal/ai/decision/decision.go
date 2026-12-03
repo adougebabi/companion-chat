@@ -61,23 +61,23 @@ func (c Config) Allows(point string) bool {
 func (c Config) Validate() error {
 	u, err := url.Parse(c.Endpoint)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("kev_endpoint_invalid")
+		return errors.New("system_one_endpoint_invalid")
 	}
 	if c.TimeoutMS < 50 || c.TimeoutMS > 60000 || c.BudgetMS < c.TimeoutMS || c.BudgetMS > 120000 || c.Concurrency < 1 || c.Concurrency > 16 || c.BatchSize < 1 || c.BatchSize > 8 || c.ResponseBytes < 1024 || c.ResponseBytes > 4194304 || c.RequestBytes < 1024 || c.RequestBytes > 1048576 || c.MaxDeferrals < 1 || c.MaxDeferrals > 100 || c.DeferralSeconds < 1 || c.DeferralSeconds > 86400 || c.RetentionDays < 1 || c.RetentionDays > 90 {
-		return errors.New("kev_bounds_invalid")
+		return errors.New("system_one_bounds_invalid")
 	}
 	if c.Strategy != "choice_argmax" && c.Strategy != "choice_guarded" {
-		return errors.New("kev_strategy_invalid")
+		return errors.New("system_one_strategy_invalid")
 	}
 	if !unit(c.MinProbability) || !unit(c.MinMargin) {
-		return errors.New("kev_threshold_invalid")
+		return errors.New("system_one_threshold_invalid")
 	}
 	if len(c.Points) < 7 || len(c.Points) > len(Points) {
-		return errors.New("kev_points_invalid")
+		return errors.New("system_one_points_invalid")
 	}
 	for _, p := range Points[:7] {
 		if _, ok := c.Points[p]; !ok {
-			return errors.New("kev_points_invalid")
+			return errors.New("system_one_points_invalid")
 		}
 	}
 	for p := range c.Points {
@@ -88,11 +88,11 @@ func (c Config) Validate() error {
 			}
 		}
 		if !known {
-			return errors.New("kev_points_invalid")
+			return errors.New("system_one_points_invalid")
 		}
 	}
 	if len(c.Model) > 256 || len(c.ModelRevision) > 256 {
-		return errors.New("kev_model_invalid")
+		return errors.New("system_one_model_invalid")
 	}
 	return nil
 }
@@ -312,7 +312,7 @@ func (s *Service) Decide(ctx context.Context, point string, scope Scope, state s
 // entry and sends its state unchanged for every batch.
 func (s *Service) DecideWithBatchState(ctx context.Context, point string, scope Scope, candidates []Candidate, stateForBatch func([]Candidate) string) ([]Result, error) {
 	if stateForBatch == nil {
-		return nil, errors.New("kev_batch_state_builder_missing")
+		return nil, errors.New("system_one_batch_state_builder_missing")
 	}
 	return s.decide(ctx, point, scope, candidates, stateForBatch)
 }
@@ -397,7 +397,7 @@ func (s *Service) RecordOriginal(ctx context.Context, point string, scope Scope,
 	}
 	at := time.Now().UTC()
 	id := s.ID()
-	return s.Store.Save(ctx, Record{ID: id, RequestID: id, QuestionID: "route", Point: point, CandidateID: candidate, Scope: scope, ConfigVersion: version, SpecVersion: "kev." + point + ".v1", Strategy: c.Strategy, Model: c.Model, ModelRevision: c.ModelRevision, Outcome: Original, CallStatus: "not_called", ApplicationStatus: "original_used", Reason: reason, StartedAt: at, CompletedAt: at, RecordedAt: at})
+	return s.Store.Save(ctx, Record{ID: id, RequestID: id, QuestionID: "route", Point: point, CandidateID: candidate, Scope: scope, ConfigVersion: version, SpecVersion: "system_one." + point + ".v1", Strategy: c.Strategy, Model: c.Model, ModelRevision: c.ModelRevision, Outcome: Original, CallStatus: "not_called", ApplicationStatus: "original_used", Reason: reason, StartedAt: at, CompletedAt: at, RecordedAt: at})
 }
 func originalResults(candidates []Candidate, reason string) []Result {
 	out := make([]Result, len(candidates))
@@ -531,10 +531,10 @@ func (s *Service) batch(budget, parent context.Context, c Config, version int64,
 	end := time.Now().UTC()
 	out := make([]Result, len(candidates))
 	for i, candidate := range candidates {
-		r := Record{ID: s.ID(), RequestID: requestID, QuestionID: ids[i], Point: point, CandidateID: candidate.ID, Scope: scope, ConfigVersion: version, SpecVersion: "kev." + point + ".v1", Strategy: c.Strategy, Model: c.Model, ModelRevision: c.ModelRevision, Request: req, RawResponse: string(raw), RawAnswer: envelope.Answers[ids[i]], HTTPStatus: httpStatus, ResponseBytes: len(raw), CallStatus: status, Outcome: Original, ApplicationStatus: "not_applied", Reason: reason, StartedAt: start, CompletedAt: end, RecordedAt: end, DurationMS: end.Sub(start).Milliseconds()}
+		r := Record{ID: s.ID(), RequestID: requestID, QuestionID: ids[i], Point: point, CandidateID: candidate.ID, Scope: scope, ConfigVersion: version, SpecVersion: "system_one." + point + ".v1", Strategy: c.Strategy, Model: c.Model, ModelRevision: c.ModelRevision, Request: req, RawResponse: string(raw), RawAnswer: envelope.Answers[ids[i]], HTTPStatus: httpStatus, ResponseBytes: len(raw), CallStatus: status, Outcome: Original, ApplicationStatus: "not_applied", Reason: reason, StartedAt: start, CompletedAt: end, RecordedAt: end, DurationMS: end.Sub(start).Milliseconds()}
 		if candidate.Point != "" {
 			r.Point = candidate.Point
-			r.SpecVersion = "kev." + candidate.Point + ".v1"
+			r.SpecVersion = "system_one." + candidate.Point + ".v1"
 		}
 		r.ReturnedModel = envelope.Model
 		r.Usage = envelope.Usage

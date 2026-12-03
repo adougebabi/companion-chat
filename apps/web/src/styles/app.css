@@ -1807,13 +1807,13 @@ input::placeholder, textarea::placeholder { color: #6a8187; opacity: 1; }
   color: var(--accent-strong);
 }
 
-/* Kev Diagnostics & Diagnostics filter container alignment */
-.kev-diagnostics-container {
+/* System One Diagnostics & Diagnostics filter container alignment */
+.system-one-diagnostics-container {
   display: grid;
   gap: 16px;
 }
 
-.kev-diagnostics-card {
+.system-one-diagnostics-card {
   padding: 20px;
   border: 1px solid var(--surface-border);
   border-radius: 18px;

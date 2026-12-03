@@ -387,7 +387,7 @@ func (c imageGenerateCapability) Prepare(ctx context.Context, invocation Capabil
 	var service *decision.Service
 	var original func(context.Context, map[string]any) (map[string]any, error)
 	if app != nil {
-		service = app.kevService()
+		service = app.systemOneService()
 		original = app.parseMediaPlan
 	}
 	bindings := cloneMap(mapValue(args["referent_bindings"]))

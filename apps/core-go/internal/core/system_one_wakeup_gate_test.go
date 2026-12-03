@@ -41,16 +41,16 @@ type wakeGateStore struct {
 type wakeGateUnavailableSettings struct{}
 
 func (wakeGateUnavailableSettings) Read(context.Context) (decision.Config, int64, string, error) {
-	return decision.Config{}, 0, "", errors.New("controlled Kev settings failure")
+	return decision.Config{}, 0, "", errors.New("controlled System One settings failure")
 }
 
-func TestManualWakeUpIgnoresUnavailableKevSettings(t *testing.T) {
+func TestManualWakeUpIgnoresUnavailableSystemOneSettings(t *testing.T) {
 	service := &decision.Service{Settings: wakeGateUnavailableSettings{}}
-	if enabled, err := wakeUpKevEnabled(context.Background(), service, true); enabled || err != nil {
-		t.Fatalf("manual wake should bypass Kev settings: enabled=%v err=%v", enabled, err)
+	if enabled, err := wakeUpSystemOneEnabled(context.Background(), service, true); enabled || err != nil {
+		t.Fatalf("manual wake should bypass System One settings: enabled=%v err=%v", enabled, err)
 	}
-	if enabled, err := wakeUpKevEnabled(context.Background(), service, false); enabled || err != nil {
-		t.Fatalf("unreadable Kev settings must not block automatic wake: enabled=%v err=%v", enabled, err)
+	if enabled, err := wakeUpSystemOneEnabled(context.Background(), service, false); enabled || err != nil {
+		t.Fatalf("unreadable System One settings must not block automatic wake: enabled=%v err=%v", enabled, err)
 	}
 }
 
@@ -61,9 +61,9 @@ func (s *wakeGateStore) Exec(_ context.Context, query string, args ...any) (pgco
 	return pgconn.NewCommandTag("INSERT 0 1"), s.writeErr
 }
 
-// Kev is optional: it may defer a wake-up a bounded number of times, but an
+// System One is optional: it may defer a wake-up a bounded number of times, but an
 // unclear answer, an unavailable service or a storage failure runs the wake.
-func TestKevAutomaticWakeGateIsBoundedAndNeverBlocks(t *testing.T) {
+func TestSystemOneAutomaticWakeGateIsBoundedAndNeverBlocks(t *testing.T) {
 	for _, tc := range []struct {
 		name, point, choice     string
 		count                   int
@@ -87,8 +87,8 @@ func TestKevAutomaticWakeGateIsBoundedAndNeverBlocks(t *testing.T) {
 			config := decision.DefaultConfig()
 			config.Enabled = !tc.disabled
 			calls, ids := 0, 0
-			audit := &kevMemoryStore{}
-			transport := kevContextTestTransport(func(request *http.Request) (*http.Response, error) {
+			audit := &systemOneMemoryStore{}
+			transport := systemOneContextTestTransport(func(request *http.Request) (*http.Response, error) {
 				calls++
 				var packet decision.Request
 				if err := json.NewDecoder(request.Body).Decode(&packet); err != nil {
@@ -98,14 +98,14 @@ func TestKevAutomaticWakeGateIsBoundedAndNeverBlocks(t *testing.T) {
 					t.Errorf("wake question did not preserve the decision boundary: %+v", packet.Questions)
 				}
 				if tc.fail {
-					return nil, errors.New("controlled Kev failure")
+					return nil, errors.New("controlled System One failure")
 				}
 				probabilities := map[string]float64{"yes": 0.1, "no": 0.1, "unclear": 0.1}
 				probabilities[tc.choice] = 0.8
 				response := jsonString(map[string]any{"answers": map[string]any{"q_0001": map[string]any{"type": "choice", "choice": tc.choice, "confidence": 0.8, "probabilities": probabilities}}})
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response))}, nil
 			})
-			app := &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}, Store: audit, HTTP: &http.Client{Transport: transport}, ID: func() string { ids++; return fmt.Sprint(ids) }}}
+			app := &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: audit, HTTP: &http.Client{Transport: transport}, ID: func() string { ids++; return fmt.Sprint(ids) }}}
 			row := wakeGateRow{count: tc.count, until: tc.until}
 			if tc.count == 0 {
 				row.err = pgx.ErrNoRows
@@ -118,7 +118,7 @@ func TestKevAutomaticWakeGateIsBoundedAndNeverBlocks(t *testing.T) {
 			if tc.manual {
 				ctx = decision.WithOriginal(ctx)
 			}
-			allowed, until, err := app.kevAutomaticGateWithStore(ctx, tc.point, "character", "cycle", map[string]any{"cycle": 0}, store)
+			allowed, until, err := app.systemOneAutomaticGateWithStore(ctx, tc.point, "character", "cycle", map[string]any{"cycle": 0}, store)
 			if allowed != tc.wantAllowed || (err != nil) != tc.wantErr || (calls != 0) != tc.wantCalled {
 				t.Fatalf("allowed=%v until=%v calls=%d err=%v", allowed, until, calls, err)
 			}

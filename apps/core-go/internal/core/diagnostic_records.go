@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var ownerDiagnosticKinds = []string{"events", "lifecycle", "model-runs", "agent-runs", "world-event-generations", "media-prompts", "kev", "workflow-intents", "audit", "harm", "media-recoveries", "turns", "links"}
+var ownerDiagnosticKinds = []string{"events", "lifecycle", "model-runs", "agent-runs", "world-event-generations", "media-prompts", "system_one", "workflow-intents", "audit", "harm", "media-recoveries", "turns", "links"}
 
 type ownerDiagnosticFilter map[string]string
 
@@ -101,8 +101,8 @@ func ownerDiagnosticSourceSnapshot(kind, visible string) (string, error) {
 		return `SELECT t.id AS key,t.created_at AS at,t.recorded_xid AS born,(to_jsonb(t)-'recorded_xid'-'previous')||jsonb_build_object('previous',COALESCE(t.previous,'{}'::jsonb)-'model_provenance','fluctlight_id',t.previous->>'owner_fluctlight_id','status',w.status,'attempt_count',w.attempt_count,'last_error',CASE WHEN w.last_error IS NULL THEN NULL ELSE 'media_workflow_failed' END) AS data FROM public.media_recovery_attempts t JOIN public.platform_workflow_intents w ON w.intent_id=t.intent_id WHERE t.owner_actor_id=$1`, nil
 	case "workflow-intents":
 		return `SELECT t.intent_id AS key,t.created_at AS at,t.recorded_xid AS born,(to_jsonb(t)-'recorded_xid')||CASE WHEN t.intent_type='world.events.generate' THEN jsonb_build_object('world_id',t.payload->>'world_id','world_name',(SELECT w.name FROM public.life_worlds w WHERE w.id=t.payload->>'world_id' AND w.owner_actor_id=$1)) ELSE '{}'::jsonb END||CASE WHEN t.intent_type='world.events.generate' AND t.status='started' AND t.payload ? 'cycle_finished_at' AND t.payload->>'cycle_status'<>'generating' THEN jsonb_build_object('status','waiting','clock_status',t.status,'last_cycle_status',t.payload->>'cycle_status','next_cycle_at',t.payload->>'cycle_next_at') ELSE '{}'::jsonb END||` + cognitionTaskOutcomeProjectionSQL("t") + ` AS data FROM public.platform_workflow_intents t WHERE $1::text<>''`, nil
-	case "kev":
-		return `SELECT t.id AS key,t.started_at AS at,t.recorded_xid AS born,(t.payload||jsonb_build_object('id',t.id,'fluctlight_id',t.actor_self,'run_id',t.run_id,'correlation_id',t.payload->'scope'->>'correlation_id')) AS data FROM public.kev_decisions t WHERE $1::text<>''`, nil
+	case "system_one":
+		return `SELECT t.id AS key,t.started_at AS at,t.recorded_xid AS born,(t.payload||jsonb_build_object('id',t.id,'fluctlight_id',t.actor_self,'run_id',t.run_id,'correlation_id',t.payload->'scope'->>'correlation_id')) AS data FROM public.system_one_decisions t WHERE $1::text<>''`, nil
 	case "audit":
 		return `SELECT 'owner:'||t.id AS key,t.created_at AS at,t.recorded_xid AS born,(to_jsonb(t)-'recorded_xid')||jsonb_build_object('source','owner_surface_audits') AS data FROM public.owner_surface_audits t WHERE t.owner_actor_id=$1 UNION ALL SELECT 'workflow:'||t.id,t.created_at,t.recorded_xid,(to_jsonb(t)-'recorded_xid')||jsonb_build_object('source','workflow_management_audit') FROM public.platform_workflow_management_audit t WHERE t.actor_id=$1`, nil
 	case "harm":
@@ -190,6 +190,10 @@ func diagnosticRecord(kind, key string, at *time.Time, data map[string]any) map[
 }
 
 func (a *App) OwnerDiagnosticRecords(ctx context.Context, owner, kind string, q url.Values) (map[string]any, error) {
+	// Continue serving bookmarked records from earlier releases.
+	if kind == "kev" {
+		kind = "system_one"
+	}
 	if err := a.requireDiagnosticDebugRead(ctx, owner); err != nil {
 		return nil, err
 	}
@@ -207,7 +211,11 @@ func (a *App) OwnerDiagnosticRecords(ctx context.Context, owner, kind string, q 
 			return nil, ErrDiagnosticsFilterInvalid
 		}
 	}
-	cursor, err := a.diagnosticCursor(ctx, owner, "records:"+kind, stableDigest(jsonString(f)), q.Get("cursor"))
+	cursorKind := "records:" + kind
+	if kind == "system_one" {
+		cursorKind = "records:kev"
+	} // Issued cursors are opaque and remain valid.
+	cursor, err := a.diagnosticCursor(ctx, owner, cursorKind, stableDigest(jsonString(f)), q.Get("cursor"))
 	if err != nil {
 		return nil, err
 	}
@@ -249,6 +257,10 @@ func (a *App) OwnerDiagnosticRecords(ctx context.Context, owner, kind string, q 
 }
 
 func (a *App) OwnerDiagnosticRecord(ctx context.Context, owner, kind, ref string) (map[string]any, error) {
+	// Continue serving bookmarked records from earlier releases.
+	if kind == "kev" {
+		kind = "system_one"
+	}
 	if err := a.requireDiagnosticDebugRead(ctx, owner); err != nil {
 		return nil, err
 	}

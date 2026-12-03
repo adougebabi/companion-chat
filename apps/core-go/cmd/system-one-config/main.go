@@ -1,4 +1,4 @@
-// kev-config is an explicit operator command. It uses the same Owner settings
+// system-one-config is an explicit operator command. It uses the same Owner settings
 // service as the UI; migrations never overwrite existing settings.
 package main
 
@@ -21,7 +21,7 @@ func main() {
 	endpoint := flag.String("endpoint", "", "System One URL reachable by Core and Worker (required)")
 	mediaOnly := flag.Bool("media-only", false, "Change media points while preserving effective seven-point behavior")
 	backup := flag.String("backup", "", "Private settings backup path (required with --media-only)")
-	disable := flag.Bool("disable", false, "Disable Kev; preserve original workflows")
+	disable := flag.Bool("disable", false, "Disable System One; preserve original workflows")
 	flag.Parse()
 	if *endpoint == "" && !*mediaOnly {
 		log.Fatal("--endpoint is required; do not use another process's loopback address")
@@ -80,14 +80,14 @@ func main() {
 			log.Fatal("settings backup failed; no update applied")
 		}
 		values, _ := saved["values"].(map[string]any)
-		if current, ok := values["kev"]; ok {
+		if current, ok := values["system_one"]; ok {
 			raw, _ := json.Marshal(current)
 			if err := json.Unmarshal(raw, &c); err != nil {
-				log.Fatal("existing Kev settings invalid")
+				log.Fatal("existing System One settings invalid")
 			}
 		}
-		if _, exists := values["kev"]; !exists && *endpoint == "" {
-			log.Fatal("--endpoint is required when no prior Kev settings exist")
+		if _, exists := values["system_one"]; !exists && *endpoint == "" {
+			log.Fatal("--endpoint is required when no prior System One settings exist")
 		}
 		if *endpoint != "" {
 			c.Endpoint = *endpoint
@@ -108,8 +108,8 @@ func main() {
 			log.Fatal("merged media configuration invalid; no update applied")
 		}
 	}
-	if _, err := application.UpdateSettings(ctx, owner, map[string]any{"values": map[string]any{"kev": c}}); err != nil {
-		log.Fatal("Kev settings update failed")
+	if _, err := application.UpdateSettings(ctx, owner, map[string]any{"values": map[string]any{"system_one": c}}); err != nil {
+		log.Fatal("System One settings update failed")
 	}
-	fmt.Printf("Kev enabled=%t; ten points configured; strategy=%s\n", c.Enabled, c.Strategy)
+	fmt.Printf("System One enabled=%t; %d points configured; strategy=%s\n", c.Enabled, len(c.Points), c.Strategy)
 }

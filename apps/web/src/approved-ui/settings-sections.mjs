@@ -14,7 +14,7 @@ export function legacySettingsSection(path) {
     models: '服务地址', 'reply-vision': '聊天回复',
     'media-workflows': '图片（ComfyUI）', runtime: '角色自主与主动联系',
     outreach: '角色自主与主动联系', notifications: '通知',
-    capabilities: '能力插件', kev: '高级',
+    capabilities: '能力插件', system_one: '高级', 'system-one':'高级', kev:'高级',
   };
   return normalizeSettingsSection(aliases[section] || section);
 }

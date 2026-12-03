@@ -22,32 +22,32 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-type kevSettingsReader struct{ app *App }
+type systemOneSettingsReader struct{ app *App }
 
-func decodeKevConfig(raw []byte) (decision.Config, error) {
+func decodeSystemOneConfig(raw []byte) (decision.Config, error) {
 	c := decision.DefaultConfig()
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil {
-		return c, errors.New("kev_config_invalid")
+		return c, errors.New("system_one_config_invalid")
 	}
 	return c, c.Validate()
 }
-func (r kevSettingsReader) Read(ctx context.Context) (decision.Config, int64, string, error) {
+func (r systemOneSettingsReader) Read(ctx context.Context) (decision.Config, int64, string, error) {
 	c := decision.DefaultConfig()
 	if r.app == nil || r.app.DB == nil || r.app.DB.Pool() == nil {
 		return c, 0, "", nil
 	}
 	var raw string
 	var version int64
-	err := r.app.DB.Pool().QueryRow(ctx, `SELECT value_json,revision FROM public.runtime_settings WHERE key='kev'`).Scan(&raw, &version)
+	err := r.app.DB.Pool().QueryRow(ctx, `SELECT value_json,revision FROM public.runtime_settings WHERE key='system_one'`).Scan(&raw, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, 0, "", nil
 	}
 	if err != nil {
 		return c, 0, "", err
 	}
-	c, err = decodeKevConfig([]byte(raw))
+	c, err = decodeSystemOneConfig([]byte(raw))
 	if err != nil {
 		return c, version, "", err
 	}
@@ -56,25 +56,25 @@ func (r kevSettingsReader) Read(ctx context.Context) (decision.Config, int64, st
 		return c, version, "", nil
 	}
 	p := ProviderClient{DB: r.app.DB, SettingsKey: r.app.SettingsKey}
-	secret, err := p.secret(ctx, "kev:systemone")
+	secret, err := p.secret(ctx, "system_one:systemone")
 	return c, version, secret, err
 }
 
-// kevStore has a bounded, fsync'd append journal. Reimport never executes a
+// systemOneStore has a bounded, fsync'd append journal. Reimport never executes a
 // business action. A database or journal error propagates to the adoption gate.
-type kevStore struct {
+type systemOneStore struct {
 	app       *App
 	directory string
 	mu        sync.Mutex
 }
 
-const kevSpoolLimit = 32 * 1024 * 1024
+const systemOneSpoolLimit = 32 * 1024 * 1024
 
-func (s *kevStore) saveDB(ctx context.Context, r decision.Record) error {
+func (s *systemOneStore) saveDB(ctx context.Context, r decision.Record) error {
 	if s.app == nil || s.app.DB == nil || s.app.DB.Pool() == nil {
-		return errors.New("kev_audit_database_unavailable")
+		return errors.New("system_one_audit_database_unavailable")
 	}
-	_, err := s.app.DB.Pool().Exec(ctx, `INSERT INTO public.kev_decisions(id,request_id,question_id,decision_point,actor_self,actor_user,agent,run_id,candidate_id,started_at,completed_at,payload) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,completed_at=excluded.completed_at WHERE (excluded.payload->>'recorded_at')::timestamptz >= (kev_decisions.payload->>'recorded_at')::timestamptz`, r.ID, r.RequestID, r.QuestionID, r.Point, r.Scope.ActorSelf, nullableString(r.Scope.ActorUser), nullableString(r.Scope.Agent), nullableString(r.Scope.RunID), r.CandidateID, r.StartedAt, r.CompletedAt, jsonBytes(r))
+	_, err := s.app.DB.Pool().Exec(ctx, `INSERT INTO public.system_one_decisions(id,request_id,question_id,decision_point,actor_self,actor_user,agent,run_id,candidate_id,started_at,completed_at,payload) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,completed_at=excluded.completed_at WHERE (excluded.payload->>'recorded_at')::timestamptz >= (system_one_decisions.payload->>'recorded_at')::timestamptz`, r.ID, r.RequestID, r.QuestionID, r.Point, r.Scope.ActorSelf, nullableString(r.Scope.ActorUser), nullableString(r.Scope.Agent), nullableString(r.Scope.RunID), r.CandidateID, r.StartedAt, r.CompletedAt, jsonBytes(r))
 	if err == nil && r.RequestID != "" && r.CallStatus != "not_called" {
 		model := r.Model
 		if r.ReturnedModel != nil {
@@ -95,7 +95,7 @@ func (s *kevStore) saveDB(ctx context.Context, r decision.Record) error {
 		if strings.HasPrefix(fid, "world:") || r.Scope.Agent == "admin_connection_test" {
 			fid = ""
 		}
-		metrics := map[string]any{"source": "kev", "kev_agent": r.Scope.Agent, "decision_point": r.Point, "decision_points": []string{r.Point}, "parent_run_id": r.Scope.RunID, "model_call_id": r.RequestID, "configured_model": r.Model, "returned_model": r.ReturnedModel}
+		metrics := map[string]any{"source": "system_one", "system_one_agent": r.Scope.Agent, "decision_point": r.Point, "decision_points": []string{r.Point}, "parent_run_id": r.Scope.RunID, "model_call_id": r.RequestID, "configured_model": r.Model, "returned_model": r.ReturnedModel}
 		if strings.HasPrefix(r.Scope.ActorSelf, "world:") {
 			world := strings.TrimPrefix(r.Scope.ActorSelf, "world:")
 			metrics["world_id"] = world
@@ -107,21 +107,21 @@ func (s *kevStore) saveDB(ctx context.Context, r decision.Record) error {
 				}
 			}
 		}
-		_, diagnosticErr := s.app.DB.Pool().Exec(ctx, `INSERT INTO public.diagnostic_model_runs(id,role,binding_role,scenario,model_id,prompt,response,status,error_code,correlation_id,fluctlight_id,metrics,latency_ms,queued_at,started_at,completed_at) VALUES($1,'kev_decision','kev','kev_decision',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) ON CONFLICT(id) DO UPDATE SET response=excluded.response,status=excluded.status,error_code=excluded.error_code,metrics=diagnostic_model_runs.metrics||excluded.metrics||jsonb_build_object('decision_points',(SELECT jsonb_agg(DISTINCT p.value) FROM jsonb_array_elements(COALESCE(diagnostic_model_runs.metrics->'decision_points','[]'::jsonb)||(excluded.metrics->'decision_points')) p(value))),completed_at=excluded.completed_at`, "kev-model:"+r.RequestID, model, jsonBytes(redactDiagnostic(r.Request)), jsonBytes(redactDiagnostic(r.RawResponse)), status, nullableString(errorCode), r.Scope.CorrelationID, nullableString(fid), jsonBytes(metrics), r.DurationMS, r.StartedAt, r.CompletedAt)
+		_, diagnosticErr := s.app.DB.Pool().Exec(ctx, `INSERT INTO public.diagnostic_model_runs(id,role,binding_role,scenario,model_id,prompt,response,status,error_code,correlation_id,fluctlight_id,metrics,latency_ms,queued_at,started_at,completed_at) VALUES($1,'system_one_decision','system_one','system_one_decision',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) ON CONFLICT(id) DO UPDATE SET response=excluded.response,status=excluded.status,error_code=excluded.error_code,metrics=diagnostic_model_runs.metrics||excluded.metrics||jsonb_build_object('decision_points',(SELECT jsonb_agg(DISTINCT p.value) FROM jsonb_array_elements(COALESCE(diagnostic_model_runs.metrics->'decision_points','[]'::jsonb)||(excluded.metrics->'decision_points')) p(value))),completed_at=excluded.completed_at`, "kev-model:"+r.RequestID, model, jsonBytes(redactDiagnostic(r.Request)), jsonBytes(redactDiagnostic(r.RawResponse)), status, nullableString(errorCode), r.Scope.CorrelationID, nullableString(fid), jsonBytes(metrics), r.DurationMS, r.StartedAt, r.CompletedAt)
 		if diagnosticErr != nil {
-			s.app.recordDiagnosticEvent(ctx, "kev.model_run.persistence_failed", "warning", fid, r.RequestID, r.Scope.CorrelationID, map[string]any{"reason": "diagnostic_unavailable"})
+			s.app.recordDiagnosticEvent(ctx, "system_one.model_run.persistence_failed", "warning", fid, r.RequestID, r.Scope.CorrelationID, map[string]any{"reason": "diagnostic_unavailable"})
 		}
 	}
 	return err
 }
-func (s *kevStore) Save(ctx context.Context, r decision.Record) error {
+func (s *systemOneStore) Save(ctx context.Context, r decision.Record) error {
 	if err := s.saveDB(ctx, r); err == nil {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.directory == "" {
-		return errors.New("kev_audit_spool_unconfigured")
+		return errors.New("system_one_audit_spool_unconfigured")
 	}
 	if err := os.MkdirAll(s.directory, 0700); err != nil {
 		return err
@@ -148,9 +148,9 @@ func (s *kevStore) Save(ctx context.Context, r decision.Record) error {
 	if info != nil {
 		size = info.Size()
 	}
-	if size+int64(len(data)) > kevSpoolLimit {
-		slog.Warn("kev_audit_spool_full")
-		return errors.New("kev_audit_spool_full")
+	if size+int64(len(data)) > systemOneSpoolLimit {
+		slog.Warn("system_one_audit_spool_full")
+		return errors.New("system_one_audit_spool_full")
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
@@ -174,10 +174,10 @@ func (s *kevStore) Save(ctx context.Context, r decision.Record) error {
 	if err = d.Sync(); err != nil {
 		return err
 	}
-	slog.Warn("kev_audit_spooled", "decision_id", r.ID)
+	slog.Warn("system_one_audit_spooled", "decision_id", r.ID)
 	return nil
 }
-func (s *kevStore) Import(ctx context.Context) error {
+func (s *systemOneStore) Import(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := os.Stat(s.directory); errors.Is(err, os.ErrNotExist) {
@@ -220,34 +220,37 @@ func (s *kevStore) Import(ctx context.Context) error {
 	return out.Sync()
 }
 
-var kevServiceInitializationMu sync.Mutex
+var systemOneServiceInitializationMu sync.Mutex
 
-func (a *App) kevService() *decision.Service {
+func (a *App) systemOneService() *decision.Service {
 	if a == nil {
 		return nil
 	}
-	kevServiceInitializationMu.Lock()
-	defer kevServiceInitializationMu.Unlock()
-	if a.Kev == nil {
-		directory := os.Getenv("FLUCTLIGHT_KEV_SPOOL_DIR")
+	systemOneServiceInitializationMu.Lock()
+	defer systemOneServiceInitializationMu.Unlock()
+	if a.SystemOne == nil {
+		directory := os.Getenv("FLUCTLIGHT_SYSTEM_ONE_SPOOL_DIR")
+		if directory == "" {
+			directory = os.Getenv("FLUCTLIGHT_KEV_SPOOL_DIR")
+		}
 		if directory == "" {
 			directory = "/var/lib/fluctlight/kev"
 		}
-		a.Kev = &decision.Service{Settings: kevSettingsReader{a}, Store: &kevStore{app: a, directory: directory}, HTTP: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, ID: func() string { return randomID("kev_") }}
-		a.Kev.Unavailable = func(point, reason string) {
+		a.SystemOne = &decision.Service{Settings: systemOneSettingsReader{a}, Store: &systemOneStore{app: a, directory: directory}, HTTP: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, ID: func() string { return randomID("system_one_") }}
+		a.SystemOne.Unavailable = func(point, reason string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			a.recordDiagnosticEvent(ctx, "kev.unavailable", "warning", "", "", "", map[string]any{"decision_point": point, "reason": reason})
+			a.recordDiagnosticEvent(ctx, "system_one.unavailable", "warning", "", "", "", map[string]any{"decision_point": point, "reason": reason})
 		}
 	}
-	return a.Kev
+	return a.SystemOne
 }
-func (a *App) kevScope(ctx context.Context, projection ContextProjection, agent string) decision.Scope {
+func (a *App) systemOneScope(ctx context.Context, projection ContextProjection, agent string) decision.Scope {
 	return decision.Scope{ActorSelf: projection.FluctlightID, ActorUser: projection.OwnerActorID, Agent: agent, RunID: providerCorrelation(ctx), EventID: projection.SourceFactID, CorrelationID: firstString(providerCorrelation(ctx), projection.SourceFactID), StateVersion: stableDigest(jsonString(map[string]any{"facts": projection.CurrentFactsRevision, "persona": projection.CorePersonaRevision, "profile": projection.PersonalityRuntime, "life": projection.LifeContextRevision}))}
 }
 
-func (a *App) decideKev(ctx context.Context, point string, scope decision.Scope, state any, id, instructions string) (decision.Result, decision.Outcome, error) {
-	results, err := a.kevService().Decide(ctx, point, scope, jsonString(state), []decision.Candidate{{ID: id, Question: decision.Choice(instructions)}})
+func (a *App) decideSystemOne(ctx context.Context, point string, scope decision.Scope, state any, id, instructions string) (decision.Result, decision.Outcome, error) {
+	results, err := a.systemOneService().Decide(ctx, point, scope, jsonString(state), []decision.Candidate{{ID: id, Question: decision.Choice(instructions)}})
 	if err != nil {
 		return decision.Result{}, decision.Original, err
 	}
@@ -259,9 +262,9 @@ func (a *App) decideKev(ctx context.Context, point string, scope decision.Scope,
 	return r, out, err
 }
 
-// wakeUpKevEnabled treats unreadable Kev settings as Kev being off: Kev is an
+// wakeUpSystemOneEnabled treats unreadable System One settings as System One being off: System One is an
 // optional judgment, never a precondition for waking up.
-func wakeUpKevEnabled(ctx context.Context, service *decision.Service, manual bool) (bool, error) {
+func wakeUpSystemOneEnabled(ctx context.Context, service *decision.Service, manual bool) (bool, error) {
 	if manual {
 		return false, ctx.Err()
 	}
@@ -272,24 +275,24 @@ func wakeUpKevEnabled(ctx context.Context, service *decision.Service, manual boo
 	return enabled, nil
 }
 
-// kevAutomaticGate retains the original execution budget and source identity.
+// systemOneAutomaticGate retains the original execution budget and source identity.
 // Its independent counter cannot mark an event as processed or a task complete.
-func (a *App) kevAutomaticGate(ctx context.Context, point, owner, candidate string, state any) (bool, time.Time, error) {
-	var store kevDeferralStore
+func (a *App) systemOneAutomaticGate(ctx context.Context, point, owner, candidate string, state any) (bool, time.Time, error) {
+	var store systemOneDeferralStore
 	if a != nil && a.DB != nil && a.DB.Pool() != nil {
 		store = a.DB.Pool()
 	}
-	return a.kevAutomaticGateWithStore(ctx, point, owner, candidate, state, store)
+	return a.systemOneAutomaticGateWithStore(ctx, point, owner, candidate, state, store)
 }
 
-type kevDeferralStore interface {
+type systemOneDeferralStore interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
-func (a *App) kevAutomaticGateWithStore(ctx context.Context, point, owner, candidate string, state any, store kevDeferralStore) (bool, time.Time, error) {
-	service := a.kevService()
-	// Kev is optional: an unreadable or disabled setting runs the original
+func (a *App) systemOneAutomaticGateWithStore(ctx context.Context, point, owner, candidate string, state any, store systemOneDeferralStore) (bool, time.Time, error) {
+	service := a.systemOneService()
+	// System One is optional: an unreadable or disabled setting runs the original
 	// process instead of holding it.
 	enabled, _ := service.EnabledWithError(ctx, point)
 	if !enabled {
@@ -300,7 +303,7 @@ func (a *App) kevAutomaticGateWithStore(ctx context.Context, point, owner, candi
 		if parentErr := ctx.Err(); parentErr != nil {
 			return false, time.Time{}, parentErr
 		}
-		slog.Warn("kev_settings_unavailable", "decision_point", point)
+		slog.Warn("system_one_settings_unavailable", "decision_point", point)
 		return true, time.Time{}, nil
 	}
 	if store == nil {
@@ -308,32 +311,32 @@ func (a *App) kevAutomaticGateWithStore(ctx context.Context, point, owner, candi
 	}
 	var count int
 	var until time.Time
-	err = store.QueryRow(ctx, `SELECT deferral_count,deferred_until FROM public.kev_deferrals WHERE decision_point=$1 AND actor_self=$2 AND candidate_id=$3`, point, owner, candidate).Scan(&count, &until)
+	err = store.QueryRow(ctx, `SELECT deferral_count,deferred_until FROM public.system_one_deferrals WHERE decision_point=$1 AND actor_self=$2 AND candidate_id=$3`, point, owner, candidate).Scan(&count, &until)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		if parentErr := ctx.Err(); parentErr != nil {
 			return false, time.Time{}, parentErr
 		}
-		slog.Warn("kev_deferral_read_failed", "decision_point", point)
+		slog.Warn("system_one_deferral_read_failed", "decision_point", point)
 		return true, time.Time{}, nil
 	}
 	if count >= c.MaxDeferrals {
 		if err := service.RecordOriginal(ctx, point, decision.Scope{ActorSelf: owner, Agent: point, RunID: candidate}, candidate, "max_deferral_original"); err != nil {
-			slog.Warn("kev_application_record_failed")
+			slog.Warn("system_one_application_record_failed")
 		}
-		_, err = store.Exec(ctx, `DELETE FROM public.kev_deferrals WHERE decision_point=$1 AND actor_self=$2 AND candidate_id=$3`, point, owner, candidate)
+		_, err = store.Exec(ctx, `DELETE FROM public.system_one_deferrals WHERE decision_point=$1 AND actor_self=$2 AND candidate_id=$3`, point, owner, candidate)
 		return true, time.Time{}, err
 	}
 	if count > 0 && a.now().Before(until) {
 		return false, until, nil
 	}
 	instructions := "Should this eligible automatic process run now? Answer no only when it can safely be deferred; unclear means use its original process."
-	r, out, err := a.decideKev(ctx, point, decision.Scope{ActorSelf: owner, Agent: point, RunID: candidate, CorrelationID: providerCorrelation(ctx)}, state, candidate, instructions)
+	r, out, err := a.decideSystemOne(ctx, point, decision.Scope{ActorSelf: owner, Agent: point, RunID: candidate, CorrelationID: providerCorrelation(ctx)}, state, candidate, instructions)
 	if err != nil {
 		if parentErr := ctx.Err(); parentErr != nil {
 			return false, time.Time{}, parentErr
 		}
-		// An unreachable or failing Kev never blocks the original process.
-		slog.Warn("kev_decision_unavailable", "decision_point", point)
+		// An unreachable or failing System One never blocks the original process.
+		slog.Warn("system_one_decision_unavailable", "decision_point", point)
 		return true, time.Time{}, nil
 	}
 	if out != decision.No {
@@ -342,32 +345,32 @@ func (a *App) kevAutomaticGateWithStore(ctx context.Context, point, owner, candi
 			status = "original_used"
 		}
 		if err := r.Finish(ctx, status, "", candidate); err != nil {
-			slog.Warn("kev_application_record_failed", "decision_id", r.Record.ID)
+			slog.Warn("system_one_application_record_failed", "decision_id", r.Record.ID)
 		}
 		return true, time.Time{}, nil
 	}
 	until = a.now().UTC().Add(time.Duration(c.DeferralSeconds) * time.Second)
-	_, err = store.Exec(ctx, `INSERT INTO public.kev_deferrals(decision_point,actor_self,candidate_id,deferral_count,deferred_until) VALUES($1,$2,$3,1,$4) ON CONFLICT(decision_point,actor_self,candidate_id) DO UPDATE SET deferral_count=LEAST(kev_deferrals.deferral_count::bigint+1,$5)::integer,deferred_until=excluded.deferred_until`, point, owner, candidate, until, c.MaxDeferrals)
+	_, err = store.Exec(ctx, `INSERT INTO public.system_one_deferrals(decision_point,actor_self,candidate_id,deferral_count,deferred_until) VALUES($1,$2,$3,1,$4) ON CONFLICT(decision_point,actor_self,candidate_id) DO UPDATE SET deferral_count=LEAST(system_one_deferrals.deferral_count::bigint+1,$5)::integer,deferred_until=excluded.deferred_until`, point, owner, candidate, until, c.MaxDeferrals)
 	if err != nil {
 		status := "original_used"
 		if finishErr := r.Finish(ctx, status, "deferral_persistence_failed", candidate); finishErr != nil {
-			slog.Warn("kev_application_record_failed", "decision_id", r.Record.ID)
+			slog.Warn("system_one_application_record_failed", "decision_id", r.Record.ID)
 		}
 		if parentErr := ctx.Err(); parentErr != nil {
 			return false, time.Time{}, parentErr
 		}
-		slog.Warn("kev_deferral_persistence_failed", "decision_point", point)
+		slog.Warn("system_one_deferral_persistence_failed", "decision_point", point)
 		return true, time.Time{}, nil
 	}
 	_ = r.Finish(ctx, "applied", "deferred", candidate)
 	return false, until, nil
 }
 
-func WithKevOriginal(ctx context.Context) context.Context { return decision.WithOriginal(ctx) }
+func WithSystemOneOriginal(ctx context.Context) context.Context { return decision.WithOriginal(ctx) }
 
-func (a *App) filterKevContext(ctx context.Context, scope decision.Scope, currentInput string, input WorkingMemoryInput) (WorkingMemoryInput, []decision.Result, error) {
+func (a *App) filterSystemOneContext(ctx context.Context, scope decision.Scope, currentInput string, input WorkingMemoryInput) (WorkingMemoryInput, []decision.Result, error) {
 	var pending []decision.Result
-	s := a.kevService()
+	s := a.systemOneService()
 	if !s.Enabled(ctx, "context.select") {
 		return input, pending, ctx.Err()
 	}
@@ -421,9 +424,9 @@ func (a *App) filterKevContext(ctx context.Context, scope decision.Scope, curren
 	return input, pending, nil
 }
 
-// KevDecisions is an Owner-only bounded JSON export/list. Filters never grant
+// SystemOneDecisions is an Owner-only bounded JSON export/list. Filters never grant
 // authority; the authenticated owner gate is applied before reading payloads.
-func (a *App) KevDecisions(ctx context.Context, actor string, filter map[string]string) ([]map[string]any, error) {
+func (a *App) SystemOneDecisions(ctx context.Context, actor string, filter map[string]string) ([]map[string]any, error) {
 	if err := a.requireDiagnosticDebugRead(ctx, actor); err != nil {
 		return nil, err
 	}
@@ -431,7 +434,7 @@ func (a *App) KevDecisions(ctx context.Context, actor string, filter map[string]
 	if filter["export"] == "true" {
 		limit = 1000
 	}
-	rows, err := a.DB.Pool().Query(ctx, `SELECT payload FROM public.kev_decisions WHERE ($1='' OR actor_self=$1) AND ($2='' OR decision_point=$2) AND ($3='' OR agent=$3) AND ($4='' OR id=$4) AND ($5='' OR payload->>'policy_outcome'=$5) AND ($6='' OR payload->>'call_status'=$6) ORDER BY started_at DESC,id DESC LIMIT $7`, filter["actor_self"], filter["decision_point"], filter["agent"], filter["id"], filter["policy_outcome"], filter["call_status"], limit)
+	rows, err := a.DB.Pool().Query(ctx, `SELECT payload FROM public.system_one_decisions WHERE ($1='' OR actor_self=$1) AND ($2='' OR decision_point=$2) AND ($3='' OR agent=$3) AND ($4='' OR id=$4) AND ($5='' OR payload->>'policy_outcome'=$5) AND ($6='' OR payload->>'call_status'=$6) ORDER BY started_at DESC,id DESC LIMIT $7`, filter["actor_self"], filter["decision_point"], filter["agent"], filter["id"], filter["policy_outcome"], filter["call_status"], limit)
 	if err != nil {
 		return nil, err
 	}
@@ -446,28 +449,28 @@ func (a *App) KevDecisions(ctx context.Context, actor string, filter map[string]
 	}
 	return out, rows.Err()
 }
-func (a *App) MaintainKevDiagnostics(ctx context.Context) error {
-	s := a.kevService()
-	if store, ok := s.Store.(*kevStore); ok {
+func (a *App) MaintainSystemOneDiagnostics(ctx context.Context) error {
+	s := a.systemOneService()
+	if store, ok := s.Store.(*systemOneStore); ok {
 		if err := store.Import(ctx); err != nil && !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("kev_spool_import_failed")
+			slog.Warn("system_one_spool_import_failed")
 		}
 	}
 	c, _, _, err := s.Settings.Read(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = a.DB.Pool().Exec(ctx, `DELETE FROM public.kev_decisions WHERE id IN(SELECT id FROM public.kev_decisions WHERE started_at<now()-make_interval(days=>$1) ORDER BY started_at LIMIT 500)`, c.RetentionDays)
+	_, err = a.DB.Pool().Exec(ctx, `DELETE FROM public.system_one_decisions WHERE id IN(SELECT id FROM public.system_one_decisions WHERE started_at<now()-make_interval(days=>$1) ORDER BY started_at LIMIT 500)`, c.RetentionDays)
 	return err
 }
 
-func sortedKevPointNames() []string {
+func sortedSystemOnePointNames() []string {
 	out := append([]string(nil), decision.Points...)
 	sort.Strings(out)
 	return out
 }
 
-func reflectionKevEvidence(evidence []map[string]any) any {
+func reflectionSystemOneEvidence(evidence []map[string]any) any {
 	out := make([]map[string]any, 0, len(evidence))
 	for _, entry := range evidence {
 		out = append(out, map[string]any{"event_type": entry["event_type"], "occurred_at": entry["occurred_at"], "appraisal": entry["appraisal"]})
@@ -475,7 +478,7 @@ func reflectionKevEvidence(evidence []map[string]any) any {
 	return map[string]any{"new_events": out}
 }
 
-func (s *kevStore) lockJournal(ctx context.Context) (func(), error) {
+func (s *systemOneStore) lockJournal(ctx context.Context) (func(), error) {
 	f, err := os.OpenFile(filepath.Join(s.directory, "journal.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -501,7 +504,7 @@ func (s *kevStore) lockJournal(ctx context.Context) (func(), error) {
 
 	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); _ = f.Close() }, nil
 }
-func (s *kevStore) repairJournalTail(path string) error {
+func (s *systemOneStore) repairJournalTail(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0600)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -517,8 +520,8 @@ func (s *kevStore) repairJournalTail(path string) error {
 	if info.Size() == 0 {
 		return nil
 	}
-	if info.Size() > kevSpoolLimit {
-		return errors.New("kev_audit_spool_full")
+	if info.Size() > systemOneSpoolLimit {
+		return errors.New("system_one_audit_spool_full")
 	}
 	last := []byte{0}
 	if _, err := f.ReadAt(last, info.Size()-1); err != nil {
@@ -527,7 +530,7 @@ func (s *kevStore) repairJournalTail(path string) error {
 	if last[0] == '\n' {
 		return nil
 	}
-	data, err := io.ReadAll(io.LimitReader(f, kevSpoolLimit+1))
+	data, err := io.ReadAll(io.LimitReader(f, systemOneSpoolLimit+1))
 	if err != nil {
 		return err
 	}
@@ -555,10 +558,10 @@ func (s *kevStore) repairJournalTail(path string) error {
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	slog.Warn("kev_audit_incomplete_tail_quarantined")
+	slog.Warn("system_one_audit_incomplete_tail_quarantined")
 	return nil
 }
-func (a *App) RunKevMaintenance(ctx context.Context) {
+func (a *App) RunSystemOneMaintenance(ctx context.Context) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -567,15 +570,15 @@ func (a *App) RunKevMaintenance(ctx context.Context) {
 			return
 		case <-ticker.C:
 			bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
-			if err := a.MaintainKevDiagnostics(bounded); err != nil && ctx.Err() == nil {
-				slog.Warn("kev_maintenance_failed")
+			if err := a.MaintainSystemOneDiagnostics(bounded); err != nil && ctx.Err() == nil {
+				slog.Warn("system_one_maintenance_failed")
 			}
 			cancel()
 		}
 	}
 }
 
-func (a *App) kevWakeUpState(ctx context.Context, owner string, cycle int, life map[string]any) (map[string]any, error) {
+func (a *App) systemOneWakeUpState(ctx context.Context, owner string, cycle int, life map[string]any) (map[string]any, error) {
 	state := map[string]any{"trigger": "periodic_check", "cycle": cycle, "periodic_opportunity": true, "life": life, "last_run_at": nil, "elapsed_seconds": nil, "unprocessed_events": []map[string]any{}}
 	var last *time.Time
 	if err := a.DB.Pool().QueryRow(ctx, `SELECT max(occurred_at) FROM public.cognition_wakeups WHERE fluctlight_id=$1`, owner).Scan(&last); err != nil {

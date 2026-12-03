@@ -76,7 +76,7 @@ func TestWorldEventAttemptReclaimFencesLateModelAndConsumesHour(t *testing.T) {
 	}
 }
 
-func TestWorldEventAttemptReclaimFencesLateKevAdmission(t *testing.T) {
+func TestWorldEventAttemptReclaimFencesLateSystemOneAdmission(t *testing.T) {
 	for _, choice := range []string{"yes", "no", "unclear"} {
 		t.Run(choice, func(t *testing.T) {
 			f, _, _, _ := seedNPCEncounterRuntime(t, false)
@@ -91,7 +91,7 @@ func TestWorldEventAttemptReclaimFencesLateKevAdmission(t *testing.T) {
 			if _, err := f.repository.Pool().Exec(f.ctx, `UPDATE public.platform_workflow_intents SET status='started',attempt_count=1 WHERE intent_id=$1`, intent); err != nil {
 				t.Fatal(err)
 			}
-			seedCognitiveProviderRole(t, f.ctx, f.repository, "world-late-kev")
+			seedCognitiveProviderRole(t, f.ctx, f.repository, "world-late-system-one")
 			f.app.Provider.HTTP = &http.Client{Transport: newFakeProviderRouter().on("world_event_generation_v1", func(map[string]any) fakeProviderResult {
 				return fakeProviderResult{Structured: map[string]any{"decision": "propose", "name": "小雨", "reason": "符合世界情境", "event": worldEventTestDefinition(map[string]any{"kind": "weather", "scope": "world", "value": "温和的小雨"})}}
 			})}
@@ -103,7 +103,7 @@ func TestWorldEventAttemptReclaimFencesLateKevAdmission(t *testing.T) {
 					return
 				}
 				if reclaimed, err := f.app.ReclaimWorldEventGenerationAttempt(f.ctx, intent, 1, payload); err != nil || !reclaimed {
-					t.Error("reclaim failed before late Kev result", reclaimed, err)
+					t.Error("reclaim failed before late System One result", reclaimed, err)
 				}
 				var req decision.Request
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -121,20 +121,20 @@ func TestWorldEventAttemptReclaimFencesLateKevAdmission(t *testing.T) {
 			defer server.Close()
 			config := decision.DefaultConfig()
 			config.Enabled, config.Endpoint = true, server.URL
-			if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.runtime_settings(key,value_json,revision) VALUES('kev',$1,1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=1`, jsonString(config)); err != nil {
+			if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.runtime_settings(key,value_json,revision) VALUES('system_one',$1,1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=1`, jsonString(config)); err != nil {
 				t.Fatal(err)
 			}
-			f.app.Kev = &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevStore{app: f.app, directory: t.TempDir()}, HTTP: server.Client(), ID: func() string { return randomID("reclaimed_kev_") }}
+			f.app.SystemOne = &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: &systemOneStore{app: f.app, directory: t.TempDir()}, HTTP: server.Client(), ID: func() string { return randomID("reclaimed_system_one_") }}
 			if _, err := f.app.GenerateWorldEventCycle(f.ctx, world); err == nil {
-				t.Fatal("late Kev result accepted after reclaim")
+				t.Fatal("late System One result accepted after reclaim")
 			}
 			var templates, runs int
 			if err := f.repository.Pool().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM public.world_event_templates WHERE generation_id IS NOT NULL),(SELECT count(*) FROM public.world_event_runs)`).Scan(&templates, &runs); err != nil || templates != 0 || runs != 0 {
-				t.Fatal("late Kev result created executable effects", templates, runs, err)
+				t.Fatal("late System One result created executable effects", templates, runs, err)
 			}
 			var status, code string
 			if err := f.repository.Pool().QueryRow(f.ctx, `SELECT status,error_code FROM public.world_event_generations WHERE world_id=$1`, world).Scan(&status, &code); err != nil || status != "failed" || code != "world_event_generation_timeout" {
-				t.Fatal("late Kev result overwrote terminal timeout", status, code, err)
+				t.Fatal("late System One result overwrote terminal timeout", status, code, err)
 			}
 		})
 	}
