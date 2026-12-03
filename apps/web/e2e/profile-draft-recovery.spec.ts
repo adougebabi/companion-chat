@@ -15,7 +15,11 @@ test.describe('profile draft close and diagnostic recovery',{tag:['@profile-draf
     await expect(editor).toContainText('本次没有发送新请求');
   }
   await press(page,editor.getByRole('tab',{name:'生活设定',exact:true}));
-  const original=await page.evaluate(()=>{const key=Object.keys(sessionStorage).find(key=>key.includes('approved-command:')&&key.includes('profile:'));return key?{key,value:sessionStorage.getItem(key)}:null;});expect(original).not.toBeNull();
+  const readOriginal=()=>page.evaluate(()=>{const key=Object.keys(sessionStorage).find(key=>key.includes('approved-command:')&&key.includes('profile:'));return key?{key,value:sessionStorage.getItem(key)}:null;});
+  if(outcome==='conflict')await expect.poll(async()=>{
+    const saved=await readOriginal();return saved?.value&&JSON.parse(saved.value).rejection;
+  }).toEqual({status:409,code:'revision_conflict'});
+  const original=await readOriginal();expect(original).not.toBeNull();
   if(close==='cancel')await press(page,editor.getByRole('button',{name:'取消',exact:true}));else if(close==='escape')await page.keyboard.press('Escape');else await press(page,editor.locator('[data-slot="dialog-close"]'));
   const confirmation=page.getByRole('alertdialog',{name:'放下这次修改？',exact:true});await expect(confirmation.getByRole('button',{name:'保留草稿并关闭',exact:true})).toBeEnabled();await expectNoLayoutDefects(page,confirmation,{minTarget:page.viewportSize()!.width<640?40:0});
   await press(page,confirmation.getByRole('button',{name:'保留草稿并关闭',exact:true}));await expect(editor).toHaveCount(0);await expect(confirmation).toHaveCount(0);

@@ -40,6 +40,10 @@
 
 ## 本地使用
 
+诊断下载与“打开来源”使用生产构建和隔离 HTTP fixture。业务查询用例显式选择第二个角色，等待该角色的 `GET /api/fluctlights/{id}/detail`，并把实际下载的 JSON 与这次响应逐项比较。下载用例先确认控件可操作、已进入视口，再监听 `download` 并触发真实触摸或鼠标操作。滚动寻找控件的时间单独计算，下载事件仍须在原期限内到达。
+
+聊天历史目录的横向对齐在同一渲染帧量测。长历史阅读用例带着未发送草稿进入抽屉，避免把聊天页的正常空闲轮询算作阅读导航发出的请求，退出后同时检查草稿。档案 409 用例先等原提交记录出现 `rejection.status=409` 和 `rejection.code=revision_conflict`，再取得整条记录作 Esc、取消和关闭后的比对基准。
+
 ```sh
 pnpm --filter @fluctlight/web test:ui:install      # 首次：安装 Chromium
 pnpm --filter @fluctlight/web ui-lab                # 浏览 UI Lab

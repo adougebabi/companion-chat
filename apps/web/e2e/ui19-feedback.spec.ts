@@ -1,3 +1,4 @@
+import {diagnosticDownload} from './support/diagnostic-download';
 import {readFile} from 'node:fs/promises';
 import {test,expect,press,fid,owner} from './support/journey';
 import {expectNoLayoutDefects} from './support/layout';
@@ -28,8 +29,8 @@ test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
   await app.open('/diag?view=tasks&taskId='+encodeURIComponent(selectedTask));
   const diagnostic=page.getByTestId('task-detail');await expect(diagnostic).toHaveAttribute('data-task-surface','diagnostic');
   await press(page,diagnostic.getByRole('button',{name:'生命周期原始记录',exact:true}));
-  const downloading=page.waitForEvent('download');await press(page,diagnostic.getByRole('button',{name:'下载原始记录',exact:true}));
-  const file=await downloading;expect(JSON.parse(await readFile((await file.path())!,'utf8'))).toEqual(steps);
+  const file=await diagnosticDownload(page,diagnostic.getByRole('button',{name:'下载原始记录',exact:true}));
+  expect(JSON.parse(await readFile((await file.path())!,'utf8'))).toEqual(steps);
   expect((await app.traffic()).filter(row=>row.method==='POST'&&row.path.startsWith('/api/workflow-controls/'))).toHaveLength(0);
  });
 
@@ -48,7 +49,7 @@ test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
   await expect(page).toHaveURL(/#\/diag\/recovery/);await expect(page.getByText(code,{exact:true}).first()).toBeVisible();
   if(stage==='no-tracking')await expect(page.getByRole('note').filter({hasText:'服务端响应未包含追踪标识'})).toBeVisible();
   else{await expect(page.getByText(tracking.trace_id,{exact:true}).first()).toBeVisible();await expect(page.getByText('header-request-ui19',{exact:true}).first()).toBeVisible();}
-  const downloading=page.waitForEvent('download');await press(page,page.getByRole('link',{name:'下载当前记录',exact:true}));const file=await downloading,data=JSON.parse(await readFile((await file.path())!,'utf8'));
+  const file=await diagnosticDownload(page,page.getByRole('link',{name:'下载当前记录',exact:true}));const data=JSON.parse(await readFile((await file.path())!,'utf8'));
   let failure=data.failure;while(failure.cause)failure=failure.cause;
   expect(failure.code).toBe(code);expect(failure.status).toBe(stage==='accept'?422:503);expect(data.request_id).toBeUndefined();expect(data.original_input).toContain('失败后保留的档案编辑');
   if(stage==='no-tracking'){expect(failure.transport.identifiers).toEqual({});expect(failure.transport.headers).toEqual({});}
