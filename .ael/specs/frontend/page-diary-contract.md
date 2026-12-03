@@ -34,6 +34,8 @@ Routes: `#/c/:fid/life/diary`, `/life/diary/:entryId`, `/life/shared`
 
 ## Commands
 
+The generation form displays civil dates in Chinese using the shared date control, with the same surface and sizing as the promise forms. The timezone selector displays localized labels (北京时间 for Asia/Shanghai) and keeps the original IANA value for validation, submission and readback.
+
 - Annotations (inline `WorkspaceCommandDialog`): CAS on `annotation.revision`,
   whitespace preserved, max 5000 code points.
 - Reply: CAS on the diary revision; returns an OwnerRequest, not proof of a chat reply.

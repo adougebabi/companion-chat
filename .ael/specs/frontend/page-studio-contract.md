@@ -37,6 +37,8 @@ directory with `kind=world`.
 
 ## Directory
 
+Each directory card repeats its publication or archive label consistently in the badge and footer. When a resource has an update timestamp, read the persisted resource timestamp and show its Beijing calendar year, month, day and time. Missing timestamps stay absent.
+
 - Lists real resource records with edit and create entries. Status badges use
   actual `published_version` independently of `row.status`; archived rows stay
   neutral even with an older publication. Map lookups check own properties.
