@@ -43,6 +43,11 @@ func main() {
 		log.Fatal(err)
 	}
 	defer repository.Close()
+	// The schema must already be at this build's migration head; startup never
+	// migrates (cmd/migrate is the only schema entry).
+	if err := repository.VerifySchemaHead(ctx); err != nil {
+		log.Fatalf("refuse to start: %v", err)
+	}
 	application, err := core.NewApp(repository, settings.SettingsKey, settings.ServiceKey, settings.S3Endpoint, settings.S3Region, settings.S3AccessKey, settings.S3SecretKey, settings.S3Bucket, settings.S3UseSSL)
 	if err != nil {
 		log.Fatal(err)

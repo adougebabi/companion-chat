@@ -31,9 +31,11 @@ does behind it.
   the handler change; hand-written duplicate DTOs are not allowed.
 - The API process never polls Temporal task queues, never runs Worker
   activities and never polls Redis.
-- `/health/live` probes nothing. `/health/ready` pings PostgreSQL
-  (`core_go_not_ready` on failure). An optional Provider outage never fails
-  readiness.
+- `/health/live` probes nothing. `/health/ready` pings PostgreSQL and
+  requires the migration ledger to equal `migrations.Head` (browser shape
+  `{status:"unavailable"}` 503; internal `core_go_not_ready` with
+  `details.reason` for a schema mismatch). It never migrates. An optional
+  Provider outage never fails readiness.
 - CAS conflicts (`expected_revision`, `expectedVersions`, ...) return an
   explicit 409 and mutate nothing.
 

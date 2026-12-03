@@ -87,7 +87,13 @@ refuses to enqueue while the same Fluctlight has pending/running cognition.
   (`public.alembic_version`) in that same transaction. A failure rolls back
   schema and ledger together.
 - API and Worker never auto-migrate. The migration must be applied explicitly
-  before a new Core/Worker version starts.
+  before a new Core/Worker version starts. At startup both call the read-only
+  `migrations.VerifyHead` (via `PostgresRepository.VerifySchemaHead`) and
+  refuse to start unless the ledger holds exactly one canonical row equal to
+  `migrations.Head`; the error names the reason (`schema_not_migrated`,
+  `schema_multiple_heads`, `schema_head_not_canonical`,
+  `schema_head_mismatch`) and the database/expected heads. `/health/ready`
+  repeats the check, so a later ledger change fails readiness.
 - Exactly one canonical ledger head. Multiple heads, surrounding whitespace or
   an unknown head abort; nothing is guessed and no parallel path is created.
 - Released migration identifiers and SQL are immutable. Corrections are new
@@ -112,6 +118,8 @@ refuses to enqueue while the same Fluctlight has pending/running cognition.
 | External call attempted inside a transaction | Review/test failure; move behind a committed intent. |
 | Stale CAS | No change; explicit conflict. |
 | Ledger has 0 valid / >1 / non-canonical head | Migration aborts. |
+| API/Worker start with ledger missing / ≠ `migrations.Head` | Process refuses to start; nothing is migrated. |
+| Ledger ≠ `migrations.Head` while running | `/health/ready` 503; reason logged. |
 
 ## Tests
 

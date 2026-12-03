@@ -26,10 +26,10 @@ type browserBackend struct{ server *Server }
 func newBrowserBackend(server *Server) browser.Backend { return &browserBackend{server: server} }
 
 func (b *browserBackend) Health(ctx context.Context) error {
-	if b == nil || b.server == nil || b.server.repository == nil {
+	if b == nil || b.server == nil {
 		return errors.New("API repository is unavailable")
 	}
-	return b.server.repository.Ping(ctx)
+	return b.server.readiness(ctx)
 }
 
 func (b *browserBackend) DoJSON(ctx context.Context, method, endpoint, session string, body any) (map[string]any, error) {

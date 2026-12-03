@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/migrations"
 )
 
 var ErrNotFound = errors.New("resource not found")
@@ -75,6 +77,12 @@ func NewPostgresRepository(ctx context.Context, databaseURL string) (*PostgresRe
 func (r *PostgresRepository) Close() { r.pool.Close() }
 
 func (r *PostgresRepository) Ping(ctx context.Context) error { return r.pool.Ping(ctx) }
+
+// VerifySchemaHead reports whether the database ledger is exactly this build's
+// migration head. It is read-only: API and Worker never auto-migrate.
+func (r *PostgresRepository) VerifySchemaHead(ctx context.Context) error {
+	return migrations.VerifyHead(ctx, r.pool)
+}
 
 func (r *PostgresRepository) ResolveSession(ctx context.Context, token string) (string, error) {
 	if strings.TrimSpace(token) == "" {
