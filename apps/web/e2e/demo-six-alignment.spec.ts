@@ -204,3 +204,17 @@ test.describe('six Demo layout and interaction fixes', {tag:'@demo-alignment'}, 
     await app.checkpoint('feed-search-validation');
   });
 });
+
+test('library filter touch plane ends at the 640px boundary',{tag:'@mobile'},async({page,app},info)=>{
+ await app.open('/library');
+ const target=page.locator('.tag-filter').getByRole('button',{name:'全部',exact:true});
+ for(const width of [390,639,640,680,700]){
+  await page.setViewportSize({width,height:844});await target.scrollIntoViewIfNeeded();
+  await expect.poll(()=>target.evaluate(el=>{
+   const rect=el.getBoundingClientRect(),pseudo=getComputedStyle(el,'::after');
+   return {extends:document.elementFromPoint(rect.left+rect.width/2,rect.top-4)===el,
+    hit44:pseudo.content==='""'&&parseFloat(pseudo.height)>=44&&parseFloat(pseudo.width)>=44};
+  })).toEqual({extends:width<640,hit44:width<640});
+  if(width===390||width===680)await page.screenshot({path:info.outputPath('filter-hit-area-'+width+'.png'),animations:'disabled'});
+ }
+});

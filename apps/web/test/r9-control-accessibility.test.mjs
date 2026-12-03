@@ -74,7 +74,7 @@ test('world refresh/query are icon Buttons and archived checkbox remains a Radix
 
 test('mobile hit targets use transparent pseudo elements, without changing radio/checkbox visual dimensions',async()=>{
   const css=await source('styles/react.css');
-  const hitRule=css.match(/@media \(max-width: 700px\) \{[\s\S]*?\[data-slot="radio-group-item"\]::after,[\s\S]*?\.replica-library \.tag-filter > button::after \{([^}]+)\}/)?.[1];
+  const hitRule=css.match(/@media \(width < 640px\) \{[\s\S]*?\[data-slot="radio-group-item"\]::after,[\s\S]*?\.replica-library \.tag-filter > button::after \{([^}]+)\}/)?.[1];
   assert.ok(hitRule,'mobile rules must cover icon buttons, radio, checkbox and home filters');
   for(const rule of ['content: ""','width: max(100%, 44px)','height: max(100%, 44px)','background: transparent','position: absolute'])assert.ok(hitRule.includes(rule),rule);
   const {RadioGroup,RadioGroupItem}=await load('components/ui/radio-group.tsx'),{Checkbox}=await load('components/ui/checkbox.tsx');
