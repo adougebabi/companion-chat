@@ -23,6 +23,7 @@
     "src/react-app/shared/WorkspaceDialog.tsx",
     "src/v3/domain-presentation.mjs",
     "src/state/overlays.ts",
+    "src/state/workspace.mjs",
     "src/v3/proto/components/overlay.js",
     "src/v3/proto/components/forms.js",
     "src/v3/proto/components/controls.js",
@@ -80,6 +81,7 @@
       "src/v3/zoned-input.mjs",
       "src/react-app/pages/DomainPage.tsx",
       "e2e/schedule-settings.spec.ts",
+      "e2e/journeys-settings.spec.ts",
       "e2e/visual.spec.ts",
       "e2e/layout-checker.self-test.spec.ts",
       "ui-lab/fixtures/promises.tsx"
@@ -236,6 +238,7 @@
       "src/state/promise-command.mjs",
       "src/approved-ui/promise-presentation.mjs",
       "src/react-app/pages/PeoplePage.jsx",
+      "src/react-app/shared/PersonDetail.jsx",
       "src/react-app/shared/FeedPost.jsx",
       "src/react-app/pages/AuthPage.tsx",
       "src/react-app/pages/CharacterWizardPage.jsx",
@@ -253,6 +256,8 @@
       "src/react-app/views/WardrobePage.jsx",
       "src/react-app/views/FeedPage.jsx",
       "src/react-app/views/StudioDirectory.jsx",
+      "src/approved-ui/studio-presentation.mjs",
+      "e2e/journeys-studio.spec.ts",
       "src/react-app/pages/InboxPage.jsx",
       "src/react-app/views/MediaWorkspace.jsx",
       "e2e/demo-six-alignment.spec.ts"
@@ -264,6 +269,7 @@
       "src/react-app/pages/DiagnosticRecordPage.tsx",
       "src/react-app/pages/DiagnosticLookupPage.tsx",
       "src/react-app/shared/DiagnosticRecordView.tsx",
+      "src/react-app/shared/RecordView.tsx",
       "e2e/technical-entry-policy.spec.ts",
       "e2e/ui19-feedback.spec.ts",
       "src/approved-ui/operation-failure-facts.mjs"

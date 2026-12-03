@@ -10,7 +10,8 @@ import WorkspaceDialog from './WorkspaceDialog';
 import {Label,Textarea,Disclosure,ChoiceSelect} from '../controls';
 import {persistentCommand} from '@/v3/providers/persistent-command.mjs';
 import {studioDraftStorage} from '@/v3/proto/components/studio-draft-storage.js';
-import {errorMessage,stateLabel} from '@/v3/domain-presentation.mjs';
+import useOperationIssue from './useOperationIssue';
+import {errorMessage,errorRecord,stateLabel} from '@/v3/domain-presentation.mjs';
 import {userInstant} from '@/v3/presentation-time.mjs';
 import {useWorkspace} from '../page';
 import {taskEventTitle,taskRecoveryStrategy} from '@/approved-ui/task-presentation.mjs';
@@ -24,6 +25,8 @@ export default function WorkflowRecovery({workflowId,onChanged=()=>{},onSnapshot
  const [snapshot,setSnapshot]=useState<any>(null),[reading,setReading]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[fresh,setFresh]=useState(false),[feedback,setFeedback]=useState(''),[selection,setSelection]=useState<any>(null),[reason,setReason]=useState(''),[pending,setPending]=useState<any>(null),[history,setHistory]=useState<any[]>([]),[cursor,setCursor]=useState(''),[historyRead,setHistoryRead]=useState(false),[historyBusy,setHistoryBusy]=useState(false),[point,setPoint]=useState<number|null>(null),[releaseReview,setReleaseReview]=useState<any>(null);
  const formId=useId(),actionTrigger=useRef<HTMLButtonElement|null>(null),[successor,setSuccessor]=useState('');
  const scopeRef=useRef(workflowId),acknowledged=useRef<{revision:number;runId:string;action:string;commandId:string}|null>(null);scopeRef.current=workflowId;
+ const [readFailure,setReadFailure]=useState<any>(null);
+ useOperationIssue({needed:!!readFailure,title:'任务恢复状态读取失败',identity:'workflow-read:'+workflowId,persist:true,data:{failure:readFailure}});
  const previousRun=useRef<string|undefined>(undefined),active=useRef(false),readEpoch=useRef(0),changed=useRef(onChanged),snapshotChanged=useRef(onSnapshot);changed.current=onChanged;snapshotChanged.current=onSnapshot;
  const live=useCallback(()=>active.current&&w.state.session?.actorId===owner&&scopeRef.current===workflowId,[w,owner,workflowId]);
  const command=useMemo(()=>persistentCommand({key:`fluctlight-studio:${owner}:workflow-control:${workflowId}:command`,storage:studioDraftStorage,execute:(value:any,key:string)=>{if(w.state.session?.actorId!==owner)throw Error('会话已切换，请回原账号核对');return service.control(workflowId,value.action,{...value.body,idempotencyKey:key});}}),[w,owner,workflowId,service]);
@@ -35,7 +38,7 @@ export default function WorkflowRecovery({workflowId,onChanged=()=>{},onSnapshot
    if(runId&&previousRun.current!==runId){setHistory([]);setCursor('');setHistoryRead(false);setPoint(null);}if(runId)previousRun.current=runId;
    const knownSuccessor=(next.commands||[]).filter((entry:any)=>entry.status==='sent').map((entry:any)=>successorTask(entry.result)).find(Boolean);
    if(knownSuccessor)setSuccessor(knownSuccessor);
-   setSnapshot(next);snapshotChanged.current?.(next);setFresh(true);setError('');
+   setReadFailure(null);setSnapshot(next);snapshotChanged.current?.(next);setFresh(true);setError('');
    const original=acknowledged.current,accepted=original&&(next.commands||[]).find((entry:any)=>entry.id===original.commandId&&entry.status==='sent');
    // Signals change runtime control state without changing its run or the
    // original intent revision. A restart owns a separate successor task.
@@ -44,10 +47,10 @@ export default function WorkflowRecovery({workflowId,onChanged=()=>{},onSnapshot
     original.action==='restart'&&!!successorTask(accepted?.result));
    if(observed){acknowledged.current=null;setFeedback('');}
    return next;
-  }catch(cause){if(live()&&token===readEpoch.current){snapshotChanged.current?.(null);setError(errorMessage(cause));}}
+  }catch(cause){if(live()&&token===readEpoch.current){snapshotChanged.current?.(null);setReadFailure(errorRecord(cause));setError(errorMessage(cause));}}
   finally{if(live()&&token===readEpoch.current)setReading(false);}
  },[service,workflowId,live]);
- useEffect(()=>{active.current=true;acknowledged.current=null;setFeedback('');setSuccessor('');setPending(command.pending());void read();return()=>{active.current=false;readEpoch.current++;};},[command,read]);
+ useEffect(()=>{active.current=true;acknowledged.current=null;setFeedback('');setSuccessor('');setPending(command.pending());if(diagnostic||presentation!=='task')void read();return()=>{active.current=false;readEpoch.current++;};},[command,read,diagnostic,presentation]);
  async function submit(retry=false){if(busy||!live()||!retry&&(!reason.trim()||command.pending()))return;setBusy(true);setError('');setFeedback('');
   try{const value=selection,submitted=retry?command.pending()?.value:{action:value.action,body:{sourceRunId:value.snapshot.runtime.run_id,expectedRevision:value.snapshot.intent.revision,reason:reason.trim(),...(value.action==='reset'?{historyPoint:point}:{})}};const result=await(retry?command.retry():command.submit(submitted));if(!live())return;acknowledged.current={revision:submitted.body.expectedRevision,runId:submitted.body.sourceRunId,action:submitted.action,commandId:commandIdentity(result)};const child=successorTask(result);if(child)setSuccessor(child);setSelection(null);setReason('');setFeedback('操作已提交，等待最新任务状态；受理不表示执行完成。');await read();try{await changed.current();}catch(cause){if(live())setError('操作已有回执；任务读回失败：'+errorMessage(cause));}}
   catch(cause){if(live())setError(errorMessage(cause));}finally{if(live()){setPending(command.pending());setBusy(false);}}}
@@ -59,8 +62,9 @@ export default function WorkflowRecovery({workflowId,onChanged=()=>{},onSnapshot
  const taskMode=presentation==='task',recoveryPath=String(recovery?.href||'').replace(/^#/,''),openTask=onTaskOpen||(diagnostic?(id:string)=>w.navigatePath('/diag/task/'+encodeURIComponent(id)):undefined);
  async function refreshTaskState(){const next=await read(),token=readEpoch.current;if(taskMode&&next&&live())try{await changed.current();}catch(cause){if(live()&&token===readEpoch.current)setError('任务状态已读回，详情读取失败：'+errorMessage(cause));}}
  const controls=<div className={taskMode?"replica-task-recovery-controls":"grid gap-4"}>
-  {taskMode&&(!snapshot||error)&&<Button type="button" variant="outline" disabled={busy||reading} onClick={()=>void refreshTaskState()}>重新读取恢复状态</Button>}
-  {(busy||reading)&&!selection&&<Feedback kind="progress">正在核对原任务及实际状态…</Feedback>}{error&&!selection&&!busy&&!reading&&<Feedback kind={pending?pending.rejection?"warning":"action-required":feedback?"action-required":snapshot?"warning":"error"} title={pending?"原任务操作仍需核对":feedback?"原操作已有回执":"任务状态暂未读全"} failure={error}>{pending?'原输入和身份会保留，可核对下方原操作。':'原任务不会因读取失败而改变，可以重新读取恢复状态。'}</Feedback>}{feedback&&!error&&<OperationStatus kind="progress">{feedback}</OperationStatus>}
+  {taskMode&&(!snapshot||error)&&<Button type="button" variant="outline" disabled={busy||reading} onClick={()=>void refreshTaskState()}>{!diagnostic&&!snapshot&&!error?"查看可用恢复操作":"重新读取恢复状态"}</Button>}
+  {!diagnostic&&!snapshot&&domainRecovery&&<Button asChild variant="outline"><a href={domainRecovery.href}>{domainRecovery.label}</a></Button>}
+  {(busy||reading)&&!selection&&<Feedback kind="progress">正在核对原任务及实际状态…</Feedback>}{error&&!selection&&!busy&&!reading&&<Feedback kind={pending?pending.rejection?"warning":"action-required":feedback?"action-required":snapshot?"warning":"error"} title={pending?"原任务操作仍需核对":feedback?"原操作已有回执":"任务状态暂未读全"} failure={readFailure?undefined:error}>{pending?'原输入和身份会保留，可核对下方原操作。':'原任务不会因读取失败而改变，可以重新读取恢复状态。'}</Feedback>}{feedback&&!error&&<OperationStatus kind="progress">{feedback}</OperationStatus>}
   {snapshot&&<>
   {!taskMode&&<div className="flex flex-wrap gap-3"><Badge variant="outline">任务：{stateLabel(snapshot.intent?.status)}</Badge><Badge variant="secondary">执行器：{snapshot.runtime_state==='available'?stateLabel(snapshot.runtime?.status):'暂未读到'}</Badge></div>}
   {!hideRecoveryLink&&recovery?.href&&(diagnostic||!recoveryPath.startsWith('/diag'))&&<Button type="button" variant={recovery.mode==='domain_recovery'?'default':'outline'} className="justify-start" onClick={()=>w.navigatePath(String(recovery.href).replace(/^#/,''))}>{domainRecovery&&String(domainRecovery.href).replace(/^#/,'')===String(recovery.href).replace(/^#/,'')?domainRecovery.label:recovery.label||'回到业务页面处理'}</Button>}

@@ -71,3 +71,19 @@ test.describe('UI19 source-bound diagnostic selection',{tag:'@operation-issue-co
   await app.checkpoint('ui19-missing-context-empty');
  });
 });
+
+test.describe('unread notification source',()=>{
+ test.use({journeyScenario:{OPERATIONS:'normal'}});
+ test('preserves the unread filter on the actual source link',{tag:'@operation-issue-context'},async({page,app})=>{
+  await page.route(url=>url.pathname==='/api/notifications',route=>route.fulfill({json:{items:[{id:'unread-source',title:'核对未读来源',body:'前往核对',source_kind:'capability.requested',fluctlight_id:fid,link:'#/c/'+fid+'/governance/capability/'+fid+'-capability-one',created_at:'2026-12-01T01:00:00Z'}],next_cursor:''}}));
+  await app.open('/inbox?mode=unread');
+  await press(page,page.locator('.replica-notice-main').first());
+  const link=page.getByRole('link',{name:'查看原始来源'});
+  await expect(link).toHaveAttribute('href',/returnTo=/);
+  const hash=await link.getAttribute('href');
+  expect(new URLSearchParams(hash!.split('?')[1]).get('returnTo')).toBe('#/inbox?mode=unread');
+  await press(page,link);
+  await press(page,page.getByRole('link',{name:'返回收件箱',exact:true}));
+  await expect(page).toHaveURL(app.origin+'/#/inbox?mode=unread');
+ });
+});

@@ -72,7 +72,11 @@ test('workspace navigation: overflow is discoverable and every destination remai
   await assertFooter();
   if(page.viewportSize()!.width>=1024){
     await expect(page.getByTestId('nav-overflow-hint')).toBeVisible();await expect(page.getByTestId('nav-overflow-hint')).toContainText('下方');
-    await nav.hover();await page.mouse.wheel(0,1200);await expect(nav.getByRole('button',{name:'管理中心',exact:true})).toBeInViewport();
+    await nav.hover();await page.mouse.wheel(0,65);
+    await expect(page.getByTestId('nav-overflow-hint')).toContainText('上下');
+    const hint=await page.getByTestId('nav-overflow-hint').boundingBox(), menu=await nav.boundingBox();
+    expect(hint!.y).toBeGreaterThanOrEqual(menu!.y+menu!.height-1);
+    await page.mouse.wheel(0,1200);await expect(nav.getByRole('button',{name:'管理中心',exact:true})).toBeInViewport();
     await expect(page.getByTestId('nav-overflow-hint')).toContainText('上方');await assertFooter();
     await nav.getByRole('button',{name:'通知与待处理',exact:true}).click();await expect(page).toHaveURL(/#\/inbox/);
     await nav.focus();await page.keyboard.press('Home');await expect(nav.getByRole('button',{name:'聊天',exact:true})).toBeInViewport();await expect(page.getByTestId('nav-overflow-hint')).toContainText('下方');

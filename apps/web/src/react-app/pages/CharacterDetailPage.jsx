@@ -200,11 +200,11 @@ export function createProfileModel(lifecycle) {
     try{editDraft.clear();draftError.value='';draftBlocked.value=false;draftRestored.value=false;return true;}
     catch{draftError.value='本机草稿暂未清除，当前窗口和输入仍保留，请恢复本机存储后重试。';return false;}
   }
-  function keepEditDraft(){
+  function keepEditDraft(group){
     if(!live()||saving.value)return false;
     if(draftBlocked.value){draftError.value='原本机草稿暂时无法读取，未覆盖原记录；请先明确处理这份草稿。';return false;}
     try{
-      editDraft.save({base:jsonValueSnapshot(base.value),baseline:baseline.value,values:draftValues(fields.value),conflict:conflict.value,readbackPending:readbackPending.value,acceptedRevision:acceptedRevision.value,submitted:draftValues(submittedFields.value)});
+      editDraft.save({group,base:jsonValueSnapshot(base.value),baseline:baseline.value,values:draftValues(fields.value),conflict:conflict.value,readbackPending:readbackPending.value,acceptedRevision:acceptedRevision.value,submitted:draftValues(submittedFields.value)});
       draftError.value='';draftRestored.value=true;editing.value=false;return true;
     }catch{draftError.value='本机草稿保存未成功，当前窗口和输入仍保留；请恢复本机存储后重试。';return false;}
   }
@@ -220,6 +220,7 @@ export function createProfileModel(lifecycle) {
     error.value = '';
     conflict.value = false;
     draftError.value='';draftBlocked.value=false;draftRestored.value=false;
+    let restoredGroup;
     try{
       const stored=editDraft.read();
       if(stored){
@@ -230,14 +231,21 @@ export function createProfileModel(lifecycle) {
         conflict.value=stored.conflict||stored.baseline!==detail.value.current_revision;
         readbackPending.value=stored.readbackPending;acceptedRevision.value=stored.acceptedRevision;submittedFields.value=stored.submitted;
         draftRestored.value=true;
+        restoredGroup=stored.group;
       }
     }catch{draftBlocked.value=true;draftError.value='本机档案草稿暂时无法读取，原记录仍保留；未用当前资料覆盖草稿。';}
     editing.value = true;
+    return restoredGroup;
   }
   async function save(original) {
     if (!live() || saving.value || readOnly.value || readbackPending.value)
       return;
     if(draftBlocked.value&&!original){draftError.value="原本机草稿暂时无法读取，请先明确处理后再提交新修改。";return;}
+    if(!original && refreshPendingProfile()){
+      error.value=pendingProfile.value.rejection?"原提交被拒绝，请核对版本。当前草稿已保留。":"原提交结果尚未确认，本次没有发送新请求。请先核对或重试原资料保存。";
+      return;
+    }
+    let commandRecord;
     try {
       const changes = profileChanges(base.value, fields.value);
       if (
@@ -308,11 +316,11 @@ export function createProfileModel(lifecycle) {
           },
         },
       );
-      last.value = record;
+      last.value = commandRecord = record;
       await record.completion;
     } catch (cause) {
       if (live()) {
-        error.value = errorMessage(cause);
+        error.value = commandRecord?.failure && commandRecord.status==='error' ? '' : errorMessage(cause);
         conflict.value = cause.status === 409;
       }
     } finally {

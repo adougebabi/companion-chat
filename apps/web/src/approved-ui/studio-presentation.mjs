@@ -24,7 +24,7 @@ export function studioVersion(value, empty = "尚未保存") {
 export function studioCompactTime(value) {
   return String(value || "").replace(
     /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2}).*$/,
-    "$1/$2 $3",
+    "$1月$2日 $3",
   );
 }
 export function studioSummary(row) {

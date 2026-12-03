@@ -822,7 +822,7 @@ function NpcFields({ draft: d, edit, places }) {
                   (index + 1) +
                   { start: "开始", end: "结束", activity: "活动" }[key]
                 }
-                placeholder={key === "activity" ? "活动" : "HH:mm"}
+                placeholder={key === "activity" ? "活动" : "例如 09:30"}
                 value={slot[key]}
                 onChange={(e) =>
                   edit({

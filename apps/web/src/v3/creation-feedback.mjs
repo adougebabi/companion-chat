@@ -115,6 +115,8 @@ export function creationFeedback(error,{mode}={}){
  const recovery=configuration?'configure'
   :inputCodes.has(code)||!modelSourced&&(retryable===false||modelOutputCodes.has(code))?'edit':'retry';
  return {message,title,code,
+  ...(Number.isInteger(error?.status)&&error.status>0?{status:error.status}:{}),
+  ...(error?.codeSource?{codeSource:error.codeSource}:{}),
   correlationId:diagnosticCorrelation(details.correlation_id)||diagnosticCorrelation(error?.correlationId),
   path,validationType,type:configuration?'configuration':validationType,retryable,recovery,
   settings:configuration||code==='initialization_provider_unavailable'};
@@ -123,7 +125,7 @@ export function creationFeedback(error,{mode}={}){
 // Deliberately project identifiers only: no user description, provider body,
 // request headers, stack or arbitrary details are copied into a support record.
 export function creationDiagnostic(feedback) {
- return {code:feedback.code,correlation_id:feedback.correlationId,
+ return {code:feedback.code,...(feedback.status?{status:feedback.status}:{}),...(feedback.codeSource?{codeSource:feedback.codeSource}:{}),correlation_id:feedback.correlationId,
   validation_error:{type:Object.hasOwn(feedback,'validationType')?feedback.validationType:feedback.type,path:feedback.path},retryable:feedback.retryable};
 }
 

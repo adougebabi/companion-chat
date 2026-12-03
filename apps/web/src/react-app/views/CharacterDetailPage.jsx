@@ -223,10 +223,16 @@ export default function CharacterDetailPageView({ model: m }) {
     )
       setSwitchOpen(false);
   }, [m.personaFeedback.value, m.personaReadbackPending.value]);
+  const saveFeedback=useRef(null);
+  useEffect(()=>{
+    if(m.editing.value && !m.saving.value && (m.error.value || m.last.value?.status==='error')){
+      saveFeedback.current?.focus({preventScroll:true});
+      saveFeedback.current?.scrollIntoView?.({block:'nearest'});
+    }
+  },[m.editing.value,m.saving.value,m.error.value,m.last.value?.status]);
   const edit = (group, event) => {
     editTrigger.current = event.currentTarget;
-    setEditGroup(group);
-    m.edit();
+    setEditGroup(m.edit() || group);
   };
   const openGov = (group, event) => {
     govTrigger.current = event.currentTarget;
@@ -928,6 +934,10 @@ export default function CharacterDetailPageView({ model: m }) {
         >
           {m.draftRestored?.value&&<InlineFeedback kind="information">已恢复未保存的编辑，保存资料后才会更新角色设定。</InlineFeedback>}
           {m.draftError?.value&&<InlineFeedback kind="error">{m.draftError.value}</InlineFeedback>}
+          <div ref={saveFeedback} tabIndex={-1}>
+            {m.error.value && <InlineFeedback role="alert">{m.error.value}</InlineFeedback>}
+            <ActionFeedback labels={["角色详情"]} operation={"profile:"+m.fid} />
+          </div>
           <ProfileForm
             replica
             fields={m.fields.value}
@@ -935,10 +945,7 @@ export default function CharacterDetailPageView({ model: m }) {
             onGroupChange={setEditGroup}
             disabled={m.readOnly.value}
           />
-          {m.error.value && (
-            <InlineFeedback role="alert">{m.error.value}</InlineFeedback>
-          )}
-          <ActionFeedback labels={["角色详情"]} />
+
           {m.pendingProfile.value && (
             <Button
               type="button"
@@ -976,7 +983,7 @@ export default function CharacterDetailPageView({ model: m }) {
           onClose={() => setCancelOpen(false)}
         >
           <AlertDialogCancel size="lg">继续编辑</AlertDialogCancel>
-          <AlertDialogAction size="lg" variant="outline" disabled={m.draftBlocked?.value} onClick={event=>{event.preventDefault();if(m.keepEditDraft())setCancelOpen(false);}}>
+          <AlertDialogAction size="lg" variant="outline" disabled={m.draftBlocked?.value} onClick={event=>{event.preventDefault();if(m.keepEditDraft(editGroup))setCancelOpen(false);}}>
             保留草稿并关闭
           </AlertDialogAction>
           <AlertDialogAction size="lg"

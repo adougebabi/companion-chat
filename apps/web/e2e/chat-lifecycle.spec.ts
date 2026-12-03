@@ -41,7 +41,14 @@ test('built chat: original retry has one progress display and streaming preserve
   await expect(page.getByText('流式回应正在',{exact:true})).toBeVisible();
   await expect(page.locator('.companion-typing')).toHaveCount(0);
   const input=page.getByRole('textbox',{name:'聊天消息',exact:true});await input.fill('流式回复期间的新草稿');
-  await expect(page.getByRole('button',{name:'停止本次生成',exact:true})).toBeVisible();
+  const stop=page.getByRole('button',{name:'停止本次生成',exact:true});
+  await expect(stop).toBeInViewport();
+  if(page.viewportSize()!.width<640){
+    const rect=await stop.boundingBox(),composer=await input.boundingBox(),send=await stop.locator('..').getByRole('button').last().boundingBox();
+    expect(rect!.x).toBeGreaterThanOrEqual(composer!.x+composer!.width-1);
+    expect(rect!.x+rect!.width).toBeLessThanOrEqual(send!.x+1);
+    expect(rect!.width).toBeGreaterThanOrEqual(40);
+  }
   await expect(page.getByText('流式回应正在逐步到达。',{exact:true})).toBeVisible();
   await expect.poll(()=>page.locator('.companion-message:not(.is-mine)').count()).toBe(1);
   await expect(input).toHaveValue('流式回复期间的新草稿');

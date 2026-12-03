@@ -6,13 +6,23 @@ test.describe('profile draft close and diagnostic recovery',{tag:['@profile-draf
   let once=false;await page.route(/\/foundation-revisions$/,route=>{if(route.request().method()!=='POST'||once)return route.continue();once=true;return route.fulfill({status:outcome==='conflict'?409:503,json:{code:outcome==='conflict'?'revision_conflict':'fixture_unknown',message:'原提交暂未确认，保留当前输入'}});});
   await app.open('/c/'+fid+'/profile');await press(page,page.getByRole('button',{name:'编辑资料',exact:true}));
   const editor=page.getByRole('dialog',{name:/^编辑.*的资料$/});await editor.getByLabel('名字',{exact:true}).fill('第一次提交的输入');await press(page,editor.getByRole('button',{name:'保存资料',exact:true}));await expect.poll(()=>once).toBe(true);
+  const feedback=editor.locator('[data-feedback-kind]').filter({hasText:outcome==='conflict'?'版本':'提交结果尚未确认'});
+  await expect(feedback).toHaveCount(1);
+  await expect(feedback).toBeInViewport();
   const name='失败后继续输入-'+outcome+'-'+close;await editor.getByLabel('名字',{exact:true}).fill(name);
+  if(outcome==='unknown'){
+    await press(page,editor.getByRole('button',{name:'保存资料',exact:true}));
+    await expect(editor).toContainText('本次没有发送新请求');
+  }
+  await press(page,editor.getByRole('tab',{name:'生活设定',exact:true}));
   const original=await page.evaluate(()=>{const key=Object.keys(sessionStorage).find(key=>key.includes('approved-command:')&&key.includes('profile:'));return key?{key,value:sessionStorage.getItem(key)}:null;});expect(original).not.toBeNull();
   if(close==='cancel')await press(page,editor.getByRole('button',{name:'取消',exact:true}));else if(close==='escape')await page.keyboard.press('Escape');else await press(page,editor.locator('[data-slot="dialog-close"]'));
   const confirmation=page.getByRole('alertdialog',{name:'放下这次修改？',exact:true});await expect(confirmation.getByRole('button',{name:'保留草稿并关闭',exact:true})).toBeEnabled();await expectNoLayoutDefects(page,confirmation,{minTarget:page.viewportSize()!.width<640?40:0});
   await press(page,confirmation.getByRole('button',{name:'保留草稿并关闭',exact:true}));await expect(editor).toHaveCount(0);await expect(confirmation).toHaveCount(0);
   await press(page,page.locator('[data-technical-entry="global-workspace"]'));await expect(page).toHaveURL(/#\/diag\/recovery/);
   await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));await expect(page).toHaveURL(app.origin+'/#/c/'+fid+'/profile');await press(page,page.getByRole('button',{name:'编辑资料',exact:true}));
+  await expect(editor.getByRole('tab',{name:'生活设定',exact:true})).toHaveAttribute('aria-selected','true');
+  await press(page,editor.getByRole('tab',{name:'基本资料',exact:true}));
   await expect(editor.getByLabel('名字',{exact:true})).toHaveValue(name);expect(await page.evaluate(key=>sessionStorage.getItem(key),original!.key)).toBe(original!.value);await expect(editor).toContainText('已恢复未保存的编辑');
   await app.checkpoint('profile-draft-restored-'+outcome+'-'+close);
  });
@@ -56,7 +66,9 @@ test.describe('profile draft close and diagnostic recovery',{tag:['@profile-draf
     await expect(editor).toHaveCount(0);
     await press(page, page.locator('[data-technical-entry="global-workspace"]'));
     await expect(page).toHaveURL(/#\/diag\/recovery/);
-    await expect(page.locator('main')).toContainText('提交等待超时，结果尚未确认');
+    await expect(page.locator('main')).toContainText('本机等待回执超时');
+    await expect(page.getByText('POST',{exact:true}).first()).toBeVisible();
+    await expect(page.getByText(/\/foundation-revisions/).first()).toBeVisible();
     await press(page, page.getByRole('link', {name: '返回来源页面', exact: true}));
     await press(page, page.getByRole('button', {name: '编辑资料', exact: true}));
     await expect(editor.getByLabel('名字', {exact: true})).toHaveValue(name);

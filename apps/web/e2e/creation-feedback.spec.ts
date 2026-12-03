@@ -46,7 +46,7 @@ for(const mode of ['description','json'] as const)test(`readable initialization 
   await press(page,page.getByRole('button',{name:'复制当前记录',exact:true}));
   const raw=page.getByLabel('当前记录原始 JSON',{exact:true});
   await expect(raw).toBeVisible();await expect(page.getByRole('status')).toContainText('无法自动复制');
-  expect(JSON.parse(await raw.innerText())).toEqual({code:failure.code,correlation_id:failure.details.correlation_id,validation_error:failure.details.validation_error,retryable:false});
+  expect(JSON.parse(await raw.innerText())).toEqual({code:failure.code,status:422,codeSource:'server',correlation_id:failure.details.correlation_id,validation_error:failure.details.validation_error,retryable:false});
   await expect(raw).not.toContainText('PRIVATE_PROVIDER_CONTENT');
   await raw.evaluate(element=>{const range=document.createRange();range.selectNodeContents(element);const selection=getSelection();selection?.removeAllRanges();selection?.addRange(range);});
   expect(await page.evaluate(()=>getSelection()?.toString())).toContain(failure.details.correlation_id);
@@ -125,4 +125,26 @@ test('unconfirmed draft storage never claims a saved draft and can recover witho
   await press(page,page.getByTestId('wizard-analyze'));await expect(page.getByTestId('wizard-activate')).toBeEnabled();expect(analyses).toBe(1);
   expect((await app.traffic()).filter(row=>row.path.endsWith('/activate'))).toHaveLength(0);
   await app.checkpoint('creation-draft-storage-recovered');
+});
+
+test('uncoded response identifies the browser fallback and actual HTTP status @creation-recovery',async({page,app})=>{
+  await page.route('**/api/fluctlight-creations/analysis',route=>route.fulfill({status:503,json:{message:'unavailable'}}));
+  await source(page,app);
+  await press(page,page.getByTestId('wizard-analyze'));
+  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  const facts=page.locator('main dl').filter({has:page.getByText('错误码来源',{exact:true})}).first();
+  await expect(facts).toContainText('浏览器生成');
+  await expect(facts).toContainText('503');
+});
+
+test('review warnings are visible before opening a theme @creation-recovery',async({page,app})=>{
+  await page.route('**/api/fluctlight-creations/analysis',async route=>{
+    const response=await route.fetch(),value=await response.json();
+    value.extensions={...value.extensions,initialization_warnings:[{path:'core_persona.identity',message:'请检查人物名字'}]};
+    await route.fulfill({response,json:value});
+  });
+  await source(page,app);
+  await press(page,page.getByTestId('wizard-analyze'));
+  await expect(page.getByText('部分资料的格式需要核对。',{exact:false}).first()).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

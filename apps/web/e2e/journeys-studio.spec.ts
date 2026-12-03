@@ -57,3 +57,13 @@ for(const kind of ['world','place','item','npc','event_template','persona_fragme
   else await expect(page.locator('.workspace-page')).toContainText(name);
  });
 }
+
+test('directory cards use readable publication labels and Chinese dates',{tag:'@demo-alignment'},async({page,app})=>{
+ await app.open('/studio');
+ const footer=page.locator('.r-card-footer small');
+ await expect(footer.first()).toBeVisible();
+ for(const item of await footer.all()){
+  await expect(item).not.toContainText(/draft:|\d{2}\/\d{2}/);
+  await expect(item).toContainText(/(?:未发布|已发布) · \d{2}月\d{2}日/);
+ }
+});

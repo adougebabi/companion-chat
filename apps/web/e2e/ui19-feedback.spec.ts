@@ -6,10 +6,10 @@ test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
  test.use({journeyScenario:{OPERATIONS:'normal',DIAGNOSTICS:'normal'}});
  test('developer preference cannot restore raw task controls through Inbox source',async({page,app})=>{
   await page.addInitScript(actor=>sessionStorage.setItem('fluctlight:developer-details:'+actor,'true'),owner);
-  let selectedTask='',modelReads=0;
+  let selectedTask='',modelReads=0,workflowReads=0;
   const steps=[{id:'original-step-private',event_type:'lifecycle.workflow.failed',status:'failed',at:'2026-12-01T00:00:00Z',details:{original:'PRIVATE_LIFECYCLE_ORIGINAL',flag:false,count:0}}];
   await page.route('**/api/diagnostics/tasks/*',route=>{selectedTask=decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);return route.fulfill({json:{task_id:selectedTask,workflow_id:'ui19-source-workflow',fluctlight_id:fid,kind:'goal.plan',status:'failed',correlation_id:'ui19-model-correlation',steps,has_more_steps:true}});});
-  await page.route('**/api/workflow-controls/ui19-source-workflow',route=>route.fulfill({json:{intent:{intent_id:selectedTask,intent_type:'goal.plan',status:'failed',revision:1},runtime_state:'available',runtime:{run_id:'original-run',status:'failed'},allowed_actions:['restart','reset'],commands:[]}}));
+  await page.route('**/api/workflow-controls/ui19-source-workflow',route=>{workflowReads++;return route.fulfill({json:{intent:{intent_id:selectedTask,intent_type:'goal.plan',status:'failed',revision:1},runtime_state:'available',runtime:{run_id:'original-run',status:'failed'},allowed_actions:['restart','reset'],commands:[]}});});
   await page.route('**/api/diagnostic-records/model-runs?*',route=>{modelReads++;return route.fulfill({json:{items:[],next_cursor:''}});});
   await app.open('/inbox?mode=pending');
   await press(page,page.locator('[data-pending-kind="failed_task"]').getByRole('link',{name:'打开来源',exact:true}).first());
@@ -21,6 +21,8 @@ test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
    await expect(dialog.getByRole('button',{name:/原始记录|完整任务记录|下载|执行历史与检查点|管理命令与技术详情/,includeHidden:true})).toHaveCount(0);
    await expectNoLayoutDefects(page,dialog,{minTarget:page.viewportSize()!.width<640?40:0});
   }
+  expect(workflowReads).toBe(0);
+  await press(page,dialog.getByRole('button',{name:'查看可用恢复操作'}));
   await expect(dialog.getByRole('button',{name:'重试任务',exact:true})).toBeEnabled();await expect(dialog.getByRole('button',{name:'从检查点重新执行',exact:true})).toHaveCount(0);expect(modelReads).toBe(0);
   await press(page,dialog.getByRole('button',{name:'返回通知',exact:true}));
   await app.open('/diag?view=tasks&taskId='+encodeURIComponent(selectedTask));
@@ -53,4 +55,31 @@ test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
   else{expect(failure.details).toMatchObject(tracking);expect(failure.transport.headers['x-request-id']).toBe('header-request-ui19');expect(failure.transport.identifiers.request_id).toBe('body-request-ui19');}
   await expectNoLayoutDefects(page,page.locator('.workspace-page'),{minTarget:page.viewportSize()!.width<640?40:0});expect(failures).toBe(1);
  });
+});
+
+test.describe('business task read errors',()=>{
+ test.use({journeyScenario:{OPERATIONS:'normal',DIAGNOSTICS:'normal'}});
+test('a failed business task read remains available after closing the dialog',{tag:'@technical-entry-policy'},async({page,app})=>{
+ await page.route('**/api/diagnostics/tasks/*',route=>route.fulfill({status:403,json:{code:'business_task_forbidden',message:'该任务不可读取'}}));
+ await app.open('/inbox?mode=pending');
+ await press(page,page.locator('[data-pending-kind="failed_task"]').getByRole('link',{name:'打开来源'}).first());
+ const dialog=page.getByRole('dialog',{name:'任务记录'});
+ await expect(dialog).toContainText('任务暂时无法读取');
+ await press(page,dialog.getByRole('button',{name:'返回通知'}));
+ await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+ await expect(page.getByText('business_task_forbidden',{exact:true}).first()).toBeVisible();
+ await expect(page.getByText('403',{exact:true}).first()).toBeVisible();
+});
+});
+
+for(const [label,path,endpoint] of [
+ ['配置','/settings?section=服务地址','/api/configuration-catalog'],
+ ['衣柜','/c/'+fid+'/life/wardrobe','/api/fluctlights/'+fid+'/wardrobe'],
+ ['约定','/c/'+fid+'/life/schedule?tab=promises','/api/fluctlights/'+fid+'/promises'],
+])test(label+'整页读取失败可从全局定位',{tag:'@technical-entry-policy'},async({page,app})=>{
+ await page.route(url=>url.pathname===endpoint,route=>route.fulfill({status:503,json:{code:'fixture_page_failure',message:'暂不可读取'}}));
+ await app.open(path);
+ await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+ await expect(page.getByRole('combobox',{name:'操作排查记录'})).toContainText(label);
+ await expect(page.getByText('fixture_page_failure',{exact:true}).first()).toBeVisible();
 });

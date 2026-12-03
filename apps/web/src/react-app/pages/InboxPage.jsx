@@ -87,7 +87,7 @@ export default function InboxPage(){
   setPreferences(patch);
   if(Object.keys(routeView).length){const next={mode,fid,...patch};setRouteView(next);w.navigatePath(inboxViewPath(next,new URLSearchParams(location.hash.split('?')[1]||'')));}
  }
- const setMode=mode=>changeView({mode}),setFid=fid=>changeView({fid}),returnTo=mode==='pending'?'#'+pendingInboxPath(fid):'#/inbox';
+ const setMode=mode=>changeView({mode}),setFid=fid=>changeView({fid}),returnTo='#'+inboxViewPath({mode,fid},new URLSearchParams(location.hash.split('?')[1]||''));
  const [taskId,setTaskId]=useState(null),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(null),[previews,setPreviews]=useState({}),[readIds,setReadIds]=useState([]),[pendingVersion,setPendingVersion]=useState(0);
  const [taskQuery,setTaskQuery]=useState(null);
  const trigger=useRef(null),active=useRef(true),scope=useRef(owner);scope.current=owner;

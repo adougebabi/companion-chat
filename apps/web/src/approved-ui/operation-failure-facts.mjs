@@ -14,6 +14,8 @@ export function operationFailureFacts(failure){
  const correlation=valueAt(sources,['correlation_id','correlationId'])||valueAt(headers,['x-correlation-id']);
  const trace=valueAt(sources,['trace_id','traceId'])||valueAt(headers,['x-trace-id','x-amzn-trace-id']);
  const traceparent=valueAt(headers,['traceparent']);
- const facts=[['错误码',code],['HTTP 状态',status],['请求方法',valueAt(transports,['method'])],['请求路径',valueAt(transports,['path'])],['服务端请求号',request],['响应头请求号',headerRequest!==request?headerRequest:''],['服务端关联号',correlation],['服务端追踪号',trace],['Traceparent',traceparent]].filter(([,value])=>value!==undefined&&value!=='').map(([label,value])=>({label,value:String(value)}));
- return {facts,hasServerResponse:status!==undefined,hasTracking:!!(request||headerRequest||correlation||trace||traceparent)};
+ const timeout=code==='browser_request_timeout',requestSources=timeout?[...transports,...chain.map(error=>error.details)]:transports;
+ const codeSource=valueAt(chain,['codeSource']);
+ const facts=[['错误码',code],['错误码来源',codeSource==='browser'?'浏览器生成':codeSource==='server'?'服务端响应':''],['HTTP 状态',status],['请求方法',valueAt(requestSources,['method'])],['请求路径',valueAt(requestSources,['path'])],['服务端请求号',request],['响应头请求号',headerRequest!==request?headerRequest:''],['服务端关联号',correlation],['服务端追踪号',trace],['Traceparent',traceparent]].filter(([,value])=>value!==undefined&&value!=='').map(([label,value])=>({label,value:String(value)}));
+ return {facts,timeout,hasServerResponse:status!==undefined,hasTracking:!!(request||headerRequest||correlation||trace||traceparent)};
 }

@@ -39,7 +39,13 @@ test.describe('localized shared time hints',{tag:'@schedule'},()=>{
     await press(page,detail.getByRole('button',{name:'请求改期',exact:true}));
     await inspectTimes(page,app,page.getByRole('dialog',{name:'请求约定改期',exact:true}),['最早开始（可选）时间','最迟履行期限时间'],'reschedule-time-hints');
     await press(page,detail.getByRole('button',{name:'为约定安排时间',exact:true}));
-    await inspectTimes(page,app,page.getByRole('dialog',{name:'为约定安排时间',exact:true}),['开始时间时间','结束时间时间'],'arrange-time-hints');
+    const arrange=page.getByRole('dialog',{name:'为约定安排时间',exact:true});
+    await expect(arrange).toContainText('时间（北京时间）');
+    await expect(arrange).not.toContainText('Asia/Shanghai');
+    await expect(arrange.locator('form.ui-edit-form')).toHaveCount(1);
+    await expect(arrange.getByRole('button',{name:'请求安排'})).toBeVisible();
+    await expect(arrange.getByRole('combobox',{name:'开始时间日期'})).toHaveText(/年.+月.+日/);
+    await inspectTimes(page,app,arrange,['开始时间时间','结束时间时间'],'arrange-time-hints');
     expect((await app.traffic()).filter(row=>['POST','PUT','PATCH','DELETE'].includes(row.method)&&row.path.startsWith(base))).toEqual([]);
   });
 });

@@ -130,8 +130,9 @@ export class BrowserApiError extends Error {
   readonly userMessage: string;
   readonly details: Record<string, unknown>;
   declare readonly transport?: BrowserErrorTransport;
+  declare readonly codeSource?: "browser" | "server";
 
-  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}, transport?: BrowserErrorTransport) {
+  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}, transport?: BrowserErrorTransport, codeSource?: "browser" | "server") {
     super(userMessage);
     this.name = "BrowserApiError";
     this.status = status;
@@ -139,6 +140,7 @@ export class BrowserApiError extends Error {
     this.userMessage = userMessage;
     this.details = details;
     if (transport) this.transport = transport;
+    if (codeSource) this.codeSource = codeSource;
   }
 }
 
@@ -391,13 +393,13 @@ export class BrowserClient {
       const detail = payload?.detail && typeof payload.detail === "object" && !Array.isArray(payload.detail)
         ? payload.detail as { code?: unknown; message?: unknown; details?: unknown }
         : null;
-      const code = typeof payload?.code === "string" ? payload.code : typeof detail?.code === "string" ? detail.code : "browser_request_failed";
+      const serverCode = [payload?.code, detail?.code].find((value): value is string => typeof value === "string" && value.trim().length > 0);
       const message = typeof payload?.message === "string" ? payload.message : typeof detail?.message === "string" ? detail.message : \`Browser conversation turn failed: \${response.status}\`;
       const rawDetails = payload?.details ?? detail?.details;
       const details = rawDetails && typeof rawDetails === "object" && !Array.isArray(rawDetails)
         ? rawDetails as Record<string, unknown>
         : {};
-      throw new BrowserApiError(response.status, code, message, details);
+      throw new BrowserApiError(response.status, serverCode || "browser_request_failed", message, details, undefined, serverCode ? "server" : "browser");
     }
     return response;
   }
@@ -470,10 +472,10 @@ export class BrowserClient {
       if (options.anonymousSession && response.status === 401) return { authenticated: false };
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { code?: unknown; message?: unknown; details?: unknown } | null;
-        const code = typeof payload?.code === "string" ? payload.code : "browser_request_failed";
+        const serverCode = typeof payload?.code === "string" && payload.code.trim() ? payload.code : undefined;
         const message = typeof payload?.message === "string" ? payload.message : \`Browser request failed: \${response.status}\`;
         const details = payload?.details && typeof payload.details === "object" && !Array.isArray(payload.details) ? payload.details as Record<string, unknown> : {};
-        throw new BrowserApiError(response.status, code, message, details, errorTransport(response, payload, method, path));
+        throw new BrowserApiError(response.status, serverCode || "browser_request_failed", message, details, errorTransport(response, payload, method, path), serverCode ? "server" : "browser");
       }
       if (response.status === 204) return undefined;
       return response.json();

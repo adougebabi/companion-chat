@@ -38,7 +38,7 @@ import {
 } from "react";
 import {
   HistoryIcon,SlidersHorizontalIcon,MapPinIcon,CheckCheckIcon,
-  SendIcon,
+  SendIcon, SquareIcon,
   ShieldCheckIcon,
   ChevronRightIcon,
   LeafIcon, XIcon, ListTreeIcon,
@@ -65,10 +65,12 @@ export default function ChatPage({
   onGo,
   onPreviewChange,
   historyRoute,
+  issueHostRef,
   route,
 }: {
   preview: boolean;
   historyRoute?: any;
+  issueHostRef?: (node:HTMLDivElement|null)=>void;
   route?: any;
   onPreviewChange?: (open:boolean)=>void;
   onGo: (page: string) => void;
@@ -342,7 +344,7 @@ export default function ChatPage({
             <ShieldCheckIcon size={13} />
             只属于你们的对话
           </span>
-          <div className="mobile-chat-actions"><Button ref={mobile ? historyFocus : undefined} variant="ghost" size="icon" aria-label="会话历史" onClick={() => setHistoryOpen(true)}><HistoryIcon/></Button><Button variant="ghost" size="icon" aria-label="会话菜单" onClick={() => setMobileMenu(true)}><MoreActionsIcon/></Button></div>
+          <div className="mobile-chat-actions" ref={issueHostRef}><Button ref={mobile ? historyFocus : undefined} variant="ghost" size="icon" aria-label="会话历史" onClick={() => setHistoryOpen(true)}><HistoryIcon/></Button><Button variant="ghost" size="icon" aria-label="会话菜单" onClick={() => setMobileMenu(true)}><MoreActionsIcon/></Button></div>
         </header>
         <Button variant="ghost" className="mobile-moment-peek" onClick={() => setMobileNow(true)}><span><LeafIcon/><span>{activity || mood || nowEmptyText}</span></span><small>此刻<ChevronRightIcon/></small></Button>
         {archived&&<div className="shrink-0 px-[22px] py-3 max-sm:px-[var(--mobile-card-pad)]"><Alert data-testid="chat-archived" className="min-w-0 gap-3 p-4">
@@ -479,7 +481,7 @@ export default function ChatPage({
           />
           <div className="companion-composer-bottom">
             <span>{archived?"角色已归档，不能发送新消息":conversationUnavailable?"对话恢复后才可发送，草稿已保留":mobile?"回车键换行，点按按钮发送":<>回车键发送 <i/> 换行：同时按住上档键和回车键</>}</span>
-            {!archived&&store.canCancel&&<Button variant="ghost" onClick={()=>void store.cancel()}>停止本次生成</Button>}
+            {!archived&&store.canCancel&&<Button type="button" variant="ghost" size={mobile?"icon":"default"} aria-label="停止本次生成" title="停止本次生成" onClick={()=>void store.cancel()}>{mobile?<SquareIcon aria-hidden="true"/>:"停止本次生成"}</Button>}
             <Button
               className="touch-target"
               aria-label={canQueueFollowUp ? "追加消息" : "发送消息"}

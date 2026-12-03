@@ -85,7 +85,7 @@ export function ManagementPageView({ view: view }) {
                 <FormField label="在业务页面显示开发者详情" inline>{attrs=><Switch {...attrs} type="button" data-testid="business-developer-details" checked={developer.enabled} onCheckedChange={developer.setEnabled}/>}</FormField>
               </FormSection>}
               {view.catalogLoading.value&&<p role="status" data-feedback-kind="progress">正在读取正式配置…</p>}
-              {!view.catalogReady.value&&view.error.value&&<InlineFeedback role="alert">{view.error.value}<ActionButton type="button" variant="outline" onClick={view.retryCatalog}>重新读取配置</ActionButton></InlineFeedback>}
+              {!view.catalogReady.value&&view.error.value&&<Feedback kind="error" title="配置读取失败" failure={view.catalogFailure.value}>{view.error.value}<ActionButton type="button" variant="outline" onClick={view.retryCatalog}>重新读取配置</ActionButton></Feedback>}
               <Surface
                 as="section"
                 hidden={!show('服务地址')||!view.catalogReady.value} data-section="服务地址"
@@ -415,7 +415,7 @@ export function ManagementPageView({ view: view }) {
               ) : null}
               {view.testRaw.value&&null}
               {view.catalogReady.value&&<div className="settings-save-bar" data-testid="config-save-bar">
-                {view.hasRecovery.value ? <Feedback kind={view.recoveringConfiguration.value?'progress':view.configurationStorageProblem.value?'error':view.recovery.value?.status===409?'warning':[400,403,422].includes(view.recovery.value?.status)?'error':'action-required'} title={view.recoveringConfiguration.value?'正在核对设置':view.configurationStorageProblem.value?'本机提交记录暂时无法读取':view.needsBaselineReview.value&&!view.recovery.value?'请核对最新配置':view.recovery.value?.status===409?'设置版本已变化':[400,403,422].includes(view.recovery.value?.status)?'设置未能保存':'原设置提交结果待核对'} failure={view.configurationStorageProblem.value || view.recovery.value?.failure}>
+                {view.hasRecovery.value ? <Feedback kind={view.recoveringConfiguration.value?'progress':view.configurationStorageProblem.value?'error':(view.recovery.value||view.policyRecovery.value)?.status===409?'warning':[400,403,422].includes((view.recovery.value||view.policyRecovery.value)?.status)?'error':'action-required'} title={view.recoveringConfiguration.value?'正在核对设置':view.configurationStorageProblem.value?'本机提交记录暂时无法读取':view.needsBaselineReview.value&&!view.recovery.value?'请核对最新配置':(view.recovery.value||view.policyRecovery.value)?.status===409?'设置版本已变化':[400,403,422].includes((view.recovery.value||view.policyRecovery.value)?.status)?'设置未能保存':'原设置提交结果待核对'} failure={view.configurationStorageProblem.value || (view.recovery.value||view.policyRecovery.value)?.failure || (view.recovery.value&&{message:"原设置提交尚待核对"})}>
                   <p>{view.error.value||view.saveStatus.value||'原设置提交仍需核对，当前输入会保留。'}</p><view.RecoveryActions/>
                 </Feedback> : view.error.value ? (
                   <InlineFeedback key={0} role="alert" >

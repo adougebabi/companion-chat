@@ -8,9 +8,10 @@ import {userInstant} from '@/v3/presentation-time.mjs';
 import {promiseLabel,promiseWindow,promisePlace,promiseActivity,promiseHistoryLabel,intentionText,intentionLabel,promiseSourceHref,promisePlaceMatched,readableReason} from '@/approved-ui/promise-presentation.mjs';
 import {requestDecisionText} from '@/v3/proto/components/request-failure.js';
 
-const failure=source=><>{source.error}{source.failure&&null}</>;
+
 function State({source,label,children,emptyTitle,emptyDescription,emptyAction}){
- return <DataState label={label} loading={source.busy||(!source.ready&&!source.error)} error={source.error?failure(source):undefined} hasData={source.items.length>0} empty={source.ready&&!source.items.length} emptyTitle={emptyTitle} emptyDescription={emptyDescription} emptyAction={emptyAction} onRetry={source.retry}>{children}</DataState>;
+ useOperationIssue({needed:!!source.error&&!source.items.length,title:label+'读取失败',data:{failure:source.failure||source.error}});
+ return <DataState label={label} loading={source.busy||(!source.ready&&!source.error)} error={source.error||undefined} hasData={source.items.length>0} empty={source.ready&&!source.items.length} emptyTitle={emptyTitle} emptyDescription={emptyDescription} emptyAction={emptyAction} onRetry={source.retry}>{children}</DataState>;
 }
 function More({source,label}){return source.cursor?<Button variant="outline" disabled={source.busy} onClick={source.more}>加载更多{label}</Button>:null;}
 export function PromiseRecords({promises,intentions,fid,readonly=false,writeDisabled=readonly,onPropose,onOpen,returnTo}){

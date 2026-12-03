@@ -42,7 +42,6 @@ import { WorldArt } from "../shared/WorkspaceArtwork";
 import { MediaReader, MediaMore } from "../shared/MediaParts";
 import {
   studioKindNames,
-  studioVersion,
   studioSummary,
   studioCompactTime,
 } from "@/approved-ui/studio-presentation.mjs";
@@ -272,10 +271,10 @@ export default function StudioDirectoryView({ model: m }) {
                 <div className="r-card-footer">
                   <small
                     title={
-                      row.updated_at ? userInstant(row.updated_at) : undefined
+                      row.updated_at ? studioCompactTime(userInstant(row.updated_at)) : undefined
                     }
                   >
-                    {studioVersion(row.published_version, "未发布")}
+                    {row.published_version ? "已发布" : "未发布"}
                     {row.updated_at
                       ? " · " + studioCompactTime(userInstant(row.updated_at))
                       : ""}

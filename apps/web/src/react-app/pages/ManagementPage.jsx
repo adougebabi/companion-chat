@@ -174,7 +174,7 @@ function createManagementPageController(props, context, lifecycle) {
     reference = lifecycle.cell(""),
     testResult = lifecycle.cell(""),testRaw=lifecycle.cell(null),testKind=lifecycle.cell('information'),pluginHealthReset=lifecycle.cell(0),
     currentSection=lifecycle.cell("服务地址"),selectedAgentRoute=lifecycle.cell(''),agentModelRoutes=lifecycle.cell([]),domainPlugins=lifecycle.cell([]);
-  const catalogLoading=lifecycle.cell(true),catalogReady=lifecycle.cell(false);
+  const catalogLoading=lifecycle.cell(true),catalogReady=lifecycle.cell(false),catalogFailure=lifecycle.cell(null);
   const settings = lifecycle.cell([]),
     endpoints = lifecycle.cell([]),
     bindings = lifecycle.cell([]),
@@ -267,7 +267,7 @@ function createManagementPageController(props, context, lifecycle) {
         body: operation.body,
       });
     } catch (cause) {
-      try{const record=channel.pending();policyRecovery.value=record?{channel,fid:operation.fid,record}:null;}
+      try{const record=channel.pending();policyRecovery.value=record?{channel,fid:operation.fid,record,status:cause.status,failure:feedbackDiagnostic(cause)}:null;}
       catch(storageCause){recordConfigurationStorageProblem(storageCause);}
       throw cause;
     }
@@ -488,7 +488,7 @@ function createManagementPageController(props, context, lifecycle) {
       }
     }else if(restored)sessionStorage.removeItem(connectionDraftKey(scope));
     inspectConfigurationRecords();
-    loaded = true;catalogReady.value=true;catalogLoading.value=false;
+    loaded = true;catalogFailure.value=null;catalogReady.value=true;catalogLoading.value=false;
     const hours =
       snapshot.effective_values["product.autonomy"]?.quiet_hours || {};
     quiet.value = {
@@ -560,6 +560,12 @@ function createManagementPageController(props, context, lifecycle) {
   lifecycle.onDispose(()=>window.removeEventListener('hashchange',diagnosticRouteChanged));
   let referenceDetailEpoch=0;
   async function openReference(record,section){const token=++referenceDetailEpoch;referenceRecord.value={record,section,loading:true,error:'',detail:null};try{const detail=await diagnostics.record(section.kind,record.ref);if(live()&&token===referenceDetailEpoch&&referenceRecord.value)referenceRecord.value={record,section,loading:false,error:'',detail};}catch(cause){if(live()&&token===referenceDetailEpoch&&referenceRecord.value)referenceRecord.value={record,section,loading:false,error:errorMessage(cause),detail:null};}}
+  const failureKey=key=>'fluctlight:config-failure:'+JSON.stringify([scope,key]);
+  function restoredConfiguration(key,keyName,kind){
+    const saved=sessionStorage.getItem(failureKey(key));
+    const failure=saved?JSON.parse(saved):null;
+    return {key,keyName,kind,status:failure?.status,failure};
+  }
   function findConfigurationRecovery(){
     const prefixes=['fluctlight:approved-config-command:','fluctlight:approved-policy:'];
     for(let i=0;i<sessionStorage.length;i++){
@@ -567,11 +573,11 @@ function createManagementPageController(props, context, lifecycle) {
       let identity;try{identity=JSON.parse(keyName.slice(prefix.length));}catch{continue;}
       if(!Array.isArray(identity)||identity.length!==2||identity[0]!==scope||typeof identity[1]!=='string')continue;
       const key=sessionStorage.getItem(keyName);if(key===null)continue;
-      if(prefix===prefixes[0]){if(!key)throw Error('原设置提交的身份暂时无法读取，原记录已保留。');if(!recovery.value)recovery.value={key,keyName,kind:identity[1]};}
+      if(prefix===prefixes[0]){if(!key)throw Error('原设置提交的身份暂时无法读取，原记录已保留。');if(!recovery.value)recovery.value=restoredConfiguration(key,keyName,identity[1]);}
       else if(!policyRecovery.value){
         const fid=identity[1],channel=policyChannel(fid),record=channel.pending();
         if(!record||record.value.fid!==fid||!record.value.body||!Number.isSafeInteger(record.value.body.expectedRevision))throw Error('原角色设置记录无法安全恢复，原记录已保留。');
-        policyRecovery.value={channel,fid,record};
+        policyRecovery.value={channel,fid,record,status:record.rejection?.status,failure:record.rejection||{message:"原角色设置提交尚待核对"}};
       }
     }
   }
@@ -585,11 +591,7 @@ function createManagementPageController(props, context, lifecycle) {
     if (!value) {
       const restored = sessionStorage.getItem(keyName);
       if (restored) {
-        recovery.value = {
-          key: restored,
-          keyName,
-          kind,
-        };
+        recovery.value = restoredConfiguration(restored,keyName,kind);
         throw Error(
           "有原配置提交等待核对，请先恢复原回执或停止尚未受理的提交；当前草稿已保留。",
         );
@@ -620,6 +622,7 @@ function createManagementPageController(props, context, lifecycle) {
       if (!live()) throw Error("设置范围已经变化");
       pending.delete(kind);
       sessionStorage.removeItem(keyName);
+      sessionStorage.removeItem(failureKey(value.key));
       return receipt;
     } catch (cause) {
       if (!submitted && cause.status === 422 && cause.details?.configuration_admission === 'rejected') {
@@ -627,6 +630,8 @@ function createManagementPageController(props, context, lifecycle) {
         sessionStorage.removeItem(keyName);
         throw cause;
       }
+      // Only keep receipt metadata in session storage; settings can contain credentials.
+      try{sessionStorage.setItem(failureKey(value.key),JSON.stringify({status:cause.status,code:cause.code}));}catch{/* The request key still supports recovery. */}
       recovery.value = {
         key: value.key,
         keyName,
@@ -650,6 +655,7 @@ function createManagementPageController(props, context, lifecycle) {
       if (!live()) return;
       pending.delete(original.kind);
       sessionStorage.removeItem(original.keyName);
+      sessionStorage.removeItem(failureKey(original.key));
       recovery.value = null;
       if(!inspectConfigurationRecords())return;
       needsBaselineReview.value=true;
@@ -1009,7 +1015,7 @@ function createManagementPageController(props, context, lifecycle) {
     },
   );
   lifecycle.onStart(() => {
-    void readCatalog().catch((e) => {if(live()){error.value=errorMessage(e);catalogLoading.value=false;}});
+    void readCatalog().catch((e) => {if(live()){catalogFailure.value=errorRecord(e);error.value=errorMessage(e);catalogLoading.value=false;}});
     void loadDiagnostics().catch((e) => (error.value = errorMessage(e)));
   });
   lifecycle.observe(()=>settings.value.some(group=>group.fields.some(field=>!!field.validationError)),invalid=>{if(!invalid&&validationPending.value){validationPending.value=false;saveStatus.value='';}});
@@ -1029,7 +1035,7 @@ function createManagementPageController(props, context, lifecycle) {
     <ManagementPageView
       view={{
         accountActions:()=>{const returnTo=currentReturnTo();return <div className="flex flex-wrap items-center justify-end gap-3">{ tab.value!=='运行诊断'&&/^#?\/(?!\/)/.test(returnTo) && <ActionButton variant="outline" type="button" onClick={()=>w.navigatePath(returnTo.replace(/^#/,''))}><ArrowLeft size={14}/>{returnTo.replace(/^#/,'').startsWith('/library/create')?'返回初始化流程':/^#?\/c\/[^/]+\/chat/.test(returnTo)?'返回聊天':'返回来源页'}</ActionButton>}<Badge variant="outline">我的工作区</Badge></div>;},
-        catalogLoading,catalogReady,retryCatalog:()=>{void readCatalog().catch(cause=>{if(live()){catalogLoading.value=false;error.value=errorMessage(cause);}});},
+        catalogLoading,catalogReady,catalogFailure,retryCatalog:()=>{void readCatalog().catch(cause=>{if(live()){catalogLoading.value=false;catalogFailure.value=errorRecord(cause);error.value=errorMessage(cause);}});},
         openData:()=>w.navigatePath("/data"),
         openDiagnostics:()=>w.navigatePath('/diag?'+navigationQuery({view:'tasks'})),
         openSettings:section=>w.navigatePath('/settings?'+navigationQuery({section})),

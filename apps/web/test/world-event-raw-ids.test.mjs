@@ -175,7 +175,7 @@ test('world event failures publish scoped diagnostics and successful rereads cle
  const failures={active:true};
  const host=await mount(t,{query:`?template=${template.id}&run=${run.id}`,failures});
  assert.doesNotMatch(host.textContent,/可下载原始记录/);
- assert.match(host.textContent,/查看操作排查记录/);
+ assert.equal(host.querySelectorAll('a[data-world-issue]').length,3);
  const issues=operationIssues(actorId);
  assert.equal(issues.length,3);
  assert.deepEqual(new Set(issues.map(issue=>issue.data.failure.code)),new Set(['template_check_fixture_failure','execution_fixture_failure','recovery_fixture_failure']));

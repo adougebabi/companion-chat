@@ -28,8 +28,12 @@ async function checkRecovery(page:Page,app:JourneyApp){
  await expect(page.getByRole('button',{name:'下载原始记录',exact:true})).toHaveCount(0);
  await expect(entry).toContainText('（3）');
  await app.checkpoint('world-event-failures');
- await press(page,entry);
+ await expect(entry).toBeInViewport();
+ await press(page,main.getByRole('link',{name:'事件执行未完成',exact:true}));
  await expect(page).toHaveURL(/#\/diag\/recovery/);
+ await expect(page.getByRole('combobox',{name:'操作排查记录',exact:true})).toContainText('事件执行未完成');
+ await expect(main).toContainText('该业务记录未包含追踪标识');
+ await expect(main).not.toContainText('此前打开的快照');
  for(const [title,code,record] of [
   ['模板检查未完成','fixture_template_check_failure',failedTemplate()],
   ['事件执行未完成','fixture_execution_failure',failedRun()],
@@ -59,4 +63,52 @@ test('world event failures use the global diagnostic entry and recover by reread
 test('world event recovery at the requested 1280 by 800 viewport',{tag:'@world-event-recovery'},async({page,app},info)=>{
  test.skip(info.project.name!=='desktop-1440','1280×800 is an additional desktop check');
  await page.setViewportSize({width:1280,height:800});await checkRecovery(page,app);
+});
+
+for(const operation of ['trigger','retry'] as const)test('failed world command retains response details: '+operation,{tag:'@world-event-recovery'},async({page,app})=>{
+ await page.clock.setFixedTime(new Date('2026-12-01T01:30:00Z'));
+ let writes=0;
+ await page.route('**/api/fluctlights/'+fid+'/world/templates**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(route.request().method()==='POST'){
+   writes++;
+   return route.fulfill({status:500,json:{code:'fixture_command_error',message:'命令失败',correlation_id:'world-command-500'}});
+  }
+  if(path.endsWith('/templates'))return route.fulfill({json:{items:[template]}});
+  if(path.endsWith('/runs/'+runId))return route.fulfill({json:run});
+  if(path.endsWith('/runs'))return route.fulfill({json:{items:[run],next_cursor:''}});
+  return route.fulfill({json:template});
+ });
+ await app.open('/c/'+fid+'/world/settings?template='+templateId+'&run='+runId);
+ if(operation==='trigger')await page.getByRole('textbox',{name:'本次触发原因'}).fill('检查失败回执');
+ await press(page,page.getByRole('button',{name:operation==='retry'?'重试原窗口失败执行':'提交受控触发',exact:true}));
+ await expect.poll(()=>writes).toBe(1);
+ await expect(page.locator('[data-command-error]')).toBeVisible();
+ await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+ await expect(page.locator('main')).toContainText('fixture_command_error');
+ await expect(page.locator('main')).toContainText('world-command-500');
+});
+
+for(const single of ['template','recovery'] as const)test('first screen identifies an isolated '+single+' failure',{tag:'@world-event-recovery'},async({page,app})=>{
+ const title=single==='template'?'模板检查未完成':'事件恢复尝试失败';
+ const selectedTemplate={...template,error_code:single==='template'?'template_check_failed':''};
+ const selectedRun={...run,status:'applied',recovery_result:single==='recovery'?{error_code:'recovery_failed',trace_id:'fixture-recovery-trace'}:{}};
+ await page.route('**/api/fluctlights/'+fid+'/world/templates**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  return route.fulfill({json:path.endsWith('/templates')?{items:[selectedTemplate]}:path.endsWith('/runs')?{items:[selectedRun],next_cursor:''}:path.endsWith('/runs/'+runId)?selectedRun:selectedTemplate});
+ });
+ await app.open('/c/'+fid+'/world/settings?template='+templateId+'&run='+runId);
+ const entry=page.locator('[data-technical-entry="global-workspace"]');
+ await expect(entry).toContainText(title);
+ await expect(entry).toBeInViewport();
+ if(page.viewportSize()!.width<640){
+  await expect(page.locator('.mobile-app-bar').getByRole('button',{name:/操作排查记录/})).toBeVisible();
+ }else{
+  const content=await page.locator('.workspace-page > .page-content').last().boundingBox();
+  const button=await entry.boundingBox();
+  expect(Math.abs(button!.x-content!.x)).toBeLessThanOrEqual(1);
+ }
+ await press(page,entry);
+ await expect(page.getByRole('combobox',{name:'操作排查记录'})).toContainText(title);
+ if(single==='recovery')await expect(page.getByText('fixture-recovery-trace',{exact:true}).first()).toBeVisible();
 });

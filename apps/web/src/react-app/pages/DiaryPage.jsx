@@ -694,7 +694,7 @@ export default function DiaryPage({route=null}={}) {
             "选择过去的日期",
             <FieldInput
               type="date"
-              aria-label="日记整理日期"
+              displayFormat="chinese" aria-label="日记整理日期"
               value={d.date}
               onChange={(e) => edit({ date: e.target.value, revision: null })}
             />,

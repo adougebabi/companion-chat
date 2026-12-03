@@ -118,3 +118,16 @@ for(const mode of ['lost-settings','lost-endpoint','unaccepted-cancel','readback
   await save(page);current=await catalog(page,app);if(mode.includes('endpoint'))expect(current.endpoints.find((row:any)=>row.id==='fixture-model').base_url).toBe(draft);else expect(current.effective_values['conversation.reply'].timeout_seconds).toBe(155);const all=(await writes(app)).filter(row=>row.path===path);expect(all).toHaveLength(mode==='unaccepted-cancel'?1:2);expect(all.at(-1)!.body.idempotencyKey).not.toBe(identity);await page.reload();await category(page,mode.includes('endpoint')?'模型服务与用途':'聊天与视觉');await expect(field).toHaveValue(draft);
  });
 });
+
+for(const status of [409,503])test('configuration recovery distinguishes HTTP '+status+' after reopening',{tag:'@schedule'},async({page,app})=>{
+ await app.open('/settings');
+ await category(page,'模型服务与用途');
+ await page.route('**/api/providers/endpoints',route=>route.request().method()==='PUT'?route.fulfill({status,json:{code:status===409?'configuration_version_conflict':'request_failed'}}):route.continue());
+ await page.locator('[data-section="服务地址"] .management-block').first().getByLabel('服务地址',{exact:true}).fill('https://fixture-model.invalid/v3');
+ await press(page,page.getByTestId('config-save'));
+ const title=status===409?'设置版本已变化':'原设置提交结果待核对';
+ await expect(page.getByText(title,{exact:true})).toBeVisible();
+ await expect(page.locator('[data-technical-entry="global-workspace"]')).toBeVisible();
+ await page.reload();
+ await expect(page.getByText(title,{exact:true})).toBeVisible();
+});
