@@ -2,7 +2,6 @@
 paths:
     - apps/web/index.html
     - apps/web/src/main.tsx
-    - apps/web/src/app
     - apps/web/src/react-app/App.tsx
     - apps/web/scripts/verify-react-stack.mjs
 ---
@@ -12,7 +11,6 @@ paths:
 ```text
 apps/web/index.html               Sole HTML entry (runtime-config.js + src/main.tsx)
 apps/web/src/main.tsx             React root, bookmark normalization, ChunkLoadBoundary
-apps/web/src/app/                 Navigation declarations (sections, isSettingsSection ...)
 apps/web/src/react-app/App.tsx    Shell, role navigation, explicit hash-route dispatch
 apps/web/src/react-app/pages/     Page/controller owners (one per route family)
 apps/web/src/react-app/views/     Presentational views fed by named models

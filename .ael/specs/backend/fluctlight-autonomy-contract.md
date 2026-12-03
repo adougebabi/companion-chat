@@ -214,7 +214,7 @@ WakeUp Agent for one cycle and completes.
   WakeUp, which runs with explicit schedule status and no invented activity.
 - A sleeping Fluctlight settles due state and persists `no_op/sleeping` without
   a model call. The System One automatic gate (`runtime.wakeup`) may defer the
-  cycle (`kev_deferred`, `not_before`).
+  cycle (`system_one_deferred`, `not_before`).
 - New WakeUp/Reflection Runs use the `lifecycle-critical` queue; legacy
   histories stay registered on `lifecycle`. Paused/disabled suppresses Provider
   work; resume releases an overdue cycle after jitter. Retired is terminal.

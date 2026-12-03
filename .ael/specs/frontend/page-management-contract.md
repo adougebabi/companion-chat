@@ -19,7 +19,7 @@ paths:
     - apps/web/src/approved-ui/inbox-location.mjs
     - apps/web/src/state/notification-counter.mjs
     - apps/web/src/lib/configuration-forms.ts
-    - apps/web/src/lib/kev-presentation.ts
+    - apps/web/src/lib/system-one-presentation.ts
     - apps/web/src/v3-domain/data-tools.js
     - apps/web/src/v3-domain/backups.js
     - apps/web/src/v3/proto/components/autonomy-fields.js
@@ -73,7 +73,7 @@ Routes: `#/settings?section=…`, `#/diag?view=…` (see
   [prompt composition](../backend/prompt-composition-contract.md)). The wake-up
   interval is effectively fixed at 600s in Core; copy must not promise other
   values take effect.
-- System One (`kev`) uses one main card, visible endpoint and source field order;
+- System One (`system_one`) uses one main card, visible endpoint and source field order;
   child-option guidance describes the real master gate without coercing values.
   Role-timeout guidance is shared via `aria-describedby`.
 - Autonomy labels come from `autonomyModes`: 允许自治行动 / 暂停新自治行动 /

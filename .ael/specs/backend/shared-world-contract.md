@@ -135,7 +135,7 @@ execution: [NPC runtime](npc-runtime-contract.md).
   places/NPCs, actually present characters and recent events — no private chat
   or persona. `UNIQUE(world_id, slot_at)` and the world advisory lock fence each
   hour before model I/O; terminal slot states are `no_event`, `failed`,
-  `skipped`, `admitted`, `rejected` or explicit `awaiting_kev`. A world without
+  `skipped`, `admitted`, `rejected` or explicit `awaiting_system_one`. A world without
   active places or NPCs is `skipped / world_base_objects_missing` with no model
   or System One call.
 - A candidate is executable only after System One decision point

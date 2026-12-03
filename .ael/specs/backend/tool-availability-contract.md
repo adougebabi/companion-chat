@@ -6,7 +6,7 @@ paths:
     - apps/core-go/internal/core/tool_semantic_recovery.go
     - apps/core-go/internal/core/tool_execution.go
     - apps/core-go/internal/core/tool_execution_ledger.go
-    - apps/core-go/internal/core/kev_tools.go
+    - apps/core-go/internal/core/system_one_tools.go
     - apps/core-go/internal/core/capability_catalog_purposes.go
     - apps/core-go/internal/core/domain_plugins.go
     - apps/core-go/internal/core/conversation_publication_policy.go
@@ -35,7 +35,7 @@ program-recoverable input/state conditions become warnings, not failures.
 
 ## Disclosure: baseline, preselection and catalog
 
-Current code (`kev_tools.go`):
+Current code (`system_one_tools.go`):
 
 - The executor table is always the Agent's full authorized installation
   (plus `capability.catalog` on utility surfaces). Disclosure is a separate
@@ -47,32 +47,19 @@ Current code (`kev_tools.go`):
   cognition only; see
   [System One](system-one-decision-contract.md#toolsselect--chat-tool-preselection)).
   The baseline is established even when System One is disabled or failing.
-- `capability.catalog` with `names` omitted/null/`[]` returns the full
-  authorized directory `items:[{name, purpose}]` (purposes from
-  `capabilityDirectoryPurposes`, custom tools use their Description), with no
-  schemas and no loading. The model-facing instruction uses `{"names":[]}`.
-- With names, the whole request is validated first; available names return
-  full `parameters` and are loaded into the next native tools list,
-  replacing the previous optional window (`tool_selection_window_replaced`).
-  Unknown/foreign/private names come back as typed `unavailable`; disabled
-  domain tools as `disabled/domain_plugin_disabled`; without a run context
-  `tool_run_context_required`. Loading never executes anything.
-- System One does not veto an explicitly named tool: named loads are admitted
-  as `catalog_fallback/explicit_request`. A real config revision/enablement
-  change after loading revokes the optional window (`tool_selection_changed`,
-  sticky until a fresh named request); an unreadable settings snapshot is
-  `settings_unavailable`, not a change.
+- One catalog call returns every enabled, authorized definition with its complete
+  parameters. Use `{"names":[]}` on the strict native wire. An earlier client's
+  named request still reports unknown, denied or disabled names. Names do not
+  limit the authorized set that becomes callable in the next physical request.
+- The expanded set belongs to the current installation and surface. A disabled
+  plugin may appear as a status entry without a schema. Standalone reads do not
+  change an Agent's state. Discovery executes no tool.
 - Private Goal/VisualIdentity tools, the Planner and the Writer
   (`conversation_reply`) bypass directory selection; tool-free tasks keep zero
   tools.
 - Disclosure never gates execution: an installed current-scope Tool remains
   executable; only an uninstalled name is rejected. Installed scope and
   actor/resource authority are checked independently by `ExecuteTool`.
-
-Planned (T-290): a query-all tool returns every authorized tool with its
-schema (no window cap) while the first call still carries a preselected batch.
-Code comments still mention "baseline + up to 8 requested", but no cap is
-enforced in `kevRunSelection.load`.
 
 ### Discovery no-progress (private conversation)
 
@@ -153,7 +140,7 @@ check the actual outgoing `tools` before a fixture returns a call.
 
 `capability/handled_test.go`, `capability/argument_normalization_test.go`,
 `tool_availability_*_test.go`, `capability_catalog_listing_test.go`,
-`capability_catalog_authority_test.go`, `kev_three_tool_test.go`,
+`capability_catalog_authority_test.go`, `system_one_three_tool_test.go`,
 `domain_plugins_test.go`, `domain_plugins_integration_test.go` (isolated PG),
 `r6_wear_contract_test.go`, `r8_recovery_test.go` (discovery no-progress),
 `formal_tool_adapter_e2e_test.go`. Label inventory, pure, controlled-Provider,

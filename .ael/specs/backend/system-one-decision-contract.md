@@ -1,34 +1,32 @@
 ---
 paths:
     - apps/core-go/internal/ai/decision
-    - apps/core-go/internal/core/kev_context.go
-    - apps/core-go/internal/core/kev_context_test.go
-    - apps/core-go/internal/core/kev_decisions.go
-    - apps/core-go/internal/core/kev_diagnostics.go
-    - apps/core-go/internal/core/kev_diagnostics_test.go
-    - apps/core-go/internal/core/kev_persona.go
-    - apps/core-go/internal/core/kev_test.go
-    - apps/core-go/internal/core/kev_three_tool_test.go
-    - apps/core-go/internal/core/kev_tools.go
-    - apps/core-go/internal/core/kev_wakeup_gate_test.go
-    - apps/core-go/internal/core/kev_wakeup_integration_test.go
+    - apps/core-go/internal/core/system_one_context.go
+    - apps/core-go/internal/core/system_one_context_test.go
+    - apps/core-go/internal/core/system_one_decisions.go
+    - apps/core-go/internal/core/system_one_diagnostics.go
+    - apps/core-go/internal/core/system_one_diagnostics_test.go
+    - apps/core-go/internal/core/system_one_persona.go
+    - apps/core-go/internal/core/system_one_test.go
+    - apps/core-go/internal/core/system_one_three_tool_test.go
+    - apps/core-go/internal/core/system_one_tools.go
+    - apps/core-go/internal/core/system_one_wakeup_gate_test.go
+    - apps/core-go/internal/core/system_one_wakeup_integration_test.go
     - apps/core-go/internal/core/tool_preselect.go
-    - apps/core-go/internal/httpapi/kev.go
-    - apps/core-go/cmd/kev-config
-    - apps/core-go/internal/migrations/kev_decisions.go
-    - apps/core-go/internal/migrations/kev_one_minute.go
-    - apps/core-go/internal/migrations/kev_timeout.go
-    - apps/core-go/internal/migrations/kev_timeout_test.go
-    - apps/core-go/internal/migrations/media_kev.go
+    - apps/core-go/internal/httpapi/system_one.go
+    - apps/core-go/cmd/system-one-config
+    - apps/core-go/internal/migrations/system_one_decisions.go
+    - apps/core-go/internal/migrations/system_one_one_minute.go
+    - apps/core-go/internal/migrations/system_one_timeout.go
+    - apps/core-go/internal/migrations/system_one_timeout_test.go
+    - apps/core-go/internal/migrations/media_system_one.go
 ---
 
 # System One Decision Contract
 
 ## Scope
 
-System One is the external small-model decision service (code identifiers still
-use `kev`, e.g. `kev_*.go`, settings key `kev`, credential purpose
-`kev:systemone`; renaming them to System One is planned under T-290). It
+System One is the external small-model decision service. It
 answers bounded multiple-choice questions at fixed decision points. It is a
 selection adapter over existing execution — not an Agent, loop or fallback
 model — and it never grants resource rights.
@@ -42,13 +40,19 @@ model — and it never grants resource rights.
 - Wire: `POST <endpoint>` (default `http://127.0.0.1:8010/v1/systemone`) with
   `{state: string, questions: {id: {type:"choice", instructions, criteria}}}`;
   response `{answers: {id: {choice, confidence, probabilities}}}`.
-- Owner settings key `kev`; encrypted credential purpose `kev:systemone`.
-- `GET /api/diagnostics/kev-decisions` → `{items, next_cursor, snapshot}` with
+- Owner settings key `system_one`; encrypted credential purpose `system_one:systemone`.
+- `GET /api/diagnostics/system-one-decisions` → `{items, next_cursor, snapshot}` with
   explicit snake_case filters (Owner only).
-- `POST /api/settings/kev/test-connection` with `{}`: manual, no business effect.
-- CLI `kev-config --endpoint <url> [--disable] [--media-only --backup <new-file>]`.
-- Tables `kev_decisions`, `kev_deferrals`; spool dir
-  `FLUCTLIGHT_KEV_SPOOL_DIR` (default `/var/lib/fluctlight/kev`, one per process).
+- `POST /api/settings/system-one/test-connection` with `{}`: manual, no business effect.
+- CLI `system-one-config --endpoint <url> [--disable] [--media-only --backup <new-file>]`.
+- Tables `system_one_decisions`, `system_one_deferrals`; spool dir
+  `FLUCTLIGHT_SYSTEM_ONE_SPOOL_DIR` (default `/var/lib/fluctlight/kev`, one per process).
+
+Migration `0121_system_one` keeps Owner settings, CAS revisions and encrypted
+credentials. Old ciphertext still authenticates with its original purpose.
+The canonical SQL names are writable views of the existing audited tables.
+Historical HTTP routes, Temporal history markers, spool mounts, backup volume
+identities and provider model IDs retain compatibility.
 
 ## Decision points
 
@@ -108,7 +112,7 @@ Timeouts and stage budgets are wall-clock bounds, never token limits.
   `original_used/config_changed`, disable yields `discarded_after_disable`,
   unreadable settings `settings_unavailable`. A stored model `yes` stays `yes`
   in the audit even if not applied.
-- Settings read failures emit bounded `kev.unavailable` diagnostics,
+- Settings read failures emit bounded `system_one.unavailable` diagnostics,
   distinguishable from disabled configuration. Each System One HTTP batch also
   appears once in model-call diagnostics.
 
@@ -116,10 +120,10 @@ Timeouts and stage budgets are wall-clock bounds, never token limits.
 
 ### Automatic gates (`runtime.wakeup`, `runtime.reflection`, `goal.completion_check`, `goal.replenish_plan`)
 
-`kevAutomaticGate` asks "should this eligible automatic process run now?".
-Only an admitted `no` defers: a `kev_deferrals` row stores count and
+`systemOneAutomaticGate` asks "should this eligible automatic process run now?".
+Only an admitted `no` defers: a `system_one_deferrals` row stores count and
 `deferred_until = now + deferral_seconds`; WakeUp returns
-`{status:"deferred", reason:"kev_deferred", not_before}`, Reflection/Goal flows
+`{status:"deferred", reason:"system_one_deferred", not_before}`, Reflection/Goal flows
 keep their watermarks, attempts and `available_at`. `yes`, `unclear`,
 disabled, unreadable settings, service failure or deferral persistence failure
 run the original process. Reaching `max_deferrals` records
@@ -144,26 +148,30 @@ Only the conversation-cognition Agent preselects (`preselectChatTools`):
 
 All stages share one 10 s budget (embedding ≤ 4 s, System One ≤ 20 s, LLM ≤
 15 s, each capped by what remains). Preselection never fails the turn; the
-trace is recorded as `chat.tools.preselected`. Preselected tools join the
-baseline of the first model call. System One does not veto a tool the model
-later names explicitly through `capability.catalog`; see
-[Tool availability](tool-availability-contract.md).
-
-Planned (T-290): the first call keeps a preselected batch, and a query-all
-tool returns every authorized tool with its schema (no per-request window cap).
+trace is recorded as `chat.tools.preselected`. Preselected tools join the first native request. A single
+`capability_catalog({"names":[]})` opens all enabled tools installed for that run,
+including their parameters, for the next native request. The first-stage top
+eight only ranks candidates. See [Tool availability](tool-availability-contract.md).
 
 ### `persona.switch`
 
 Entry (1), current: the character switches through native tools
 `persona.switch` (persistent) or `persona.takeover` (this turn). When
 `persona.switch` is installed and the point enabled, the gate
-(`kev_persona.go`) inspects the complete model response, including its tool
+(`system_one_persona.go`) inspects the complete model response, including its tool
 batch, before it is released to the tool node (once per run; streams are
-consumed with a 2 MiB bound). It asks one question per enabled declared
-persistent semantic switch rule applicable to the active profile. On a single
+consumed with a 2 MiB bound; skipped in a run that already switched on
+schedule). It asks one question per enabled declared `persistent_semantic`
+switch rule applicable to the active profile; `persistent_deterministic`
+clock rules are evaluated by Core and never sent (see
+[Persona layer](persona-layer-contract.md)). The state is
+`{active_profile, current_input, reply, actions, scene}`: the reply text, the
+arguments only of scene-changing actions (`scene_event`, `presence_event`,
+`life.activity.advance`, others by name) and the life-context scene, activity,
+location and current time — never the full current state. On a single
 highest-priority `yes`, Core prepares the switch, rechecks the persona
 revision, and executes the independent `persona.switch` Tool with operation
-`kev_switch_<id>` and the expected revision; the proposed batch is discarded
+`system_one_switch_<id>` and the expected revision; the proposed batch is discarded
 and the turn regenerates against refreshed context. Ties → `original_used/
 ambiguous_rules`; stale revision → refresh; `no` keeps the profile. Rejected
 proposals are excluded from Agent events/ExecutedToolCalls via request-scoped
@@ -216,12 +224,12 @@ unclear, `no` or failure never admits (no original-path fallback). See
 
 ## Tests
 
-`ai/decision/decision_test.go`, `kev_test.go`, `kev_context_test.go`,
-`kev_diagnostics_test.go`, `kev_wakeup_gate_test.go`,
-`kev_wakeup_integration_test.go`, `tool_preselect_test.go`,
-`tool_preselect_budget_test.go`, `migrations/kev_timeout_test.go`. Temporal
+`ai/decision/decision_test.go`, `system_one_test.go`, `system_one_context_test.go`,
+`system_one_diagnostics_test.go`, `system_one_wakeup_gate_test.go`,
+`system_one_wakeup_integration_test.go`, `tool_preselect_test.go`,
+`tool_preselect_budget_test.go`, `migrations/system_one_timeout_test.go`. Temporal
 tests cover durable deferral and manual override. Live System One probes
-(`live_kev_preselect_test.go`) are opt-in and separate from controlled HTTP.
+(`live_system_one_preselect_test.go`) are opt-in and separate from controlled HTTP.
 
 ## Related
 
