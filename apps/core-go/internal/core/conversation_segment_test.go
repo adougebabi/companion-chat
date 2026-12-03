@@ -39,6 +39,7 @@ func segmentIntentRows(t *testing.T, ctx context.Context, repository *PostgresRe
 }
 
 func TestConversationSegmentToDailyMemoryAndRawCorrection(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	ctx, repository, ownerID, fluctlightID, conversationID := seedConversationSummaryAuthority(t)
 	seedConversationSummaryMessages(t, ctx, repository, ownerID, fluctlightID, conversationID, 1, 4)
 	zone, err := time.LoadLocation("Asia/Shanghai")
@@ -403,6 +404,7 @@ func TestConversationSegmentSealsPreviousDayDuringContinuousChat(t *testing.T) {
 }
 
 func TestConversationDailyMemoryDayWindowHandlesDST(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	for _, test := range []struct{ name, date, expected string }{
 		{"spring", "2026-03-08", "23h0m0s"},
 		{"autumn", "2026-11-01", "25h0m0s"},
@@ -424,6 +426,7 @@ func TestConversationDailyMemoryDayWindowHandlesDST(t *testing.T) {
 }
 
 func TestConversationDailyIntentsFreezeSeparateTimezoneDayWindows(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	ctx, repository, _, fluctlightID, conversationID := seedConversationSummaryAuthority(t)
 	app := &App{DB: repository}
 	for _, zone := range []string{"America/New_York", "Asia/Tokyo"} {
@@ -515,6 +518,7 @@ func TestLegacyCrossDayChunkRebuildsFromRawAndSameDayKeepsSourceTimes(t *testing
 }
 
 func TestLongIdleConversationDrainsAllSegmentsIntoOneDayMemory(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	ctx, repository, ownerID, fluctlightID, conversationID := seedConversationSummaryAuthority(t)
 	seedConversationSummaryMessages(t, ctx, repository, ownerID, fluctlightID, conversationID, 1, 140)
 	zone, err := time.LoadLocation("Asia/Shanghai")

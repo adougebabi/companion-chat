@@ -139,6 +139,7 @@ func browserRouteCases() []browserRouteCase {
 		{name: "life event cancel", method: http.MethodPost, path: "/api/fluctlights/fl-1/events/event-1/cancel", body: `{"expectedEventRevision":1,"expectedLifeContextRevision":"life_ctx_0123456789abcdef0123456789abcdef","idempotencyKey":"event-cancel-1"}`},
 		{name: "life presence", method: http.MethodPut, path: "/api/fluctlights/fl-1/presence", body: `{"currentTask":"working","expectedLifeContextRevision":"life_ctx_0123456789abcdef0123456789abcdef","idempotencyKey":"presence-set-1"}`},
 		{name: "shared experiences overview", method: http.MethodGet, path: "/api/fluctlights/fl-1/shared-experiences/overview"},
+		{name: "shared experience detail", method: http.MethodGet, path: "/api/fluctlights/fl-1/shared-experiences/items/segment-1"},
 		{name: "expression learning", method: http.MethodGet, path: "/api/fluctlights/fl-1/expression-learning"},
 		{name: "expression learning sources", method: http.MethodGet, path: "/api/fluctlights/fl-1/expression-learning/sources"},
 		{name: "expression learning source", method: http.MethodGet, path: "/api/fluctlights/fl-1/expression-learning/sources/message-1"},

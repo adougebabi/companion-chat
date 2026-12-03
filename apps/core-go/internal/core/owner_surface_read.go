@@ -194,6 +194,7 @@ func (a *App) surfaceHooks() SurfaceHooks {
 		DiaryDetail:          a.OwnerDiary,
 		DiaryReplies:         a.OwnerDiaryReplies,
 		SharedExperiences:    a.OwnerSharedExperiences,
+		SharedExperience:     a.OwnerSharedExperience,
 		StoryOverview:        a.OwnerStoryOverview,
 		GenerateDiary:        a.RequestOwnerDiary,
 		AnnotateDiary:        a.AnnotateOwnerDiary,

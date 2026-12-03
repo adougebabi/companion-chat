@@ -189,6 +189,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/diary", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/shared-experiences", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/shared-experiences/overview", s.ownerSurfaceManagement)
+	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/shared-experiences/items/{experienceID}", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/expression-learning", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/expression-learning/sources", s.ownerSurfaceManagement)
 	mux.HandleFunc("GET /internal/fluctlights/{fluctlightID}/expression-learning/sources/{messageID}", s.ownerSurfaceManagement)

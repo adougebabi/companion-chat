@@ -1039,25 +1039,25 @@ export default function DiaryPage({route=null}={}) {
             {lists.shared.items.map((row) => (
               <Surface className="lp-pad" key={row.id}>
                 <span className="lp-day-stamp">
-                  {userInstant(row.occurred_at)}
+                  {userInstant(row.started_at)}
+                  {row.message_count ? ` · ${row.message_count} 条消息` : ""}
                 </span>
-                <h3 className="lp-title">{row.title}</h3>
-                <p className="lp-muted">远程交流记录 · 不代表已经同场经历</p>
+                <h3 className="lp-title">{row.summary}</h3>
+                {row.ending_state && (
+                  <p className="lp-muted">聊到最后：{row.ending_state}</p>
+                )}
                 <Button
                   variant="ghost"
                   onClick={() =>
                     w.navigatePath(
                       "/c/" +
                         encodeURIComponent(fid) +
-                        "/chat?" +
-                        new URLSearchParams({
-                          conversation: row.conversation_id,
-                          message: row.id,
-                        }),
+                        "/life/shared?" +
+                        new URLSearchParams({ experience: row.id }),
                     )
                   }
                 >
-                  查看原交流
+                  查看这段聊天
                   <ArrowUpRightIcon size={13} />
                 </Button>
               </Surface>
@@ -1068,7 +1068,7 @@ export default function DiaryPage({route=null}={}) {
             !errors.shared && (
               <EmptyState variant="page">
                 <h3>共同的经历，慢慢积累</h3>
-                <p>新的相处会留下有来源的交流记录。</p>
+                <p>每段聊天结束后会整理成一段共同经历，点开可以看到那段原文。</p>
               </EmptyState>
             )}
           {lists.shared.cursor && (

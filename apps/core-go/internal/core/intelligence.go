@@ -85,13 +85,16 @@ type ContextProjection struct {
 	VisualIdentity         map[string]any                `json:"visual_identity"`
 	EffectiveAppearance    map[string]any                `json:"effective_appearance,omitempty"`
 	// Wardrobe lists owned, non-archived items so chat can tell what exists.
-	Wardrobe         []map[string]any      `json:"wardrobe,omitempty"`
-	GoalPolicy       map[string]any        `json:"goal_policy,omitempty"`
-	Goals            []map[string]any      `json:"goals,omitempty"`
-	Intentions       []map[string]any      `json:"intentions,omitempty"`
-	RecentOutcomes   []map[string]any      `json:"recent_outcomes,omitempty"`
-	ActiveActivities []map[string]any      `json:"active_activities,omitempty"`
-	ReferenceIndex   ContextReferenceIndex `json:"context_reference_index"`
+	Wardrobe []map[string]any `json:"wardrobe,omitempty"`
+	// SharedExperiences are the latest summarized conversation stretches with
+	// the Owner; chat surfaces show them as 共同经历.
+	SharedExperiences []map[string]any      `json:"shared_experiences,omitempty"`
+	GoalPolicy        map[string]any        `json:"goal_policy,omitempty"`
+	Goals             []map[string]any      `json:"goals,omitempty"`
+	Intentions        []map[string]any      `json:"intentions,omitempty"`
+	RecentOutcomes    []map[string]any      `json:"recent_outcomes,omitempty"`
+	ActiveActivities  []map[string]any      `json:"active_activities,omitempty"`
+	ReferenceIndex    ContextReferenceIndex `json:"context_reference_index"`
 }
 
 // A refreshed model view can contain newer refs, while the settlement chain
@@ -445,6 +448,11 @@ func (a *App) BuildContextProjectionFor(ctx context.Context, request ContextProj
 		Capabilities: capabilityDefinitionMaps(a.capabilityRegistry().Definitions()),
 		DriveSlots:   driveSlots, PreferenceSlots: preferenceSlots, TriggerPreferences: triggerPreferences, VisualIdentity: visualIdentity, EffectiveAppearance: effectiveAppearance, Wardrobe: wardrobe,
 		GoalPolicy: goalPolicy, Goals: goals, Intentions: intentions, RecentOutcomes: recentOutcomes, ActiveActivities: activeActivities,
+	}
+	if conversationID != "" {
+		if projection.SharedExperiences, err = a.sharedExperiencesForChat(ctx, projection); err != nil {
+			return ContextProjection{}, err
+		}
 	}
 	if presence, ok := lifeContext["presence"].(map[string]any); ok {
 		projection.Presence = presence

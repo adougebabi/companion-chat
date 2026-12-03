@@ -6,6 +6,9 @@ const response=(name,status=200)=>({responses:{[status]:{description:'Authoritat
 const request=name=>({requestBody:{required:true,content:{'application/json':{schema:ref(name)}}}});
 const key={type:'string',minLength:1,maxLength:256};
 const paging=[{name:'cursor',in:'query',schema:{type:'string',maxLength:2048}},{name:'limit',in:'query',schema:{type:'integer',minimum:1,maximum:100}}];
+// A shared experience is one summarized conversation segment and the exact
+// message window it covers; communication never proves physical co-presence.
+const sharedExperienceFields={id:text,kind:{type:'string',enum:['conversation_segment']},summary:text,ending_state:text,core_events:array(text),open_threads:array(text),conversation_id:text,revision:number,started_at:text,ended_at:text,local_date:text,timezone:text,message_count:number,first_message_id:text,last_message_id:text,source_ref:text,copresent:{type:'boolean',const:false},href:text};
 export const diarySchemas={
  BrowserStoryOverview:object({as_of:text,timezone:text,fluctlight_id:text,actor_id:text,profile_id:text,first_communication_at:nullable(text),metrics:{type:'object',additionalProperties:object({value:{},available:{type:'boolean'},complete:{type:'boolean'}})},footprints:array(data),footprints_complete:{type:'boolean'},semantics:data}),
  BrowserDiaryAnnotation:object({favorite:{type:'boolean'},note:text,revision:number}),
@@ -17,7 +20,9 @@ export const diarySchemas={
  BrowserDiaryAnnotationResult:object({diary_id:text,favorite:{type:'boolean'},note:text,revision:number,audit_id:text},['diary_id','favorite','note','revision']),
  BrowserDiaryReplyBody:object({text:{type:'string',minLength:1,maxLength:2000},expectedRevision:number,idempotencyKey:key}),
  BrowserDiaryReplies:object({items:array(ref('BrowserOwnerRequest')),next_cursor:text}),
- BrowserSharedExperiencePage:object({items:array(object({id:text,kind:{type:'string',enum:['remote_communication']},title:text,author_actor_id:text,message_kind:text,occurred_at:text,source_ref:text,conversation_id:text,copresent:{type:'boolean',const:false},href:text})),next_cursor:text,physical_presence_source:text}),
+ BrowserSharedExperience:object(sharedExperienceFields),
+ BrowserSharedExperiencePage:object({items:array(ref('BrowserSharedExperience')),next_cursor:text,physical_presence_source:text}),
+ BrowserSharedExperienceDetail:object({...sharedExperienceFields,messages:array(object({id:text,sequence:number,author_actor_id:text,speaker:{type:'string',enum:['owner','character','other']},message_kind:{type:'string',enum:['user','assistant']},text,created_at:text}))}),
 };
 export const diaryPaths={
  '/api/fluctlights/{fluctlightId}/shared-experiences/overview':{get:{operationId:'storyOverview',...response('BrowserStoryOverview')}},
@@ -27,5 +32,6 @@ export const diaryPaths={
  '/api/fluctlights/{fluctlightId}/diary/{entryId}/annotation':{put:{operationId:'annotateDiary',...request('BrowserDiaryAnnotationBody'),...response('BrowserDiaryAnnotationResult')}},
  '/api/fluctlights/{fluctlightId}/diary/{entryId}/replies':{get:{operationId:'diaryReplies',parameters:paging,...response('BrowserDiaryReplies')},post:{operationId:'replyToDiary',...request('BrowserDiaryReplyBody'),responses:{202:{description:'Owner response persisted with actual cognition intent',content:{'application/json':{schema:object({request:ref('BrowserOwnerRequest'),audit_id:text})}}}}}},
  '/api/fluctlights/{fluctlightId}/shared-experiences':{get:{operationId:'sharedExperiences',parameters:paging,...response('BrowserSharedExperiencePage')}},
+ '/api/fluctlights/{fluctlightId}/shared-experiences/items/{experienceId}':{get:{operationId:'sharedExperience',...response('BrowserSharedExperienceDetail')}},
 };
 ownerPathContracts(diaryPaths);

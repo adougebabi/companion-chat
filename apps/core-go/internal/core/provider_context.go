@@ -261,6 +261,9 @@ func workingMemoryInputForSurface(projection ContextProjection, surface Provider
 	if surface == ProviderContextSurfaceConversationMain && projection.Wardrobe != nil {
 		compact["wardrobe"] = projection.Wardrobe
 	}
+	if surface == ProviderContextSurfaceConversationMain && len(projection.SharedExperiences) > 0 {
+		compact["shared_experiences"] = projection.SharedExperiences
+	}
 	refIndex := projection.ReferenceIndex
 	if surface == ProviderContextSurfacePersistentSwitch || surface == ProviderContextSurfaceReflection || surface == ProviderContextSurfaceGoalEvaluation || surface == ProviderContextSurfaceDefault {
 		refIndex = ContextReferenceIndex{}

@@ -54,6 +54,9 @@ func factOnlyContextFacts(projection ContextProjection, cognition bool) factOnly
 	if projection.Wardrobe != nil {
 		facts["wardrobe"] = projection.Wardrobe
 	}
+	if len(projection.SharedExperiences) > 0 {
+		facts["shared_experiences"] = projection.SharedExperiences
+	}
 	if background := compactActorBackground(projection); len(background) > 0 {
 		if cognition {
 			facts["actor_background"] = background

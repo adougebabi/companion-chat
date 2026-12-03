@@ -383,6 +383,7 @@ export const v3ContractMethods = {
   async diaryReplies(this:object,fluctlightId:string,id:string,cursor=''):Promise<import("./index.js").BrowserDiaryReplies>{return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/diary/${encodeURIComponent(id)}/replies${q({cursor})}`) as Promise<import("./index.js").BrowserDiaryReplies>;},
   async replyToDiary(this:object,fluctlightId:string,id:string,body:import("./index.js").BrowserDiaryReplyBody):Promise<OwnerRequestEnvelope>{return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/diary/${encodeURIComponent(id)}/replies`,{method:'POST',body}) as Promise<OwnerRequestEnvelope>;},
   async sharedExperiences(this:object,fluctlightId:string,cursor=''):Promise<import("./index.js").BrowserSharedExperiencePage>{return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/shared-experiences${q({cursor})}`) as Promise<import("./index.js").BrowserSharedExperiencePage>;},
+  async sharedExperience(this:object,fluctlightId:string,experienceId:string):Promise<import("./index.js").BrowserSharedExperienceDetail>{return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/shared-experiences/items/${encodeURIComponent(experienceId)}`) as Promise<import("./index.js").BrowserSharedExperienceDetail>;},
   async createDiaryEntry(this: object, fluctlightId: string, body: DiaryWriteBody): Promise<{ id: string; revision: number; source: string; audit_id: string }> {
     return clientOf(this).json(`/api/fluctlights/${encodeURIComponent(fluctlightId)}/diary`, { method: "POST", body }) as Promise<{ id: string; revision: number; source: string; audit_id: string }>;
   },
@@ -605,6 +606,7 @@ declare module "./index.ts" {
     diaryReplies(fluctlightId:string,id:string,cursor?:string):Promise<import("./index.js").BrowserDiaryReplies>;
     replyToDiary(fluctlightId:string,id:string,body:import("./index.js").BrowserDiaryReplyBody):Promise<OwnerRequestEnvelope>;
     sharedExperiences(fluctlightId:string,cursor?:string):Promise<import("./index.js").BrowserSharedExperiencePage>;
+    sharedExperience(fluctlightId:string,experienceId:string):Promise<import("./index.js").BrowserSharedExperienceDetail>;
     createDiaryEntry(fluctlightId: string, body: DiaryWriteBody): Promise<{ id: string; revision: number; source: string; audit_id: string }>;
     updateDiaryEntry(fluctlightId: string, entryId: string, body: DiaryWriteBody): Promise<{ id: string; revision: number; source: string; audit_id: string }>;
     reflection(fluctlightId: string, reflectionId: string): Promise<ReflectionDetail>;

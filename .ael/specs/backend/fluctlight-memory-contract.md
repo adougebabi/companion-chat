@@ -310,6 +310,13 @@ default conversation catalog is not an execution restriction.
   core events. Provider context uses source times, never `completed_at` as chat
   time. Same-day legacy chunks are classified from raw sources; cross-day
   chunks are rebuilt from raw into day-bounded segments.
+- Retired 2026-12-02 (T-281): segment settlement no longer enqueues
+  `conversation.daily_memory`, and an intent queued earlier completes with
+  `last_error=conversation_daily_memory_retired` without writing Memory.
+  Conversations reach the chat and the Owner as shared experiences (below);
+  Memory is not a retelling of chat. Existing daily Memories stay readable and
+  retrievable. The rules that follow describe that legacy pipeline, which tests
+  can still enable.
 - `conversation.daily_memory` freezes the conversation, local date, timezone
   and UTC half-open day bounds. It creates or revises one `episodic` Memory
   through `applyMemoryCommandTx` with versioned Summary source links. Distinct
@@ -327,6 +334,17 @@ default conversation catalog is not an execution restriction.
   refs. Pending/invalidated/unselected Summary leaves original messages eligible.
   A partially covered turn stays whole. Selection and deduplication are traced;
   no section or total token limit applies.
+- Shared experiences: an `active` or `consolidated` segment whose raw window
+  still matches its refs/digest and has no corrected Memory source is one
+  shared experience. The direct chat main turn and fact-only chat surfaces put
+  up to 6 of the newest ones (1800-rune budget, oldest first) in the runtime
+  fact `shared_experiences`, rendered as 「共同经历」 with time, summary, ending
+  state and open threads. Segments of the current conversation that reach the
+  raw recent window are skipped. The rolling runtime summary stays, rendered as
+  「这个对话的概要」. Communication never proves physical co-presence.
+- `memory_event` records what should be remembered later: what someone said
+  that matters later, promises and facts about the character itself, or a
+  correction. Small talk and retellings of the conversation are not Memory.
 - After daily consolidation, the segment leaves active Summary retrieval.
   Core expands only its live Summary links into recent message refs internally
   for a selected daily episodic Memory. Final wire selection removes a fully

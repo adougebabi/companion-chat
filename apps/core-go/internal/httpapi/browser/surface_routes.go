@@ -114,6 +114,7 @@ var surfaceRoutes = []surfaceRoute{
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/diary"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/shared-experiences"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/shared-experiences/overview"},
+	{http.MethodGet, "/api/fluctlights/:fluctlightId/shared-experiences/items/:experienceId"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/expression-learning"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/expression-learning/sources"},
 	{http.MethodGet, "/api/fluctlights/:fluctlightId/expression-learning/sources/:messageId"},

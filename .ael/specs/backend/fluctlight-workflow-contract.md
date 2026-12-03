@@ -860,7 +860,10 @@ workflow.ExecuteActivity(ctx, ProcessConversationSummaryActivity, intent)
   fixed chunks receive source-derived metadata; cross-day chunks rebuild from
   raw messages. The old `conversation.summary` Workflow is unchanged for
   persisted history replay.
-- Segment settlement enqueues `conversation.daily_memory` for the same
+- Since T-281 segment settlement no longer enqueues `conversation.daily_memory`;
+  a previously queued intent settles as `conversation_daily_memory_retired`
+  without Memory writes. The legacy behavior below remains testable:
+  segment settlement enqueued `conversation.daily_memory` for the same
   conversation/local date/frozen timezone. Its due time is ten minutes after
   the next local midnight; UTC bounds use IANA calendar arithmetic, including
   23/25-hour DST days. It waits while a segment for that day is pending. The

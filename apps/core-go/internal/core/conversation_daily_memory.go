@@ -16,6 +16,14 @@ const conversationDailyMemorySchemaVersion = "conversation-daily-memory.v1"
 var errConversationDailyCorrectedSource = errors.New("conversation_daily_memory_corrected_source")
 var errConversationDailyGenerationChanged = errors.New("conversation_daily_memory_generation_changed")
 
+// Daily conversation episodes are retired. A conversation reaches the chat and
+// the Owner as shared experiences (conversation segments), not as a Memory that
+// retells it. Existing daily memories stay readable; only new generation stops.
+// Tests of the legacy pipeline switch it back on.
+var conversationDailyMemoryEnabled = false
+
+const conversationDailyMemoryRetired = "conversation_daily_memory_retired"
+
 // Old Temporal histories and intents without this field belong to generation
 // zero only; they must never follow a stable intent into a later generation.
 func conversationDailyGeneration(raw []byte) (int64, error) {
@@ -61,6 +69,9 @@ type conversationDailySource struct {
 }
 
 func (a *App) enqueueConversationDailyMemoryTx(ctx context.Context, tx pgx.Tx, fluctlightID, conversationID, localDate, timezone string) error {
+	if !conversationDailyMemoryEnabled {
+		return nil
+	}
 	blocked, blockErr := autonomousEnqueueBlocked(ctx, tx, fluctlightID)
 	if blockErr != nil || blocked {
 		return blockErr
@@ -164,6 +175,9 @@ func dailyMemoryReplay(lastError string) map[string]any {
 	if lastError == errConversationDailyCorrectedSource.Error() {
 		return map[string]any{"status": "blocked", "reason": "corrected_memory_source", "replayed": true}
 	}
+	if lastError == conversationDailyMemoryRetired {
+		return map[string]any{"status": "retired", "replayed": true}
+	}
 	return map[string]any{"status": "completed", "replayed": true}
 }
 
@@ -259,6 +273,13 @@ func (a *App) processConversationDailyMemoryIntent(ctx context.Context, intentID
 	}
 	if status == "completed" {
 		return dailyMemoryReplay(lastError), nil
+	}
+	if !conversationDailyMemoryEnabled {
+		// An intent queued before retirement settles quietly without writing.
+		if _, err := a.DB.Pool().Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now(),next_attempt_at=NULL,last_error=$2 WHERE intent_id=$1 AND status<>'completed'`, intentID, conversationDailyMemoryRetired); err != nil {
+			return nil, err
+		}
+		return map[string]any{"intent_id": intentID, "status": "retired"}, nil
 	}
 	dayEnd, err := time.Parse(time.RFC3339Nano, stringValue(payload["day_end_utc"]))
 	if err != nil {

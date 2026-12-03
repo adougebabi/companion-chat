@@ -13,6 +13,7 @@ import (
 // Corrections leave the raw conversation intact. A daily job must therefore
 // consult Memory authority both before the model and again before settlement.
 func TestDailyMemoryBlocksCorrectedSummarySources(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	for _, duringModel := range []bool{false, true} {
 		name := "before_model"
 		if duringModel {
@@ -131,6 +132,7 @@ func TestDailyMemoryBlocksCorrectedSummarySources(t *testing.T) {
 }
 
 func TestDailyMemoryQuietResultSettlesPendingIntent(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	for _, inactive := range []bool{false, true} {
 		name := "no_source"
 		if inactive {

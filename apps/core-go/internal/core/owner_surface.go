@@ -130,6 +130,7 @@ type SurfaceHooks struct {
 	DiaryDetail                func(context.Context, string, string, string) (map[string]any, error)
 	DiaryReplies               func(context.Context, string, string, string, url.Values) (map[string]any, error)
 	SharedExperiences          func(context.Context, string, string, url.Values) (map[string]any, error)
+	SharedExperience           func(context.Context, string, string, string, url.Values) (map[string]any, error)
 	StoryOverview              func(context.Context, string, string, url.Values) (map[string]any, error)
 	GenerateDiary              func(context.Context, string, string, map[string]any) (map[string]any, error)
 	AnnotateDiary              func(context.Context, string, string, string, map[string]any) (map[string]any, error)
@@ -651,6 +652,11 @@ func (s *OwnerSurface) perform(ctx context.Context, tx surfaceTx, op surfaceCall
 	case "shared_experiences":
 		if s.hooks.SharedExperiences != nil {
 			return s.hooks.SharedExperiences(ctx, owner, op.fid, query)
+		}
+		return notImplemented(nil), nil
+	case "shared_experience":
+		if s.hooks.SharedExperience != nil {
+			return s.hooks.SharedExperience(ctx, owner, op.fid, op.a, query)
 		}
 		return notImplemented(nil), nil
 	case "diary_detail":
@@ -2029,6 +2035,8 @@ func matchSurface(method string, parts []string) (surfaceCall, bool) {
 		call.name, call.fid, call.read = "story_overview", parts[1], true
 	case len(parts) == 3 && parts[0] == "fluctlights" && parts[2] == "shared-experiences" && method == "GET":
 		call.name, call.fid, call.read = "shared_experiences", parts[1], true
+	case len(parts) == 5 && parts[0] == "fluctlights" && parts[2] == "shared-experiences" && parts[3] == "items" && method == "GET":
+		call.name, call.fid, call.a, call.read = "shared_experience", parts[1], parts[4], true
 	case len(parts) == 4 && parts[0] == "fluctlights" && parts[2] == "diary" && parts[3] == "generate" && method == "POST":
 		call.name, call.fid, call.success = "diary_generate", parts[1], 202
 	case len(parts) == 4 && parts[0] == "fluctlights" && parts[2] == "diary" && method == "GET":

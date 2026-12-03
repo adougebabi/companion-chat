@@ -183,26 +183,55 @@ function storyBasis(snapshot,rows,recordsHref,characterName){
   ${semantics?.memories==='active_owner_actor_refs_and_current_source_liveness'?'<p>记忆只统计与您有关且来源仍有效的记录。</p>':''}
   ${semantics?.diaries==='ready_day_with_nonempty_active_attempt_body'?'<p>日记只统计已生成有效正文的日期。</p>':''}
   ${semantics?.copresent===false?'<p>远程交流不表示双方曾在同一地点。</p>':''}
-  <p><a href="${esc(recordsHref)}">查看全部交流</a></p>
   `;
+}
+
+const experienceHref=(fid,id)=>`#/c/${encodeURIComponent(fid)}/life/shared?${new URLSearchParams({experience:id})}`;
+function experienceWhen(row){
+ const from=storyTime(row.started_at),to=storyTime(row.ended_at);
+ return from&&to&&from!==to?`${from} – ${to}`:from||to;
+}
+function experienceList(values){const items=(Array.isArray(values)?values:[]).map(storyText).filter(Boolean);return items.length?`<ul>${items.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'';}
+// One summarized stretch of conversation; opening it shows that stretch.
+function experienceCard(fid,row){
+ const when=experienceWhen(row),summary=storyText(row.summary),ending=storyText(row.ending_state);
+ return `<article class="story-footprint" data-experience="${esc(row.id)}">
+  <p class="small muted">${when?esc(when):''}${Number.isFinite(row.message_count)?` · ${row.message_count} 条消息`:''}</p>
+  ${summary?`<p class="story-source-excerpt">${esc(summary)}</p>`:''}
+  ${ending?`<p class="small muted">聊到最后：${esc(ending)}</p>`:''}
+  <a data-domain-ui="button" data-domain-variant="link" data-domain-size="default" class="justify-start px-0" href="${esc(experienceHref(fid,row.id))}">查看这段聊天</a>
+ </article>`;
+}
+function renderSharedExperience(el,ctx){
+ const fid=ctx.charId,id=String(ctx.query.experience),name=storyText(store.get('characters',fid)?.name)||'她';
+ const back=`#/c/${encodeURIComponent(fid)}/life/shared`;
+ return asyncPage(el,()=>diaryClient.sharedDetail(fid,id),row=>{
+  const speaker=message=>message.speaker==='owner'?'你':message.speaker==='character'?name:'其他人';
+  const messages=(row.messages||[]).map(message=>{const time=storyTime(message.created_at);return `<div class="story-footprint" data-experience-message="${esc(message.speaker)}"><p class="small muted">${esc(speaker(message))}${time?' · '+esc(time):''}</p><p>${esc(message.text)}</p></div>`;}).join('');
+  el.innerHTML=`<div class="stack story-page">
+   <h1 class="reading-business-title">共同经历</h1>
+   <p class="small muted">${esc(experienceWhen(row))}</p>
+   <section class="reading-paper life-reading-paper">
+    ${storyText(row.summary)?`<p>${esc(row.summary)}</p>`:''}
+    ${storyText(row.ending_state)?`<p class="small muted">聊到最后：${esc(row.ending_state)}</p>`:''}
+    ${experienceList(row.core_events)?`<h3>发生的事</h3>${experienceList(row.core_events)}`:''}
+    ${experienceList(row.open_threads)?`<h3>还没聊完的</h3>${experienceList(row.open_threads)}`:''}
+   </section>
+   <h3>这段聊天</h3>
+   <section class="reading-paper life-reading-paper">${messages||'<p class="muted">这段经历没有可显示的消息。</p>'}</section>
+   <p class="small muted">远程交流不表示双方曾在同一地点。</p>
+   <div class="row"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="${esc(sourceHref(row.href,ctx,'返回这段经历'))}">在对话中打开</a></div>
+  </div>`;
+ },{backHref:sourceReturn(ctx,back),backLabel:'返回共同经历'});
 }
 
 export function renderRealShared(el,ctx){
  const fid=ctx.charId;
- if(ctx.query.view==='records'){
-  const cursors=[''];let at=0;
-  return asyncPage(el,()=>diaryClient.shared(fid,cursors[at]),(page,reload)=>{
-   el.innerHTML=`<div class="stack story-page"><h1 class="reading-business-title">交流记录</h1><p class="small muted">保留双方实际参与时段内的原交流；远程交流不表示物理同场。</p><div class="reading-paper life-reading-paper">${page.items.map(row=>{
-    const time=storyTime(row.occurred_at),title=storyText(row.title);
-    return `<div class="story-footprint">${time?`<p class="small muted">${esc(time)}</p>`:''}${title?`<p>${esc(title)}</p>`:''}<a data-domain-ui="button" data-domain-variant="link" data-domain-size="default" class="justify-start px-0" href="${esc(sourceHref(row.href,ctx,'返回共同交流'))}">查看原交流</a></div>`;
-   }).join('')||'<p>当前读取范围没有交流记录。</p>'}</div>${CursorPager({more:!!page.next_cursor,previous:at>0,label:'交流'})}<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-story-back>返回共同经历</button></div>`;
-   el.querySelector('[data-story-back]').onclick=()=>ctx.navigate(`/c/${encodeURIComponent(fid)}/life/shared`);
-   bindCursorPager(el,{next:()=>{cursors[++at]=page.next_cursor;void reload();},previous:()=>{at--;void reload();}});
-  });
- }
+ if(typeof ctx.query.experience==='string'&&ctx.query.experience)return renderSharedExperience(el,ctx);
  const owner=store.get('session')?.actorId;let active=true,busy=false,snapshot=null,failure='',epoch=0;
+ let experiences=[],experienceCursor='',experiencesReady=false,experienceBusy=false,experienceFailure='',experienceEpoch=0;
  const live=()=>active&&el.isConnected&&store.get('session')?.actorId===owner;
- const recordsHref=`#/c/${encodeURIComponent(fid)}/life/shared?view=records`;
+ const recordsHref=`#/c/${encodeURIComponent(fid)}/life/shared`;
  const metric=name=>snapshot?.metrics?.[name];
  const known=name=>metric(name)?.available&&metric(name)?.complete;
  function paint(){if(!live())return;
@@ -240,15 +269,25 @@ export function renderRealShared(el,ctx){
    <nav class="row" aria-label="我们的事"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/growth?aboutOwner=true">她记得的事</a><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${encodeURIComponent(fid)}/life/schedule?tab=promises">我们的约定</a></nav>
    ${cards?`<details data-domain-ui="disclosure" class="reading-secondary"><summary>共同经历详情</summary><div class="story-metrics">${cards}</div></details>`:''}
    ${failure?`<p data-domain-ui="alert" class="banner info" role="status">部分概览暂不可读取，已知内容保留：${esc(failure)}</p>`:''}
-   <div class="row"><h3 class="grow">共同经历与原交流</h3><details data-domain-ui="disclosure"><summary>阅读选项</summary><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-basis ${snapshot?'':'disabled'}>回顾依据</button></details></div>
-   <section class="reading-paper life-reading-paper">${footprints||`<p class="muted">${snapshot?'还没有可回顾的足印，可以从真实交流开始。':'已有资料暂未读取。'}</p>`}</section>
-   <div class="row"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="${esc(recordsHref)}">查看全部交流</a><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-story-refresh ${busy?'disabled':''}>重新读取概览</button></div>
+   <div class="row"><h3 class="grow">共同经历</h3><details data-domain-ui="disclosure"><summary>阅读选项</summary><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-basis ${snapshot?'':'disabled'}>回顾依据</button></details></div>
+   <p class="small muted">每段经历是一段聊天的总结，点开可以看到那段原文。刚结束的聊天会在安静约十分钟后整理进来。</p>
+   ${experienceFailure?`<p data-domain-ui="alert" class="banner info" role="status">共同经历暂不可读取：${esc(experienceFailure)}</p>`:''}
+   <section class="reading-paper life-reading-paper" data-experiences>${experiences.map(row=>experienceCard(fid,row)).join('')||(experienceFailure?'':`<p class="muted">${experiencesReady?'还没有整理好的共同经历，聊一会儿之后会出现在这里。':'正在读取共同经历…'}</p>`)}</section>
+   ${experienceCursor?`<button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-experience-more ${experienceBusy?'disabled':''}>加载更多共同经历</button>`:''}
+   ${footprints?`<details data-domain-ui="disclosure" class="reading-secondary"><summary>相关记录（记忆、日记、约定）</summary><section class="reading-paper life-reading-paper">${footprints}</section></details>`:''}
+   <div class="row"><button data-domain-ui="button" data-domain-variant="ghost" data-domain-size="default" data-story-refresh ${busy?'disabled':''}>重新读取</button></div>
   </div>`;
   el.querySelectorAll('[data-story-promise]').forEach(button=>button.onclick=()=>ctx.navigate('/c/'+encodeURIComponent(fid)+'/life/schedule?tab=promises&promiseId='+encodeURIComponent(button.dataset.storyPromise)+'&returnTo='+encodeURIComponent('#'+(ctx.raw||'/c/'+encodeURIComponent(fid)+'/life/shared'))));
-  el.querySelector('[data-story-refresh]').onclick=()=>void load();
+  el.querySelector('[data-story-refresh]').onclick=()=>{void load();void loadExperiences(false);};
+  const more=el.querySelector('[data-experience-more]');if(more)more.onclick=()=>void loadExperiences(true);
   el.querySelector('[data-basis]').onclick=()=>drawer({title:'这次回顾的依据',body:storyBasis(snapshot,rows,recordsHref,storyText(store.get('characters',fid)?.name))});
   el.querySelectorAll('[data-story-metric]').forEach(button=>button.onclick=()=>{const key=button.dataset.storyMetric;if(key==='diaries')ctx.navigate(`#/c/${fid}/life/diary`);else if(key==='memories')ctx.navigate(`#/c/${fid}/growth?aboutOwner=true&status=active`);else if(key==='relationship')ctx.navigate(`#/c/${fid}/people/owner`);else el.querySelector('[data-basis]').click();});
  }
  async function load(){if(busy||!live())return;busy=true;const token=++epoch;paint();try{const value=await diaryClient.overview(fid);if(!live()||token!==epoch)return;if(value.fluctlight_id!==fid||value.actor_id!==owner)throw new Error('共同经历读取范围已经变化，请重新打开');snapshot=value;failure='';}catch(error){if(live()&&token===epoch)failure=errorMessage(error);}finally{busy=false;paint();}}
- paint();void load();return()=>{active=false;epoch++;};
+ async function loadExperiences(append){if(experienceBusy&&append||!live())return;experienceBusy=true;const token=++experienceEpoch,cursor=append?experienceCursor:'';paint();
+  try{const page=await diaryClient.shared(fid,cursor);if(!live()||token!==experienceEpoch)return;const rows=Array.isArray(page.items)?page.items.filter(row=>row?.kind==='conversation_segment'):[];
+   experiences=append?[...experiences,...rows.filter(row=>!experiences.some(old=>old.id===row.id))]:rows;experienceCursor=page.next_cursor||'';experiencesReady=true;experienceFailure='';}
+  catch(error){if(live()&&token===experienceEpoch)experienceFailure=errorMessage(error);}
+  finally{if(token===experienceEpoch){experienceBusy=false;paint();}}}
+ paint();void load();void loadExperiences(false);return()=>{active=false;epoch++;experienceEpoch++;};
 }

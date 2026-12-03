@@ -131,15 +131,25 @@ const overview = {
   },
 };
 const ctx = {charId: fid, query: {}, raw: '/c/' + fid + '/life/shared', navigate() {}};
-const recordsHref = '#/c/' + fid + '/life/shared?view=records';
+const segment = {
+  id: 'conversation_summary_private', kind: 'conversation_segment', summary: '一起聊了周末去看海的计划。', ending_state: '约好周六早上再确认天气。',
+  core_events: ['决定周六去海边'], open_threads: ['要不要叫上朋友'], conversation_id: 'res_conversation_private', revision: 1,
+  started_at: at, ended_at: until, local_date: '2026-11-23', timezone: 'Asia/Shanghai', message_count: 2,
+  first_message_id: 'res_message_first', last_message_id: 'res_message_last', source_ref: 'conversation_summary:conversation_summary_private',
+  copresent: false, href: '#/c/' + fid + '/chat?conversation=res_conversation_private&message=res_message_first',
+};
+const segmentDetail = {...segment, messages: [
+  {id: 'res_message_first', sequence: 1, author_actor_id: owner, speaker: 'owner', message_kind: 'user', text: '周末去看海吗？', created_at: at},
+  {id: 'res_message_last', sequence: 2, author_actor_id: fid, speaker: 'character', message_kind: 'assistant', text: '好呀，周六早上看看天气。', created_at: until},
+]};
 
-async function mountStory(t, record, name = '林青') {
+async function mountStory(t, record, name = '林青', {items = [segment], query = {}} = {}) {
   const host = document.createElement('div');
   document.body.append(host);
   const previous = store.get();
   store.replaceSnapshot({...previous, session: {actorId: owner}, characters: {[fid]: {name}}});
-  configureDomainService('diary', {overview: async () => record});
-  const dispose = renderRealShared(host, ctx);
+  configureDomainService('diary', {overview: async () => record, shared: async () => ({items, next_cursor: '', physical_presence_source: 'requires_explicit_confirmed_joint_participation'}), sharedDetail: async (_, id) => ({...segmentDetail, id})});
+  const dispose = renderRealShared(host, {...ctx, query});
   const unsubscribe = subscribeOverlays(() => {});
   t.after(() => {
     dispose();
@@ -180,11 +190,19 @@ test('共同经历保留来源入口与中文统计口径，诊断下载保留�
   assert.doesNotMatch(host.textContent, /她的日记0|她的日记—|关于你的记忆—/);
   assert.equal(host.querySelector('[data-story-metric="diaries"]'), null);
   assert.match(host.textContent, /她的主观日记 · 2026-11-22/);
-  assert.equal(host.querySelector('.story-source-excerpt').textContent, overview.footprints[0].title);
+  // The main list is summarized conversation stretches, not single messages.
+  const card = host.querySelector('[data-experiences] [data-experience]');
+  assert.equal(card.querySelector('.story-source-excerpt').textContent, segment.summary);
+  assert.match(card.textContent, /聊到最后：约好周六早上再确认天气。/);
+  assert.match(card.textContent, /2 条消息/);
+  const experienceLink = card.querySelector('a').getAttribute('href');
+  assert.equal(new URLSearchParams(experienceLink.split('?')[1]).get('experience'), segment.id);
+  assert.doesNotMatch(host.querySelector('[data-experiences]').textContent, /一起聊了 <风> & 雨。/);
+  // Other records stay available as secondary sources.
   const href = host.querySelector('a[href*="/chat?"]').getAttribute('href');
   assert.equal(new URLSearchParams(href.split('?')[1]).get('message'), overview.footprints[0].id);
   assert.equal(host.querySelector('[data-story-promise]').textContent, '查看约定');
-  assert.equal(host.querySelector('a[href="' + recordsHref + '"]').textContent, '查看全部交流');
+  assert.equal(host.querySelector('a[href*="view=records"]'), null);
   const drawer = basis(host);
   assert.match(drawer.textContent, /交流统计范围：2026-11-23 09:45 \(北京时间\) 至 2026-11-24 10:15 \(北京时间\)/);
   assert.match(drawer.textContent, /完成回复轮次：0 轮/);
@@ -194,8 +212,31 @@ test('共同经历保留来源入口与中文统计口径，诊断下载保留�
   assert.match(drawer.textContent, /同一交流中的同一轮只统计一次/);
   assert.match(drawer.textContent, /本页只列出部分来源/);
   assert.match(drawer.textContent, /远程交流不表示双方曾在同一地点/);
-  assert.equal(drawer.querySelector('a:not([download])').getAttribute('href'), recordsHref);
+  assert.equal(drawer.querySelector('a:not([download])'), null);
   assertBusinessRecordMoved(drawer,overview);
+});
+
+test('共同经历详情显示总结和对应的那段原始聊天', async t => {
+  const host = await mountStory(t, overview, '林青', {query: {experience: segment.id}});
+  await new Promise(resolve => setImmediate(resolve));
+  assertClean(host);
+  assert.match(host.textContent, /一起聊了周末去看海的计划。/);
+  assert.match(host.textContent, /发生的事决定周六去海边/);
+  assert.match(host.textContent, /还没聊完的要不要叫上朋友/);
+  const lines = [...host.querySelectorAll('[data-experience-message]')].map(node => node.textContent);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^你 · .*周末去看海吗？$/);
+  assert.match(lines[1], /^林青 · .*好呀，周六早上看看天气。$/);
+  const open = [...host.querySelectorAll('a')].find(node => node.textContent === '在对话中打开').getAttribute('href');
+  const params = new URLSearchParams(open.split('?')[1]);
+  assert.equal(params.get('conversation'), segment.conversation_id);
+  assert.equal(params.get('message'), segment.first_message_id);
+});
+
+test('共同经历列表为空时说明经历来自聊天整理', async t => {
+  const host = await mountStory(t, overview, '林青', {items: []});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(host.querySelector('[data-experiences]').textContent, /还没有整理好的共同经历/);
 });
 
 test('共同经历省略空时间、缺失统计和仅含内部标识的关系名称', async t => {

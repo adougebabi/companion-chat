@@ -54,6 +54,7 @@ func seedDailyMemorySource(t *testing.T) (context.Context, *PostgresRepository, 
 }
 
 func TestDailyMemoryOlderGenerationCannotSettleReopenedIntent(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	ctx, repo, app, intentID, enqueue := seedDailyMemorySource(t)
 	calls := 0
 	var models []string
@@ -97,6 +98,7 @@ func TestDailyMemoryOlderGenerationCannotSettleReopenedIntent(t *testing.T) {
 }
 
 func TestDailyMemoryLegacyGenerationCannotFollowReopen(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	ctx, repo, _, fid, conversation := seedConversationSummaryAuthority(t)
 	app := &App{DB: repo}
 	day := time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02")

@@ -12,6 +12,7 @@ import (
 )
 
 func TestDailyMemoryRetryRestoresFrozenModel(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	ctx, repo, app, intentID, _ := seedDailyMemorySource(t)
 	key := []byte("0123456789abcdef0123456789abcdef")
 	const fixtureSecret = "daily-fixture-secret"
@@ -73,6 +74,7 @@ func TestDailyMemoryRetryRestoresFrozenModel(t *testing.T) {
 }
 
 func TestDailyMemoryConcurrentSelectionUsesStoredWinner(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	ctx, repo, app, intentID, _ := seedDailyMemorySource(t)
 	key := []byte("0123456789abcdef0123456789abcdef")
 	const fixtureSecret = "daily-race-fixture-secret"
@@ -166,6 +168,7 @@ func TestDailyMemoryConcurrentSelectionUsesStoredWinner(t *testing.T) {
 }
 
 func TestDailyMemoryMissingSnapshotIsNotRecreated(t *testing.T) {
+	enableConversationDailyMemoryForTest(t)
 	ctx, repo, app, intentID, enqueue := seedDailyMemorySource(t)
 	app.Provider = &ProviderClient{DB: repo}
 	if _, err := repo.Pool().Exec(ctx, `DELETE FROM public.conversation_daily_model_snapshots WHERE intent_id=$1 AND source_generation=0`, intentID); err != nil {

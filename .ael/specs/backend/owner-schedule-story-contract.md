@@ -20,6 +20,8 @@ User-approved production Pen implementation requires real cross-day schedule rea
 - Migration `0097_owner_schedules`: durable request rows and independent `life_schedule_items.promise_request_id` association.
 - Workflow intent `schedule.owner`; HTTP admission does not call a model.
 - `GET /api/fluctlights/{fid}/shared-experiences/overview` → `BrowserStoryOverview`.
+- `GET /api/fluctlights/{fid}/shared-experiences?cursor&limit` → `BrowserSharedExperiencePage` of `BrowserSharedExperience` (T-281).
+- `GET /api/fluctlights/{fid}/shared-experiences/items/{experienceId}` → `BrowserSharedExperienceDetail`, which adds the window's original user/assistant `messages` with `speaker` owner/character/other.
 - `GET /api/fluctlights/{fid}/memories?aboutOwner=true` → existing managed-memory cursor page with an additional Owner-effective scope.
 - `BrowserMomentRecord.like_count` is distinct from all-reaction `reaction_count`.
 
@@ -36,6 +38,7 @@ Schedule dates use the character's authoritative timezone and a 1–31 day range
 - Diary totals count ready day records with nonempty body from the current active attempt, not attempts or pending/no_content rows.
 - Footprints cite original record identity/revision/date. An undated relationship or pending promise remains undated; no fabricated occurrence time or fulfillment.
 - `aboutOwner=true` applies that same effective-memory predicate and binds it into cursor scope. Default managed-memory browsing retains its original inclusion of historical/invalid-source records and old cursor scope. Reject malformed boolean values.
+- A shared experience is one conversation segment (`active` or `consolidated`) of a conversation in which both the character and the Owner participate, summarizing an exact raw window. Items carry summary, ending state, core events, open threads, source start/end, local date/timezone, message count, first/last message ids and a chat href. Segments whose raw window drifted or fed a corrected Memory are omitted from the list and are not found in detail. Pages order by `(ended_at,id)` descending with an Owner/fid-scoped cursor; a page may be shorter than `limit` when candidates are omitted, `next_cursor` stays authoritative. Detail rejects query filters. `copresent` is always false.
 - Browser/Core OpenAPI and generated clients change with the boundary contract. No new production environment variables or story migration are needed.
 
 ## 4. Validation & Error Matrix

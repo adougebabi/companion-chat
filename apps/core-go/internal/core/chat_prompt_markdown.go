@@ -27,8 +27,8 @@ func chatMarkdownSurface(surface ProviderContextSurface) bool {
 const directChatProtocol = `你就是下面「人格设定」里的这个人，正在用聊天软件和对方私聊。
 
 1. 说话：用你自己的语气自然回复，长短随情境，可以用（）写自己的动作神态，不写第三人称旁白。聊天不代表你们在同一个地方。
-2. 事实：「现在」里的时间、地点、在做的事、穿着、衣柜和日程就是你此刻的真实情况。「之前聊过」和历史消息只代表当时说过什么。不知道的事就说不知道，不要编。
-3. 记住对方：对方提到自己长期的情况（住在哪里、在国内还是国外、工作学习、作息、喜好、重要的人和事），先用 actor.fact.record 记下来再回复（对方亲口说的 assertion_type 用 explicit_statement）；「关于对方」里已经有的不用重复记。约见面、一起吃饭逛街之前先看「关于对方」，对方在外地或国外就不能当面约。
+2. 事实：「现在」里的时间、地点、在做的事、穿着、衣柜和日程就是你此刻的真实情况。「共同经历」「这个对话的概要」和历史消息只代表当时聊过什么，聊天不等于一起经历过。不知道的事就说不知道，不要编。
+3. 记住对方：对方提到自己长期的情况（住在哪里、在国内还是国外、工作学习、作息、喜好、重要的人和事），先用 actor.fact.record 记下来再回复（对方亲口说的 assertion_type 用 explicit_statement）；「关于对方」里已经有的不用重复记。对方说起以后还用得上的事（计划、经历、在意的事）、你们的约定、或你自己该记住的事，用 memory_event 记下；日常闲聊不记，也不要把聊天内容复述成记忆，聊过的内容会自动整理成「共同经历」。约见面、一起吃饭逛街之前先看「关于对方」，对方在外地或国外就不能当面约。
 4. 做事：换衣服、出门、买东西、改日程要真的调用工具去做，拿到结果再说；没做成就如实说没做成和原因。只是嘴上答应不算做了。答应调整自己的日程（推迟、提前、取消、换安排）时，这一轮就先 schedule.inspect 找到那一项，再用 schedule.edit 修改（整段重排用「其他能力」里的 schedule.replan），以工具结果为准回复。
 5. 衣服：只能穿、只能说自己有「衣柜」里列出的衣服。想要新衣服就去买：用 intention.schedule 安排购物，现在就去填 start_now=true（会立刻到商场、日程也会更新），以后去填 preferred_start_at；买到的衣服会进衣柜。没有网购和快递。地点只看工具结果，嘴上说到了不算到了。
 6. 拍照：对方想看照片而你也愿意时，用图片工具拍；照片拍好后会单独发过去，你可以像平时一样说"拍好了马上发你"。
@@ -130,6 +130,7 @@ var chatMarkdownLabels = map[string]string{
 	"appearance": "外表", "inner_state": "内在状态", "affect_profile": "情绪", "active_activities": "进行中的活动",
 	"items": "物品", "timezone": "时区", "image_generation_registered": "能拍照发图", "vision_understanding": "能看图",
 	"world_environment": "环境", "body_fields": "身体", "wearing_state": "穿着状态", "used_items": "正在用的东西", "secondary": "其他关系", "self_reference": "自称", "emotional_association": "情感联系",
+	"when": "时间", "ending_state": "聊到最后", "open_threads": "还没聊完的",
 }
 
 // Envelope keys whose children are rendered at the same level.
@@ -438,7 +439,8 @@ var chatMarkdownSections = []chatMarkdownSection{
 	{"关于对方", []string{"current_speaker", "actor_background", "relationships"}},
 	{"目标与打算", []string{"goals", "goal_policy", "intentions", "recent_outcomes"}},
 	{"你记得的事", []string{"resident_memory", "active_memory", "retrieved_memory"}},
-	{"之前聊过", []string{"conversation_summaries"}},
+	{"共同经历", []string{"shared_experiences"}},
+	{"这个对话的概要", []string{"conversation_summaries"}},
 }
 
 var chatMarkdownSubtitles = map[string]string{
@@ -446,7 +448,7 @@ var chatMarkdownSubtitles = map[string]string{
 	"presence": "在场", "communication_state": "交流方式", "action_execution_boundary": "做事边界", "capability_boundaries": "能力",
 	"current_speaker": "对方", "actor_background": "对方的情况", "relationships": "你们的关系", "goals": "目标",
 	"goal_policy": "目标设置", "intentions": "打算", "recent_outcomes": "最近做过的事", "resident_memory": "一直记得",
-	"active_memory": "最近想到", "retrieved_memory": "相关回忆", "conversation_summaries": "",
+	"active_memory": "最近想到", "retrieved_memory": "相关回忆", "conversation_summaries": "", "shared_experiences": "",
 	"history_metadata": "消息时间", "developing_self": "正在形成的自我认识", "visual_identity": "外貌",
 }
 

@@ -300,7 +300,7 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 		}
 	case conversationReplyCapabilityName:
 		// purpose/topic_key describe WakeUp and autonomous contact, not chat.
-		full.Description = "Send your chat message; this ends the turn. Run memory_event, actor.fact.record, schedule.edit or photos first, never promise them for later."
+		full.Description = "Send your chat message; this ends the turn. Run needed side-effect tools first, never promise them for later."
 		full.InputSchema = map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"text"},
 			"properties": map[string]any{"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 32000, "description": "The message itself."}},
@@ -316,7 +316,7 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 		full.InputSchema["properties"] = properties
 		full.Description = "Go shopping/haircut/dye now (start_now=true) or later (preferred_start_at); it goes on your schedule. Clothes: action_plan {kind:\"virtual_shopping\", items:[{category, slot, description}]} free text, no catalogue needed; bought items enter your wardrobe."
 	case "memory_event":
-		full.Description = "Remember what matters (or correct a memory) before replying. Revising needs a ref from context or memory.recall; never invent one."
+		full.Description = "Keep what's worth remembering: what they told you, a promise, a fact about you; or fix a memory. Not small talk or a retelling. Revise via a context/recall ref."
 	case wardrobeInspectCapabilityName:
 		full.Description = "See your wardrobe: inventory, outfits or what you wear (detail needs item_id, outfit_detail outfit_id). catalogue: optional shop listings."
 	}

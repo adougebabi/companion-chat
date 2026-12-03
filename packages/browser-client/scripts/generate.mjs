@@ -21,7 +21,7 @@ const requestTypeNames = [
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith("BrowserFoundation")||name.startsWith("BrowserCapability")||name==="BrowserGovernanceHistory"),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserSelf')),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserExpression')),
- ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserDiary')||['BrowserOwnerRequest','BrowserSharedExperiencePage','BrowserStoryOverview'].includes(name)),
+ ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserDiary')||['BrowserOwnerRequest','BrowserSharedExperience','BrowserSharedExperiencePage','BrowserSharedExperienceDetail','BrowserStoryOverview'].includes(name)),
  ...Object.keys(schema.components.schemas).filter(name=>name.startsWith('BrowserNotification')||name.startsWith('BrowserPending')||name.startsWith('BrowserAutonomyPolicy')||['BrowserRequestTask','BrowserTask'].includes(name)),
  ...Object.keys(schema.components.schemas).filter(name => name.startsWith("BrowserWorld") || ["BrowserRuntimeWorld", "BrowserRuntimePlace", "BrowserRuntimeNPC", "BrowserNPCRoutineSlot", "BrowserPlaceWriteBody", "BrowserNPCWriteBody", "BrowserNearbyActors"].includes(name)),
  "BrowserConversationMessage", "BrowserConversationDirectoryPage", "BrowserConversationSearchPage", "BrowserNewDirectConversationRequest",

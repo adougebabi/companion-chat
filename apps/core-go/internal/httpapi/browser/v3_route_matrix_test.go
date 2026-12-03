@@ -20,6 +20,7 @@ func browserV3RouteCases() []browserRouteCase {
 		{name: "diaryReplies", method: "GET", path: "/api/fluctlights/fl-1/diary/entry-1/replies"},
 		{name: "replyToDiary", method: "POST", path: "/api/fluctlights/fl-1/diary/entry-1/replies", body: `{"text":"Owner reply to the published diary","expectedRevision":1,"idempotencyKey":"diary-reply"}`},
 		{name: "sharedExperiences", method: "GET", path: "/api/fluctlights/fl-1/shared-experiences"},
+		{name: "sharedExperience", method: "GET", path: "/api/fluctlights/fl-1/shared-experiences/items/segment-1"},
 		{name: "foundationRevision", method: "GET", path: "/api/fluctlights/fl-1/foundation-revisions/revision-1"},
 		{name: "foundationGovernanceHistory", method: "GET", path: "/api/fluctlights/fl-1/foundation-revisions/revision-1/history"},
 		{name: "capabilityRequestPage", method: "GET", path: "/api/fluctlights/fl-1/capability-requests"},
