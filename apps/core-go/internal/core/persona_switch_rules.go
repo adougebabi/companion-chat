@@ -46,6 +46,7 @@ const (
 	personaSwitchDiagnosticFieldMissing       = personality.PersonaSwitchDiagnosticFieldMissing
 	personaSwitchDiagnosticTargetExplicit     = personality.PersonaSwitchDiagnosticTargetExplicit
 	personaSwitchDiagnosticEnabledInvalid     = personality.PersonaSwitchDiagnosticEnabledInvalid
+	personaSwitchDiagnosticScheduleInvalid    = personality.PersonaSwitchDiagnosticScheduleInvalid
 )
 
 type personaSwitchRule = personality.PersonaSwitchRule
@@ -355,6 +356,21 @@ func appendPersistentCandidate(value *personaSwitchNormalization, candidate pers
 	persistentKind := switchRulePersistentSemantic
 	if declared, ok := declaredSwitchRuleKind(candidate.object); ok {
 		persistentKind = declared
+	}
+	// A clock rule is executable only with a valid schedule window; Core,
+	// not a model, evaluates it (persona_switch_schedule.go).
+	if persistentKind == switchRulePersistentDeterministic {
+		if _, ok := parsePersonaSwitchSchedule(candidate.object); !ok {
+			value.Diagnostics = append(value.Diagnostics, personaSwitchDiagnostic{
+				Code: personaSwitchDiagnosticScheduleInvalid, Source: candidate.source, Path: candidate.path,
+				Excerpt: boundedRuleExcerpt(condition),
+				Detail:  "a deterministic switching rule needs schedule.start and schedule.end as distinct HH:MM times",
+			})
+			enabled = false
+		}
+	}
+	if raw, exists := candidate.object["enabled"]; exists && raw == false {
+		enabled = false
 	}
 	rule := personaSwitchRule{
 		RuleID:          ruleID,

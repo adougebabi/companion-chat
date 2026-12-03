@@ -774,7 +774,16 @@ func (a *App) RunADKStructuredTask(ctx context.Context, input ADKStructuredTaskI
 			runtimeOriginIndex: promptMessageOriginIndex(input.Prompt, "scoped_runtime_projection")}
 	}
 	ctx = withADKCapabilityContextRefs(ctx, invoker, trace, refresh, refs)
-	if input.Capability != nil && refresh != nil && kevPersonaInstalled(input.Definitions) && a.kevService().Enabled(ctx, "persona.switch") {
+	// Clock rules switch in Core before the first model call; the refreshed
+	// context carries the new persona. One switch per run: a scheduled switch
+	// skips this run's System One gate.
+	scheduledSwitch := false
+	if input.Capability != nil && refresh != nil && kevPersonaInstalled(input.Definitions) {
+		if scheduledSwitch = a.applyScheduledPersonaSwitch(ctx, request, definition.ID); scheduledSwitch {
+			refresh.markDirty()
+		}
+	}
+	if !scheduledSwitch && input.Capability != nil && refresh != nil && kevPersonaInstalled(input.Definitions) && a.kevService().Enabled(ctx, "persona.switch") {
 		ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{app: a, request: request})
 	}
 	if strings.TrimSpace(input.Scenario) != "" {

@@ -88,7 +88,10 @@ what was said, not proof that a state change happened.
 
 ## 3. Persona switching
 
-Two entries exist by design.
+Three triggers exist by design: a clock window (scheduled switch, Core), a
+scene or conversation atmosphere (semantic switch, System One), and a
+per-turn forced takeover (planned, see (2)). Profiles are stages of one
+integrating self, not independent characters.
 
 **(1) The character decides — current.** Native Tools executed through
 `App.ExecuteTool`, inside the shared Eino loop or as direct commands:
@@ -100,10 +103,27 @@ Two entries exist by design.
 - `persona.takeover` — this run only. Commits/audits a per-run decision and
   returns `working_persona` (the target's saved portrait) without touching
   `active_profile_id`; the next run restores the persistent profile.
+- **Scheduled switch** (`persona_switch_schedule.go`): a switching rule with
+  `kind: persistent_deterministic` and `schedule: {start, end}` (24-hour
+  `HH:MM` in the character timezone; windows may wrap midnight, start ≠ end)
+  is evaluated by Core before the first model call of a run that has
+  `persona.switch` installed. Inside the window, if the source profile matches
+  and the target differs, Core prepares and executes `persona.switch` with
+  operation `schedule_switch:<rule_id>:<window_start>`, then refreshes the
+  context. The receipt makes it apply at most once per window (a later switch
+  in the same window stands); a failed precondition (cooldown, revision)
+  writes no receipt and is retried next run. A run that switched on schedule
+  skips the System One gate. A deterministic rule without a valid schedule is
+  disabled with `switch_schedule_invalid`. Clock windows are never sent to
+  System One or a model, and are never inferred from condition text.
 - **System One gate** (`kev_persona.go`): before the first native response batch
-  is released to the Tool node, System One evaluates the declared persistent
-  switching rules that apply to the current profile against the proposal, its
-  actions, the current user input and compact current state. Denied rules are
+  is released to the Tool node, System One evaluates the declared
+  `persistent_semantic` switching rules (entering a place or scene, an
+  atmosphere of the conversation) that apply to the current profile. Its state
+  is the situation only: the current user input, the proposed reply, the
+  actions (arguments only for scene-changing `scene_event`, `presence_event`,
+  `life.activity.advance`; others by name) and the life-context scene
+  (scene, activity, location, current time). Denied rules are
   recorded and the batch continues. If exactly one highest-priority rule is
   admitted and the persona runtime revision is unchanged, Core executes
   `persona.switch` for that rule, discards the original batch and refreshes the
@@ -252,7 +272,7 @@ go run ./cmd/persona-backfill --owner <id> (--fluctlights a,b | --all) [--apply]
 
 ## Tests
 
-`takeover_scope_matrix_test.go`, `persona_tool_overlay_test.go`,
+`takeover_scope_matrix_test.go`, `persona_switch_schedule_test.go`, `persona_tool_overlay_test.go`,
 `working_persona_chain_test.go` and the Developing Self / overlay suites run
 against real PostgreSQL with controlled Provider requests. Real Provider cases
 (`TestFormalAgentE2E/persona_compilation`, `conversation_persona_detail`) are

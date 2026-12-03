@@ -159,8 +159,15 @@ Entry (1), current: the character switches through native tools
 `persona.switch` is installed and the point enabled, the gate
 (`kev_persona.go`) inspects the complete model response, including its tool
 batch, before it is released to the tool node (once per run; streams are
-consumed with a 2 MiB bound). It asks one question per enabled declared
-persistent semantic switch rule applicable to the active profile. On a single
+consumed with a 2 MiB bound; skipped in a run that already switched on
+schedule). It asks one question per enabled declared `persistent_semantic`
+switch rule applicable to the active profile; `persistent_deterministic`
+clock rules are evaluated by Core and never sent (see
+[Persona layer](persona-layer-contract.md)). The state is
+`{active_profile, current_input, reply, actions, scene}`: the reply text, the
+arguments only of scene-changing actions (`scene_event`, `presence_event`,
+`life.activity.advance`, others by name) and the life-context scene, activity,
+location and current time — never the full current state. On a single
 highest-priority `yes`, Core prepares the switch, rechecks the persona
 revision, and executes the independent `persona.switch` Tool with operation
 `kev_switch_<id>` and the expected revision; the proposed batch is discarded

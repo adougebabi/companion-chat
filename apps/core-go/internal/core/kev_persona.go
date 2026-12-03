@@ -57,27 +57,32 @@ func (g *kevPersonaAdmission) inspect(ctx context.Context, message *schema.Messa
 	normalized := normalizePersonaSwitchRules(corePersonaData(projection.CorePersona), projection.PersonalityRuntime, current)
 	rules := []personaSwitchRule{}
 	candidates := []decision.Candidate{}
-	conditions := map[string]string{}
 	for _, rule := range normalized.Rules {
 		if !rule.Enabled || rule.Kind != switchRulePersistentSemantic || !strings.HasPrefix(rule.Source, "switching") || rule.TargetProfileID == "" || rule.TargetProfileID == current || (rule.SourceProfileID != "" && rule.SourceProfileID != current) {
 			continue
 		}
 		rules = append(rules, rule)
-		conditions[rule.RuleID] = rule.Condition
-		candidates = append(candidates, decision.Candidate{ID: rule.RuleID, Question: decision.Choice("Is this declared persistent personality switch condition satisfied: " + rule.Condition + "?")})
+		candidates = append(candidates, decision.Candidate{ID: rule.RuleID, Question: decision.Choice("根据角色这一轮的回复和当前场景，这条人格切换条件现在是否成立：" + rule.Condition)})
 	}
 	if len(rules) == 0 {
 		return message, false, nil
 	}
-	input := map[string]any{"active_profile": current, "conditions": conditions, "proposal": message.Content, "actions": []map[string]any{}}
-	actions := []map[string]any{}
+	// System One judges scene and atmosphere conditions only (clock rules are
+	// Core's, persona_switch_schedule.go). It gets the situation, not the whole
+	// runtime state: the user input, this reply, the scene, and the arguments
+	// of scene-changing actions; other actions by name.
+	actions := []any{}
 	for _, call := range message.ToolCalls {
-		actions = append(actions, map[string]any{"capability": call.Function.Name, "arguments": json.RawMessage(call.Function.Arguments)})
+		if kevPersonaSceneActions[call.Function.Name] {
+			actions = append(actions, map[string]any{"capability": call.Function.Name, "arguments": json.RawMessage(call.Function.Arguments)})
+		} else {
+			actions = append(actions, call.Function.Name)
+		}
 	}
-	input["actions"] = actions
-	// Include the actual current user event, not full private conversation.
-	input["current_input"] = projection.CurrentUserText
-	input["current_state"] = compactCurrentStateForSurface(projection, ProviderContextSurfaceNativeCognition)
+	input := map[string]any{"active_profile": current, "current_input": projection.CurrentUserText, "reply": message.Content, "actions": actions}
+	if scene := kevPersonaScene(projection.LifeContext); len(scene) > 0 {
+		input["scene"] = scene
+	}
 	results, err := g.app.kevService().Decide(ctx, "persona.switch", g.app.kevScope(ctx, projection, "persona.switch"), jsonString(input), candidates)
 	if err != nil {
 		return nil, false, err
@@ -250,4 +255,18 @@ func kevPersonaInstalled(definitions []CapabilityDefinition) bool {
 		}
 	}
 	return false
+}
+
+// Actions whose arguments describe a change of scene, kept whole in the
+// persona.switch state because scene conditions depend on them.
+var kevPersonaSceneActions = map[string]bool{"scene_event": true, "presence_event": true, "life.activity.advance": true}
+
+func kevPersonaScene(life map[string]any) map[string]any {
+	scene := map[string]any{}
+	for _, key := range []string{"scene", "activity", "location", "current_time"} {
+		if value, ok := life[key]; ok && value != nil && value != "" {
+			scene[key] = value
+		}
+	}
+	return scene
 }

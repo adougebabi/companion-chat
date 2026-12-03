@@ -65,7 +65,7 @@ func TestNormalizePersonaSwitchRulesClassifiesEveryDeclaredSource(t *testing.T) 
 		"cooldown_seconds":   float64(600),
 		"rules": []any{
 			map[string]any{"id": "night", "condition": "夜间时段由暮光主导", "target_profile_id": "twilight", "priority": float64(5)},
-			map[string]any{"id": "daytime", "kind": "persistent_deterministic", "condition": "每天 09:00-18:00 由星火主导", "target_profile_id": "spark", "priority": float64(9)},
+			map[string]any{"id": "daytime", "kind": "persistent_deterministic", "condition": "每天 09:00-18:00 由星火主导", "schedule": map[string]any{"start": "09:00", "end": "18:00"}, "target_profile_id": "spark", "priority": float64(9)},
 		},
 	}
 	system["takeover_rules"] = []any{
