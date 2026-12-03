@@ -114,7 +114,7 @@ test.describe('history range failure isolation',()=>{
   await page.keyboard.press('Tab');await expect(retry).toBeFocused();await press(page,retry);
   await expect(failure).toHaveCount(0);
   await expect(history.getByText('分批读取的日常 3',{exact:true})).toBeVisible();await expect(history.getByRole('button',{name:'加载更多消息',exact:true})).toHaveCount(0);
-  const ordered=await history.locator('.companion-history-reading > div > p').allTextContents();
+  const ordered=await history.locator('[data-history-record] > p, [data-history-record] > [data-chat-reply]').allTextContents();
   expect(ordered.filter(text=>text.startsWith('分批读取的日常 '))).toEqual(Array.from({length:61},(_,i)=>'分批读取的日常 '+(i+3)));
   expect(ordered).toHaveLength(63);expect(new Set(ordered).size).toBe(63);
   await press(page,history.getByRole('button',{name:/过去的阅读时光/}));await expect(history.getByRole('alert')).toBeVisible();

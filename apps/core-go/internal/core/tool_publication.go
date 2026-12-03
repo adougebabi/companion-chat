@@ -81,7 +81,7 @@ func (service *ToolPublicationService) PublishConversationReplyTx(ctx context.Co
 	if parseErr != nil {
 		return publishedResource{}, fmt.Errorf("%w: reply text is invalid", ErrInvalidArguments)
 	}
-	command.Text = draft.Text
+	command.Text = canonicalReplyLines(draft.Text)
 	if command.AttachmentRefs == nil {
 		command.AttachmentRefs = []string{}
 	}
@@ -115,7 +115,7 @@ func (service *ToolPublicationService) PublishConversationReplyTx(ctx context.Co
 	var existingConversation, existingAuthor, existingText, existingIdempotency, existingTurnID, existingSourceFactID, existingCorrelationID string
 	err = tx.QueryRow(ctx, `SELECT conversation_id,author_actor_id,text,idempotency_key,COALESCE(turn_id,''),COALESCE(source_fact_id,''),COALESCE(correlation_id,'') FROM public.conversation_messages WHERE id=$1`, messageID).Scan(&existingConversation, &existingAuthor, &existingText, &existingIdempotency, &existingTurnID, &existingSourceFactID, &existingCorrelationID)
 	if err == nil {
-		if existingConversation != command.ConversationID || existingAuthor != command.FluctlightID || existingText != command.Text || existingIdempotency != idempotency || existingTurnID != turnID || existingSourceFactID != sourceFactID || existingCorrelationID != correlationID {
+		if existingConversation != command.ConversationID || existingAuthor != command.FluctlightID || !matchesPublishedReplyText(existingText, command.Text) || existingIdempotency != idempotency || existingTurnID != turnID || existingSourceFactID != sourceFactID || existingCorrelationID != correlationID {
 			return publishedResource{}, fmt.Errorf("%w: conversation reply operation payload changed", ErrConflict)
 		}
 		return publishedResource{ID: messageID, Replayed: true, Text: command.Text}, nil
@@ -149,7 +149,7 @@ func (service *ToolPublicationService) PublishConversationReplyTx(ctx context.Co
 		var existingID, existingReply string
 		err := tx.QueryRow(ctx, `SELECT id,text FROM public.conversation_messages WHERE conversation_id=$1 AND turn_id=$2 AND kind='assistant'`, command.ConversationID, turnID).Scan(&existingID, &existingReply)
 		if err == nil {
-			if existingReply == command.Text {
+			if matchesPublishedReplyText(existingReply, command.Text) {
 				return publishedResource{ID: existingID, Replayed: true, Text: existingReply}, nil
 			}
 			return publishedResource{}, ErrReplyAlreadyPublished

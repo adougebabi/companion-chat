@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -57,6 +58,9 @@ func normalizeReplyParts(raw []any) ([]replyPart, error) {
 		case replyPartSpeech:
 			parts = append(parts, parseReplyText(text)...)
 		case replyPartAction, replyPartThought:
+			if tag := replyLineLabel.FindStringSubmatchIndex(text); tag != nil && strings.EqualFold(text[tag[2]:tag[3]], kind) {
+				text = text[tag[1]:]
+			}
 			text = stripReplyMarkerText(text)
 			if kind == replyPartAction {
 				if thought, ok := replyThoughtText(text); ok {
@@ -84,12 +88,76 @@ func normalizeReplyParts(raw []any) ([]replyPart, error) {
 	return parts, nil
 }
 
+// Legacy model replies sometimes use a role label at the start of a line.
+var replyLineLabel = regexp.MustCompile(`(?i)^[ \t]*(speech|action|thought)[ \t]*[:：][ \t]*`)
+
+func canonicalReplyLines(text string) string {
+	if !replyLineLabel.MatchString(text) && !strings.Contains(text, "\n") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	depth := 0
+	fenced := false
+	changed := false
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "```") {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		if depth == 0 {
+			if match := replyLineLabel.FindStringSubmatchIndex(line); match != nil {
+				changed = true
+				kind := strings.ToLower(line[match[2]:match[3]])
+				body := strings.TrimSpace(line[match[1]:])
+				if kind != replyPartSpeech {
+					body = stripReplyMarkerText(body)
+					if body != "" {
+						if kind == replyPartThought {
+							if thought, ok := replyThoughtText(body); ok {
+								body = thought
+							}
+							body = replyThoughtMarker + body
+						}
+						body = "（" + body + "）"
+					}
+				}
+				line = body
+				lines[i] = line
+			}
+		}
+		for _, ch := range line {
+			if ch == '（' {
+				depth++
+			} else if ch == '）' && depth > 0 {
+				depth--
+			}
+		}
+	}
+	if !changed {
+		return text
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// A replay may refer to a message written before labelled replies were normalized.
+// Preserve strict text equality for all other stored messages.
+func matchesPublishedReplyText(stored, incoming string) bool {
+	if stored == incoming {
+		return true
+	}
+	cleaned := canonicalReplyLines(stored)
+	return cleaned != stored && (cleaned == incoming || canonicalReplyText(parseReplyText(cleaned)) == incoming)
+}
+
 // parseReplyText splits plain reply text into parts. Full-width parentheses
 // mark an action, or an inner voice when it starts with a thought prefix.
 // Unbalanced parentheses stay in the speech unchanged.
 func parseReplyText(text string) []replyPart {
 	parts := []replyPart{}
-	runes := []rune(text)
+	runes := []rune(canonicalReplyLines(text))
 	speech := strings.Builder{}
 	flush := func() {
 		for _, line := range strings.Split(speech.String(), "\n") {
@@ -180,7 +248,7 @@ func canonicalReplyText(parts []replyPart) string {
 // carries structured parts or a plain text field.
 func replyArgumentText(args map[string]any) string {
 	if text := strings.TrimSpace(stringValue(args["text"])); text != "" {
-		return text
+		return canonicalReplyLines(text)
 	}
 	raw := arrayValue(args["parts"])
 	if len(raw) == 0 {
@@ -215,6 +283,20 @@ func adoptReplyParts(args map[string]any) (map[string]any, error) {
 		encoded = append(encoded, map[string]any{"type": part.Type, "text": part.Text})
 	}
 	args["parts"] = encoded
-	args["text"] = canonicalReplyText(parts)
+	canonical := canonicalReplyText(parts)
+	// Keep explicit line breaks around narration when adopting labelled plain
+	// text, including on the second normalization during tool preparation.
+	original := strings.TrimSpace(stringValue(args["text"]))
+	if original == "" && len(raw) == 1 {
+		part := mapValue(raw[0])
+		if part["type"] == replyPartSpeech {
+			original = stringValue(part["text"])
+		}
+	}
+	formatted := canonicalReplyLines(original)
+	if (formatted != original || strings.Contains(formatted, "\n（")) && canonicalReplyText(parseReplyText(formatted)) == canonical {
+		canonical = formatted
+	}
+	args["text"] = canonical
 	return args, nil
 }

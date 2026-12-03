@@ -291,6 +291,8 @@
       "e2e/ui19-record-selection.spec.ts"
     ],
     "@history-footer": [
+      "src/lib/reply-parts.mjs",
+      "src/react-app/shared/ChatReplyExpression.tsx",
       "src/react-app/shared/ConversationHistory.tsx",
       "e2e/history-footer.spec.ts"
     ]

@@ -48,3 +48,21 @@ for(const state of ['normal','long','empty','loading','error','disabled'])test('
  const footer=dialog.locator('[data-responsive-sheet-part="footer"]');await expect(footer).toHaveAttribute('data-footer-layout','reading');
  for(const control of await footer.getByRole('button').all())await expect(control).toBeInViewport({ratio:1});
 });
+
+test('prefixed character speech and action render in the chat and saved history',{tag:['@history-footer','@chat-turn']},async({page,app})=>{
+ const text='speech:唔，在看一些插画素材。\nspeech:今天打算在画室里待上一会儿。\nspeech:你呢？\naction:指尖在手机屏幕上轻轻摩挲着。';
+ await page.route(/\/api\/conversations\/conversation-fixture\/messages(?:\?|$)/,async route=>{
+  const response=await route.fetch(),data=await response.json(),sample=data.messages[0]||{};
+  const messages=['user','assistant'].map((kind,i)=>({...sample,kind,text,id:'prefix-'+kind,conversationId:data.conversation.id,sequence:i+1,authorActorId:kind==='assistant'?fid:'human-fixture-owner',attachmentRefs:[]}));
+  await route.fulfill({response,json:{...data,messages,nextBeforeSequence:null}});
+ });
+ await app.open('/c/'+fid+'/chat');
+ for(const surface of [page.locator('.companion-chat-panel'),page.getByRole('dialog',{name:'那些聊过的日常'})]){
+  const reply=surface.locator('[data-chat-reply]').filter({hasText:'指尖在手机屏幕上'});
+  await expect(reply.locator('.companion-bubble')).toHaveCount(3);
+  await expect(reply.locator('.companion-reply-action')).toHaveText('指尖在手机屏幕上轻轻摩挲着。');
+  await expect(reply).not.toContainText(/speech:|action:/);
+  await expect(surface.getByText(/speech:唔，在看一些插画素材/).first()).toBeVisible();
+  if(await surface.getAttribute('role')!=='dialog')await press(page,page.getByRole('button',{name:'会话历史',exact:true}).first());
+ }
+});
