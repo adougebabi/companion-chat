@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -28,83 +27,11 @@ func goalCriterionJudgmentSchema(criterionRefs, evidenceRefs []string) map[strin
 	}, []string{"criterion_ref", "verdict", "kind", "subject", "discourse", "evidence_refs", "reason"}, false)
 }
 
-func goalObjectEvaluationSchema(objectRefs, criterionRefs, evidenceRefs []string) map[string]any {
-	return objectSchema(map[string]any{"object_ref": enumStringSchema(objectRefs...), "judgments": arraySchema(goalCriterionJudgmentSchema(criterionRefs, evidenceRefs)), "completed": booleanSchema(), "reason": stringSchema()}, []string{"object_ref", "judgments", "completed", "reason"}, false)
-}
-
-// Selectors are a per-Goal contract, never a union shared by unrelated Goals.
-func goalEvaluationResponseSchema(binding *goalEvaluationWireBinding) map[string]any {
-	evaluations := []any{}
-	plans := []any{}
-	for _, ref := range sortedGoalBindingRefs(binding.goalsByRef) {
-		entry := binding.goalsByRef[ref]
-		scoped := *binding
-		scoped.goalsByRef = map[string]goalEvaluationGoal{ref: entry}
-		scoped.criteriaByRef = map[string]goalWireCriterionBinding{}
-		for key, value := range binding.criteriaByRef {
-			if value.GoalID == entry.GoalID {
-				scoped.criteriaByRef[key] = value
-			}
-		}
-		scoped.stagesByRef = map[string]goalWireObjectBinding{}
-		for key, value := range binding.stagesByRef {
-			if value.GoalID == entry.GoalID {
-				scoped.stagesByRef[key] = value
-			}
-		}
-		scoped.commitmentsByRef = map[string]goalWireObjectBinding{}
-		for key, value := range binding.commitmentsByRef {
-			if value.GoalID == entry.GoalID {
-				scoped.commitmentsByRef[key] = value
-			}
-		}
-		scoped.dependenciesByRef = map[string]goalWireObjectBinding{}
-		for key, value := range binding.dependenciesByRef {
-			if value.GoalID == entry.GoalID {
-				scoped.dependenciesByRef[key] = value
-			}
-		}
-		schema := goalEvaluationScopedResponseSchema(&scoped)
-		properties := mapValue(schema["properties"])
-		evaluation := mapValue(mapValue(properties["evaluations"])["items"])
-		for _, review := range binding.snapshot.Reviews {
-			if review.GoalID == entry.GoalID {
-				evaluation["required"] = append(arrayValue(evaluation["required"]), "review")
-				break
-			}
-		}
-		evaluations = append(evaluations, evaluation)
-		plans = append(plans, mapValue(mapValue(properties["plans"])["items"]))
-	}
-	// Cardinality belongs in the physical response contract as well as hydration:
-	// a syntactically valid result for only the first Goal is not a final answer.
-	evaluationArray := arraySchema(goalSchemaAlternatives(evaluations))
-	evaluationArray["minItems"] = len(evaluations)
-	evaluationArray["maxItems"] = len(evaluations)
-	planArray := arraySchema(goalSchemaAlternatives(plans))
-	planArray["maxItems"] = len(plans)
-	return objectSchema(map[string]any{"evaluations": evaluationArray, "plans": planArray}, []string{"evaluations", "plans"}, false)
-}
 func goalSchemaAlternatives(variants []any) map[string]any {
 	if len(variants) == 1 {
 		return mapValue(variants[0])
 	}
 	return map[string]any{"anyOf": variants}
-}
-func goalObjectScopedEvaluationSchema(binding *goalEvaluationWireBinding, objects map[string]goalWireObjectBinding, kind string, evidence []string) map[string]any {
-	variants := []any{}
-	for _, ref := range sortedGoalBindingRefs(objects) {
-		object := objects[ref]
-		criteria := []string{}
-		for key, c := range binding.criteriaByRef {
-			if c.ObjectKind == kind && c.ObjectID == object.ID {
-				criteria = append(criteria, key)
-			}
-		}
-		sort.Strings(criteria)
-		variants = append(variants, goalObjectEvaluationSchema([]string{ref}, criteria, evidence))
-	}
-	return goalSchemaAlternatives(variants)
 }
 func goalOperationPlanSchema(properties map[string]any, required []string, refs []string, operations []string) map[string]any {
 	create := cloneMap(properties)
@@ -128,62 +55,6 @@ func goalOperationPlanSchema(properties map[string]any, required []string, refs 
 	return goalSchemaAlternatives(variants)
 }
 
-func goalEvaluationScopedResponseSchema(binding *goalEvaluationWireBinding) map[string]any {
-	goalRefs := sortedGoalBindingRefs(binding.goalsByRef)
-	criterionRefs := []string{}
-	for ref, c := range binding.criteriaByRef {
-		if c.ObjectKind == "goal" {
-			criterionRefs = append(criterionRefs, ref)
-		}
-	}
-	sort.Strings(criterionRefs)
-	evidenceRefs := sortedGoalBindingRefs(binding.sourcesByRef)
-	stageRefs := sortedGoalBindingRefs(binding.stagesByRef)
-	commitmentRefs := sortedGoalBindingRefs(binding.commitmentsByRef)
-	actorRefs := []string{}
-	seenActorRefs := map[string]bool{}
-	for _, entry := range binding.goalsByRef {
-		if entry.Goal.Scope == "relationship" && entry.Goal.TargetActorID != "" {
-			if ref := binding.actorRefs[entry.Goal.TargetActorID]; ref != "" && !seenActorRefs[ref] {
-				seenActorRefs[ref] = true
-				actorRefs = append(actorRefs, ref)
-			}
-		}
-	}
-	sort.Strings(actorRefs)
-	dependencyRefs := append(append([]string{}, stageRefs...), sortedGoalBindingRefs(binding.dependenciesByRef)...)
-
-	evaluationProperties := map[string]any{
-		"goal_ref":  enumStringSchema(goalRefs...),
-		"judgments": arraySchema(goalCriterionJudgmentSchema(criterionRefs, evidenceRefs)), "impact": enumStringSchema("progressed", "no_change", "blocked", "regressed", "needs_evidence", "completed"),
-		"blocker": stringSchema(), "wait_condition": stringSchema(), "next_step": stringSchema(), "next_review_at": stringSchema(),
-		"review":              goalReviewSchema(stageRefs, evidenceRefs),
-		"residual_motivation": stringSchema(), "followup": objectSchema(map[string]any{"desired_outcome": stringSchema(), "success_criteria": arraySchema(stringSchema()), "motivation": stringSchema()}, []string{"desired_outcome", "success_criteria", "motivation"}, false),
-	}
-	if len(stageRefs) > 0 {
-		evaluationProperties["stage_evaluation"] = goalObjectScopedEvaluationSchema(binding, binding.stagesByRef, "stage", evidenceRefs)
-	}
-	if len(commitmentRefs) > 0 {
-		evaluationProperties["commitment_evaluations"] = arraySchema(goalObjectScopedEvaluationSchema(binding, binding.commitmentsByRef, "commitment", evidenceRefs))
-	}
-	if len(actorRefs) > 0 {
-		evaluationProperties["relationship_confirmation"] = objectSchema(map[string]any{"target_actor_ref": enumStringSchema(actorRefs...), "evidence_refs": boundedGoalRefArraySchema(evidenceRefs), "label": stringSchema()}, []string{"target_actor_ref", "evidence_refs", "label"}, false)
-	}
-	evaluation := objectSchema(evaluationProperties, []string{"goal_ref", "judgments", "impact", "blocker", "wait_condition", "next_step", "residual_motivation"}, false)
-	stageProperties := map[string]any{"dependency_refs": boundedGoalRefArraySchema(dependencyRefs), "operation": enumStringSchema("create", "adjust", "skip"), "purpose": stringSchema(), "strategy": stringSchema(), "entry_basis": stringSchema(), "exit_basis": stringSchema(), "criteria": arraySchema(stringSchema()), "reason": stringSchema()}
-	if len(stageRefs) > 0 {
-		stageProperties["object_ref"] = enumStringSchema(stageRefs...)
-	}
-	stage := goalOperationPlanSchema(stageProperties, []string{"purpose", "strategy", "entry_basis", "exit_basis", "criteria", "reason"}, stageRefs, []string{"adjust", "skip"})
-	commitmentProperties := map[string]any{"operation": enumStringSchema("create", "adjust", "abandon"), "reason": stringSchema(), "expected_result": stringSchema(), "criteria": arraySchema(stringSchema()), "window_start": stringSchema(), "window_end": stringSchema(), "opportunity_condition": stringSchema(), "blocker": stringSchema()}
-	if len(commitmentRefs) > 0 {
-		commitmentProperties["object_ref"] = enumStringSchema(commitmentRefs...)
-	}
-	commitment := goalOperationPlanSchema(commitmentProperties, []string{"expected_result", "criteria", "opportunity_condition", "blocker"}, commitmentRefs, []string{"adjust", "abandon"})
-	plan := objectSchema(map[string]any{"goal_ref": enumStringSchema(goalRefs...), "reason": stringSchema(), "next_step": stringSchema(), "wait_condition": stringSchema(), "next_review_at": stringSchema(), "stage": stage, "commitment": commitment}, []string{"goal_ref", "reason", "next_step", "wait_condition"}, false)
-	return objectSchema(map[string]any{"evaluations": arraySchema(evaluation), "plans": arraySchema(plan)}, []string{"evaluations", "plans"}, false)
-}
-
 func goalReviewSchema(stageRefs, evidenceRefs []string) map[string]any {
 	properties := map[string]any{"reason_category": enumStringSchema("progressed", "no_opportunity", "not_yet_due", "waiting_external", "ineffective_attempt", "blocked", "missed_opportunity", "evaluation_incomplete", "refusal", "sleeping"), "decision": enumStringSchema("continue", "wait", "adjust", "pause", "abandon"), "explanation": stringSchema(), "evidence_refs": boundedGoalRefArraySchema(evidenceRefs), "feasible_alternative": stringSchema()}
 	if len(stageRefs) > 0 {
@@ -203,17 +74,6 @@ func sortedGoalBindingRefs[T any](values map[string]T) []string {
 	refs := make([]string, 0, len(values))
 	for ref := range values {
 		if ref != "" {
-			refs = append(refs, ref)
-		}
-	}
-	sort.Strings(refs)
-	return refs
-}
-
-func sortedTargetActorRefs(values map[string]string) []string {
-	refs := make([]string, 0, len(values))
-	for ref := range values {
-		if strings.HasPrefix(ref, "actor_target:") {
 			refs = append(refs, ref)
 		}
 	}
@@ -288,76 +148,6 @@ func (a *App) RunGoalEvaluationTask(ctx context.Context, input goalEvaluationSna
 	run, err := a.runFormalStructuredAssemblyTask(providerCtx, FormalAgentGoalEvaluation, assembly, capabilityCatalog(a.capabilityRegistry(), CapabilitySurfaceGoalEvaluation), "goal_evaluation_v1", schema, false, &ADKCapabilityRequest{TargetKind: "goal_evaluation_run", TargetRef: input.RequestID, AuthorizationActorID: input.OwnerActorID, FluctlightID: input.FluctlightID, SourceFactID: input.RequestID, OperationID: runID, Surface: CapabilitySurfaceGoalEvaluation, Projection: capabilityProjection})
 
 	return ProjectionTaskResult{Completion: run.Completion, Projection: refreshed, Diagnostics: assembly.Diagnostics, Trace: run.Trace, providerBinding: assembly.providerBinding}, err
-}
-
-func goalEvaluationCandidateOutput(input goalEvaluationSnapshot, binding *goalEvaluationWireBinding, raw map[string]any) (GoalEvaluationTaskOutput, error) {
-	output, err := binding.hydrateOutput(raw)
-	if err != nil {
-		return output, err
-	}
-	if len(missingGoalEvaluationCoverage(input, output)) > 0 {
-		return output, errors.New("goal_assessment_coverage_missing")
-	}
-	if err := validateGoalEvaluationOutput(binding.snapshot, output); err != nil {
-		return output, err
-	}
-	return output, nil
-}
-
-type terminalGoalEvaluationOutputError struct{ cause error }
-
-func (e terminalGoalEvaluationOutputError) Error() string { return e.cause.Error() }
-func (e terminalGoalEvaluationOutputError) Unwrap() error { return errADKFinalContractInvalid }
-
-func correctableGoalEvaluationOutputError(err error) bool {
-	if err == nil {
-		return false
-	}
-	code := err.Error()
-	return code == "goal_assessment_coverage_missing" || strings.HasPrefix(code, "goal_evaluation_wire_") ||
-		code == "goal_evaluation_unknown_requires_evidence" || code == "goal_evaluation_impact_invalid" || strings.HasPrefix(code, "goal_judgment_") ||
-		strings.HasPrefix(code, "goal_evaluation_completion_") || strings.HasPrefix(code, "goal_completion_") ||
-		strings.HasPrefix(code, "goal_object_")
-}
-
-func runGoalEvaluationWithCorrection(input goalEvaluationSnapshot, binding *goalEvaluationWireBinding, messages []map[string]any, run func([]map[string]any) (ADKStructuredTaskResult, error)) (ADKStructuredTaskResult, error) {
-	result, err := run(messages)
-	if err != nil {
-		return result, err
-	}
-	output, err := goalEvaluationCandidateOutput(input, binding, result.Completion.Structured)
-	corrected := false
-	if correctableGoalEvaluationOutputError(err) {
-		corrected = true
-		correction := append([]map[string]any(nil), messages...)
-		correction = append(correction, map[string]any{"role": "assistant", "content": jsonString(result.Completion.Structured)}, map[string]any{"role": "user", "content": err.Error() + ": return one complete replacement object for all offered goals. Each criterion, stage, commitment and dependency must belong to its goal_ref. Completion must be reciprocal: all mandatory criteria satisfied requires completed, and completed requires all mandatory criteria satisfied. Every not_satisfied judgment must quote a literal nonempty substring of its frozen criterion in criterion_quote; put optional refinements only in optional_improvement. Do not copy stage:1.1 into other goals. A goal without an existing stage uses operation=create and omits object_ref; adjust/skip/abandon requires that goal's existing object_ref. Include requested reviews and exactly one evaluation per goal. Use only the frozen response schema and offered refs."})
-		result, err = run(correction)
-		if err != nil {
-			return result, err
-		}
-		output, err = goalEvaluationCandidateOutput(input, binding, result.Completion.Structured)
-	}
-	if corrected && err != nil && correctableGoalEvaluationOutputError(err) && !errors.Is(err, errADKFinalContractInvalid) {
-		err = terminalGoalEvaluationOutputError{cause: err}
-	}
-	if err == nil {
-		result.Completion.Structured = decodeObject(jsonBytes(output))
-	}
-	return result, err
-}
-
-func missingGoalEvaluationCoverage(input goalEvaluationSnapshot, output GoalEvaluationTaskOutput) []string {
-	covered := make(map[string]bool, len(output.Evaluations))
-	for _, evaluation := range output.Evaluations {
-		covered[evaluation.GoalID] = true
-	}
-	missing := make([]string, 0)
-	for _, entry := range input.Goals {
-		if !covered[entry.GoalID] {
-			missing = append(missing, entry.GoalID)
-		}
-	}
-	return missing
 }
 
 func goalEventCandidatesSchema() map[string]any {

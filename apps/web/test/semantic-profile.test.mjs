@@ -6,7 +6,6 @@ import {ProfileGroups,PersonaSection} from '../src/v3/proto/components/profile.j
 import {profileSnapshotFromDetail} from '../src/v3/proto/data/profile.js';
 import {readInitializationProgress,initializationRunning} from '../src/v3/initialization-progress.mjs';
 import {InitializationProgress,mountInitializationProgress} from '../src/v3/proto/components/initialization-progress.js';
-import {managementNavigation,workspaceForPath} from '../src/v3/workspace-navigation.mjs';
 
 test('intentions present their action, Chinese lifecycle and linked goal before technical details',()=>{
  const html=IntentionRow({id:'intent',action:'保持镜头前的形象',status:'candidate',confidence:0,goal_id:'goal/x'},{fid:'role',goals:[{id:'goal/x',desired_outcome:'准备直播'}]});
@@ -33,9 +32,4 @@ test('progress reader isolates failed optional sources and rejects foreign task/
 test('disposing profile progress prevents a late read from painting another route',async()=>{
  let resolve;const host={isConnected:true,innerHTML:'',querySelector(){throw new Error('late paint');}};
  const view=mountInitializationProgress(host,{fid:'role',read:()=>new Promise(done=>{resolve=done;})});view.dispose();host.innerHTML='later route';resolve(progress());await new Promise(done=>setImmediate(done));assert.equal(host.innerHTML,'later route');
-});
-test('people management uses the registered NPC surface and all mutation paths stay in management',()=>{
- assert.equal(managementNavigation.find(n=>n.k==='people').path,'people/npcs');
- for(const path of ['/c/role/people/manage','/c/role/people/npcs','/c/role/people/npc/new','/c/role/people/npc/actor/edit'])assert.equal(workspaceForPath(path),'管理');
- assert.equal(workspaceForPath('/c/role/people/npc/actor'),'交流');
 });

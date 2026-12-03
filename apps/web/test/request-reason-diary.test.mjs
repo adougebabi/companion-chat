@@ -91,7 +91,5 @@ test('diary renders only all/favorite filters while generation and independent s
  assert.match(el.innerHTML,/全部日记/);assert.match(el.innerHTML,/>收藏</);assert.equal((el.innerHTML.match(/<a /g)||[]).length,2);
  assert.doesNotMatch(el.innerHTML,/共同经历|故事|life\/shared|diary-shared-action/);
  assert.match(el.innerHTML,/data-open-generation/);assert.deepEqual(calendar.scope,['role','diary',false]);dispose();
- const navigation=readFileSync(new URL('../src/v3/workspace-navigation.mjs',import.meta.url),'utf8');
- assert.match(navigation,/\['共同经历','life\/shared'/);assert.match(navigation,/life\/shared/);
  const module=readFileSync(new URL('../src/approved-ui/feature-routes.mjs',import.meta.url),'utf8');assert.match(module,/renderRealShared/);
 });

@@ -25,7 +25,6 @@ type kevPersonaAdmission struct {
 	domain       kevPersonaDomain
 	request      ADKCapabilityRequest
 	evaluated    bool
-	denied       map[string]bool
 	winnerRecord *decision.Result
 	winner       string
 	switched     bool
@@ -96,9 +95,6 @@ func (g *kevPersonaAdmission) inspect(ctx context.Context, message *schema.Messa
 			yes = append(yes, rules[i])
 		}
 		if out == decision.No {
-			g.mu.Lock()
-			g.denied[r.Record.CandidateID] = true
-			g.mu.Unlock()
 			_ = r.Finish(ctx, "applied", "profile_kept", "")
 		}
 		if out == decision.Original {

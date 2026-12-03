@@ -218,10 +218,6 @@ func normalizeCurrentCapturePlan(concept, raw map[string]any) map[string]any {
 	return finalPlan
 }
 
-func currentCaptureEnumInstruction() string {
-	return "Allowed values (use exactly one value for each field): " + jsonString(mapValue(currentCapturePlanSchema()["properties"])) + ". Prefer canonical framing tokens closeup, upper_body, full_body, body_detail, scene. If framing is unspecified and you are unsure, choose full_body; Interpret the upstream framing/capture as intent hints, not literal strings to copy. Output a physically consistent standard capture relationship. Never invent framing tokens or supply body, clothes, objects, references, prompt prose, or extra fields. Include capture.mode, camera, device_visibility and optional angle/mirror as needed for the photo."
-}
-
 func resolveCurrentCapturePlan(concept, raw map[string]any) (map[string]any, map[string]any, error) {
 	plan := normalizeCurrentCapturePlan(concept, raw)
 	schema := currentCapturePlanSchema()

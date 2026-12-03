@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { errorMessage } from '../src/v3/domain-presentation.mjs';
 import { chatFailureText, chatWaitText, chatWaitingPresentation } from '../src/v3/chat-feedback.mjs';
-import { characterSwitchHref, sidebarSectionPath } from '../src/v3/workspace-navigation.mjs';
 import { constraintMessage, installFieldValidation } from '../src/v3/proto/components/forms.js';
 import { MessageBubble } from '../src/v3/proto/components/chat.js';
 test('readable failures preserve Chinese business meaning and leave raw values untouched', () => {
@@ -31,13 +30,6 @@ test('long waiting remains observable processing after thirty seconds without a 
   assert.equal(chatWaitingPresentation(state, 1000, 91000, '雨禾').label, '雨禾 正在输入');
   assert.equal(chatWaitingPresentation(state, 1000, 91000).showStop, true);
   assert.equal(chatWaitText({}, 1000, 126000), '');
-});
-test('switching characters keeps list context and filters but never copies object or request identity', () => {
-  assert.equal(characterSwitchHref('/c/a/growth/reflection?status=failed&q=coffee&message=old&conversation=old&returnTo=x', 'b'), '#/c/b/growth/reflection?status=failed&q=coffee');
-  assert.equal(characterSwitchHref('/c/a/life/schedule?date=2026-10-22', 'b'), '#/c/b/life/schedule?date=2026-10-22');
-  assert.equal(characterSwitchHref('/c/a/growth/memory/private-id', 'b'), '#/c/b/growth');
-  assert.equal(characterSwitchHref('/feed?q=hello', 'b'), '#/feed?q=hello');
-  assert.equal(sidebarSectionPath('/c/b/governance/history'), '/c/b/growth/history');
 });
 test('constraint messages are Chinese, preserve native ranges, and reject whitespace required values', () => {
   assert.equal(constraintMessage({

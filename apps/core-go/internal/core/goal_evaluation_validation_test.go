@@ -1,10 +1,49 @@
 package core
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
+
+// hydrateAndValidateGoalEvaluation runs the semantic checks that the native
+// goal evaluation Tools rely on (wire hydration, then the same completion and
+// object validators persistence repeats before any write).
+func hydrateAndValidateGoalEvaluation(snapshot goalEvaluationSnapshot, binding *goalEvaluationWireBinding, raw map[string]any) (GoalEvaluationTaskOutput, error) {
+	output, err := binding.hydrateOutput(raw)
+	if err != nil {
+		return output, err
+	}
+	sources := map[string]GoalSource{}
+	for _, source := range admittedGoalEvaluationSources(snapshot) {
+		sources[source.Ref] = source
+	}
+	for _, candidate := range output.Evaluations {
+		var entry goalEvaluationGoal
+		for _, item := range snapshot.Goals {
+			if item.GoalID == candidate.GoalID {
+				entry = item
+			}
+		}
+		if _, _, _, err := validateGoalCompletionSemantics(entry.Goal, candidate, sources); err != nil {
+			return output, err
+		}
+		objects := append([]GoalObjectEvaluation(nil), candidate.CommitmentEvaluations...)
+		kinds := make([]string, len(objects))
+		for i := range kinds {
+			kinds[i] = "commitment"
+		}
+		if candidate.StageEvaluation != nil {
+			objects = append([]GoalObjectEvaluation{*candidate.StageEvaluation}, objects...)
+			kinds = append([]string{"stage"}, kinds...)
+		}
+		for i, object := range objects {
+			if _, err := validateGoalObjectEvaluation(entry.Goal, object, kinds[i], entry.Stages, entry.Commitments, sources); err != nil {
+				return output, err
+			}
+		}
+	}
+	return output, nil
+}
 
 func goalEvaluationSatisfiedCandidate(snapshot goalEvaluationSnapshot) GoalEvaluationCandidate {
 	entry := snapshot.Goals[0]
@@ -34,7 +73,7 @@ func TestGoalObjectCompletionMustMatchSatisfiedCriteria(t *testing.T) {
 				candidate.CommitmentEvaluations = []GoalObjectEvaluation{{ID: commitment.ID, ExpectedRevision: commitment.Revision, CriteriaVersion: commitment.CriteriaVersion, Completed: false, Judgments: []GoalCriterionJudgment{{CriterionID: commitment.Criteria[0].ID, Verdict: "satisfied", Kind: "communication", Subject: "actor_self", Discourse: "assertion", EvidenceRefs: []string{snapshot.Sources[0].Ref}, Reason: "承诺标准已经满足"}}}}
 			}
 			raw := goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{candidate}, Plans: []GoalPlanCandidate{}})
-			if _, err := goalEvaluationCandidateOutput(snapshot, binding, raw); err == nil || err.Error() != "goal_object_evaluation_completion_mismatch" {
+			if _, err := hydrateAndValidateGoalEvaluation(snapshot, binding, raw); err == nil || err.Error() != "goal_object_evaluation_completion_mismatch" {
 				t.Fatalf("all-satisfied %s with completed=false accepted: %v", kind, err)
 			}
 			if kind == "stage" {
@@ -43,14 +82,14 @@ func TestGoalObjectCompletionMustMatchSatisfiedCriteria(t *testing.T) {
 				candidate.CommitmentEvaluations[0].Completed = true
 			}
 			raw = goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{candidate}, Plans: []GoalPlanCandidate{}})
-			if _, err := goalEvaluationCandidateOutput(snapshot, binding, raw); err != nil {
+			if _, err := hydrateAndValidateGoalEvaluation(snapshot, binding, raw); err != nil {
 				t.Fatalf("reciprocal %s completion rejected: %v", kind, err)
 			}
 		})
 	}
 }
 
-func TestGoalCompletionMismatchGetsOneCompleteReplacement(t *testing.T) {
+func TestGoalCompletionMustMatchImpact(t *testing.T) {
 	snapshot := richGoalEvaluationWireSnapshot()
 	snapshot.Sources[0].Data["participants"] = []any{snapshot.Goals[0].Goal.TargetActorID}
 	binding, err := newGoalEvaluationWireBinding(snapshot)
@@ -61,45 +100,19 @@ func TestGoalCompletionMismatchGetsOneCompleteReplacement(t *testing.T) {
 	invalid.Impact = "progressed"
 	valid := invalid
 	valid.Impact = "completed"
-	calls := 0
-	_, err = runGoalEvaluationWithCorrection(snapshot, binding, []map[string]any{{"role": "user", "content": "evaluate"}}, func(messages []map[string]any) (ADKStructuredTaskResult, error) {
-		calls++
-		if calls == 2 && !strings.Contains(jsonString(messages), "goal_evaluation_completion_impact_mismatch") {
-			t.Fatal("completion mismatch was not explained to the replacement call")
+	for _, tc := range []struct {
+		candidate GoalEvaluationCandidate
+		want      string
+	}{{invalid, "goal_evaluation_completion_impact_mismatch"}, {valid, ""}} {
+		raw := goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{tc.candidate}, Plans: []GoalPlanCandidate{}})
+		_, err := hydrateAndValidateGoalEvaluation(snapshot, binding, raw)
+		if (tc.want == "" && err != nil) || (tc.want != "" && (err == nil || err.Error() != tc.want)) {
+			t.Fatalf("impact=%s err=%v want=%q", tc.candidate.Impact, err, tc.want)
 		}
-		candidate := invalid
-		if calls == 2 {
-			candidate = valid
-		}
-		return ADKStructuredTaskResult{Completion: ProviderCompletion{Structured: goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{candidate}, Plans: []GoalPlanCandidate{}})}}, nil
-	})
-	if err != nil || calls != 2 {
-		t.Fatalf("complete replacement was not accepted: calls=%d err=%v", calls, err)
 	}
 }
 
-func TestGoalObjectInvalidReplacementIsTerminal(t *testing.T) {
-	snapshot := richGoalEvaluationWireSnapshot()
-	snapshot.Sources[0].Data["participants"] = []any{snapshot.Goals[0].Goal.TargetActorID}
-	binding, err := newGoalEvaluationWireBinding(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidate := goalEvaluationSatisfiedCandidate(snapshot)
-	stage := snapshot.Goals[0].Stages[0]
-	candidate.StageEvaluation = &GoalObjectEvaluation{ID: stage.ID, ExpectedRevision: stage.Revision, CriteriaVersion: stage.CriteriaVersion, Completed: false, Judgments: []GoalCriterionJudgment{{CriterionID: stage.Criteria[0].ID, Verdict: "satisfied", Kind: "communication", Subject: "actor_self", Discourse: "assertion", EvidenceRefs: []string{snapshot.Sources[0].Ref}, Reason: "阶段标准已经满足"}}}
-	raw := goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{candidate}, Plans: []GoalPlanCandidate{}})
-	calls := 0
-	_, err = runGoalEvaluationWithCorrection(snapshot, binding, nil, func([]map[string]any) (ADKStructuredTaskResult, error) {
-		calls++
-		return ADKStructuredTaskResult{Completion: ProviderCompletion{Structured: raw}}, nil
-	})
-	if calls != 2 || err == nil || err.Error() != "goal_object_evaluation_completion_mismatch" || !terminalGoalEvaluationContractError(err) {
-		t.Fatalf("invalid replacement was not terminal: calls=%d err=%v", calls, err)
-	}
-}
-
-func TestGoalEvaluationRejectsInventedUnmetClauseAndCorrectsCompleteRecommendation(t *testing.T) {
+func TestGoalEvaluationRejectsInventedUnmetClauseAndAcceptsCompleteRecommendation(t *testing.T) {
 	snapshot := richGoalEvaluationWireSnapshot()
 	entry := &snapshot.Goals[0]
 	entry.Goal.SchemaVersion = goalAuthoritySchemaVersion
@@ -137,24 +150,12 @@ func TestGoalEvaluationRejectsInventedUnmetClauseAndCorrectsCompleteRecommendati
 	complete.Judgments[0].CriterionID = "criterion_recommendation"
 	complete.Judgments[0].EvidenceRefs = append(complete.Judgments[0].EvidenceRefs, preference.Ref)
 	valid := goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{complete}, Plans: []GoalPlanCandidate{}})
-	calls := 0
-	run, err := runGoalEvaluationWithCorrection(snapshot, binding, []map[string]any{{"role": "user", "content": "evaluate"}}, func(messages []map[string]any) (ADKStructuredTaskResult, error) {
-		calls++
-		if calls == 2 && !strings.Contains(jsonString(messages), "goal_evaluation_wire_criterion_quote_invalid") {
-			t.Fatal("correction omitted the precise quote failure")
-		}
-		raw := invalid
-		if calls == 2 {
-			raw = valid
-		}
-		return ADKStructuredTaskResult{Completion: ProviderCompletion{Structured: raw}}, nil
-	})
-	if err != nil || calls != 2 || len(arrayValue(run.Completion.Structured["evaluations"])) != 1 {
-		t.Fatalf("valid complete replacement not accepted: calls=%d err=%v", calls, err)
+	if _, err := hydrateAndValidateGoalEvaluation(snapshot, binding, invalid); err == nil || err.Error() != "goal_evaluation_wire_criterion_quote_invalid" {
+		t.Fatalf("invented unmet clause accepted: %v", err)
 	}
-	var settled GoalEvaluationTaskOutput
-	if err := decodeStructuredValue(run.Completion.Structured, &settled); err != nil {
-		t.Fatal(err)
+	settled, err := hydrateAndValidateGoalEvaluation(snapshot, binding, valid)
+	if err != nil || len(settled.Evaluations) != 1 {
+		t.Fatalf("valid complete recommendation rejected: %v", err)
 	}
 	sources := map[string]GoalSource{}
 	for _, source := range snapshot.Sources {
@@ -172,27 +173,22 @@ func TestGoalEvaluationRejectsInventedUnmetClauseAndCorrectsCompleteRecommendati
 	}
 }
 
-func TestGoalEvaluationDirectUtteranceDiscourseGetsCorrection(t *testing.T) {
+func TestGoalEvaluationDirectUtteranceRejectsQuotationDiscourse(t *testing.T) {
 	snapshot := richGoalEvaluationWireSnapshot()
 	snapshot.Sources[0].Data["participants"] = []any{snapshot.Goals[0].Goal.TargetActorID}
 	binding, _ := newGoalEvaluationWireBinding(snapshot)
 	valid := goalEvaluationSatisfiedCandidate(snapshot)
 	invalid := goalEvaluationSatisfiedCandidate(snapshot)
 	invalid.Judgments[0].Discourse = "quotation"
-	calls := 0
-	_, err := runGoalEvaluationWithCorrection(snapshot, binding, nil, func(messages []map[string]any) (ADKStructuredTaskResult, error) {
-		calls++
-		candidate := invalid
-		if calls == 2 {
-			if !strings.Contains(jsonString(messages), "goal_judgment_not_actual_event") {
-				t.Fatal("missing precise evidence correction")
-			}
-			candidate = valid
+	for _, tc := range []struct {
+		candidate GoalEvaluationCandidate
+		want      string
+	}{{invalid, "goal_judgment_not_actual_event"}, {valid, ""}} {
+		raw := goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{tc.candidate}, Plans: []GoalPlanCandidate{}})
+		_, err := hydrateAndValidateGoalEvaluation(snapshot, binding, raw)
+		if (tc.want == "" && err != nil) || (tc.want != "" && (err == nil || err.Error() != tc.want)) {
+			t.Fatalf("discourse=%s err=%v want=%q", tc.candidate.Judgments[0].Discourse, err, tc.want)
 		}
-		return ADKStructuredTaskResult{Completion: ProviderCompletion{Structured: goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{candidate}, Plans: []GoalPlanCandidate{}})}}, nil
-	})
-	if err != nil || calls != 2 {
-		t.Fatal("direct statement correction failed", calls, err)
 	}
 }
 
@@ -209,7 +205,7 @@ func TestGoalEvaluationTrueUnmetCriterionStaysUncompleted(t *testing.T) {
 		Judgments: []GoalCriterionJudgment{{CriterionID: entry.Goal.CriterionIDs[0], Verdict: "not_satisfied", Kind: "communication", Subject: "actor_self", Discourse: "uncertain", EvidenceRefs: []string{}, Reason: "尚未发送明确表达"}},
 	}
 	raw := goalEvaluationProviderFixture(snapshot, GoalEvaluationTaskOutput{Evaluations: []GoalEvaluationCandidate{candidate}, Plans: []GoalPlanCandidate{}})
-	output, err := goalEvaluationCandidateOutput(snapshot, binding, raw)
+	output, err := hydrateAndValidateGoalEvaluation(snapshot, binding, raw)
 	if err != nil {
 		t.Fatalf("truthful unmet original requirement rejected: %v", err)
 	}

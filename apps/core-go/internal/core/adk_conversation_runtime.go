@@ -775,7 +775,7 @@ func (a *App) RunADKStructuredTask(ctx context.Context, input ADKStructuredTaskI
 	}
 	ctx = withADKCapabilityContextRefs(ctx, invoker, trace, refresh, refs)
 	if input.Capability != nil && refresh != nil && kevPersonaInstalled(input.Definitions) && a.kevService().Enabled(ctx, "persona.switch") {
-		ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{app: a, request: request, denied: map[string]bool{}})
+		ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{app: a, request: request})
 	}
 	if strings.TrimSpace(input.Scenario) != "" {
 		ctx = WithProviderScenario(ctx, input.Scenario)
