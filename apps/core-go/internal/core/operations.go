@@ -321,6 +321,11 @@ func (a *App) ProposeFoundation(ctx context.Context, actorID, fluctlightID strin
 		if err := validateFoundationProfileContinuity(f.CorePersona, corePersona); err != nil {
 			return nil, err
 		}
+		if _, switching := mapValue(system)["switching"]; switching {
+			if err := validateDeclaredSwitchRules(corePersona); err != nil {
+				return nil, err
+			}
+		}
 	}
 	candidate["core_persona"] = corePersona
 	key := strings.TrimSpace(stringValue(payload["idempotency_key"]))

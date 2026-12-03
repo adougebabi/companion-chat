@@ -97,3 +97,33 @@ func TestDeterministicSwitchRuleWithoutScheduleIsDisabled(t *testing.T) {
 		t.Fatal("missing switch_schedule_invalid diagnostic")
 	}
 }
+
+func TestValidateDeclaredSwitchRules(t *testing.T) {
+	valid := []any{
+		map[string]any{"id": "night_clock", "kind": "persistent_deterministic", "condition": "每天 18:00-08:00", "schedule": map[string]any{"start": "18:00", "end": "08:00"}, "source_profile_id": "day", "target_profile_id": "night", "enabled": true},
+		map[string]any{"id": "mall", "kind": "persistent_semantic", "condition": "去商场", "target_profile_id": "night"},
+		map[string]any{"id": "legacy", "condition": "聊天变得暧昧", "target_profile_id": "night"},
+	}
+	if err := validateDeclaredSwitchRules(scheduleTestPersona(valid...)); err != nil {
+		t.Fatalf("valid rules rejected: %v", err)
+	}
+	for name, rule := range map[string]map[string]any{
+		"missing id":       {"condition": "x", "target_profile_id": "night"},
+		"unknown target":   {"id": "a", "condition": "x", "target_profile_id": "ghost"},
+		"source is target": {"id": "a", "condition": "x", "source_profile_id": "night", "target_profile_id": "night"},
+		"bad kind":         {"id": "a", "kind": "turn_takeover", "condition": "x", "target_profile_id": "night"},
+		"bad window":       {"id": "a", "kind": "persistent_deterministic", "condition": "x", "schedule": map[string]any{"start": "18:00", "end": "18:00"}, "target_profile_id": "night"},
+		"scene no text":    {"id": "a", "kind": "persistent_semantic", "condition": " ", "target_profile_id": "night"},
+		"enabled string":   {"id": "a", "condition": "x", "target_profile_id": "night", "enabled": "yes"},
+	} {
+		err := validateDeclaredSwitchRules(scheduleTestPersona(rule))
+		surface, ok := err.(*SurfaceError)
+		if !ok || surface.Code != "switch_rules_invalid" || surface.Status != 422 {
+			t.Fatalf("%s: got %v", name, err)
+		}
+	}
+	duplicate := map[string]any{"id": "a", "condition": "x", "target_profile_id": "night"}
+	if err := validateDeclaredSwitchRules(scheduleTestPersona(duplicate, duplicate)); err == nil {
+		t.Fatal("duplicate id accepted")
+	}
+}

@@ -116,6 +116,13 @@ integrating self, not independent characters.
   skips the System One gate. A deterministic rule without a valid schedule is
   disabled with `switch_schedule_invalid`. Clock windows are never sent to
   System One or a model, and are never inferred from condition text.
+  The Owner declares and edits switching rules in the creation preview and on
+  the profile page; an Owner foundation revision that changes
+  `personality_system.switching` is rejected (422 `switch_rules_invalid`)
+  unless every rule has a unique id, a declared target, a declared source
+  different from the target (if any), kind empty/`persistent_semantic`/
+  `persistent_deterministic`, a boolean `enabled` (if any), a valid window
+  for a clock rule and a condition for a scene rule.
 - **System One gate** (`kev_persona.go`): before the first native response batch
   is released to the Tool node, System One evaluates the declared
   `persistent_semantic` switching rules (entering a place or scene, an

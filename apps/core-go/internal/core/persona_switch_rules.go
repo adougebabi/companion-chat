@@ -1047,3 +1047,58 @@ func filterTakeoverAcceptableRules(rules []personaSwitchRule) []personaSwitchRul
 	}
 	return result
 }
+
+// validateDeclaredSwitchRules checks an Owner edit of
+// personality_system.switching: each rule must be executable as declared, so
+// an edit never silently produces a disabled rule. Ids are unique, targets and
+// sources are declared profiles, a clock rule has a valid window, a scene rule
+// has a condition.
+func validateDeclaredSwitchRules(corePersona map[string]any) error {
+	system := mapValue(corePersona["personality_system"])
+	index := buildPersonaProfileIndex(corePersona)
+	declared := index.declaredSet()
+	reject := func(position int, message string) error {
+		return &SurfaceError{Status: 422, Code: "switch_rules_invalid", Message: "Switching rule " + strconv.Itoa(position+1) + ": " + message}
+	}
+	seen := map[string]bool{}
+	for position, candidate := range personaSwitchingCandidates(system) {
+		rule := candidate.object
+		id := strings.TrimSpace(stringValue(rule["id"]))
+		if id == "" {
+			return reject(position, "id is required")
+		}
+		if seen[id] {
+			return reject(position, "id is duplicated")
+		}
+		seen[id] = true
+		kind := strings.TrimSpace(stringValue(rule["kind"]))
+		if kind != "" && kind != string(switchRulePersistentDeterministic) && kind != string(switchRulePersistentSemantic) {
+			return reject(position, "kind must be persistent_deterministic or persistent_semantic")
+		}
+		target := strings.TrimSpace(stringValue(rule["target_profile_id"]))
+		if _, ok := declared[target]; !ok {
+			return reject(position, "target_profile_id must be a declared profile")
+		}
+		if source := strings.TrimSpace(stringValue(rule["source_profile_id"])); source != "" {
+			if _, ok := declared[source]; !ok {
+				return reject(position, "source_profile_id must be a declared profile")
+			}
+			if source == target {
+				return reject(position, "source and target profiles must differ")
+			}
+		}
+		if enabled, exists := rule["enabled"]; exists {
+			if _, ok := enabled.(bool); !ok {
+				return reject(position, "enabled must be a boolean")
+			}
+		}
+		if kind == string(switchRulePersistentDeterministic) {
+			if _, ok := parsePersonaSwitchSchedule(rule); !ok {
+				return reject(position, "schedule needs distinct start and end as HH:MM")
+			}
+		} else if strings.TrimSpace(stringValue(rule["condition"])) == "" {
+			return reject(position, "a scene rule needs a condition")
+		}
+	}
+	return nil
+}

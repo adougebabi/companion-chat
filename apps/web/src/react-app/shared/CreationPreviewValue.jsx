@@ -1,6 +1,9 @@
 import { semanticLabel } from '@/v3/proto/components/semantic-fields.js';
 import { enumLabel } from '@/lib/fluctlight-display.ts';
 import {relationMetrics, relationshipRoleLabel} from '@/approved-ui/people-presentation.mjs';
+import {createContext, useContext} from 'react';
+import {PersonaSwitchRulesSummary} from './PersonaSwitchRulesEditor';
+import {switchProfilesOf, switchRulesOf} from '@/approved-ui/persona-switch-rules.mjs';
 import {wardrobeCategoryLabel, wardrobeSlotLabel, wardrobeOwnershipOptions, wardrobeAvailabilityOptions} from '@/lib/wardrobe-form.ts';
 
 const labels = {
@@ -45,7 +48,14 @@ const order = {
 };
 
 /** A reading projection only. Editors always receive the untouched source value. */
+const SwitchProfiles = createContext([]);
+
 export default function CreationPreviewValue({value, field = '', parentField = '', compact = false}) {
+  const profiles = useContext(SwitchProfiles);
+  if (field === 'personality_system' && value && typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.profiles))
+    return <SwitchProfiles.Provider value={switchProfilesOf(value)}><CreationPreviewValue value={value} field="personality_system_body" compact={compact}/></SwitchProfiles.Provider>;
+  if (field === 'switching' && value && typeof value === 'object')
+    return <PersonaSwitchRulesSummary rules={switchRulesOf({switching: value})} profiles={profiles}/>;
   if (value == null || value === '') return <span className="muted">尚未记录</span>;
   if (Array.isArray(value)) {
     const items = compact ? value.filter(hasCreationPreviewValue) : value;

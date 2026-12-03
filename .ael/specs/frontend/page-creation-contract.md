@@ -10,6 +10,8 @@ paths:
     - apps/web/src/react-app/shared/CreationRecoveryFeedback.jsx
     - apps/web/src/react-app/shared/CreationScaleHint.jsx
     - apps/web/src/react-app/shared/CreationStructureEditor.jsx
+    - apps/web/src/react-app/shared/PersonaSwitchRulesEditor.jsx
+    - apps/web/src/approved-ui/persona-switch-rules.mjs
     - apps/web/src/react-app/shared/PreparationSteps.jsx
     - apps/web/src/react-app/shared/InitializationRecoveryNotice.jsx
     - apps/web/src/react-app/shared/ProfileForm.jsx
@@ -74,6 +76,14 @@ paths:
   marks genuinely unknown fields, avoids placeholder walls for empty persona
   slots; source JSON and commands keep every field. Narrow theme tabs are one
   horizontally scrolling row.
+- Persona switch rules (`personality_system.switching`) use the dedicated
+  `PersonaSwitchRulesEditor` inside the structure editor: kind 定时 (clock
+  window, `schedule.start/end` HH:MM) or 场景 / 氛围 (condition text), target
+  and optional source chosen from declared profiles, priority, enabled.
+  `approved-ui/persona-switch-rules.mjs` holds the shared normalize, readable
+  line, validation and template; applying the group is blocked while any rule
+  is invalid, and a clock rule without wording records its window as
+  condition. The preview shows one readable line per rule.
 - Activation freezes the reviewed body/requestId; `activate(true)` replays it.
   The accepted checkpoint persists `activationSnapshot` before releasing pending
   identity; afterwards earlier steps are locked and only the same role recovers.
@@ -103,12 +113,18 @@ paths:
 - `portraitPresentation` interprets declared scalar lines only; identical rows
   are counted within one text, distinct values and raw source remain.
 - Persona names come from declared profiles; current persona only from runtime.
+- 人格切换规则 is its own section (readable lines; the generic system summary
+  omits `switching`). Editing uses the same rules editor and saves one
+  foundation revision whose only change is `personality_system.switching`
+  (proposal + accept, baseline revision CAS, then readback at the accepted
+  revision); invalid rules are not submitted.
   Governance (`/c/:fid/governance`) stays a secondary link.
 
 ## Tests
 
 `apps/web/test/demo-replica-library.test.mjs`, `demo-replica-creation.test.mjs`,
-`demo-replica-creation-ui.test.mjs`, `demo-replica-profile.test.mjs`.
+`demo-replica-creation-ui.test.mjs`, `demo-replica-profile.test.mjs`,
+`persona-switch-rules.test.mjs`.
 
 ## Related
 

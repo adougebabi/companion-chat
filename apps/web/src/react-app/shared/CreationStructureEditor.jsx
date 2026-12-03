@@ -1,10 +1,16 @@
-import { useId, useRef, useState } from "react";
+import { createContext, useContext, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { ChoiceSelect, Disclosure, FieldInput, Label, Textarea } from "../controls";
 import { wardrobeCategories, wardrobeSlots, wardrobeOwnershipOptions, wardrobeCategoryLabel, wardrobeSlotLabel } from "@/lib/wardrobe-form";
 import { creationPreviewLabel } from "./CreationPreviewValue";
 import CreationScaleHint, { CreationScaleEnds, creationScaleHints } from "./CreationScaleHint";
+import PersonaSwitchRulesEditor from "./PersonaSwitchRulesEditor";
+import { switchProfilesOf, switchRulesOf, withSwitchRules } from "@/approved-ui/persona-switch-rules.mjs";
+
+// Declared profiles of the personality_system being edited, so the switching
+// editor can offer them as targets.
+const SwitchProfiles = createContext([]);
 
 // Suggested fields are added only after the user explicitly chooses one.
 // Existing keys, including unknown extensions, always stay in the draft.
@@ -18,7 +24,7 @@ const suggestions = {
   initial_goals: [["description", ""], ["importance", 0.5], ["urgency", 0.5], ["scope", ""]],
   initial_intentions: [["action", ""], ["confidence", 0.5], ["goal_index", 0]],
   wardrobe_items: [["description", ""], ["category", ""], ["slot", ""], ["ownership", "unknown"], ["available", true], ["currently_worn", false]],
-  personality_system: [["profiles", []], ["switching", {}], ["influence", {}], ["core_relationship", ""], ["core_conflict", ""], ["takeover_rules", []]],
+  personality_system: [["profiles", []], ["switching", { rules: [] }], ["influence", {}], ["core_relationship", ""], ["core_conflict", ""], ["takeover_rules", []]],
   profiles: [["id", ""], ["name", ""], ["identity", {}], ["personality", {}], ["behavioral_policy", {}], ["voice", {}], ["fears", []], ["desires", []]],
   metrics: [["familiarity", 0.5], ["trust", 0.5], ["affection", 0.5]],
 };
@@ -102,7 +108,10 @@ function ArrayFields({ value, field, disabled, onChange }) {
 }
 
 function ValueEditor({ value, field, parentField, label, disabled, onChange, root = false }) {
-  const id = useId(), [customWardrobe, setCustomWardrobe] = useState(false);
+  const id = useId(), [customWardrobe, setCustomWardrobe] = useState(false), profiles = useContext(SwitchProfiles);
+  if (parentField === "personality_system" && field === "switching" && (value == null || typeof value === "object"))
+    return <Disclosure title={label} open><PersonaSwitchRulesEditor rules={switchRulesOf({ switching: value })} profiles={profiles} disabled={disabled}
+      onChange={(rules) => onChange(withSwitchRules(value, rules))}/></Disclosure>;
   if (value == null) return <div className="creation-structure-field"><Label htmlFor={id}>{label}</Label>
     <ChoiceSelect id={id} aria-label={`${label}的补充类型`} contentPosition="popper" contentClassName="creation-select-content" value="" disabled={disabled} onChange={(event) => {
       const choices = { text: "", number: 0, boolean: false, list: [], record: {} };
@@ -173,6 +182,8 @@ function ValueEditor({ value, field, parentField, label, disabled, onChange, roo
 }
 
 export default function CreationStructureEditor({ value, field, disabled, onChange }) {
-  return <div className="creation-structure-editor"><ValueEditor value={value} field={field} label={labelFor(field)}
-    root disabled={disabled} onChange={onChange}/></div>;
+  return <SwitchProfiles.Provider value={field === "personality_system" ? switchProfilesOf(value) : []}>
+    <div className="creation-structure-editor"><ValueEditor value={value} field={field} label={labelFor(field)}
+      root disabled={disabled} onChange={onChange}/></div>
+  </SwitchProfiles.Provider>;
 }

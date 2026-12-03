@@ -38,6 +38,11 @@ import RequestStatus from "../shared/RequestStatus";
 import WearingSummary from "../shared/WearingSummary";
 import useWorkspaceRead from "../shared/useWorkspaceRead";
 import { EmptyState, InlineFeedback } from "../shared/Presentation";
+import PersonaSwitchRulesEditor, { PersonaSwitchRulesSummary } from "../shared/PersonaSwitchRulesEditor";
+import { switchProfilesOf, switchRulesOf } from "@/approved-ui/persona-switch-rules.mjs";
+
+// Switch rules have their own readable section and editor.
+const systemShapeWithoutSwitching = Object.fromEntries(Object.entries(systemShape).filter(([key]) => key !== "switching"));
 import { ActionFeedback } from "../components";
 import { behavioralFields } from "@/approved-ui/profile-fields.mjs";
 import {
@@ -592,7 +597,29 @@ export default function CharacterDetailPageView({ model: m }) {
                   <p className="companion-body-text">
                     人格切换和生活事实分别记录，实际穿着、所在世界和已经发生的经历继续以对应读面为准。
                   </p>
-                  <ProfileFieldsSummary value={d.core_persona?.personality_system} shape={systemShape} field="personality_system" identity={identity} />
+                  <ProfileFieldsSummary value={d.core_persona?.personality_system} shape={systemShapeWithoutSwitching} field="personality_system" identity={identity} />
+                </Section>
+                <Section
+                  title="人格切换规则"
+                  description="定时规则按角色所在时区的时间自动切换；场景规则由 System One 根据对话和场景判断。"
+                  action={!m.switchRulesEditing.value && (
+                    <Button variant="outline" size="sm" disabled={m.readOnly.value || !m.detail.value || m.switchRulesSaving.value}
+                      onClick={() => m.editSwitchRules()}>
+                      编辑切换规则
+                    </Button>
+                  )}
+                >
+                  {m.switchRulesEditing.value ? <>
+                    <PersonaSwitchRulesEditor rules={m.switchRulesDraft.value} profiles={switchProfilesOf(d.core_persona?.personality_system)}
+                      disabled={m.switchRulesSaving.value} onChange={(rules) => { m.switchRulesDraft.value = rules; }} />
+                    {m.switchRulesError.value && <InlineFeedback role="alert">{m.switchRulesError.value}</InlineFeedback>}
+                    <div className="creation-action-row">
+                      <Button type="button" variant="outline" disabled={m.switchRulesSaving.value} onClick={() => m.cancelSwitchRules()}>取消</Button>
+                      <Button type="button" disabled={m.switchRulesSaving.value} onClick={() => void m.saveSwitchRules()}>
+                        {m.switchRulesSaving.value ? "正在保存…" : "保存切换规则"}
+                      </Button>
+                    </div>
+                  </> : <PersonaSwitchRulesSummary rules={switchRulesOf(d.core_persona?.personality_system)} profiles={switchProfilesOf(d.core_persona?.personality_system)} />}
                 </Section>
               </div>
               <Section
