@@ -45,7 +45,11 @@ export default function ModelCallDetails({record,onRecover,onOpenMedia,technical
    {media&&call.result?.asset_id&&onOpenMedia&&<Button variant="outline" onClick={()=>onOpenMedia(call.result.asset_id)}>查看已记录素材</Button>}
   </div>}
   {embedded?<>{contents}<div className="ui-actions"><Button asChild variant="link"><a href={'#/diag/record/'+encodeURIComponent(record._record?.kind||'model-runs')+'/'+encodeURIComponent(record._record?.ref||'')+'?returnTo='+encodeURIComponent(globalThis.location?.hash||'#/diag')}>查看完整调用记录与来源</a></Button>{call.correlation_id&&<Button asChild variant="link"><a href={'#/diag/events?correlationId='+encodeURIComponent(call.correlation_id)}>查看此运行的关联事件</a></Button>}</div></>:<Tabs value={tab} onValueChange={setTab}>
-  <ResponsiveTabsList value={tab} aria-label="调用详情分区"><TabsTrigger value="content">请求与返回</TabsTrigger>{typeof call.correlation_id==='string'&&call.correlation_id.trim()&&<TabsTrigger value="replay">只读回放此运行</TabsTrigger>}<TabsTrigger value="info">调用信息</TabsTrigger></ResponsiveTabsList>
+  <ResponsiveTabsList value={tab} variant="line" className="w-full pb-1.5" aria-label="调用详情分区">
+   <TabsTrigger value="content">请求与返回</TabsTrigger>
+   {typeof call.correlation_id==='string'&&call.correlation_id.trim()&&<TabsTrigger value="replay">只读回放此运行</TabsTrigger>}
+   <TabsTrigger value="info">调用信息</TabsTrigger>
+  </ResponsiveTabsList>
   <TabsContent value="content">
   {contents}
   </TabsContent>

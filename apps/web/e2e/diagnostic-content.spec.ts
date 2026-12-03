@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {expectNoLayoutDefects} from './support/layout';
 import {readManifest,verifyBaselines} from './support/baselines.mjs';
+import {test as productTest,press} from './support/journey';
 const origin='http://127.0.0.1:'+Number(process.env.UI_SCENARIO_PORT||5198);
 async function settle(page:any){
  await page.evaluate(()=>document.fonts.ready);
@@ -11,6 +12,49 @@ function approved(name:string){
  const store=verifyBaselines(),file=test.info().project.name+'/'+name;
  if(store.status!=='ok'||!readManifest()?.files?.[file])throw Error('UI_BASELINE_UNVERIFIED: '+file);
 }
+productTest.describe('model call detail tabs',()=>{
+ productTest.use({journeyScenario:{DIAGNOSTICS:'normal'}});
+ productTest('wake-up details use one row of underline tabs between the source action and content',{tag:'@task-diagnostics'},async({page,app})=>{
+  await app.open('/diag?view=calls');
+  await press(page,page.getByRole('button',{name:'查看主动唤醒详情',exact:true}).first());
+  const dialog=page.getByRole('dialog',{name:'主动唤醒',exact:true});
+  const previous=dialog.getByRole('button',{name:'上一条调用'});
+  if(await previous.isEnabled())await press(page,previous);
+  const list=dialog.getByRole('tablist',{name:'调用详情分区'});
+  await expect(list).toHaveAttribute('data-variant','line');
+  const tabs=list.getByRole('tab');
+  await expect(tabs).toHaveText(['请求与返回','只读回放此运行','调用信息']);
+  await settle(page);
+  const strip=(await list.boundingBox())!;
+  const frame=(await dialog.boundingBox())!;
+  expect(strip.x).toBeGreaterThanOrEqual(frame.x);
+  expect(strip.x+strip.width).toBeLessThanOrEqual(frame.x+frame.width);
+  const action=(await dialog.getByTestId('diag-drawer-retry').boundingBox())!;
+  expect(action.y+action.height).toBeLessThan(strip.y);
+  const boxes=await tabs.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+  for(const box of boxes){
+   expect(Math.abs(box.top-boxes[0].top)).toBeLessThanOrEqual(1);
+   expect(box.left).toBeGreaterThanOrEqual(strip.x-1);
+   expect(box.right).toBeLessThanOrEqual(strip.x+strip.width+1);
+  }
+  const panel=dialog.getByRole('tabpanel');
+  expect(strip.y+strip.height).toBeLessThan((await panel.boundingBox())!.y);
+  await dialog.screenshot({path:productTest.info().outputPath('model-call-detail-tabs.png')});
+  for(const tab of await tabs.all()){
+   await press(page,tab);
+   await expect(tab).toHaveAttribute('aria-selected','true');
+   await expect.poll(()=>tab.evaluate(el=>getComputedStyle(el,'::after').opacity)).toBe('1');
+   await expect.poll(()=>list.getByRole('tab',{selected:false}).evaluateAll(nodes=>nodes.every(el=>getComputedStyle(el,'::after').opacity==='0'))).toBe(true);
+   const indicator=await tab.evaluate(el=>{
+    const style=getComputedStyle(el,'::after'),box=el.getBoundingClientRect();
+    return {height:parseFloat(style.height),bottom:box.bottom-el.clientTop-parseFloat(style.bottom),clipBottom:el.closest('[role="tablist"]')!.getBoundingClientRect().bottom};
+   });
+   expect(indicator.height).toBeGreaterThan(0);
+   expect(indicator.bottom).toBeLessThanOrEqual(indicator.clipBottom+0.5);
+   await expect(panel).toBeVisible();
+  }
+ });
+});
 test('diagnostic tabs stay visible and system events keeps its independent action role',{tag:'@task-diagnostics'},async({page})=>{
  if(page.viewportSize()!.width>=1024)await page.setViewportSize({width:1280,height:800});
  await page.goto(origin+'/?scenario=calls-loop');await settle(page);
