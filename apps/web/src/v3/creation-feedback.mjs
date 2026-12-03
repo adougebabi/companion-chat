@@ -60,8 +60,6 @@ const messages={
  initialization_provider_cancelled:'本次整理已中断，没有得到结果。',
  initialization_provider_unavailable:'人物初始化模型暂时无法连接，本次没有得到结果。',
  initialization_role_unconfigured:'人物初始化使用的通用模型尚未就绪。需要先在模型设置中为模型用途指定可用的模型和服务连接。',
- initialization_input_budget_exceeded:'这次输入超过了当前模型实际可用的上下文窗口。可以缩短输入，或在模型设置中核对窗口与输出设置。',
- initialization_prompt_budget_invalid:'当前模型的上下文窗口与输出设置互相冲突，人物初始化无法开始。请在模型设置中核对窗口与输出设置。',
  initialization_source_persistence_failed:'人物资料已经整理，但服务端没能保存这次分析来源，暂时不能用它继续创建。',
  initialization_template_analysis_failed:'所选模板暂时无法整理成人物资料。',
  initialization_mode_invalid:'创建请求的人物初始化方式无效，服务端没有创建角色。',
@@ -76,11 +74,9 @@ const messages={
 };
 const titles={
  initialization_role_unconfigured:'人物初始化模型尚未配置',
- initialization_input_budget_exceeded:'输入超过模型可处理的长度',
- initialization_prompt_budget_invalid:'模型窗口设置需要核对',
 };
 // Fixes that live in model settings: re-running the same request fails identically.
-const configurationCodes=new Set(['initialization_role_unconfigured','initialization_input_budget_exceeded','initialization_prompt_budget_invalid']);
+const configurationCodes=new Set(['initialization_role_unconfigured']);
 // The request itself is rejected before any model work; only an edit helps.
 const inputCodes=new Set(['initialization_description_too_large','description_invalid']);
 // A fresh model run produces a new result, so model-produced data stays

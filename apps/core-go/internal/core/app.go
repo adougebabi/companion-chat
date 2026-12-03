@@ -390,9 +390,6 @@ func (a *App) AnalyzeDescription(ctx context.Context, actorID, description strin
 		result, err := a.RunInitializationTask(providerCtx, InitializationTaskInput{Description: description})
 		if err != nil {
 			failure := &initializationAnalysisError{Code: initializationProviderErrorCode(err), CorrelationID: correlationID, ValidationType: "provider", Path: "provider_response", Retryable: true}
-			if failure.Code == "initialization_input_budget_exceeded" || failure.Code == "initialization_prompt_budget_invalid" {
-				failure.ValidationType, failure.Path, failure.Retryable = "configuration", "provider_prompt_budget", false
-			}
 			slog.Default().Warn("Go Core initialization analysis failed",
 				"code", failure.Code,
 				"correlation_id", correlationID,
@@ -550,13 +547,6 @@ func (a *App) persistInitializationAnalysisSource(ctx context.Context, ownerActo
 }
 
 func initializationProviderErrorCode(err error) string {
-	if errors.Is(err, ErrPromptRequiredBudgetExceeded) {
-		return "initialization_input_budget_exceeded"
-	}
-	var budgetError promptBudgetConfigError
-	if errors.As(err, &budgetError) || errors.Is(err, ErrPromptOutputReserveConflict) {
-		return "initialization_prompt_budget_invalid"
-	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "initialization_provider_timeout"
 	}
@@ -1946,9 +1936,6 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 				return err
 			}
 		} else {
-			if err := verifyCompiledBudgetTx(ctx, tx, compiledWorkingPersonas); err != nil {
-				return err
-			}
 			if err := insertCompiledWorkingPersonasTx(ctx, tx, id, compiledWorkingPersonas); err != nil {
 				return err
 			}

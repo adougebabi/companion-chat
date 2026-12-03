@@ -457,7 +457,7 @@ func (a *App) ProviderBindings(ctx context.Context, actorID string) ([]map[strin
 	if _, err := a.ReadSettings(ctx, actorID); err != nil {
 		return nil, err
 	}
-	rows, err := a.configurationReader(ctx).Query(ctx, `SELECT r.role,r.provider_endpoint_id,r.model_id,r.token_budget,r.timeout_seconds,r.context_window_tokens,r.max_input_tokens,r.prompt_budget_policy_version,COALESCE(e.capability_status,'unavailable'),r.temperature,r.top_p FROM public.model_roles r LEFT JOIN public.provider_endpoints e ON e.id=r.provider_endpoint_id WHERE r.role IN ('generic_llm','embedding','conversation_reply','vision_understanding') OR r.role LIKE 'agent:%' ORDER BY r.role`)
+	rows, err := a.configurationReader(ctx).Query(ctx, `SELECT r.role,r.provider_endpoint_id,r.model_id,r.token_budget,r.timeout_seconds,COALESCE(e.capability_status,'unavailable'),r.temperature,r.top_p FROM public.model_roles r LEFT JOIN public.provider_endpoints e ON e.id=r.provider_endpoint_id WHERE r.role IN ('generic_llm','embedding','conversation_reply','vision_understanding') OR r.role LIKE 'agent:%' ORDER BY r.role`)
 	if err != nil {
 		return nil, err
 	}
@@ -465,25 +465,20 @@ func (a *App) ProviderBindings(ctx context.Context, actorID string) ([]map[strin
 	out := make([]map[string]any, 0)
 	for rows.Next() {
 		var role, endpoint, model string
-		var budget, timeout, contextWindowTokens, maxInputTokens int
-		var promptBudgetPolicyVersion string
+		var budget, timeout int
 		var endpointStatus string
 		var temperature, topP *float64
-		if err := rows.Scan(&role, &endpoint, &model, &budget, &timeout, &contextWindowTokens, &maxInputTokens, &promptBudgetPolicyVersion, &endpointStatus, &temperature, &topP); err != nil {
+		if err := rows.Scan(&role, &endpoint, &model, &budget, &timeout, &endpointStatus, &temperature, &topP); err != nil {
 			return nil, err
 		}
 		if strings.HasPrefix(role, "agent:") && !validAgentModelBindingRole(role) {
 			continue
 		}
-		margin, err := promptSafetyMargin(promptBudgetPolicyVersion)
-		if err != nil {
-			return nil, err
-		}
+		// Legacy context/input budget columns stay stored but are inert and not
+		// exposed: Core does not cap model input.
 		out = append(out, map[string]any{
 			"role": role, "endpoint_id": endpoint, "model_id": model,
 			"token_budget": budget, "output_reserve_tokens": budget, "timeout_seconds": timeout,
-			"context_window_tokens": contextWindowTokens, "max_input_tokens": maxInputTokens,
-			"prompt_budget_policy_version": promptBudgetPolicyVersion, "safety_margin_tokens": margin,
 			"endpoint_status": endpointStatus,
 			"temperature":     temperature, "top_p": topP,
 		})

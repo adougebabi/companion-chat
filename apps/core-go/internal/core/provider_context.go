@@ -217,7 +217,7 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 		}
 		result.Diagnostics = map[string]any{
 			"fluctlight_id": projection.FluctlightID, "conversation_id": projection.ConversationID,
-			"working_persona": map[string]any{"profile_id": compiled.ProfileID, "source_revision": compiled.SourceRevision, "source_hash_prefix": compiled.SourceHash[:12], "overlay_revision": compiled.OverlayRevision, "rules_version": compiled.RulesVersion, "budget_runes": compiled.BudgetRunes, "cache_hit": false},
+			"working_persona": map[string]any{"profile_id": compiled.ProfileID, "source_revision": compiled.SourceRevision, "source_hash_prefix": compiled.SourceHash[:12], "overlay_revision": compiled.OverlayRevision, "rules_version": compiled.RulesVersion, "cache_hit": false},
 			"prompt_budget":   result.Trace, "working_memory": workingMemory.Trace,
 			"active_memory": activeResult.Trace, "long_term_memory": projection.MemoryRetrievalTrace,
 			"resident_memory": projection.ResidentMemoryTrace, "resident_budget_tokens": workingPolicy.ResidentTokens,

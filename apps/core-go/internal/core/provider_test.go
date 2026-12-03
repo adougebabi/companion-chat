@@ -62,8 +62,13 @@ func TestPostgresProviderRolePromptBudgetRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("assignment = %#v", assignment)
 	}
 	bindings, err := app.ProviderBindings(ctx, ownerID)
-	if err != nil || len(bindings) != 1 || intValue(bindings[0]["output_reserve_tokens"]) != 4096 || intValue(bindings[0]["safety_margin_tokens"]) != 4096 {
+	if err != nil || len(bindings) != 1 || intValue(bindings[0]["output_reserve_tokens"]) != 4096 {
 		t.Fatalf("bindings = %#v err=%v", bindings, err)
+	}
+	for _, key := range []string{"context_window_tokens", "max_input_tokens", "prompt_budget_policy_version", "safety_margin_tokens"} {
+		if _, exposed := bindings[0][key]; exposed {
+			t.Fatalf("binding still exposes input budget %s: %#v", key, bindings[0])
+		}
 	}
 	invalid := cloneMap(payload)
 	invalid["context_window_tokens"] = 55000
@@ -78,7 +83,7 @@ func TestPostgresProviderRolePromptBudgetRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("configure 16K budget failed: %v", err)
 	}
 	bindings, err = app.ProviderBindings(ctx, ownerID)
-	if err != nil || len(bindings) != 1 || intValue(bindings[0]["safety_margin_tokens"]) != defaultPromptSafetyMarginTokens {
+	if err != nil || len(bindings) != 1 {
 		t.Fatalf("16K bindings = %#v err=%v", bindings, err)
 	}
 

@@ -39,13 +39,16 @@ func TestPersonaCompilationModelPayloadOmitsCoreMetadataAndDuplicateTraits(t *te
 		"personality": map[string]any{"value": "耐心"}, "behavioral_policy": map[string]any{"rule": "慢慢说"},
 		"identity": map[string]any{"name": "摇光"},
 	}
-	payload := personaCompilationModelPayload(PersonaCompilationInput{ProfileID: "warm-internal-id", TargetBudgetRunes: 1800}, source)
+	payload := personaCompilationModelPayload(PersonaCompilationInput{ProfileID: "warm-internal-id"}, source)
 	encoded := jsonString(payload)
 	if strings.Contains(encoded, "warm-internal-id") || strings.Contains(encoded, "rules_version") || strings.Count(encoded, "耐心") != 1 || strings.Count(encoded, "慢慢说") != 1 {
 		t.Fatalf("persona model payload retained metadata or duplicates: %s", encoded)
 	}
-	if !strings.Contains(encoded, "温暖") || !strings.Contains(encoded, "摇光") || !strings.Contains(encoded, "1800") {
+	if !strings.Contains(encoded, "温暖") || !strings.Contains(encoded, "摇光") {
 		t.Fatalf("persona model payload lost selected semantics: %s", encoded)
+	}
+	if strings.Contains(encoded, "max_runes") || strings.Contains(encoded, "budget") {
+		t.Fatalf("persona model payload still states a length budget: %s", encoded)
 	}
 	if stringValue(mapValue(source["profile"])["id"]) != "warm-internal-id" {
 		t.Fatalf("model projection mutated durable source: %#v", source)
@@ -65,7 +68,7 @@ func TestPersonaCompilationSourceSeparatesCurrentAppearanceFromPreferencesAndHab
 			"preferences": map[string]any{"coffee": "喜欢咖啡"},
 		},
 	}
-	input := PersonaCompilationInput{CorePersona: core, ProfileID: "default", TargetBudgetRunes: 2000}
+	input := PersonaCompilationInput{CorePersona: core, ProfileID: "default"}
 	source, err := personaCompilationSource(input)
 	if err != nil {
 		t.Fatal(err)
@@ -100,12 +103,15 @@ func TestCompiledPersonaTextDoesNotRequireModelSourceRefs(t *testing.T) {
 	}
 }
 
-func TestCompiledPersonaRejectsOverBudgetWithoutCuttingFacts(t *testing.T) {
+func TestCompiledPersonaKeepsLongPortraitWithoutLengthLimit(t *testing.T) {
 	source := map[string]any{"profile": map[string]any{"id": "warm", "voice": "温暖"}}
-	output := map[string]any{"profile_id": "warm", "facts": []any{map[string]any{"category": "language_expression", "text": strings.Repeat("温暖而诚实。", 100), "source_refs": []any{"profile.voice"}}}, "omissions": []any{}}
-	_, err := decodeCompiledWorkingPersona(output, source, PersonaCompilationInput{ProfileID: "warm", TargetBudgetRunes: 512})
-	if err == nil || !strings.Contains(err.Error(), "over_budget") {
-		t.Fatalf("over-budget portrait was silently truncated or accepted: %v", err)
+	long := strings.Repeat("温暖而诚实。", 3000)
+	compiled, err := decodeCompiledWorkingPersona(map[string]any{"portrait_text": long}, source, PersonaCompilationInput{ProfileID: "warm"})
+	if err != nil || compiled.PortraitText != long {
+		t.Fatalf("long portrait was rejected or truncated: len=%d err=%v", len([]rune(compiled.PortraitText)), err)
+	}
+	if schema := mapValue(mapValue(personaCompilationResponseSchema()["properties"])["portrait_text"]); schema["maxLength"] != nil {
+		t.Fatalf("portrait schema still caps length: %#v", schema)
 	}
 }
 
@@ -131,7 +137,7 @@ func TestPersonaCompilationPreservesBehavioralPolicyAndProactiveBombardment(t *t
 		},
 	}
 
-	input := PersonaCompilationInput{CorePersona: core, ProfileID: "default", TargetBudgetRunes: 2000}
+	input := PersonaCompilationInput{CorePersona: core, ProfileID: "default"}
 	source, err := personaCompilationSource(input)
 	if err != nil {
 		t.Fatalf("personaCompilationSource failed: %v", err)

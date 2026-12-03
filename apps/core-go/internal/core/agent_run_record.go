@@ -68,18 +68,6 @@ func classifyAgentRunFailure(err error) (string, string) {
 	if strings.Contains(err.Error(), "decision_influence_") && strings.Contains(err.Error(), "_ref_unknown") {
 		return "model_output", "decision_influence_ref_unknown"
 	}
-	if errors.Is(err, ErrPromptOutputReserveConflict) {
-		return "model_input", "prompt_output_reserve_conflict"
-	}
-	if errors.Is(err, ErrPromptToolResultBudgetExceeded) {
-		return "model_input", "prompt_tool_result_budget_exceeded"
-	}
-	if errors.Is(err, ErrPromptCurrentInputBudgetExceeded) {
-		return "model_input", "prompt_current_input_budget_exceeded"
-	}
-	if errors.Is(err, ErrPromptRequiredBudgetExceeded) {
-		return "model_input", "prompt_required_budget_exceeded"
-	}
 	if providerToolCallInvalidError(err) {
 		return "model", "tool_call_invalid"
 	}

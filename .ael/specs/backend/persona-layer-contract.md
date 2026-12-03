@@ -234,7 +234,8 @@ App.CompileWorkingPersona(ctx, PersonaCompilationInput) -> CompiledWorkingPerson
 App.BackfillWorkingPersonas(ctx, ownerID, fluctlightIDs, all, apply)
 App.VerifyWorkingPersonasReady(ctx) -> error        // API and Worker startup
 public.fluctlight_working_personas(fluctlight_id, profile_id, source_revision, source_hash,
-    overlay_revision, rules_version, budget_runes, status, compiled_json)
+    overlay_revision, rules_version, budget_runes*, status, compiled_json)
+// *budget_runes is a retired NOT NULL column filled with a fixed value; never read.
 go run ./cmd/persona-backfill --owner <id> (--fluctlights a,b | --all) [--apply]
 ```
 
@@ -248,15 +249,16 @@ go run ./cmd/persona-backfill --owner <id> (--fluctlights a,b | --all) [--apply]
 - The `persona_compilation` Agent uses the `initialization` model role and
   `json_object` transport. Its response has one field, `portrait_text`; Core
   binds profile and source metadata. The text must be non-empty; one semantic
-  repair call is allowed. The code still enforces a `working_persona_budget`
-  rune limit (default 3600); that is app-level-cap residue to be removed (Owner
-  decision: no app-level caps), not a rule. The compiler sees shared
+  repair call is allowed. Portrait length is not capped: no rune target is sent
+  to the model, the response schema has no `maxLength`, and Core never rejects
+  or truncates a long portrait. A persisted `working_persona_budget` setting is
+  ignored (Owner decision: no app-level caps). The compiler sees shared
   identity/life facts, the selected profile, accepted overlays and filtered
   shared mechanisms — never sibling profile bodies, switching/takeover rules,
   transient state or provenance bookkeeping. Blank-slate uses a deterministic
   local portrait.
 - Compile outside the transaction, then publish source and portraits in one
-  short transaction with revision/overlay/budget checks. A non-persona
+  short transaction with revision/overlay checks. A non-persona
   Foundation change may carry a portrait forward when the filtered source hash
   is unchanged. Older rows with `facts` stay readable.
 - Main and WakeUp load exactly one saved portrait matching source

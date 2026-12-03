@@ -1115,22 +1115,16 @@ func (p *ProviderClient) recordProviderPreflightFailure(ctx context.Context, ass
 func classifyProviderPreflightError(stage string, preflightErr error) (category, code string, retryable bool) {
 	message := strings.ToLower(strings.TrimSpace(preflightErr.Error()))
 	switch {
-	case errors.Is(preflightErr, ErrPromptOutputReserveConflict):
-		return "budget", "prompt_output_reserve_conflict", false
 	case errors.Is(preflightErr, context.Canceled):
 		return "request", "provider_request_cancelled", false
 	case errors.Is(preflightErr, context.DeadlineExceeded):
 		return "infrastructure", "provider_store_timeout", true
-	case errors.Is(preflightErr, ErrPromptRequiredBudgetExceeded):
-		return "budget", "prompt_required_budget_exceeded", false
 	case errors.Is(preflightErr, pgx.ErrNoRows):
 		return "configuration", "provider_role_unassigned", false
 	case strings.Contains(message, "provider role") && strings.Contains(message, " invalid"):
 		return "configuration", "provider_role_invalid", false
 	case strings.Contains(message, "preflight failed"):
 		return "configuration", "provider_role_preflight_failed", false
-	case strings.Contains(message, "prompt_budget") || strings.Contains(message, "prompt budget"):
-		return "configuration", "provider_prompt_budget_invalid", false
 	case strings.Contains(message, "secret") || strings.Contains(message, "decrypt"):
 		return "configuration", "provider_secret_unavailable", false
 	case stage == "message_validation":

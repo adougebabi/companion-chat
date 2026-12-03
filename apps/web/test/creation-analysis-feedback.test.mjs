@@ -189,7 +189,7 @@ test('storage access lost during analysis leaves its old preview and a usable sa
 // httpapi/browser/routes.go). initialization_input_invalid is never emitted.
 const emittedCodes=['initialization_response_truncated','initialization_response_invalid_json','initialization_response_semantic_empty',
   'initialization_provider_timeout','initialization_provider_cancelled','initialization_provider_unavailable','initialization_role_unconfigured',
-  'initialization_input_budget_exceeded','initialization_prompt_budget_invalid','initialization_source_persistence_failed',
+  'initialization_source_persistence_failed',
   'initialization_description_too_large','description_invalid','initialization_template_analysis_failed','initialization_mode_invalid',
   'activation_request_id_required','activation_request_conflict','activation_analysis_stale','activation_analysis_required',
   'activation_analysis_invalid','activation_analysis_conflict','activation_persistence_failed','browser_request_timeout'];
@@ -211,8 +211,9 @@ test('every initialization and activation code Core emits has its own copy witho
 });
 
 test('recovery follows retryable semantics instead of always offering a futile re-run', () => {
-  for (const code of ['initialization_input_budget_exceeded','initialization_prompt_budget_invalid','initialization_role_unconfigured']) {
-    const feedback = creationFeedback({code, details:{retryable:code!=='initialization_role_unconfigured'?false:true, validation_error:{type:'configuration', path:'provider_prompt_budget'}}}, {mode:'description'});
+  for (const retryable of [false,true]) {
+    const code='initialization_role_unconfigured';
+    const feedback = creationFeedback({code, details:{retryable, validation_error:{type:'configuration', path:'provider_role'}}}, {mode:'description'});
     assert.equal(feedback.recovery, 'configure', code);assert.equal(feedback.settings, true, code);
   }
   for (const code of ['initialization_description_too_large','description_invalid'])

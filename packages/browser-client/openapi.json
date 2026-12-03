@@ -12092,28 +12092,6 @@
               "additionalProperties": true
             }
           },
-          "provider_budget_defaults": {
-            "type": "object",
-            "properties": {
-              "policy_version": {
-                "type": "string"
-              },
-              "safety_margin_tokens": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "output_tokens": {
-                "type": "integer",
-                "minimum": 1
-              }
-            },
-            "required": [
-              "policy_version",
-              "safety_margin_tokens",
-              "output_tokens"
-            ],
-            "additionalProperties": false
-          },
           "values": {
             "type": "object",
             "additionalProperties": true
@@ -12147,7 +12125,6 @@
           "bindings",
           "agent_model_routes",
           "domain_plugins",
-          "provider_budget_defaults",
           "values",
           "effective_values",
           "value_sources",

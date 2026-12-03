@@ -15,26 +15,13 @@ const (
 	defaultMaxInputTokens             = 98304
 	defaultOutputReserveTokens        = 4096
 	defaultPromptSafetyMarginTokens   = 4096
-	compactPromptSafetyMarginTokens   = 512
 	promptBudgetPolicyVersionV1       = "prompt-budget.v1"
 	promptBudgetPolicyVersionV2       = "prompt-budget.v2"
-	defaultSystemTokensCap            = 16384
-	defaultToolsSchemaTokensCap       = 49152
 	defaultCurrentInputTokensCap      = 16384
 	defaultPromptImageTokens          = 1536
 	defaultPromptLowDetailImage       = 85
 	conversationFirstTurnTargetTokens = 8000
 )
-
-var ErrPromptRequiredBudgetExceeded = errors.New("prompt_required_budget_exceeded")
-var ErrPromptCurrentInputBudgetExceeded = errors.New("prompt_current_input_budget_exceeded")
-var ErrPromptToolResultBudgetExceeded = errors.New("prompt_tool_result_budget_exceeded")
-var ErrPromptOutputReserveConflict = errors.New("prompt_output_reserve_conflict")
-
-type promptBudgetConfigError struct{ cause error }
-
-func (err promptBudgetConfigError) Error() string { return "provider_prompt_budget_invalid" }
-func (err promptBudgetConfigError) Unwrap() error { return err.cause }
 
 type PromptBudgetPolicy struct {
 	Version                   string `json:"version"`
@@ -50,17 +37,6 @@ type PromptBudgetPolicy struct {
 
 func DefaultPromptBudgetPolicy(outputReserve int) PromptBudgetPolicy {
 	return PromptBudgetPolicy{Version: "prompt-unlimited.v1"}
-}
-
-func promptSafetyMargin(policyVersion string) (int, error) {
-	switch strings.TrimSpace(policyVersion) {
-	case promptBudgetPolicyVersionV1:
-		return defaultPromptSafetyMarginTokens, nil
-	case promptBudgetPolicyVersionV2:
-		return compactPromptSafetyMarginTokens, nil
-	default:
-		return 0, errors.New("prompt_budget_policy_unknown")
-	}
 }
 
 // Legacy token settings remain decodable for existing bindings. Token estimates

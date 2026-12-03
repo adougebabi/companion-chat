@@ -36,9 +36,6 @@ func replyErrorCode(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "reply_timeout"
 	}
-	if errors.Is(err, ErrPromptRequiredBudgetExceeded) {
-		return "reply_context_budget_exceeded"
-	}
 	var response *providerHTTPResponseError
 	if errors.As(err, &response) {
 		message := strings.ToLower(response.Detail)

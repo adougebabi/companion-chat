@@ -31,40 +31,6 @@ func declaredPersonaProfileIDs(corePersona map[string]any) []string {
 	return ids
 }
 
-func readWorkingPersonaBudget(ctx context.Context, query DBTX) (int, error) {
-	var raw string
-	err := query.QueryRow(ctx, `SELECT value_json FROM public.runtime_settings WHERE key='working_persona_budget'`).Scan(&raw)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return defaultWorkingPersonaMaxRunes, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	value := decodeObject([]byte(raw))
-	budget := intValue(value["max_runes"])
-	if budget < 512 || budget > 12000 {
-		return 0, errors.New("working_persona_budget_invalid")
-	}
-	return budget, nil
-}
-
-func verifyCompiledBudgetTx(ctx context.Context, tx pgx.Tx, compiled []CompiledWorkingPersona) error {
-	var raw string
-	if err := tx.QueryRow(ctx, `SELECT value_json FROM public.runtime_settings WHERE key='working_persona_budget' FOR SHARE`).Scan(&raw); err != nil {
-		return err
-	}
-	budget := intValue(decodeObject([]byte(raw))["max_runes"])
-	if budget < 512 || budget > 12000 {
-		return errors.New("working_persona_budget_invalid")
-	}
-	for _, item := range compiled {
-		if item.BudgetRunes != budget {
-			return ErrConflict
-		}
-	}
-	return nil
-}
-
 func (a *App) compileFoundationWorkingPersonas(ctx context.Context, fluctlightID string, corePersona map[string]any, sourceRevision int, mode string, loadOverlays bool) ([]CompiledWorkingPersona, error) {
 	profiles := declaredPersonaProfileIDs(corePersona)
 	compiled := make([]CompiledWorkingPersona, 0, len(profiles))
@@ -80,12 +46,12 @@ func (a *App) compileFoundationWorkingPersonas(ctx context.Context, fluctlightID
 			}
 			var encoded []byte
 			var savedHash, savedRules, savedStatus string
-			var savedOverlay, savedBudget int
-			err = a.DB.Pool().QueryRow(ctx, `SELECT source_hash,overlay_revision,rules_version,budget_runes,status,compiled_json FROM public.fluctlight_working_personas WHERE fluctlight_id=$1 AND profile_id=$2`, fluctlightID, profileID).Scan(&savedHash, &savedOverlay, &savedRules, &savedBudget, &savedStatus, &encoded)
+			var savedOverlay int
+			err = a.DB.Pool().QueryRow(ctx, `SELECT source_hash,overlay_revision,rules_version,status,compiled_json FROM public.fluctlight_working_personas WHERE fluctlight_id=$1 AND profile_id=$2`, fluctlightID, profileID).Scan(&savedHash, &savedOverlay, &savedRules, &savedStatus, &encoded)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, err
 			}
-			if err == nil && savedHash == stableDigest(jsonString(source)) && savedOverlay == input.OverlayRevision && savedRules == personaCompilationRulesVersion && savedBudget == input.TargetBudgetRunes && savedStatus == "completed" {
+			if err == nil && savedHash == stableDigest(jsonString(source)) && savedOverlay == input.OverlayRevision && savedRules == personaCompilationRulesVersion && savedStatus == "completed" {
 				var previous CompiledWorkingPersona
 				if err := json.Unmarshal(encoded, &previous); err != nil {
 					return nil, err
@@ -133,11 +99,6 @@ func (a *App) foundationCompilationInputForProfile(ctx context.Context, fid stri
 
 func (a *App) personaCompilationInputForProfile(ctx context.Context, fluctlightID string, corePersona map[string]any, sourceRevision int, profileID string, loadOverlays bool) (PersonaCompilationInput, error) {
 	input := PersonaCompilationInput{CorePersona: corePersona, ProfileID: profileID, SourceRevision: sourceRevision}
-	budget, err := readWorkingPersonaBudget(ctx, a.DB.Pool())
-	if err != nil {
-		return PersonaCompilationInput{}, err
-	}
-	input.TargetBudgetRunes = budget
 	if !loadOverlays {
 		return input, nil
 	}
@@ -165,11 +126,6 @@ func synthesizeBaselineWorkingPersona(input PersonaCompilationInput) (CompiledWo
 	if err != nil {
 		return CompiledWorkingPersona{}, err
 	}
-	budget := input.TargetBudgetRunes
-	if budget < 512 {
-		budget = defaultWorkingPersonaMaxRunes
-	}
-
 	facts := make([]PersonaPortraitFact, 0)
 	seen := make(map[string]struct{})
 
@@ -293,7 +249,6 @@ func synthesizeBaselineWorkingPersona(input PersonaCompilationInput) (CompiledWo
 		SourceHash:      stableDigest(jsonString(source)),
 		OverlayRevision: input.OverlayRevision,
 		RulesVersion:    personaCompilationRulesVersion,
-		BudgetRunes:     budget,
 	}, nil
 }
 
@@ -310,7 +265,7 @@ func (a *App) compileOneWorkingPersona(ctx context.Context, input PersonaCompila
 
 func insertCompiledWorkingPersonasTx(ctx context.Context, tx pgx.Tx, fluctlightID string, compiled []CompiledWorkingPersona) error {
 	for _, item := range compiled {
-		if item.ProfileID == "" || item.SourceHash == "" || item.RulesVersion != personaCompilationRulesVersion || item.BudgetRunes < 512 || (strings.TrimSpace(item.PortraitText) == "" && len(item.Facts) == 0) {
+		if item.ProfileID == "" || item.SourceHash == "" || item.RulesVersion != personaCompilationRulesVersion || (strings.TrimSpace(item.PortraitText) == "" && len(item.Facts) == 0) {
 			return errors.New("working_persona_compiled_invalid")
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_working_personas(fluctlight_id,profile_id,source_revision,source_hash,overlay_revision,rules_version,budget_runes,status,compiled_json)
@@ -319,7 +274,7 @@ func insertCompiledWorkingPersonasTx(ctx context.Context, tx pgx.Tx, fluctlightI
 			overlay_revision=EXCLUDED.overlay_revision,rules_version=EXCLUDED.rules_version,budget_runes=EXCLUDED.budget_runes,status='completed',compiled_json=EXCLUDED.compiled_json,compiled_at=now()
 			WHERE (fluctlight_working_personas.source_revision,fluctlight_working_personas.source_hash,fluctlight_working_personas.overlay_revision,fluctlight_working_personas.rules_version,fluctlight_working_personas.budget_runes,fluctlight_working_personas.status,fluctlight_working_personas.compiled_json)
 			IS DISTINCT FROM (EXCLUDED.source_revision,EXCLUDED.source_hash,EXCLUDED.overlay_revision,EXCLUDED.rules_version,EXCLUDED.budget_runes,EXCLUDED.status,EXCLUDED.compiled_json)`,
-			fluctlightID, item.ProfileID, item.SourceRevision, item.SourceHash, item.OverlayRevision, item.RulesVersion, item.BudgetRunes, jsonBytes(item))
+			fluctlightID, item.ProfileID, item.SourceRevision, item.SourceHash, item.OverlayRevision, item.RulesVersion, legacyWorkingPersonaBudgetColumn, jsonBytes(item))
 		if err != nil {
 			return err
 		}
@@ -362,10 +317,10 @@ func loadCompiledWorkingPersonaVersion(ctx context.Context, query DBTX, fluctlig
 	if err != nil {
 		return CompiledWorkingPersona{}, err
 	}
-	var sourceRevision, overlayRevision, savedBudget int
+	var sourceRevision, overlayRevision int
 	var sourceHash, rulesVersion, status string
 	var encoded []byte
-	err = query.QueryRow(ctx, `SELECT source_revision,source_hash,overlay_revision,rules_version,budget_runes,status,compiled_json FROM public.fluctlight_working_personas WHERE fluctlight_id=$1 AND profile_id=$2`, fluctlightID, profileID).Scan(&sourceRevision, &sourceHash, &overlayRevision, &rulesVersion, &savedBudget, &status, &encoded)
+	err = query.QueryRow(ctx, `SELECT source_revision,source_hash,overlay_revision,rules_version,status,compiled_json FROM public.fluctlight_working_personas WHERE fluctlight_id=$1 AND profile_id=$2`, fluctlightID, profileID).Scan(&sourceRevision, &sourceHash, &overlayRevision, &rulesVersion, &status, &encoded)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CompiledWorkingPersona{}, errors.New("working_persona_missing")
 	}
@@ -373,18 +328,14 @@ func loadCompiledWorkingPersonaVersion(ctx context.Context, query DBTX, fluctlig
 		return CompiledWorkingPersona{}, err
 	}
 	expectedHash := stableDigest(jsonString(source))
-	currentBudget, err := readWorkingPersonaBudget(ctx, query)
-	if err != nil {
-		return CompiledWorkingPersona{}, err
-	}
-	if sourceRevision != expectedRevision || sourceHash != expectedHash || overlayRevision != expectedOverlay || rulesVersion != personaCompilationRulesVersion || savedBudget != currentBudget || status != "completed" {
+	if sourceRevision != expectedRevision || sourceHash != expectedHash || overlayRevision != expectedOverlay || rulesVersion != personaCompilationRulesVersion || status != "completed" {
 		return CompiledWorkingPersona{}, fmt.Errorf("working_persona_version_mismatch: profile=%s source_revision=%d overlay_revision=%d", profileID, sourceRevision, overlayRevision)
 	}
 	var compiled CompiledWorkingPersona
 	if err := json.Unmarshal(encoded, &compiled); err != nil {
 		return CompiledWorkingPersona{}, fmt.Errorf("working_persona_decode_failed: %w", err)
 	}
-	if compiled.ProfileID != profileID || compiled.SourceHash != sourceHash || compiled.SourceRevision != sourceRevision || compiled.OverlayRevision != overlayRevision || compiled.RulesVersion != rulesVersion || compiled.BudgetRunes != savedBudget || (strings.TrimSpace(compiled.PortraitText) == "" && len(compiled.Facts) == 0) {
+	if compiled.ProfileID != profileID || compiled.SourceHash != sourceHash || compiled.SourceRevision != sourceRevision || compiled.OverlayRevision != overlayRevision || compiled.RulesVersion != rulesVersion || (strings.TrimSpace(compiled.PortraitText) == "" && len(compiled.Facts) == 0) {
 		return CompiledWorkingPersona{}, errors.New("working_persona_payload_invalid")
 	}
 	return compiled, nil

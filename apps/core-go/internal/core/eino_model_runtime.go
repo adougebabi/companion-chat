@@ -1612,7 +1612,7 @@ func adkTerminationReason(err error) string {
 }
 
 func wrapPhysicalProviderRequestError(err error) error {
-	if err == nil || errors.Is(err, ErrPromptRequiredBudgetExceeded) || errors.Is(err, errProviderRequestFailed) || errors.Is(err, errProviderPaused) || errors.Is(err, errProviderInactive) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || errors.Is(err, errProviderRequestFailed) || errors.Is(err, errProviderPaused) || errors.Is(err, errProviderInactive) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	return fmt.Errorf("%w: %w", errProviderRequestFailed, err)

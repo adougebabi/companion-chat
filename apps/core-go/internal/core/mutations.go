@@ -796,14 +796,6 @@ func streamTurnFailureCodeWithFallback(err error, fallback string) string {
 	if err == nil {
 		return fallback
 	}
-	for _, budget := range []struct {
-		err  error
-		code string
-	}{{ErrPromptCurrentInputBudgetExceeded, "prompt_current_input_budget_exceeded"}, {ErrPromptToolResultBudgetExceeded, "prompt_tool_result_budget_exceeded"}, {ErrPromptOutputReserveConflict, "prompt_output_reserve_conflict"}, {ErrPromptRequiredBudgetExceeded, "prompt_required_budget_exceeded"}} {
-		if errors.Is(err, budget.err) {
-			return budget.code
-		}
-	}
 	if code := ProviderErrorCode(err); code == "tool_call_invalid" || code == "provider_gateway_timeout" {
 		return code
 	}

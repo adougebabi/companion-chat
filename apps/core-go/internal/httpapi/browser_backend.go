@@ -720,7 +720,7 @@ func browserProviderRoleValidationError(err error) error {
 		return nil
 	}
 	switch err.Error() {
-	case "provider_prompt_budget_invalid", "prompt_budget_policy_unknown", "provider_role_invalid", "provider_sampling_invalid", "provider_endpoint_not_found", "provider_model_not_available":
+	case "provider_role_invalid", "provider_sampling_invalid", "provider_endpoint_not_found", "provider_model_not_available":
 		return &browser.CoreError{Status: http.StatusUnprocessableEntity, Code: err.Error(), Details: map[string]any{"configuration_admission": "rejected"}}
 	}
 	return nil

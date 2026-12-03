@@ -1341,15 +1341,13 @@ func providerRoleError(response http.ResponseWriter, err error) {
 		status = http.StatusBadGateway
 	}
 	messages := map[string]string{
-		"provider_endpoint_invalid":      "Provider endpoint configuration is invalid",
-		"provider_endpoint_not_found":    "Provider endpoint is not configured",
-		"provider_model_not_available":   "Selected model is not available on the provider endpoint",
-		"provider_models_unavailable":    "Provider model list is unavailable",
-		"provider_role_invalid":          "Provider role configuration is invalid",
-		"provider_sampling_invalid":      "模型温度或 Top P 超出允许范围",
-		"provider_prompt_budget_invalid": "输入预算、输出上限与安全预留之和超过模型上下文窗口，配置未保存",
-		"prompt_budget_policy_unknown":   "Prompt budget policy version is unknown",
-		"provider_preflight_failed":      "Provider preflight failed",
+		"provider_endpoint_invalid":    "Provider endpoint configuration is invalid",
+		"provider_endpoint_not_found":  "Provider endpoint is not configured",
+		"provider_model_not_available": "Selected model is not available on the provider endpoint",
+		"provider_models_unavailable":  "Provider model list is unavailable",
+		"provider_role_invalid":        "Provider role configuration is invalid",
+		"provider_sampling_invalid":    "模型温度或 Top P 超出允许范围",
+		"provider_preflight_failed":    "Provider preflight failed",
 	}
 	code := coreErr.Code
 	message, knownCode := messages[code]

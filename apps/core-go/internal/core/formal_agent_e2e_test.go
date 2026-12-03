@@ -215,7 +215,7 @@ func testFormalAgentE2EPersonaDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 	portrait := CompiledWorkingPersona{
-		ProfileID: "day", SourceRevision: resource.CurrentRevision, SourceHash: stableDigest(jsonString(source)), OverlayRevision: input.OverlayRevision, RulesVersion: personaCompilationRulesVersion, BudgetRunes: input.TargetBudgetRunes,
+		ProfileID: "day", SourceRevision: resource.CurrentRevision, SourceHash: stableDigest(jsonString(source)), OverlayRevision: input.OverlayRevision, RulesVersion: personaCompilationRulesVersion,
 		Facts:     []PersonaPortraitFact{{Category: "identity", Text: "我是澄光，在上海生活", SourceRefs: []string{"identity"}}, {Category: "language_expression", Text: "温暖而直接", SourceRefs: []string{"profile"}}},
 		Omissions: []PersonaPortraitOmission{{SourceRef: "profile.background", Reason: "specific history remains in full detail"}},
 	}

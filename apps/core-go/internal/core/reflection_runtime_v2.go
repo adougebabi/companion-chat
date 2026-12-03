@@ -523,9 +523,6 @@ func (a *App) processReflectionV2(
 			if portraitOverlayRevision(liveOverlayState) != compiledOverlayPersona.OverlayRevision {
 				return ErrConflict
 			}
-			if err := verifyCompiledBudgetTx(ctx, tx, []CompiledWorkingPersona{*compiledOverlayPersona}); err != nil {
-				return err
-			}
 			if err := insertCompiledWorkingPersonasTx(ctx, tx, fluctlightID, []CompiledWorkingPersona{*compiledOverlayPersona}); err != nil {
 				return err
 			}

@@ -526,9 +526,6 @@ func (a *App) setFoundationDecisionExpected(ctx context.Context, actorID, fluctl
 				if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(corePersona), compiledWorkingPersonas, a.now()); err != nil {
 					return err
 				}
-				if err := verifyCompiledBudgetTx(ctx, tx, compiledWorkingPersonas); err != nil {
-					return err
-				}
 				if err := insertCompiledWorkingPersonasTx(ctx, tx, fluctlightID, compiledWorkingPersonas); err != nil {
 					return err
 				}
@@ -668,9 +665,6 @@ func (a *App) RollbackFoundation(ctx context.Context, actorID, fluctlightID stri
 			return err
 		}
 		if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(corePersona), compiledWorkingPersonas, a.now()); err != nil {
-			return err
-		}
-		if err := verifyCompiledBudgetTx(ctx, tx, compiledWorkingPersonas); err != nil {
 			return err
 		}
 		if err := insertCompiledWorkingPersonasTx(ctx, tx, fluctlightID, compiledWorkingPersonas); err != nil {

@@ -12,15 +12,10 @@ import (
 )
 
 func TestInitializationProviderErrorsDistinguishTimeoutAndCancellation(t *testing.T) {
-	for _, item := range []struct {
-		err  error
-		code string
-	}{
-		{fmt.Errorf("physical request: %w: private detail", ErrPromptRequiredBudgetExceeded), "initialization_input_budget_exceeded"},
-		{fmt.Errorf("wrapped: %w", promptBudgetConfigError{cause: ErrPromptOutputReserveConflict}), "initialization_prompt_budget_invalid"},
-	} {
-		if got := initializationProviderErrorCode(item.err); got != item.code {
-			t.Fatalf("budget failure code = %q, want %q", got, item.code)
+	// No initialization failure is classified as an input or prompt budget.
+	for _, code := range []string{"initialization_input_budget_exceeded", "initialization_prompt_budget_invalid"} {
+		if got := initializationProviderErrorCode(errors.New("physical request: " + code)); got == code {
+			t.Fatalf("budget code %q is still produced", code)
 		}
 	}
 	if got := initializationProviderErrorCode(fmt.Errorf("provider request failed: %w", context.DeadlineExceeded)); got != "initialization_provider_timeout" {

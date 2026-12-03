@@ -192,11 +192,11 @@ test('configuration failures lead to model settings without a futile re-run and 
   const sync=async()=>{Object.assign(f.m,{step:f.c.step.value,currentStep:1,error:f.c.error.value,fieldErrors:f.c.fieldErrors.value,
     feedback:f.c.feedback.value,busy:f.c.busy.value,draftSaveError:f.c.draftSaveError.value});await f.v.update({model:f.m});};
   try {
-    f.directory.analyze=async()=>{throw Object.assign(Error('PRIVATE'),{status:422,code:'initialization_prompt_budget_invalid',
-      details:{retryable:false,validation_error:{type:'configuration',path:'provider_prompt_budget'}}});};
+    f.directory.analyze=async()=>{throw Object.assign(Error('PRIVATE'),{status:422,code:'initialization_role_unconfigured',
+      details:{retryable:false,validation_error:{type:'configuration',path:'provider_role'}}});};
     f.c.step.value='person';f.c.persist();await f.c.analyze();await sync();
     const alert=f.v.host.querySelector('[role=alert]');
-    assert.match(alert.textContent,/模型窗口设置需要核对/);
+    assert.match(alert.textContent,/人物初始化模型尚未配置/);
     assert.equal(button(alert,'重新整理'),undefined);
     assert.ok(alert.querySelector('[data-testid=creation-analysis-settings]'));
     assert.ok(button(alert,'返回编辑描述'));assert.match(alert.textContent,/请先到模型设置处理/);
