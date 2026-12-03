@@ -16,6 +16,10 @@ productTest.describe('model call detail tabs',()=>{
  productTest.use({journeyScenario:{DIAGNOSTICS:'normal'}});
  productTest('wake-up details use one row of underline tabs between the source action and content',{tag:'@task-diagnostics'},async({page,app})=>{
   await app.open('/diag?view=calls');
+  const reference=await page.getByRole('tablist',{name:'诊断分区'}).getByRole('tab').first().evaluate(el=>{
+   const style=getComputedStyle(el);return [style.fontSize,style.lineHeight,style.paddingInlineStart,style.flexGrow];
+  });
+  await expect(page.locator('[data-model-call-group]').first()).toContainText('调用 2 · 已完成');
   await press(page,page.getByRole('button',{name:'查看主动唤醒详情',exact:true}).first());
   const dialog=page.getByRole('dialog',{name:'主动唤醒',exact:true});
   const previous=dialog.getByRole('button',{name:'上一条调用'});
@@ -25,6 +29,13 @@ productTest.describe('model call detail tabs',()=>{
   const tabs=list.getByRole('tab');
   await expect(tabs).toHaveText(['请求与返回','只读回放此运行','调用信息']);
   await settle(page);
+  for(const tab of await tabs.all())expect(await tab.evaluate(el=>{
+   const style=getComputedStyle(el);return [style.fontSize,style.lineHeight,style.paddingInlineStart,style.flexGrow];
+  })).toEqual(reference);
+  expect(reference[3]).toBe('0');
+  await expect(dialog.getByText('记录中的值为空。',{exact:true})).toBeVisible();
+  await expect(dialog.locator('pre').filter({hasText:/^null$/})).toHaveCount(0);
+  await expect(dialog).not.toContainText(/未记录 (Request|Response)/);
   const strip=(await list.boundingBox())!;
   const frame=(await dialog.boundingBox())!;
   expect(strip.x).toBeGreaterThanOrEqual(frame.x);
@@ -52,6 +63,13 @@ productTest.describe('model call detail tabs',()=>{
    expect(indicator.height).toBeGreaterThan(0);
    expect(indicator.bottom).toBeLessThanOrEqual(indicator.clipBottom+0.5);
    await expect(panel).toBeVisible();
+   if(await tab.textContent()==='只读回放此运行'){
+    const replay=dialog.getByTestId('replay-record');
+    await expect(replay).toContainText('北京时间');
+    await expect(replay).not.toContainText(/T\d\d:\d\d:\d\d.*Z/);
+    await press(page,replay.getByRole('button',{name:/^完整回放记录/}));
+    await expect(replay.locator('pre')).toContainText(/T\d\d:\d\d:\d\d/);
+   }
   }
  });
 });

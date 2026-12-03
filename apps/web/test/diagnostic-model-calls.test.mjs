@@ -23,7 +23,7 @@ test('main pagination retries the exact opaque cursor and correlation while reta
 });
 test('initial call read failure never looks empty or missing wire fields; retry can reveal actual empty data',async()=>{
  let fail=true;const v=await mount(workspace(async(kind)=>{if(kind==='model-runs'&&fail)throw Error('fetch failed');return{items:[],next_cursor:''};}));
- try{assert.match(v.host.textContent,/调用暂未读全/);assert.doesNotMatch(v.host.textContent,/当前还没有|未记录 Request|未记录 Response/);fail=false;await v.click(button(v.host,'重新读取调用'));assert.match(v.host.textContent,/当前还没有这类调用记录/);assert.doesNotMatch(v.host.textContent,/调用暂未读全/);}finally{await v.dispose();}
+ try{assert.match(v.host.textContent,/调用暂未读全/);assert.doesNotMatch(v.host.textContent,/当前还没有|未记录请求内容|未记录返回内容/);fail=false;await v.click(button(v.host,'重新读取调用'));assert.match(v.host.textContent,/当前还没有这类调用记录/);assert.doesNotMatch(v.host.textContent,/调用暂未读全/);}finally{await v.dispose();}
 });
 test('correlation switch clears selection and rejects late original pagination',async()=>{
  const reads=[];let resolveOld;const v=await mount(workspace(async(kind,options)=>{reads.push({kind,...options});if(kind!=='model-runs')return{items:[],next_cursor:''};if(options.cursor)return new Promise(resolve=>resolveOld=resolve);return{items:[row(options.correlationId)],next_cursor:options.correlationId==='original'?'old-cursor':''};}));

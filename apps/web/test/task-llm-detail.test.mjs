@@ -22,15 +22,15 @@ test('model detail keeps complete stored Request, Response, tool calls and preci
 test('stored missing, null, false, zero, empty strings, raw strings and structures remain distinct',async()=>{
  const {default:Details}=await load('react-app/shared/ModelCallDetails.tsx');
  const v=await mountReact(vite,Details,{props:{record:selected({})}});
- try{assert.match(v.host.textContent,/未记录 Request/);assert.match(v.host.textContent,/未记录 Response/);assert.equal(v.host.querySelector('pre'),null);
- for(const [prompt,response] of [[null,[]],[false,0],['',' {"raw":  false} '],[{},['tool',null,false,0]]]){await v.update({record:selected({prompt,response,error:null,error_code:null})});await expand(v);assert.deepEqual([...v.host.querySelectorAll('pre')].map(n=>n.textContent),[prompt,response].map(value=>typeof value==='string'?value:JSON.stringify(value,null,2)));assert.doesNotMatch(v.host.textContent,/调用错误/);if(prompt===null||prompt==='')assert.match(v.host.textContent,/存储值为/);}
+ try{assert.match(v.host.textContent,/未记录请求内容/);assert.match(v.host.textContent,/未记录返回内容/);assert.equal(v.host.querySelector('pre'),null);
+ for(const [prompt,response] of [[null,[]],[false,0],['',' {"raw":  false} '],[{},['tool',null,false,0]]]){await v.update({record:selected({prompt,response,error:null,error_code:null})});await expand(v);assert.deepEqual([...v.host.querySelectorAll('pre')].map(n=>n.textContent),[prompt,response].filter(value=>value!==null&&value!=='').map(value=>typeof value==='string'?value:JSON.stringify(value,null,2)));assert.doesNotMatch(v.host.textContent,/调用错误/);if(prompt===null||prompt==='')assert.match(v.host.textContent,/记录中的(值|文本)为空/);}
  }finally{await v.dispose();}
 });
 test('physical call metadata uses only recorded sequence, per-run count, stage and timing',async()=>{
  const {default:Details}=await load('react-app/shared/ModelCallDetails.tsx');
  const v=await mountReact(vite,Details,{props:{record:selected({...payload,sequence:2,round_count:4,stage:'tool_request',started_at:'2026-10-30T01:00:00Z',completed_at:'2026-10-30T01:00:01.250Z'})}});
  try{await act(async()=>button(v.host,'调用信息').dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true})));await v.flush();const summary=()=>Object.fromEntries([...v.host.querySelectorAll('dl>div')].map(n=>[n.querySelector('dt').textContent,n.querySelector('dd').textContent]));assert.deepEqual(summary(),{'用途':'思考与通用分析','耗时':'1.25 秒','调用序号':'2','来源统计调用数':'4','调用阶段':'工具请求'});
- await v.update({record:selected({metrics:{sequence:0,round_count:0,stage:'future-stage',model_id:'metric-model',latency_ms:0},prompt:false,response:0})});assert.deepEqual(summary(),{'用途':'思考与通用分析','耗时':'0 毫秒','调用序号':'0','来源统计调用数':'0','调用阶段':'future-stage'});
+ await v.update({record:selected({metrics:{sequence:0,round_count:0,stage:'future-stage',model_id:'metric-model',latency_ms:0},prompt:false,response:0})});assert.deepEqual(summary(),{'用途':'思考与通用分析','耗时':'0 毫秒','调用序号':'0','来源统计调用数':'0','调用阶段':'阶段待确认'});
  await v.update({record:selected({queued_at:'2026-10-30T00:00:00Z',completed_at:'2026-10-30T01:00:01Z'})});assert.equal(summary()['耗时'],'耗时未记录');assert.equal(summary()['调用序号'],undefined);assert.doesNotMatch(v.host.textContent,/第 .* 轮/);
  }finally{await v.dispose();}
 });

@@ -1,3 +1,4 @@
+import {stateLabel} from '../v3/domain-presentation.mjs';
 // Read-only projections. Never infer a physical call's sequence from list order.
 const purposes = {
   admin_connection_test:'决策模型 · 连接测试',
@@ -64,7 +65,9 @@ function duration(ms) {
 export function callStageLabel(call) {
   const stage = recordedCallValue(call, 'stage');
   const labels = {tool_request:'工具请求',tool_response:'工具响应',final_response:'最终响应',pending:'等待中',failed:'失败',cancelled:'已取消',timeout:'超时',unknown:'阶段未知'};
-  return (typeof stage === 'string' && Object.hasOwn(labels, stage) ? labels[stage] : callValueLabel(stage, '阶段未记录'));
+  if(stage==null||stage==='')return '阶段未记录';
+  if(typeof stage!=='string'||Object.hasOwn(Object.prototype,stage))return '阶段待确认';
+  return Object.hasOwn(labels,stage)?labels[stage]:stateLabel(stage,'阶段待确认');
 }
 
 /** Display groups only: a run association does not prove a task or Loop finished. */
