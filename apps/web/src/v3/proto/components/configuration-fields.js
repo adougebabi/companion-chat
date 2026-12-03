@@ -1,8 +1,10 @@
 import {autonomyModes} from './autonomy-modes.js';
 const f=(key,label,type='text',extra={})=>({key,label,type,...extra});
+export function effectiveReplyFailurePolicy(policy){return policy==='legacy_fallback'?'error':policy;}
 export function conversationReplyDisplayValue(value){
  const next=value&&typeof value==='object'&&!Array.isArray(value)?{...value}:{};
  if(next.mode==null||String(next.mode).trim()==='')next.mode='direct';
+ if(next.failure_policy!==undefined)next.failure_policy=effectiveReplyFailurePolicy(next.failure_policy);
  return next;
 }
 export const configurationFields={
@@ -16,7 +18,7 @@ export const configurationFields={
    {value:'fact-only-reply.v4',label:'自然交流 · 兼容最早设定'},
   ]}),
   f('model_ref','模型绑定角色','select',{options:[{value:'conversation_reply',label:'交流表达'}]}),
-  f('temperature','表达温度','number',{min:0,max:2,step:'any'}),f('top_p','Top P','number',{min:0.01,max:1,step:'any'}),f('timeout_seconds','总超时（秒，含排队）','number',{min:1,max:3600}),f('concurrency','同时回复数量','number',{min:1,max:8}),f('retry_limit','可恢复错误重试次数','number',{min:0,max:2}),f('max_action_handoffs','媒体动作回交上限','number',{min:1,max:2}),f('failure_policy','回复失败策略','select',{options:[{value:'error',label:'明确返回失败'},{value:'legacy_fallback',label:'显式由认知模型独立表达'}]}),
+  f('temperature','表达温度','number',{min:0,max:2,step:'any'}),f('top_p','Top P','number',{min:0.01,max:1,step:'any'}),f('timeout_seconds','总超时（秒，含排队）','number',{min:1,max:3600}),f('concurrency','同时回复数量','number',{min:1,max:8}),f('retry_limit','可恢复错误重试次数','number',{min:0,max:2}),f('max_action_handoffs','媒体动作回交上限','number',{min:1,max:2}),f('failure_policy','回复失败策略','select',{options:[{value:'error',label:'明确返回失败'}]}),
  ],
  'vision.understanding':[f('enabled','启用视觉理解','boolean'),f('model_ref','独立视觉模型绑定','select',{options:[{value:'vision_understanding',label:'独立视觉理解'}]})],
  'plugins.domains':[f('image','启用图片能力','boolean'),f('moment','启用动态能力','boolean')],

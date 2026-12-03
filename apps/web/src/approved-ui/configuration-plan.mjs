@@ -1,4 +1,4 @@
-import {configurationPoints} from '../v3/proto/components/configuration-fields.js';
+import {configurationPoints,effectiveReplyFailurePolicy} from '../v3/proto/components/configuration-fields.js';
 import { providerBindingBody, defaultModelTimeoutSeconds } from "../v3/provider-budget.mjs";
 const clone = (value) => JSON.parse(JSON.stringify(value));
 export const weekdays = [
@@ -189,6 +189,8 @@ export function configurationPlan({
       else values[field._settingKey][field._key] = value;
       }catch(cause){cause.settingField={settingKey:field._settingKey,key:field._key};throw cause;}
     }
+  const reply=values['conversation.reply'];
+  if(reply?.failure_policy!==undefined)reply.failure_policy=effectiveReplyFailurePolicy(reply.failure_policy);
   if(values['media.comfyui'])validateComfySetting(values['media.comfyui']);
   const system_one=values.system_one&&{...catalog.effective_values.system_one,...values.system_one};
   if(system_one&&system_one.budget_ms<system_one.timeout_ms)throw Error('决策模型阶段总等待时间不能短于单次请求超时');

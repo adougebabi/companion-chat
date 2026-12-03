@@ -219,6 +219,7 @@
       "e2e/shared-tab-routes.spec.ts"
     ],
     "@data-closeout": [
+      "src/v3/proto/components/configuration-summary.js",
       "src/v3-domain/data-tools.js",
       "e2e/data-closeout.spec.ts"
     ],
@@ -230,6 +231,7 @@
       "src/v3/proto/components/goal-ordering.js"
     ],
     "@journeys": [
+      "src/approved-ui/configuration-plan.mjs",
       "src/v3-domain/world-details.js",
       "src/react-app/pages/LifePage.jsx",
       "src/react-app/views/LifePage.jsx",
