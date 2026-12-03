@@ -352,10 +352,14 @@ test("generation rejects an unclosed date and observes actual ready/no_content v
     v = await mount(w);
   try {
     await v.click(button(v.host, "整理一篇日记"));
-    await v.input(
-      dialog().querySelector('[aria-label="日记整理时区"]'),
-      "Pacific/Kiritimati",
-    );
+    const zone = dialog().querySelector('[aria-label="日记整理时区"]');
+    assert.equal(zone.textContent, "北京时间");
+    await v.click(zone);
+    const zoneOption = document.querySelector('[role="option"][data-value^="Pacific/Kiritimati "]');
+    assert.ok(zoneOption);
+    await v.click(zoneOption);
+    assert.equal(zone.textContent, zoneOption.textContent);
+    assert.doesNotMatch(zone.textContent, /Pacific/);
     const dateButton = dialog().querySelector('[aria-label="日记整理日期"]');
     assert.ok(dateButton);
     await v.click(dateButton);

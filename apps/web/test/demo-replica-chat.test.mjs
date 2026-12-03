@@ -9,6 +9,7 @@ const {default:History}=await vite.ssrLoadModule('/src/react-app/shared/Conversa
 const time='2026-10-27T02:00:00Z',row=(id,text)=>({id,conversationId:id,kind:'assistant',text,createdAt:time}),session=id=>({conversation:{id,title:'会话 '+id,createdAt:time},unreadCount:0});
 const button=(root,text)=>[...root.querySelectorAll('button')].find(node=>node.textContent===text);
 function workspace(){return {state:{session:{actorId:'owner'}},isCurrent:()=>true,current:{value:{id:'role',name:'林青'}},currentScope:()=>JSON.stringify(['owner','role']),client:{conversationDirectory:async()=>({items:[session('A'),session('B')],currentConversationId:'A',nextCursor:''}),messages:async id=>({messages:[row(id,'正文 '+id)],nextBeforeSequence:null}),searchConversationMessages:async()=>({items:[],nextCursor:''}),selectDirectConversation:async()=>{}},openConversation:async()=>{}};}
+const historyMessageBodies='[data-history-record] > p, [data-history-record] > [data-chat-reply]';
 test('history browsing discards late session reads and closing never selects a conversation',async()=>{
  const w=workspace();let finish,selected=0,closed=0;w.client.messages=id=>id==='B'?new Promise(resolve=>{finish=resolve;}):Promise.resolve({messages:[row(id,'正文 '+id)]});w.client.selectDirectConversation=async()=>selected++;
  const v=await mountReact(vite,History,{workspace:w,props:{onClose:()=>closed++}});
@@ -63,7 +64,7 @@ test('history retries the exact failed search cursor while retaining previous ro
   assert.ok(reading.querySelector('[data-history-record]').compareDocumentPosition(more)&window.Node.DOCUMENT_POSITION_FOLLOWING);
   await v.click(more);assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/历史读取失败/);
   await v.input(input,'尚未提交的新搜索');await v.click(button(dialog,'重新读取历史'));assert.deepEqual(calls[2],calls[1]);assert.equal(calls[2].cursor,'cursor-original');assert.equal(calls[2].q,'原搜索');assert.equal(input.value,'尚未提交的新搜索');assert.match(dialog.textContent,/原来的匹配/);assert.match(dialog.textContent,/更早的匹配/);
-  assert.deepEqual([...dialog.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),['原来的匹配','更早的匹配'],'search pagination preserves the server result order');
+  assert.deepEqual([...dialog.querySelectorAll(historyMessageBodies)].map(p=>p.textContent),['原来的匹配','更早的匹配'],'search pagination preserves the server result order');
  }finally{await v.dispose();}
 });
 test('a failed session change discards the previous session rows and cursor before retrying the new first page',async()=>{
@@ -112,8 +113,8 @@ test('history reading prepends every older page in chronological order and dedup
   assert.equal(reading.firstElementChild,button(d,'加载更多消息'),'older history is requested before the loaded slice');
   await v.click(button(d,'加载更多消息'));
   assert.equal(reading.firstElementChild,button(d,'加载更多消息'),'the control stays above the newly prepended slice');
-  assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:100},(_,i)=>'完整历史 '+(i+21)));
-  await v.click(button(d,'加载更多消息'));assert.deepEqual(calls,[undefined,71,21]);assert.equal(d.querySelectorAll('.companion-history-reading p').length,120);assert.equal(new Set([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent)).size,120);assert.deepEqual([...d.querySelectorAll('.companion-history-reading p')].map(p=>p.textContent),Array.from({length:120},(_,i)=>'完整历史 '+(i+1)));assert.match(d.textContent,/完整历史 1\b/);assert.equal(button(d,'加载更多消息'),undefined);
+  assert.deepEqual([...d.querySelectorAll(historyMessageBodies)].map(p=>p.textContent),Array.from({length:100},(_,i)=>'完整历史 '+(i+21)));
+  await v.click(button(d,'加载更多消息'));assert.deepEqual(calls,[undefined,71,21]);assert.equal(d.querySelectorAll(historyMessageBodies).length,120);assert.equal(new Set([...d.querySelectorAll(historyMessageBodies)].map(p=>p.textContent)).size,120);assert.deepEqual([...d.querySelectorAll(historyMessageBodies)].map(p=>p.textContent),Array.from({length:120},(_,i)=>'完整历史 '+(i+1)));assert.match(d.textContent,/完整历史 1\b/);assert.equal(button(d,'加载更多消息'),undefined);
  }finally{await v.dispose();}
 });
 test('history directory failure recovers the directory and only explicit resume switches a real session',async()=>{
@@ -159,5 +160,5 @@ test('a source outside the first directory page waits for its own role membershi
 test('history filters assistant protocol and preserves the original user Markdown',async()=>{
  const w=workspace();w.client.messages=async()=>({messages:[{...row('user','# 认知\n这是我的原文。'),kind:'user'},row('assistant','# 回复\n我听着呢。\n# 认知\n私密认知\n# 事务记录\n使用工具：无')]});
  const v=await mountReact(vite,History,{workspace:w,props:{onClose(){}}});
- try{const messages=document.querySelectorAll('.companion-history-reading p');assert.equal(messages[0].textContent,'# 认知\n这是我的原文。');assert.equal(messages[1].textContent,'我听着呢。');assert.doesNotMatch(messages[1].textContent,/私密认知|事务记录|使用工具|# 回复/);}finally{await v.dispose();}
+ try{const messages=document.querySelectorAll(historyMessageBodies);assert.equal(messages[0].textContent,'# 认知\n这是我的原文。');assert.equal(messages[1].textContent,'我听着呢。');assert.doesNotMatch(messages[1].textContent,/私密认知|事务记录|使用工具|# 回复/);}finally{await v.dispose();}
 });

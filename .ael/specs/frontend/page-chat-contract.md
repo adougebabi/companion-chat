@@ -21,6 +21,11 @@ paths:
 
 ## Character reply rendering
 
+Previously stored assistant text with line-leading `speech:`, `action:` or
+`thought:` is read through the same expression renderer in the timeline and
+history drawer. User messages retain their literal text. The mobile conversation
+menu positions the character list within the sheet body, below its fixed header.
+
 - A character reply is stored as one canonical text (speech lines, （…）
   actions, （心声：…） inner voice; see
   [Reply publication](../backend/reply-publication-contract.md)).

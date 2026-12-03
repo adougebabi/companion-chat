@@ -1,3 +1,4 @@
+import {openOperationRecords} from './support/operation-records';
 import {journey,test,expect,press,choose,type JourneyApp} from './support/journey';
 import type {Page,Locator} from '@playwright/test';
 
@@ -42,10 +43,20 @@ journey('settings-overrides',async({page,app})=>{
 });
 
 journey('settings-chat-vision',async({page,app})=>{
-  await app.open('/settings');await category(page,'聊天与视觉');await choose(page,'回复模式','独立回复模型');
+  await page.route('**/api/configuration-catalog',async route=>{
+    const response=await route.fetch(),data=await response.json();
+    data.effective_values['conversation.reply'].failure_policy='legacy_fallback';
+    await route.fulfill({response,json:data});
+  },{times:1});
+  await app.open('/settings');await category(page,'聊天与视觉');
+  const policy=page.getByRole('combobox',{name:'回复失败策略',exact:true});
+  await expect(policy).toHaveText('明确返回失败');await press(page,policy);
+  await expect(page.getByRole('option')).toHaveText(['明确返回失败']);await page.keyboard.press('Escape');
+  expect(await writes(app)).toHaveLength(0);
+  await choose(page,'回复模式','独立回复模型');
   await page.getByLabel('表达温度精确值',{exact:true}).fill('0.72');const timeout=page.getByLabel('总超时（秒，含排队）',{exact:true});await timeout.fill('0');await press(page,page.getByTestId('config-save'));expect(await writes(app)).toHaveLength(0);
   await timeout.fill('126');await press(page,page.getByRole('checkbox',{name:'启用视觉理解',exact:true}));await save(page);
-  const current=(await catalog(page,app)).effective_values;expect(current['conversation.reply']).toMatchObject({mode:'fact_only',temperature:.72,timeout_seconds:126});expect(current['vision.understanding'].enabled).toBe(false);
+  const current=(await catalog(page,app)).effective_values;expect(current['conversation.reply']).toMatchObject({mode:'fact_only',temperature:.72,timeout_seconds:126,failure_policy:'error'});expect(current['vision.understanding'].enabled).toBe(false);
   await page.reload();await category(page,'聊天与视觉');await expect(page.getByRole('combobox',{name:'回复模式',exact:true})).toContainText('独立回复模型');await expect(timeout).toHaveValue('126');await expect(page.getByLabel('表达温度精确值',{exact:true})).toHaveValue('0.72');await expect(page.getByRole('checkbox',{name:'启用视觉理解',exact:true})).not.toBeChecked();
 });
 
@@ -101,16 +112,15 @@ test('hung notification settings write keeps the original receipt and publishes 
     await press(page,page.getByTestId('config-save'));
     await expect(page.getByTestId('config-save-status')).toContainText('正在保存设置');
     await expect(page.getByText('原设置提交结果待核对',{exact:true})).toBeVisible({timeout:20000});
-    const entry=page.locator('[data-technical-entry="global-workspace"]');
     const checkFailure=async()=>{
-      await press(page,entry);
+      await openOperationRecords(page,/原设置提交结果待核对/);
       await expect(page.getByText('browser_request_timeout',{exact:true}).first()).toBeVisible();
       await expect(page.getByText('/api/settings',{exact:true}).first()).toBeVisible();
       await expect(page.getByText('PUT',{exact:true}).first()).toBeVisible();
       await expect(page.getByRole('note').filter({hasText:'本机等待回执超时，没有收到服务端响应'})).toBeVisible();
     };
     await checkFailure();
-    await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));
+    await press(page,page.getByRole('link',{name:'返回这项操作',exact:true}));
     await page.reload();
     await expect(page.getByText('原设置提交结果待核对',{exact:true})).toBeVisible();
     await checkFailure();
@@ -163,7 +173,8 @@ for(const status of [409,503])test('configuration recovery distinguishes HTTP '+
  await press(page,page.getByTestId('config-save'));
  const title=status===409?'设置版本已变化':'原设置提交结果待核对';
  await expect(page.getByText(title,{exact:true})).toBeVisible();
- await expect(page.locator('[data-technical-entry="global-workspace"]')).toBeVisible();
+ await openOperationRecords(page,new RegExp(title));
+ await press(page,page.getByRole('link',{name:'返回这项操作'}));
  await page.reload();
  await expect(page.getByText(title,{exact:true})).toBeVisible();
 });

@@ -145,7 +145,7 @@ export function ActionFeedback({
       )}
       {latest.originalInput && latest.status!=="error" && !latest.readbackError && !latest.review && (
         <InlineFeedback kind="action-required">
-          原提交仍保留，可从页面顶部的操作排查记录核对。
+          原提交仍保留，可在管理中心的「诊断与任务 → 操作排查记录」核对。
         </InlineFeedback>
       )}
       {latest.review && (

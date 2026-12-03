@@ -12,11 +12,37 @@ const sentenceEnd = /[。！？!?…~～」』”"）)\n]\s*$/;
 /** @typedef {{kind:'speech'|'action', text:string}} BubblePiece */
 /** @typedef {{kind:'action', text:string} | {kind:'bubble', pieces:BubblePiece[]}} ReplyBlock */
 
+// Only role labels at the start of a reply line are structural. Leave
+// quoted examples, code blocks and text within existing parentheses intact.
+function canonicalReplyLines(text) {
+  let depth=0, fenced=false;
+  return text.split('\n').map(line=>{
+    if (/^\s*```/.test(line)) {fenced=!fenced;return line;}
+    if (fenced) return line;
+    const label=depth===0 && /^[ \t]*(speech|action|thought)[ \t]*[:：][ \t]*/i.exec(line);
+    if (label) {
+      const kind=label[1].toLowerCase();
+      let body=line.slice(label[0].length).trim();
+      if (kind!=='speech' && body) {
+        body=body.replace(/[（）]/g,'').trim();
+        if (kind==='thought') {
+          const prefix=thoughtPrefixes.find(value=>body.startsWith(value));
+          body='心声：'+(prefix?body.slice(prefix.length).trim():body);
+        }
+        body=body?'（'+body+'）':'';
+      }
+      line=body;
+    }
+    for (const ch of line) {if(ch==='（')depth++;else if(ch==='）'&&depth>0)depth--;}
+    return line;
+  }).join('\n');
+}
+
 /** @param {string} text @returns {ReplyPart[]} */
 export function parseReplyParts(text) {
   /** @type {ReplyPart[]} */
   const parts = [];
-  const chars = Array.from(String(text || ''));
+  const chars = Array.from(canonicalReplyLines(String(text || '')));
   let speech = '';
   const flush = () => {
     if (speech.trim()) parts.push({type: 'speech', text: speech});

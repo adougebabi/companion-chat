@@ -188,6 +188,8 @@ export default function StudioDirectoryView({ model: m }) {
       <div className="r-resource-grid">
         {m.list.items.map((row) => {
           const Icon = icons[row.kind] || Package;
+          const statusLabel = row.status === "archived" ? "已归档" : row.published_version ? "已发布" : "草稿";
+          const updated = row.updated_at ? studioCompactTime(userInstant(row.updated_at)) : "";
           return (
             <Surface className="panel r-resource-card" key={row.id}>
               <button
@@ -227,11 +229,7 @@ export default function StudioDirectoryView({ model: m }) {
                     data-published={!!row.published_version&&row.status!=='archived'}
                   >
                     <i aria-hidden="true"/>
-                    {row.status === "archived"
-                      ? "已归档"
-                      : row.published_version
-                        ? "已发布"
-                        : "草稿"}
+                    {statusLabel}
                   </Badge>
                   </div>
                   <DropdownMenu>
@@ -269,15 +267,8 @@ export default function StudioDirectoryView({ model: m }) {
                 </div>
                 <p className="r-clamp-2">{studioSummary(row)}</p>
                 <div className="r-card-footer">
-                  <small
-                    title={
-                      row.updated_at ? studioCompactTime(userInstant(row.updated_at)) : undefined
-                    }
-                  >
-                    {row.published_version ? "已发布" : "未发布"}
-                    {row.updated_at
-                      ? " · " + studioCompactTime(userInstant(row.updated_at))
-                      : ""}
+                  <small title={updated || undefined}>
+                    {statusLabel}{updated && " · " + updated}
                   </small>
                   <Button size="sm" variant="ghost" onClick={() => m.edit(row)}>
                     查看与编辑

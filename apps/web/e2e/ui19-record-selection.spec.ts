@@ -1,3 +1,4 @@
+import {openOperationRecords} from './support/operation-records';
 import type {Page} from '@playwright/test';
 import {test,expect,press,choose,fid} from './support/journey';
 
@@ -15,11 +16,11 @@ async function installTasks(page:Page,taskIds=tasks){
  await page.route('**/api/workflow-controls/context-workflow-*',route=>route.fulfill({json:{intent:{intent_id:'context-intent',status:'failed',revision:1},runtime_state:'available',runtime:{run_id:'context-run',status:'failed'},allowed_actions:[],commands:[]}}));
 }
 async function navigate(page:Page,path:string){await page.evaluate(value=>{location.hash=value;},path);await expect(page).toHaveURL(new RegExp('#'+path.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$'));}
-async function openTask(page:Page,index:number,count:number){
+async function openTask(page:Page,index:number){
  await press(page,page.locator('[data-pending-kind="failed_task"]').getByRole('link',{name:'打开来源',exact:true}).nth(index));
  const dialog=page.getByRole('dialog',{name:'任务记录',exact:true});
  await expect(dialog.getByTestId('task-detail')).toHaveAttribute('data-task-surface','business');
- await expect(page.locator('[data-technical-entry="global-workspace"]')).toHaveAttribute('aria-label','查看操作排查记录，共'+count+'项');
+ await expect(page.locator('[data-technical-entry="global-workspace"]')).toHaveCount(0);
  await press(page,dialog.getByRole('button',{name:'返回通知',exact:true}));await expect(dialog).toHaveCount(0);
 }
 async function selectedRecord(page:Page){
@@ -45,11 +46,11 @@ test.describe('UI19 source-bound diagnostic selection',{tag:'@operation-issue-co
   await installTasks(page,manyTasks);
   const pending=source+'&charId='+fid;
   await app.open(pending);
-  await openTask(page,manyTasks.length-1,1);
+  await openTask(page,manyTasks.length-1);
   const scroller=page.locator('.workspace-page'),mobile=page.viewportSize()!.width<640;
   const departure=await scroller.evaluate(el=>el.scrollTop);
   if(mobile)expect(departure).toBeGreaterThan(0);
-  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  await openOperationRecords(page,/待核对/);
   await press(page,page.getByRole('link',{name:'查看原任务与恢复',exact:true}));
   await press(page,page.getByRole('tab',{name:'任务信息',exact:true}));
   await press(page,page.getByRole('link',{name:'查看关联模型调用',exact:true}));
@@ -60,10 +61,13 @@ test.describe('UI19 source-bound diagnostic selection',{tag:'@operation-issue-co
   await expect(page.locator('[data-pending-kind="failed_task"]')).toBeVisible();
   if(mobile)await expect.poll(()=>scroller.evaluate(el=>el.scrollTop)).toBeCloseTo(departure,0);
  });
- test('task A to B to A selects A and manual selection remains in the URL',async({page,app})=>{
+ test('central list keeps both tasks after A to B to A and manual selection remains in the URL',async({page,app})=>{
   await installTasks(page);await app.open(source);
-  await openTask(page,0,1);await openTask(page,1,2);await openTask(page,0,2);
-  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  await openTask(page,0);await openTask(page,1);await openTask(page,0);
+  await openOperationRecords(page,/^上下文任务 A：待核对/);
+  await press(page,page.getByRole('combobox',{name:'操作排查记录'}));
+  await expect(page.getByRole('option',{name:/上下文任务/})).toHaveCount(2);
+  await page.keyboard.press('Escape');
   const a=new URL(page.url()).hash.split('?')[1],idA=new URLSearchParams(a).get('record');expect(idA).toBeTruthy();
   expect((await selectedRecord(page)).task_id).toBe(tasks[0]);
   await expect(page.getByRole('link',{name:'返回这项操作',exact:true})).toHaveAttribute('href','#'+source);
@@ -81,19 +85,19 @@ test.describe('UI19 source-bound diagnostic selection',{tag:'@operation-issue-co
   const editor=page.getByRole('dialog',{name:/^编辑.*的资料$/});await editor.getByLabel('名字',{exact:true}).fill('定位排查后还要保留的草稿');await press(page,editor.getByRole('button',{name:'保存资料',exact:true}));await expect.poll(()=>failures).toBe(1);
   await press(page,editor.getByRole('button',{name:'取消',exact:true}));await press(page,page.getByRole('alertdialog').getByRole('button',{name:'保留草稿并关闭',exact:true}));
   const pending=await page.evaluate(()=>Object.fromEntries(Object.entries(sessionStorage).filter(([key])=>key.includes('approved-command:')&&key.includes('profile:'))));
-  await navigate(page,source);await openTask(page,0,2);await navigate(page,profile);
-  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  await navigate(page,source);await openTask(page,0);await navigate(page,profile);
+  await openOperationRecords(page,/^角色详情：待核对/);
   const record=await selectedRecord(page);expect(record.failure.code).toBe('selection_profile_failure');expect(record.task_id).toBeUndefined();
   await expect(page.getByRole('link',{name:'返回这项操作',exact:true})).toHaveAttribute('href','#'+profile);
-  await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));await press(page,page.getByRole('button',{name:'编辑资料',exact:true}));
+  await press(page,page.getByRole('link',{name:'返回这项操作',exact:true}));await press(page,page.getByRole('button',{name:'编辑资料',exact:true}));
   await expect(editor.getByLabel('名字',{exact:true})).toHaveValue('定位排查后还要保留的草稿');
   expect(await page.evaluate(()=>Object.fromEntries(Object.entries(sessionStorage).filter(([key])=>key.includes('approved-command:')&&key.includes('profile:'))))).toEqual(pending);expect(failures).toBe(1);
   await app.checkpoint('ui19-profile-context-kept');
  });
  test('missing context or identity never substitutes another record and supports explicit selection',async({page,app})=>{
-  await installTasks(page);await app.open(source);await openTask(page,0,1);await openTask(page,1,2);
-  await navigate(page,'/feed');await press(page,page.locator('[data-technical-entry="global-workspace"]'));
-  await expect(page.getByRole('status')).toContainText('当前来源没有匹配的排查记录');
+  await installTasks(page);await app.open(source);await openTask(page,0);await openTask(page,1);
+  await navigate(page,'/feed');await openOperationRecords(page);
+  await expect(page.getByRole('status')).toContainText('请选择需要核对的操作记录');
   await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(0);
   await choose(page,'操作排查记录',/^上下文任务 A：待核对/);expect((await selectedRecord(page)).task_id).toBe(tasks[0]);
   const query=new URLSearchParams(new URL(page.url()).hash.split('?')[1]);query.set('record','missing-context-record');

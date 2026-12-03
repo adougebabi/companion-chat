@@ -30,5 +30,15 @@ export function releaseOperationIssue(actor,key,{unmount=false}={}){
  if(actor!==owner)return;const record=records.get(key);if(!record||unmount&&record.persist)return;
  if(record.pinned)records.set(key,{...record,active:false});else records.delete(key);emit();
 }
-export function pinOperationIssues(actor){if(actor!==owner)return;for(const [key,record]of records)if(record.active)records.set(key,{...record,pinned:true});emit();}
+export function pinOperationIssues(actor,source){
+ if(actor!==owner)return;
+ const page=source==null?null:sourceKey(source).split('?')[0];
+ let changed=false;
+ for(const [key,record] of records){
+  if(record.active&&!record.pinned&&(page===null||sourceKey(record.returnTo).split('?')[0]===page)){
+   records.set(key,{...record,pinned:true});changed=true;
+  }
+ }
+ if(changed)emit();
+}
 export function dismissOperationIssue(actor,id){if(actor!==owner)return;for(const [key,record]of records)if(record.id===id){records.delete(key);emit();return;}}

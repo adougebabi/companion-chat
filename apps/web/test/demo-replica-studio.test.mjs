@@ -148,13 +148,18 @@ test('r34c Studio read count includes drafts and labels publication and archive 
     {id:'draft',kind:'npc',name:'草稿人物',status:'draft',published_version:null,revision:1},
     {id:'archived',kind:'npc',name:'归档人物',status:'archived',published_version:1,revision:1},
   ];
-  const f = await fixture({intercept: ({url}) => url.pathname === '/api/studio/resources' ? new Response(JSON.stringify({items,next_cursor:'next-page'}), {headers:{'content-type':'application/json'}}) : undefined});
+  const f = await fixture({intercept: ({url}) => url.pathname === '/api/studio/resources' ? new Response(JSON.stringify({items:items.map(row=>({...row,updated_at:'2026-12-31T16:15:00Z'})),next_cursor:'next-page'}), {headers:{'content-type':'application/json'}}) : undefined});
   try {
     const stat = f.v.host.querySelector('.r-studio-stat');
     assert.equal(stat.querySelector('strong').textContent, '3+');
     assert.match(stat.textContent, /已读资源（含草稿）/);
     assert.match(stat.textContent, /已发布 1 · 草稿 1 · 已归档 1/);
-    assert.equal(f.v.host.querySelectorAll('.r-resource-card').length, 3);
+    const cards=[...f.v.host.querySelectorAll('.r-resource-card')];
+    assert.equal(cards.length,3);
+    for (const [index,label] of ['已发布','草稿','已归档'].entries()) {
+      assert.equal(cards[index].querySelector('.r-resource-state').textContent,label);
+      assert.equal(cards[index].querySelector('.r-card-footer small').textContent,label+' · 2027年01月01日 00:15');
+    }
   } finally { await f.dispose(); }
 });
 test("Studio empty directory and failed initial read are distinct and recover via original GET", async () => {

@@ -37,7 +37,11 @@ real failure, pending task or recovery constraint.
   lifetime.
 - `failure` keeps the cause for the collapsed diagnostic and, for
   warning/error/action-required, registers an operation issue
-  (`useOperationIssue`) visible in Operation Issues.
+  (`useOperationIssue`) visible in Operation Issues. T-310 supersedes T-23/T-33's
+  shell count and placement: the workspace-wide list has one product entry, in
+  Management → Diagnostics and Tasks. Retain an observed issue when leaving
+  its source, isolate by account, and keep specific failure links tied to a
+  record ID and source. Business headers and creation screens omit the global entry.
 - `InlineFeedback` is a compatibility wrapper: default `variant="destructive"`
   means `error`, `variant="default"` means `information`. Audit a caller before
   changing its semantics; never neutralize legacy errors by changing defaults.

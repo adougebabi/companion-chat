@@ -79,7 +79,10 @@ cognition-model/Writer-model split and no cross-model fallback topology.
   keep reading a single string: speech as is (consecutive speech separated by
   a newline), action → （…）, thought → （心声：…）. A plain-text call is split
   by the same rules instead of being sent back to the model; malformed parts
-  fail with `direct_reply_parts_invalid`. The browser parses the canonical text
+  fail with `direct_reply_parts_invalid`. Line-leading model labels `speech:`,
+  `action:` and `thought:` are normalized in private assistant publication.
+  Replaying an equivalent labelled historical message reuses its original ID;
+  the historical row remains untouched. User text is outside this conversion. The browser parses the canonical text
   back ([Chat page](../frontend/page-chat-contract.md)). Invalid optional decision fields are dropped and recorded
   (`reply.decision.sanitized`) rather than sending the model back; only Core
   projection scope/version faults fail (`direct_reply_decision_invalid`). The

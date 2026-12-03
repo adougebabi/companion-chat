@@ -16,6 +16,7 @@ const config=ts.readConfigFile(path.join(web,'tsconfig.json'),ts.sys.readFile);
 if(config.error)throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText,'\n'));
 const {options}=ts.parseJsonConfigFileContent(config.config,ts.sys,web);
 const program=ts.createProgram(files,options),render=createComponentResolver(program);
+const recoveryMounts=[];
 const trackedTasks=new Set(taskViewConsumers.map(row=>row.component));
 const legacyOnly=process.argv.includes('--legacy-only');
 const defaults={'src/react-app/pages/TaskDetailPage.tsx':'TaskDetailPage','src/react-app/shared/TaskRecordDialog.tsx':'TaskRecordDialog','src/react-app/shared/WorkflowRecovery.tsx':'WorkflowRecovery'};
@@ -66,11 +67,16 @@ for(const file of files){
     const lifecycle=relative==='src/react-app/shared/TaskExecutionResults.tsx'&&owner==='TaskLifecycle';
     if((hybrid||lifecycle)&&!gated(node,'diagnostic'))report(node,'共享任务读取器原件必须由诊断视图能力守卫，不能依赖开发者开关或CSS');
    }
-   if(tag==='OperationIssueNotice'&&relative!=='src/react-app/shared/OperationIssueEntry.tsx')report(node,'条件入口展示被新增到业务位置，须使用已登记壳层位置');
+   if(tag==='OperationIssueNotice')report(node,'业务页壳层排查入口已撤销');
    if((obsolete.has(tag)&&tag!=='JsonDetails')||oldAliases.has(tag))report(node,'普通业务技术控件仍存在：'+tag);
    const literal=name=>{const value=propValue(props,name);return value&&ts.isStringLiteral(value)?value.text:null;};
    if(['OperationIssueEntry','CreationRecoveryFeedback'].includes(tag)){for(let parent=node.parent;parent;parent=parent.parent)if(ts.isCallExpression(parent)&&ts.isPropertyAccessExpression(parent.expression)&&['map','flatMap'].includes(parent.expression.name.text))report(node,'条件入口在重复列表中，必须展开真实位置，不能按共享组件计数');}
-   if(tag==='OperationIssueEntry')mounts.push({id:'global-workspace',file:relative,component:tag});
+   if(tag==='OperationIssueEntry'){
+    recoveryMounts.push(relative);
+    if(relative!=='src/react-app/shared/DiagnosticsWorkspace.jsx')report(node,'全局排查入口只允许挂载在诊断与任务');
+   }
+   if(literal('data-technical-entry')==='global-workspace')report(node,'业务页壳层排查入口已撤销');
+   if(literal('href')==='#/diag/recovery'&&relative!=='src/react-app/shared/OperationIssueEntry.tsx')report(node,'全局排查链接请使用诊断工作区的唯一入口');
    if(tag==='CreationRecoveryFeedback')mounts.push({id:'local-creation-rescue',file:relative,component:tag});
    if(literal('data-technical-entry'))entryAttributes.push({id:literal('data-technical-entry'),file:relative});
   }
@@ -86,7 +92,8 @@ if(!legacyOnly){
  if(businessTechnicalEntries.length>15)failures.push('业务条件入口超过15处');
  for(const item of businessTechnicalEntries){if(!item.trigger||!item.data||!item.returnTo)failures.push('清单缺少触发/数据/返回约束：'+item.file);if(mounts.filter(m=>key(m)===key(item)).length!==1)failures.push('清单与实际挂载不符：'+key(item));}
  for(const mount of mounts)if(!businessTechnicalEntries.some(item=>key(item)===key(mount)))failures.push('未登记的实际挂载：'+key(mount));
- if(entryAttributes.length!==2||!entryAttributes.some(e=>e.id==='local-creation-rescue'&&e.file==='src/react-app/shared/CreationRecoveryFeedback.jsx')||!entryAttributes.some(e=>e.id==='global-workspace'&&e.file==='src/react-app/shared/OperationIssueEntry.tsx'))failures.push('本地救援出口新增或移位，需展开实际消费者');
+ if(recoveryMounts.length!==1)failures.push('诊断与任务必须有且仅有一个全局排查入口');
+ if(entryAttributes.length!==2||!entryAttributes.some(e=>e.id==='local-creation-rescue'&&e.file==='src/react-app/shared/CreationRecoveryFeedback.jsx')||!entryAttributes.some(e=>e.id==='diagnostics-recovery'&&e.file==='src/react-app/shared/OperationIssueEntry.tsx'))failures.push('本地救援出口新增或移位，需展开实际消费者');
  if(mounts.length!==businessTechnicalEntries.length)failures.push('实际业务入口数与清单不符');
 
 }

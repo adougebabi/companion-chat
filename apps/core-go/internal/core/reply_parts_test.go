@@ -102,3 +102,37 @@ func TestDirectMainReplySchemaUsesParts(t *testing.T) {
 		t.Fatalf("plain text reply was not split: %s", normalized)
 	}
 }
+
+func TestLabelledPrivateReplyNormalizesWithoutRewritingOrdinaryText(t *testing.T) {
+	raw := "speech:好\nspeech：走吧\naction:（戴上帽子）\nthought:快下雨了"
+	want := "好\n走吧\n（戴上帽子）\n（心声：快下雨了）"
+	for _, args := range []map[string]any{{"text": raw}, {"parts": []any{map[string]any{"type": "speech", "text": raw}}}} {
+		for i := 0; i < 2; i++ {
+			out, err := adoptReplyParts(args)
+			if err != nil || out["text"] != want || len(arrayValue(out["parts"])) != 4 {
+				t.Fatalf("pass %d: %#v %v", i, out, err)
+			}
+			args = out
+		}
+	}
+	if got := canonicalReplyLines("speech:\naction:"); got != "" {
+		t.Fatalf("empty labelled reply produced %q", got)
+	}
+	for _, plain := range []string{"他说 action: 点头", "reaction: 好", "（想起\naction:旧稿）", "```txt\naction:示例\n```"} {
+		if got := canonicalReplyLines(plain); got != plain {
+			t.Fatalf("altered %q: %q", plain, got)
+		}
+	}
+}
+
+func TestLegacyLabelledPublicationReplayKeepsOriginalIdentity(t *testing.T) {
+	stored := "speech:好\naction:点头"
+	for _, current := range []string{"好\n（点头）", "好（点头）"} {
+		if !matchesPublishedReplyText(stored, current) {
+			t.Fatal("old identity should survive normalization", current)
+		}
+	}
+	if matchesPublishedReplyText(stored, "好（摇头）") || matchesPublishedReplyText("好\n（点头）", "好（点头）") {
+		t.Fatal("accepted a changed payload")
+	}
+}

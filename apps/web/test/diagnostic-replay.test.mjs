@@ -72,7 +72,7 @@ test('missing content, absent time and empty sources keep their actual storage m
   const w=workspace(async kind=>kind==='model-runs'?page([record('missing-time',null,{prompt:null,status:'completed'},kind)]):page());
   const view=await mount(w);
   try {
-    assert.match(view.host.textContent,/时间未记录/);
+    assert.match(view.host.textContent,/未记录时间/);
     assert.match(view.host.textContent,/缺失或已清理/);
     await view.click(view.host.querySelector('.replica-raw-content-trigger'));assert.match(view.host.querySelector('pre').textContent,/"prompt": null/);
     assert.doesNotMatch(view.host.textContent,/已发送|已交付|回放完整/);

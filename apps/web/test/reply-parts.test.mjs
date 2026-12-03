@@ -31,3 +31,11 @@ test('plain text and unbalanced parentheses stay one speech bubble', () => {
   assert.deepEqual(parseReplyParts('我想说（但是没说完'), [{type: 'speech', text: '我想说（但是没说完'}]);
   assert.deepEqual(replyLayout('（沉默）').blocks, [{kind: 'action', text: '沉默'}]);
 });
+
+test('legacy labelled reply lines preserve bubble boundaries and standalone narration',()=>{
+ const layout=replyLayout('speech:好\naction：点头\nspeech:走吧\nthought:快下雨了');
+ assert.deepEqual(layout.blocks,[{kind:'bubble',pieces:[{kind:'speech',text:'好'}]},{kind:'action',text:'点头'},{kind:'bubble',pieces:[{kind:'speech',text:'走吧'}]}]);
+ assert.deepEqual(layout.thoughts,['快下雨了']);
+ assert.equal(replyLayout('他说 action: 点头').blocks[0].pieces[0].text,'他说 action: 点头');
+ assert.deepEqual(parseReplyParts('（想起\naction:旧稿）'),[{type:'action',text:'想起\naction:旧稿'}]);
+});

@@ -32,6 +32,7 @@ import PersonaPreparationFeedback from '../shared/PersonaPreparationFeedback';
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -59,18 +60,17 @@ import {approvedRoute} from "@/approved-ui/routing.mjs";
 import DomainPage from "./DomainPage";
 import type { ConversationController } from "@/state/conversation";
 import {chatMessageText} from '@/lib/reply-body.mjs';
+const chatEndThreshold=80;
 function messageDay(value:string|undefined){const at=Date.parse(value||'');return Number.isFinite(at)?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'long'}).format(new Date(at)):'日期未记录';}
 export default function ChatPage({
   preview,
   onGo,
   onPreviewChange,
   historyRoute,
-  issueHostRef,
   route,
 }: {
   preview: boolean;
   historyRoute?: any;
-  issueHostRef?: (node:HTMLDivElement|null)=>void;
   route?: any;
   onPreviewChange?: (open:boolean)=>void;
   onGo: (page: string) => void;
@@ -112,6 +112,7 @@ export default function ChatPage({
   const [now, setNow] = useState(Date.now);
   const [historyOpen,setHistoryOpen]=useState(false);
   const mobile = useIsMobile(), [mobileMenu,setMobileMenu] = useState(false), [mobileNow,setMobileNow] = useState(false);
+  const [menuBody,setMenuBody]=useState<HTMLDivElement|null>(null);
   const [chatHeading,setChatHeading]=useState<HTMLElement|null>(null);
   const [promptOffer,setPromptOffer]=useState('');
   const [readFailure,setReadFailure]=useState(''),[readLoading,setReadLoading]=useState(true);
@@ -257,6 +258,24 @@ export default function ChatPage({
     now,
     character.name,
   );
+  const viewportRef=useRef<HTMLDivElement>(null);
+  const followingLatest=useRef(true);
+  const conversationId=snapshot.conversation?.id;
+  const lastConversation=useRef(conversationId);
+  const lastMessage=messages.at(-1);
+  const candidateText=showCandidate?visibleCandidate?.text:undefined;
+  const waitingVisible=(snapshot.sending||store.hasPendingTurn)&&!hasVisibleReply&&!showCandidate&&!retryFeedbackVisible;
+  const waitingLabel=waitingVisible?waiting.label:undefined;
+  const waitingDetail=waitingVisible?waiting.detail:undefined;
+  // Follow changes to the conversation. Opening a disclosure only changes the reader's layout.
+  useLayoutEffect(()=>{
+    const viewport=viewportRef.current;
+    if(viewport&&(followingLatest.current||lastConversation.current!==conversationId)){
+      viewport.scrollTop=viewport.scrollHeight;
+      followingLatest.current=true;
+    }
+    lastConversation.current=conversationId;
+  },[conversationId,lastMessage?.id,lastMessage?.text,lastMessage?.turnStatus,candidateText,waitingLabel,waitingDetail]);
   const error =
     snapshot.fluctlightId === character.id && snapshot.error&&snapshot.error!==snapshot.recoveryStorageError
       ? chatFailureText(
@@ -350,7 +369,7 @@ export default function ChatPage({
             <ShieldCheckIcon size={13} />
             只属于你们的对话
           </span>
-          <div className="mobile-chat-actions" ref={issueHostRef}><Button ref={mobile ? historyFocus : undefined} variant="ghost" size="icon" aria-label="会话历史" onClick={() => setHistoryOpen(true)}><HistoryIcon/></Button><Button variant="ghost" size="icon" aria-label="会话菜单" onClick={() => setMobileMenu(true)}><MoreActionsIcon/></Button></div>
+          <div className="mobile-chat-actions"><Button ref={mobile ? historyFocus : undefined} variant="ghost" size="icon" aria-label="会话历史" onClick={() => setHistoryOpen(true)}><HistoryIcon/></Button><Button variant="ghost" size="icon" aria-label="会话菜单" onClick={() => setMobileMenu(true)}><MoreActionsIcon/></Button></div>
         </header>
         <Button variant="ghost" className="mobile-moment-peek" onClick={() => setMobileNow(true)}><span><LeafIcon/><span>{activity || mood || nowEmptyText}</span></span><small>此刻<ChevronRightIcon/></small></Button>
         {archived&&<div className="shrink-0 px-[22px] py-3 max-sm:px-[var(--mobile-card-pad)]"><Alert data-testid="chat-archived" className="min-w-0 gap-3 p-4">
@@ -359,9 +378,13 @@ export default function ChatPage({
           <Button asChild variant="outline"><a href="#/library">返回角色库</a></Button>
         </Alert></div>}
         {!archived&&<PersonaPreparationFeedback key={scope} character={character}/>}
-        <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={80}>
+        <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={chatEndThreshold}>
           <MessageScroller className="replica-chat-scroller">
-            <MessageScrollerViewport aria-label="聊天消息" className="companion-message-list">
+            <MessageScrollerViewport aria-label="聊天消息" className="companion-message-list" ref={viewportRef}
+              onScroll={event=>{
+                const el=event.currentTarget;
+                followingLatest.current=el.scrollHeight-el.clientHeight-el.scrollTop<=chatEndThreshold;
+              }}>
               <MessageScrollerContent className="replica-chat-messages">
 
                 {snapshot.fluctlightId===character.id&&(snapshot.nextBeforeSequence||snapshot.historyLoading||snapshot.historyError)&&<MessageScrollerItem messageId="older-history">
@@ -427,7 +450,7 @@ export default function ChatPage({
               <p className="whitespace-pre-wrap break-words">{visibleCandidate.text}</p>
             </section>
           </MessageScrollerItem>}
-          {(snapshot.sending || store.hasPendingTurn) && !hasVisibleReply && !showCandidate && !retryFeedbackVisible && (
+          {waitingVisible && (
             <MessageScrollerItem messageId="waiting"><Message><MessageContent role="status" className="companion-typing"><div className="replica-typing-dots" aria-hidden="true"><i/><i/><i/></div><div>
               {waiting.label}</div>
               {waiting.detail && <small>{waiting.detail}</small>}
@@ -503,8 +526,8 @@ export default function ChatPage({
       {preview&&!mobile&&<aside className="companion-moment-preview"><SidebarProvider keyboardShortcut={false} open={preview} onOpenChange={onPreviewChange} className="contents min-h-0"><Sidebar side="right" data-side="right" collapsible="none" className="replica-chat-preview"><SidebarContent className="replica-chat-preview-content">{previewContent}</SidebarContent></Sidebar></SidebarProvider></aside>}
       </div>
       <DetailSheet open={mobileNow && mobile} onOpenChange={setMobileNow} title={character.name + '的此刻'}>{previewContent}</DetailSheet>
-      <DetailSheet mobileMode="sheet" open={mobileMenu && mobile} onOpenChange={setMobileMenu} title="会话菜单">
-        <div className="ui-stack"><Select value={character.id} onValueChange={id => {setMobileMenu(false);workspace.select(id);onGo('聊天');}}><SelectTrigger aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger><SelectContent>{workspace.state.characters.map((c:any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
+      <DetailSheet bodyRef={setMenuBody} mobileMode="sheet" open={mobileMenu && mobile} onOpenChange={setMobileMenu} title="会话菜单">
+        <div className="ui-stack"><Select value={character.id} onValueChange={id => {setMobileMenu(false);workspace.select(id);onGo('聊天');}}><SelectTrigger aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger><SelectContent position="popper" side="bottom" align="start" collisionBoundary={menuBody} collisionPadding={4}>{workspace.state.characters.map((c:any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
           <Button variant="outline" onClick={() => {setMobileMenu(false);setHistoryOpen(true);}}><HistoryIcon/>会话历史</Button>
           <Button variant="outline" onClick={() => {setMobileMenu(false);onGo('角色详情');}}>角色档案</Button>
           <Button variant="outline" onClick={() => {setMobileMenu(false);onGo('此刻');}}>走进生活</Button>

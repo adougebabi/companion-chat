@@ -79,6 +79,8 @@ Provider: `v3/providers/life.ts` (`schedules`, `requests`, `request`,
 
 ## Tests
 
+Proposal, reschedule and arrangement forms show populated civil dates in Chinese. Selecting a day preserves the original civil-date value and Beijing offsets at the command boundary; an unchanged existing instant preserves its original precision.
+
 `apps/web/test/demo-replica-now.test.mjs`, `demo-replica-schedule.test.mjs`,
 `schedule-receipt-recovery.test.mjs`.
 

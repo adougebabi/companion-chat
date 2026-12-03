@@ -1,5 +1,4 @@
-import OperationIssueEntry from './shared/OperationIssueEntry';
-import {setOperationIssueOwner} from '@/approved-ui/operation-issue-store.mjs';
+import {setOperationIssueOwner,pinOperationIssues} from '@/approved-ui/operation-issue-store.mjs';
 import { MobileNavigation, DetailSheet, ResponsiveTabsList } from '@/components/patterns';
 import { Tabs, TabsTrigger } from '@/components/ui/tabs';
 import CharacterAvatar from './shared/CharacterAvatar';
@@ -153,8 +152,6 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     catch(cause){toast.error(cause instanceof Error?cause.message:'退出未能确认，请重试');}
     finally{accountLogoutPending.current=false;setAccountBusy(false);}
   }
-  const [chatIssueHost,setChatIssueHost]=useState<HTMLDivElement|null>(null);
-  const [mobileIssueHost,setMobileIssueHost]=useState<HTMLDivElement|null>(null);
   const navigationTrigger=useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState(true);
   const scrollPositions = useRef(new Map<string,number>());
@@ -203,8 +200,9 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
   );
   useEffect(() => {
     workspace.navigate = navigate;
-    const parse = () => {
+    const parse = (event:HashChangeEvent) => {
       const next=approvedRoute(location.hash),visitState:{session:{actorId:string}|null}=workspace.state,owner=visitState.session?.actorId;
+      if(owner && event.oldURL)pinOperationIssues(owner,new URL(event.oldURL).hash||'#/library');
       // The directory is already unmounted while an editor is open. End its UI
       // visit here too, so editor → another module → Studio cannot restore it.
       if(owner)try{
@@ -328,9 +326,9 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
   const requestPage=!!route.feature?.params?.requestId;
   const headerCharacter=requestPage?(state.pageHeading?.route===route.path&&state.pageHeading.owner===state.session?.actorId?state.characters.find((entry:any)=>entry.id===state.pageHeading.recordFid):null):current;
   const displayTitle=unavailable?"页面暂不可用":scopedHeading||route.feature?.title||route.title||page;
-  const content = unavailable?<CardSurface as="section"><h2>这个页面暂时无法访问</h2><p>可以返回刚才的页面，或从导航继续浏览。</p><Button variant="outline" onClick={()=>history.back()}>返回上一页</Button><Button asChild><a href="#/library">打开角色库</a></Button></CardSurface>:route.feature?.native==='people'?<PeoplePage key={'people:'+character.id} route={route} initialTab={route.feature.initialTab} initialNpcId={route.feature.params.npcId} initialEdit={route.feature.initialEdit} initialCreate={route.feature.initialCreate}/>:route.feature?.native==='media'?<MediaPage key={route.path+'?'+route.query} route={route} initialTab={route.feature.initialTab} initialAssetId={route.feature.params.mdId} initialEdit={route.feature.initialEdit}/>:route.feature?.native==='feed'?<FeedPage key={'feed:'+character.id} route={route} initialPostId={route.feature.params.postId}/>:route.feature?.native==='chat-history'?<ChatPage issueHostRef={setChatIssueHost} key={character.id} preview={preview} onPreviewChange={changePreview} onGo={navigate} route={route} historyRoute={route}/>:route.feature ? <DomainPage key={route.path+"?"+route.query} route={route}/>
+  const content = unavailable?<CardSurface as="section"><h2>这个页面暂时无法访问</h2><p>可以返回刚才的页面，或从导航继续浏览。</p><Button variant="outline" onClick={()=>history.back()}>返回上一页</Button><Button asChild><a href="#/library">打开角色库</a></Button></CardSurface>:route.feature?.native==='people'?<PeoplePage key={'people:'+character.id} route={route} initialTab={route.feature.initialTab} initialNpcId={route.feature.params.npcId} initialEdit={route.feature.initialEdit} initialCreate={route.feature.initialCreate}/>:route.feature?.native==='media'?<MediaPage key={route.path+'?'+route.query} route={route} initialTab={route.feature.initialTab} initialAssetId={route.feature.params.mdId} initialEdit={route.feature.initialEdit}/>:route.feature?.native==='feed'?<FeedPage key={'feed:'+character.id} route={route} initialPostId={route.feature.params.postId}/>:route.feature?.native==='chat-history'?<ChatPage key={character.id} preview={preview} onPreviewChange={changePreview} onGo={navigate} route={route} historyRoute={route}/>:route.feature ? <DomainPage key={route.path+"?"+route.query} route={route}/>
     : route.information ? <CardSurface as="section" ><h2>{route.information.title}</h2><p>{route.information.body}</p><Button variant="outline" onClick={()=>navigate(route.information!.page)}>{route.information.label}</Button></CardSurface>
-    : page === "聊天" ? <ChatPage issueHostRef={setChatIssueHost} key={character.id} preview={preview} onPreviewChange={changePreview} onGo={navigate} route={route} historyRoute={route.query?.has('conversation')||route.query?.has('message')?route:undefined}/>
+    : page === "聊天" ? <ChatPage key={character.id} preview={preview} onPreviewChange={changePreview} onGo={navigate} route={route} historyRoute={route.query?.has('conversation')||route.query?.has('message')?route:undefined}/>
     : page === "衣柜" ? <WardrobePage key={"wardrobe:"+character.id} route={route}/>
     : page === "世界" ? character.id ? <WorldPage key={"world:"+character.id}/> : <StudioPage key="global-worlds" kind="world" route={route}/>
     : page === "动态" ? <FeedPage key={"feed:"+character.id} route={route}/>
@@ -361,7 +359,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
       <SidebarInset tabIndex={-1} className="replica-main min-w-0 min-h-0 overflow-hidden" data-workspace-page={page} data-focus-page={focusPage || undefined}>
       <header className="mobile-app-bar">
         <div className="mobile-app-identity"><span className="mobile-brand-mark"><StoryMark/></span><div><strong>{workspacePageLabel(displayTitle)}</strong><span>{headerCharacter?.id ? headerCharacter.name + '的小小世界' : requestPage?'请求处理记录':'每一次相遇，都有新的故事'}</span></div></div>
-        <div className="mobile-app-actions" ref={setMobileIssueHost}><Button variant="ghost" size="icon" aria-label="查看通知" onClick={() => navigate('通知与待处理')}><BellIcon/>{(state.notificationCount?.alert_count || 0) > 0 && <span className="replica-notification-dot"/>}</Button><Button variant="ghost" size="icon" aria-label="打开全部功能" onClick={() => setMoreOpen(true)}><LayoutGridIcon/></Button></div>
+        <div className="mobile-app-actions"><Button variant="ghost" size="icon" aria-label="查看通知" onClick={() => navigate('通知与待处理')}><BellIcon/>{(state.notificationCount?.alert_count || 0) > 0 && <span className="replica-notification-dot"/>}</Button><Button variant="ghost" size="icon" aria-label="打开全部功能" onClick={() => setMoreOpen(true)}><LayoutGridIcon/></Button></div>
       </header>
       <header className="replica-topbar">
         <SidebarTrigger ref={navigationTrigger} className="replica-topbar-icon" aria-label={!isMobile&&sidebarOpen?"收起导航":"打开导航"}/>
@@ -385,7 +383,6 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
           }}}
           className={"workspace-page replica-page" + (page === "聊天" ? " replica-chat-main" : "") + (page === '管理中心' && (!route.feature || route.path === '/data') ? ' replica-page--managed' : '')}
         >
-          <OperationIssueEntry mobileHost={isMobile&&!focusPage?(page==="聊天"?chatIssueHost:mobileIssueHost):null}/>
           {!(page==='世界'&&!route.feature)&&!(page==='人物关系'&&(!route.feature||route.feature.native==='people'))&&!(page==="管理中心"&&(!route.feature||['task','diagnostic-record','operation-issues','diagnostic-lookup'].includes(route.feature.native)||route.path==="/data"))&&!(page==="通知与待处理"&&!route.feature)&&!["角色库","聊天","此刻","日程","目标","衣柜","日记","记忆","角色详情","动态","媒体","创作中心","初始化角色"].includes(page)&&<div className="page-heading">
             <div>
 

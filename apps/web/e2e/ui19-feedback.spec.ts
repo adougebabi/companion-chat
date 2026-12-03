@@ -1,3 +1,4 @@
+import {openOperationRecords} from './support/operation-records';
 import {diagnosticDownload} from './support/diagnostic-download';
 import {readFile} from 'node:fs/promises';
 import {test,expect,press,fid,owner} from './support/journey';
@@ -45,7 +46,7 @@ test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
   await expect(editor).not.toContainText(/PRIVATE_PROFILE_PROVIDER_FAILURE|ui19_profile_save_failed|server-trace-ui19/);
   await press(page,editor.getByRole('button',{name:'取消',exact:true}));
   const discard=page.getByRole('alertdialog',{name:'放下这次修改？',exact:true});if(await discard.isVisible())await press(page,discard.getByRole('button',{name:'放弃修改',exact:true}));
-  await expect(editor).toHaveCount(0);await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  await expect(editor).toHaveCount(0);await openOperationRecords(page,/^角色详情：待核对/);
   await expect(page).toHaveURL(/#\/diag\/recovery/);await expect(page.getByText(code,{exact:true}).first()).toBeVisible();
   if(stage==='no-tracking')await expect(page.getByRole('note').filter({hasText:'服务端响应未包含追踪标识'})).toBeVisible();
   else{await expect(page.getByText(tracking.trace_id,{exact:true}).first()).toBeVisible();await expect(page.getByText('header-request-ui19',{exact:true}).first()).toBeVisible();}
@@ -67,7 +68,7 @@ test.describe('business task read errors',()=>{
   const dialog=page.getByRole('dialog',{name:'任务记录'});
   await expect(dialog).toContainText('任务暂时无法读取');
   await press(page,dialog.getByRole('button',{name:'返回通知'}));
-  await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+  await openOperationRecords(page,/待核对/,true);
   const facts=page.locator('section').filter({has:page.getByRole('heading',{name:'失败诊断',exact:true})}).last();
   await expect(facts).toContainText('browser_network_error');
   await expect(facts).toContainText('浏览器生成');
@@ -81,7 +82,7 @@ test('a failed business task read remains available after closing the dialog',{t
  const dialog=page.getByRole('dialog',{name:'任务记录'});
  await expect(dialog).toContainText('任务暂时无法读取');
  await press(page,dialog.getByRole('button',{name:'返回通知'}));
- await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+ await openOperationRecords(page,/待核对/);
  await expect(page.getByText('business_task_forbidden',{exact:true}).first()).toBeVisible();
  await expect(page.getByText('403',{exact:true}).first()).toBeVisible();
 });
@@ -91,10 +92,10 @@ for(const [label,path,endpoint] of [
  ['配置','/settings?section=服务地址','/api/configuration-catalog'],
  ['衣柜','/c/'+fid+'/life/wardrobe','/api/fluctlights/'+fid+'/wardrobe'],
  ['约定','/c/'+fid+'/life/schedule?tab=promises','/api/fluctlights/'+fid+'/promises'],
-])test(label+'整页读取失败可从全局定位',{tag:'@technical-entry-policy'},async({page,app})=>{
+])test(label+'整页读取失败可从诊断与任务定位',{tag:'@technical-entry-policy'},async({page,app})=>{
  await page.route(url=>url.pathname===endpoint,route=>route.fulfill({status:503,json:{code:'fixture_page_failure',message:'暂不可读取'}}));
  await app.open(path);
- await press(page,page.locator('[data-technical-entry="global-workspace"]'));
+ await openOperationRecords(page,new RegExp(label));
  await expect(page.getByRole('combobox',{name:'操作排查记录'})).toContainText(label);
  await expect(page.getByText('fixture_page_failure',{exact:true}).first()).toBeVisible();
 });

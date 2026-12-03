@@ -1,3 +1,4 @@
+import {openOperationRecords} from './support/operation-records';
 import {test,expect,press,fid} from './support/journey';
 import {expectNoLayoutDefects} from './support/layout';
 
@@ -23,8 +24,8 @@ test.describe('profile draft close and diagnostic recovery',{tag:['@profile-draf
   if(close==='cancel')await press(page,editor.getByRole('button',{name:'取消',exact:true}));else if(close==='escape')await page.keyboard.press('Escape');else await press(page,editor.locator('[data-slot="dialog-close"]'));
   const confirmation=page.getByRole('alertdialog',{name:'放下这次修改？',exact:true});await expect(confirmation.getByRole('button',{name:'保留草稿并关闭',exact:true})).toBeEnabled();await expectNoLayoutDefects(page,confirmation,{minTarget:page.viewportSize()!.width<640?40:0});
   await press(page,confirmation.getByRole('button',{name:'保留草稿并关闭',exact:true}));await expect(editor).toHaveCount(0);await expect(confirmation).toHaveCount(0);
-  await press(page,page.locator('[data-technical-entry="global-workspace"]'));await expect(page).toHaveURL(/#\/diag\/recovery/);
-  await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));await expect(page).toHaveURL(app.origin+'/#/c/'+fid+'/profile');await press(page,page.getByRole('button',{name:'编辑资料',exact:true}));
+  await openOperationRecords(page,/^角色详情：待核对/);await expect(page).toHaveURL(/#\/diag\/recovery/);
+  await press(page,page.getByRole('link',{name:'返回这项操作',exact:true}));await expect(page).toHaveURL(app.origin+'/#/c/'+fid+'/profile');await press(page,page.getByRole('button',{name:'编辑资料',exact:true}));
   await expect(editor.getByRole('tab',{name:'生活设定',exact:true})).toHaveAttribute('aria-selected','true');
   await press(page,editor.getByRole('tab',{name:'基本资料',exact:true}));
   await expect(editor.getByLabel('名字',{exact:true})).toHaveValue(name);expect(await page.evaluate(key=>sessionStorage.getItem(key),original!.key)).toBe(original!.value);await expect(editor).toContainText('已恢复未保存的编辑');
@@ -68,12 +69,12 @@ test.describe('profile draft close and diagnostic recovery',{tag:['@profile-draf
     await expectNoLayoutDefects(page, confirmation, {minTarget: page.viewportSize()!.width < 640 ? 40 : 0});
     await press(page, confirmation.getByRole('button', {name: '保留草稿并关闭', exact: true}));
     await expect(editor).toHaveCount(0);
-    await press(page, page.locator('[data-technical-entry="global-workspace"]'));
+    await openOperationRecords(page,/^角色详情：待核对/);
     await expect(page).toHaveURL(/#\/diag\/recovery/);
     await expect(page.locator('main')).toContainText('本机等待回执超时');
     await expect(page.getByText('POST',{exact:true}).first()).toBeVisible();
     await expect(page.getByText(/\/foundation-revisions/).first()).toBeVisible();
-    await press(page, page.getByRole('link', {name: '返回来源页面', exact: true}));
+    await press(page, page.getByRole('link', {name: '返回这项操作', exact: true}));
     await press(page, page.getByRole('button', {name: '编辑资料', exact: true}));
     await expect(editor.getByLabel('名字', {exact: true})).toHaveValue(name);
     expect(await page.evaluate(key => sessionStorage.getItem(key), original!.key)).toBe(original!.value);

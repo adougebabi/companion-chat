@@ -1,4 +1,4 @@
-import {OperationIssueNotice} from '@/react-app/shared/OperationIssueEntry';
+import OperationIssueEntry from '@/react-app/shared/OperationIssueEntry';
 // UI Lab gallery: every shared pattern in each applicable state, with fixed
 // fixture data. Dev/test only. Playwright iterates GALLERY × states × viewports.
 import { useState, type ReactNode } from 'react';
@@ -378,7 +378,7 @@ const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
   page: s => <PageDemo state={s} />,
   'date-field': s => <DateFieldDemo state={s}/>,
   'time-field': s => <TimeFieldDemo state={s}/>,
-  'operation-issue-entry': s => <OperationIssueNotice count={s==='empty'?0:s==='long'?1234:1} onOpen={()=>record('operation-inspect')}/>,
+  'operation-issue-entry': () => <OperationIssueEntry/>,
   'diagnostic-record': s => <DiagnosticRecordView record={['normal','long'].includes(s)?{kind:'model-runs',ref:'fixture-record',data:{status:'completed',prompt:[{role:'user',content:s==='long'?LONG.repeat(30):'保留真实记录的输入。'}],response:{content:'已记录的输出',tool_calls:[{name:'record_note',arguments:{text:'原始工具参数保留'}}]},metrics:{elapsed_ms:1200},unknown_field:{empty:null,enabled:false,count:0}}}:undefined} loading={s==='loading'} error={s==='error'?'该记录暂未读到，原查询保持。':''} onRetry={()=>record('diagnostic-retry')}/>,
   'detail-sheet': s => <SheetDemo kind="detail" state={s} />,
   'reading-footer': s => <ReadingFooterDemo state={s}/>,
