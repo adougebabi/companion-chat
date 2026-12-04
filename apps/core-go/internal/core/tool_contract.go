@@ -301,6 +301,19 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 	case conversationReplyCapabilityName:
 		// purpose/topic_key describe WakeUp and autonomous contact, not chat.
 		full.Description = "Send your chat message; this ends the turn. Run needed side-effect tools first, never promise them for later."
+		if _, structured := mapValue(full.InputSchema["properties"])["parts"]; structured {
+			// The direct reply is validated against parts and decision; the
+			// wire must offer the same shape the prompt asks for. Only
+			// response_intent is offered here; Core fills a missing decision.
+			full.InputSchema = map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{"parts"},
+				"properties": map[string]any{
+					"parts":    replyPartsSchema(),
+					"decision": objectSchema(map[string]any{"response_intent": map[string]any{"type": "string", "description": "One short sentence on what this reply is for."}}, []string{"response_intent"}, false),
+				},
+			}
+			break
+		}
 		full.InputSchema = map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"text"},
 			"properties": map[string]any{"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 32000, "description": "The message itself."}},

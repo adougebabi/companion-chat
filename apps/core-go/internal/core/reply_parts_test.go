@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -212,5 +213,35 @@ func TestDirectReplyDecisionRepairDropsUnfixableFields(t *testing.T) {
 	decision := mapValue(decodeObject(normalized)["decision"])
 	if decision["response_intent"] != "reply" || decision["influences"] != nil || decision["bogus"] != nil {
 		t.Fatalf("decision = %#v", decision)
+	}
+}
+
+// T-351: the conversation surface used to replace the direct reply with a
+// text-only wire schema while Core validated parts, so the model saw one shape
+// and the prompt asked for another.
+func TestDirectReplyWireSchemaOffersParts(t *testing.T) {
+	full := directMainReplyCapability{}.Definition()
+	full.Name = conversationReplyCapabilityName
+	wire := chatToolDefinition(full)
+	properties := mapValue(wire.InputSchema["properties"])
+	if _, ok := properties["parts"]; !ok || properties["text"] != nil {
+		t.Fatalf("wire schema = %s", jsonString(wire.InputSchema))
+	}
+	decision := mapValue(mapValue(properties["decision"])["properties"])
+	if len(decision) != 1 || decision["response_intent"] == nil {
+		t.Fatalf("wire decision = %s", jsonString(properties["decision"]))
+	}
+	raw, _ := json.Marshal(map[string]any{"name": wire.Name, "description": wire.Description, "parameters": wire.InputSchema})
+	t.Logf("direct reply wire tool: %d bytes", len(raw))
+	if len(raw) > 1100 {
+		t.Fatalf("direct reply wire tool grew to %d bytes", len(raw))
+	}
+	// What the wire offers must pass Core's validation of the full schema.
+	normalized, err := normalizeNativeModelArguments([]byte(`{"parts":[{"type":"speech","text":"好。"}],"decision":{"response_intent":"答应"}}`), full)
+	if err != nil || replyArgumentText(decodeObject(normalized)) != "好。" {
+		t.Fatalf("normalize: %v %s", err, normalized)
+	}
+	if legacy := chatToolDefinition(conversationReplyCapabilityDefinition()); mapValue(legacy.InputSchema["properties"])["text"] == nil {
+		t.Fatalf("legacy reply lost text: %s", jsonString(legacy.InputSchema))
 	}
 }
