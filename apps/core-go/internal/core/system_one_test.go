@@ -511,7 +511,8 @@ func TestSystemOnePersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 			domain := &systemOneControlledPersonaDomain{}
 			gate := &systemOnePersonaAdmission{app: app, domain: domain, request: ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "actor", SourceFactID: "event", Surface: CapabilitySurfaceConversation, Projection: ContextProjection{FluctlightID: "actor", CorePersona: persona, PersonalityRuntime: map[string]any{"active_profile_id": "twilight", "revision": 0}, CurrentUserText: "Please let Spark respond"}}}
 			refresh := &runtimeContextRefresh{}
-			ctx := withADKCapabilityContext(context.Background(), &adkFakeInvoker{}, &ADKCapabilityTrace{}, refresh)
+			trace := &ADKCapabilityTrace{}
+			ctx := withADKCapabilityContext(context.Background(), &adkFakeInvoker{}, trace, refresh)
 			ctx = context.WithValue(ctx, systemOnePersonaKey{}, gate)
 			batch := schema.AssistantMessage("A proposal", []schema.ToolCall{{ID: "reply", Function: schema.FunctionCall{Name: conversationReplyCapabilityName, Arguments: `{"text":"A reply"}`}}, {ID: "switch", Function: schema.FunctionCall{Name: personaSwitchCapabilityName, Arguments: `{"trigger_id":"switch:test-rule","target_profile_id":"spark"}`}}})
 			candidate, regenerate, err := gate.inspect(ctx, batch)
@@ -525,7 +526,17 @@ func TestSystemOnePersonaAdmissionDropsEntireBatchOrBlocksSwitch(t *testing.T) {
 				if rejection := systemOneRejectNativeTool(ctx, personaSwitchCapabilityName, json.RawMessage(`{"trigger_id":"switch:test-rule"}`)); rejection != "" {
 					t.Fatal(rejection)
 				}
+				// T-351: settlement walks the trace for the current-facts chain.
+				invocations, results := trace.Snapshot()
+				if len(invocations) != 1 || len(results) != 1 || invocations[0].CapabilityName != personaSwitchCapabilityName ||
+					invocations[0].Metadata.OperationID != domain.request.OperationID || invocations[0].CallID != "direct-receipt" ||
+					results[0].CallID != invocations[0].CallID || results[0].Status != "completed" {
+					t.Fatalf("switch receipt missing from trace: %+v %+v", invocations, results)
+				}
 			} else {
+				if invocations, _ := trace.Snapshot(); len(invocations) != 0 {
+					t.Fatalf("no switch but trace changed: %+v", invocations)
+				}
 				if regenerate || candidate != batch || domain.commits != 0 {
 					t.Fatal("no/abstention committed a switch")
 				}

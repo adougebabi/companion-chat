@@ -147,7 +147,9 @@ func (g *systemOnePersonaAdmission) inspect(ctx context.Context, message *schema
 	g.mu.Unlock()
 	definition, _ := formalAgentDefinitionFromContext(ctx)
 	commitCtx := context.WithValue(ctx, systemOnePersonaExpectedRevisionKey{}, plan.ExpectedRevision)
-	receipt, err := domain.ExecuteTool(commitCtx, ToolExecutionRequest{CapabilityName: personaSwitchCapabilityName, OperationID: "system_one_switch_" + r.Record.ID, AuthorizationActorID: g.request.AuthorizationActorID, SubjectActorID: g.request.SubjectActorID, FluctlightID: g.request.FluctlightID, ConversationID: g.request.ConversationID, EvidenceID: g.request.SourceFactID, Surface: g.request.Surface, AuthorizationPolicy: g.request.AuthorizationPolicy, AgentID: definition.ID, RunID: g.request.OperationID, Arguments: jsonBytes(map[string]any{"decision": "switch", "source_profile_id": current, "target_profile_id": winner.TargetProfileID, "trigger_id": winner.RuleID, "reason": "Declared condition selected by SystemOne"})})
+	operationID := "system_one_switch_" + r.Record.ID
+	switchArguments := jsonBytes(map[string]any{"decision": "switch", "source_profile_id": current, "target_profile_id": winner.TargetProfileID, "trigger_id": winner.RuleID, "reason": "Declared condition selected by SystemOne"})
+	receipt, err := domain.ExecuteTool(commitCtx, ToolExecutionRequest{CapabilityName: personaSwitchCapabilityName, OperationID: operationID, AuthorizationActorID: g.request.AuthorizationActorID, SubjectActorID: g.request.SubjectActorID, FluctlightID: g.request.FluctlightID, ConversationID: g.request.ConversationID, EvidenceID: g.request.SourceFactID, Surface: g.request.Surface, AuthorizationPolicy: g.request.AuthorizationPolicy, AgentID: definition.ID, RunID: g.request.OperationID, Arguments: switchArguments})
 	if err != nil {
 		return nil, false, err
 	}
@@ -162,6 +164,21 @@ func (g *systemOnePersonaAdmission) inspect(ctx context.Context, message *schema
 	adkContext, ok := adkCapabilityContext(ctx)
 	if !ok || adkContext.Refresh == nil {
 		return nil, false, errors.New("system_one_persona_refresh_unavailable")
+	}
+	// The switch is a committed effect of this turn. Settlement checks the
+	// current-facts chain through the turn's receipts, so the switch must be
+	// in the trace or every reply after it fails with current_facts_stale.
+	if adkContext.Trace != nil {
+		result := receipt.Result
+		result.CallID = firstNonEmpty(result.CallID, receipt.ExecutionCallID, operationID)
+		result.CapabilityName = personaSwitchCapabilityName
+		adkContext.Trace.Append(CapabilityInvocation{
+			CallID: result.CallID, CapabilityName: personaSwitchCapabilityName, Arguments: switchArguments,
+			SourceFactID: g.request.SourceFactID,
+			Metadata: InvocationMetadata{Source: "system_one", OperationID: operationID, Surface: g.request.Surface,
+				AuthorizationActorID: g.request.AuthorizationActorID, SubjectActorID: g.request.SubjectActorID,
+				FluctlightID: g.request.FluctlightID, ConversationID: g.request.ConversationID},
+		}, result)
 	}
 	adkContext.Refresh.markDirty()
 	return nil, true, nil
