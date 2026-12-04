@@ -158,7 +158,7 @@ test('r34c Studio read count includes drafts and labels publication and archive 
     assert.equal(cards.length,3);
     for (const [index,label] of ['已发布','草稿','已归档'].entries()) {
       assert.equal(cards[index].querySelector('.r-resource-state').textContent,label);
-      assert.equal(cards[index].querySelector('.r-card-footer small').textContent,label+' · 2027年01月01日 00:15');
+      assert.equal(cards[index].querySelector('.r-card-footer small').textContent,label+' · 2027年1月1日 00:15');
     }
   } finally { await f.dispose(); }
 });

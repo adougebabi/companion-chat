@@ -69,6 +69,10 @@ function harness(state = {}) {
     './JsonDetails': 'react-app/shared/JsonDetails.tsx',
     './RecordView': 'react-app/shared/RecordView.tsx',
     '@/approved-ui/people-presentation.mjs': 'approved-ui/people-presentation.mjs',
+    '../approved-ui/behavior-enum-labels.mjs': 'approved-ui/behavior-enum-labels.mjs',
+    '@/v3/domain-presentation.mjs': 'v3/domain-presentation.mjs',
+    '../lib/fluctlight-display.ts': 'lib/fluctlight-display.ts',
+    './instant.ts': 'lib/instant.ts',
     '../lib/actor-user-background.ts': 'lib/actor-user-background.ts',
   };
   function load(id) {
