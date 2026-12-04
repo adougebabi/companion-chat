@@ -136,3 +136,44 @@ func TestLegacyLabelledPublicationReplayKeepsOriginalIdentity(t *testing.T) {
 		t.Fatal("accepted a changed payload")
 	}
 }
+
+// T-351: a model put the action text under "action" instead of "text" and
+// leaked a </span> into speech; the whole reply used to fail schema validation.
+func TestDirectReplyRepairsMisnamedPartTextAndStrayMarkup(t *testing.T) {
+	raw := `{"decision":{"action_type":"reply","influences":[],"response_intent":"show a piece"},"parts":[` +
+		`{"text":"有一张完成度比较高的，你可以看看。","type":"speech"},` +
+		`{"action":"手指在屏幕上滑动，点开相册。","type":"action"},` +
+		`{"text":"（有些羞涩）</span>\n\n这是我上个月完成的一张。\n\n（心声：呼...希望他喜欢）","type":"speech"},` +
+		`{"thought":"别太在意。"},` +
+		`{"content":"把手机放下。","type":"action"}]}`
+	definition := directMainReplyCapability{}.Definition()
+	definition.Name = conversationReplyCapabilityName
+	normalized, err := normalizeNativeModelArguments([]byte(raw), definition)
+	if err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	args, err := adoptReplyParts(decodeObject(normalized))
+	if err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+	want := "有一张完成度比较高的，你可以看看。（手指在屏幕上滑动，点开相册。）（有些羞涩）这是我上个月完成的一张。（心声：呼...希望他喜欢）（心声：别太在意。）（把手机放下。）"
+	if got := stringValue(args["text"]); got != want {
+		t.Fatalf("text = %q\nwant  %q", got, want)
+	}
+	if strings.Contains(string(normalized), "span") {
+		t.Fatalf("markup kept: %s", normalized)
+	}
+}
+
+func TestDirectReplyRepairsDoubleEncodedParts(t *testing.T) {
+	raw := `{"decision":{"response_intent":"x"},"parts":"[{\"type\":\"action\",\"action\":\"点点头。\"},{\"type\":\"speech\",\"text\":\"好。\"}]"}`
+	definition := directMainReplyCapability{}.Definition()
+	definition.Name = conversationReplyCapabilityName
+	normalized, err := normalizeNativeModelArguments([]byte(raw), definition)
+	if err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	if got := replyArgumentText(decodeObject(normalized)); got != "（点点头。）好。" {
+		t.Fatalf("text = %q", got)
+	}
+}

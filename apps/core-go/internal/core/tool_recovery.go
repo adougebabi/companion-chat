@@ -43,8 +43,20 @@ func normalizeNativeModelArguments(arguments json.RawMessage, definition Capabil
 		// A missing one gets the neutral default the reply settlement already
 		// tolerates (Prepare sanitizes decisions and never rejects the text).
 		args := decodeObject(arguments)
+		_, structured := mapValue(definition.InputSchema["properties"])["parts"]
+		// A part that put its text under another key is repaired, not rejected.
+		if structured && args != nil {
+			raw := arrayValue(args["parts"])
+			if encoded, isText := args["parts"].(string); isText {
+				_ = json.Unmarshal([]byte(encoded), &raw)
+			}
+			if len(raw) > 0 {
+				args["parts"] = repairReplyPartItems(raw)
+				arguments = jsonBytes(args)
+			}
+		}
 		// A plain-text reply is split into parts instead of being rejected.
-		if _, structured := mapValue(definition.InputSchema["properties"])["parts"]; structured && args != nil && args["parts"] == nil && strings.TrimSpace(stringValue(args["text"])) != "" {
+		if structured && args != nil && args["parts"] == nil && strings.TrimSpace(stringValue(args["text"])) != "" {
 			if adopted, err := adoptReplyParts(args); err == nil {
 				delete(adopted, "text")
 				args = adopted

@@ -282,7 +282,7 @@ func imageCapabilityDefinition() CapabilityDefinition {
 func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 	switch full.Name {
 	case "media.image.generate":
-		full.Description = "Send a photo (selfie, your place, what you do or wear). It arrives after this call; don't claim it was sent."
+		full.Description = "Send any image (selfie, your place or outfit, your drawing, a screenshot). It arrives after this call; don't claim it was sent."
 		full.InputSchema = map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"intent", "capture"},
 			"properties": map[string]any{

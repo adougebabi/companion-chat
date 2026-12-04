@@ -48,9 +48,8 @@ func replyPartsSchema() map[string]any {
 func normalizeReplyParts(raw []any) ([]replyPart, error) {
 	parts := []replyPart{}
 	for _, item := range raw {
-		value := mapValue(item)
-		kind := strings.TrimSpace(stringValue(value["type"]))
-		text := strings.TrimSpace(stringValue(value["text"]))
+		kind, text := replyPartFields(mapValue(item))
+		text = strings.TrimSpace(text)
 		if text == "" {
 			continue
 		}
@@ -87,6 +86,50 @@ func normalizeReplyParts(raw []any) ([]replyPart, error) {
 	}
 	return parts, nil
 }
+
+// replyPartFields reads one part. Models sometimes put the text under the part
+// type ({"type":"action","action":"…"}), under content, or name only the type
+// key ({"action":"…"}); all of these carry the same part.
+func replyPartFields(value map[string]any) (string, string) {
+	kind := strings.TrimSpace(stringValue(value["type"]))
+	if kind == "" {
+		for _, candidate := range []string{replyPartSpeech, replyPartAction, replyPartThought} {
+			if stringValue(value[candidate]) != "" {
+				kind = candidate
+				break
+			}
+		}
+	}
+	text := stringValue(value["text"])
+	if text == "" && kind != "" {
+		text = stringValue(value[kind])
+	}
+	if text == "" {
+		text = stringValue(value["content"])
+	}
+	return kind, replyMarkupTag.ReplaceAllString(text, "")
+}
+
+// repairReplyPartItems rewrites every part as {type, text} before schema
+// validation, so a part that used another key for its text is kept instead
+// of failing the whole reply.
+func repairReplyPartItems(raw []any) []any {
+	repaired := make([]any, 0, len(raw))
+	for _, item := range raw {
+		value, ok := item.(map[string]any)
+		if !ok {
+			repaired = append(repaired, item)
+			continue
+		}
+		kind, text := replyPartFields(value)
+		repaired = append(repaired, map[string]any{"type": kind, "text": text})
+	}
+	return repaired
+}
+
+// Stray HTML tags such as </span> sometimes leak from a model's chat template
+// into a reply; they are never part of what the character says.
+var replyMarkupTag = regexp.MustCompile(`(?i)</?(?:span|div|p|br|b|i|em|strong|font|small|sup|sub)\b[^<>]*>`)
 
 // Legacy model replies sometimes use a role label at the start of a line.
 var replyLineLabel = regexp.MustCompile(`(?i)^[ \t]*(speech|action|thought)[ \t]*[:：][ \t]*`)
