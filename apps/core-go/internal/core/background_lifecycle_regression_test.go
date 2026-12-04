@@ -239,12 +239,11 @@ func TestWakeUpNoProgressLoopIsBoundedThroughRealAgent(t *testing.T) {
 	}
 }
 
-func TestFailedWakeUpWithoutEffectsBacksOff(t *testing.T) {
-	registry := mustCapabilityRegistry(builtinCapabilities(nil)...)
-	outcome := agentCommittedOutcome{Results: []CapabilityResult{{CapabilityName: lifeActivityStartCapabilityName, Status: "handled", Output: map[string]any{"effect_applied": false}}}}
-	decision := wakeUpBackoffForOutcome(context.Background(), registry, ContextProjection{}, outcome, "failed", "agent_run_failed", time.Now())
-	if !decision.Idle {
-		t.Fatal("failed no-effect cycle retained hot retry clock")
+func TestFailedWakeUpWaitsForRoutineCheck(t *testing.T) {
+	now := time.Now().UTC()
+	plan, _ := wakeUpCadencePlanFromAssessment(map[string]any{"action_type": "no_op", "response_intent": "agent_failed", "influences": []any{}}, now)
+	if due, phase, _ := plan.due(now, time.Time{}); !due.Equal(now.Add(wakeUpRoutineInterval)) || phase != wakeUpPhaseRoutine {
+		t.Fatalf("failed cycle kept a hot retry clock: due=%s phase=%s", due, phase)
 	}
 }
 

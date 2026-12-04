@@ -8,7 +8,7 @@ import (
 
 // A periodic check during sleep is operational bookkeeping. It produces no
 // cognition fact, action outcome, reflection input or physiological event.
-func (a *App) persistSleepingCycle(ctx context.Context, wakeID, fluctlightID string, cycle, interval int) (map[string]any, error) {
+func (a *App) persistSleepingCycle(ctx context.Context, wakeID, fluctlightID string, cycle int) (map[string]any, error) {
 	result := map[string]any{"status": "no_op", "reason": "sleeping", "trigger_source": "periodic_check"}
 	var nextDue time.Time
 	err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
@@ -35,7 +35,7 @@ func (a *App) persistSleepingCycle(ctx context.Context, wakeID, fluctlightID str
 		if _, err := tx.Exec(ctx, `INSERT INTO public.cognition_wakeups(id,fluctlight_id,cycle,internal_dynamics,attention,thought,desire,agency,action_type,result,status) VALUES($1,$2,$3,'{}','{}','{}','{}','{}','no_op',$4,'no_op') ON CONFLICT(id) DO NOTHING`, wakeID, fluctlightID, cycle, jsonBytes(result)); err != nil {
 			return err
 		}
-		nextDue, err = updateWakeUpNextDueTx(ctx, tx, fluctlightID, cycle, interval, a.now().UTC())
+		nextDue, err = updateWakeUpNextDueTx(ctx, tx, fluctlightID, cycle, a.now().UTC(), wakeUpCadencePlan{})
 		return err
 	})
 	if err != nil {

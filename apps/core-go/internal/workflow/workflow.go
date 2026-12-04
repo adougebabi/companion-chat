@@ -44,9 +44,6 @@ const (
 	scheduleMaximumAttempts       = 3
 	cognitionMaximumAttempts      = 3
 	actionMaximumAttempts         = 5
-	defaultWakeUpIntervalSeconds  = 10 * 60
-	minWakeUpIntervalSeconds      = 10 * 60
-	maxWakeUpIntervalSeconds      = 10 * 60
 	dispatcherIntentOrder         = "CASE WHEN intent_type = 'persona.compile' THEN 0 WHEN intent_type LIKE 'cognition.%' THEN 0 WHEN intent_type LIKE 'media.%' THEN 1 WHEN intent_type LIKE 'schedule.%' THEN 2 WHEN intent_type LIKE 'wake_up.%' THEN 3 WHEN intent_type LIKE 'daily_review.%' THEN 4 WHEN intent_type LIKE 'autonomy.%' THEN 5 WHEN intent_type LIKE 'capability.%' THEN 6 WHEN intent_type LIKE 'reflection.%' THEN 7 WHEN intent_type LIKE 'visual_identity.%' THEN 8 ELSE 9 END"
 	reconcileIntentQuery          = `SELECT intent_id,workflow_id,intent_type,payload,COALESCE(status,'pending'),COALESCE(attempt_count,0) FROM public.platform_workflow_intents WHERE intent_id > $2 AND ((status='pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR status IN ('started','cancel_requested') OR (status='retry' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR (status='failed' AND intent_type IN ('wake_up.current','schedule.current_day','wardrobe.initialize','cognition.processing','intention.trigger','autonomy.action','capability.action','reflection.run','goal.evaluate','goal.plan','visual_identity.initialize','persona.compile','conversation.segment','conversation.daily_memory')) OR (status='failed' AND intent_type='memory.embedding' AND (next_attempt_at IS NULL OR next_attempt_at <= now()) AND ` + memoryEmbeddingProviderAvailableSQL + `)) ORDER BY intent_id LIMIT $1`
 )
@@ -399,35 +396,8 @@ func WakeUpWorkflow(ctx workflow.Context, input Input) (map[string]any, error) {
 	return result, nil
 }
 
-func wakeUpInterval(result map[string]any) time.Duration {
-	seconds := defaultWakeUpIntervalSeconds
-	if raw, ok := result["interval_seconds"]; ok {
-		if parsed, valid := wakeUpNumber(raw); valid {
-			seconds = int(parsed)
-		}
-	}
-	if seconds < minWakeUpIntervalSeconds {
-		seconds = minWakeUpIntervalSeconds
-	}
-	if seconds > maxWakeUpIntervalSeconds {
-		seconds = maxWakeUpIntervalSeconds
-	}
-	return time.Duration(seconds) * time.Second
-}
-
-func wakeUpNumber(value any) (float64, bool) {
-	switch typed := value.(type) {
-	case float64:
-		return typed, true
-	case int:
-		return float64(typed), true
-	case json.Number:
-		parsed, err := typed.Float64()
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
-}
+// WakeUp cadence lives only in Core (core.wakeUpFirstIdleDelay and friends):
+// the Worker releases the cycle PostgreSQL marks due and owns no interval.
 
 func CognitionProcessingWorkflow(ctx workflow.Context, input Input) (map[string]any, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: 10 * time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 3}})

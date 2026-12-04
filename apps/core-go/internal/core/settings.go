@@ -51,7 +51,7 @@ func (a *App) ReadSettings(ctx context.Context, actorID string) (map[string]any,
 		return nil, readErr
 	}
 	wake := normalizeWakeUpSettings(mapValue(values["product.wakeup"]))
-	values["product.wakeup"] = map[string]any{"enabled": wake.Enabled, "interval_seconds": wake.IntervalSeconds}
+	values["product.wakeup"] = map[string]any{"enabled": wake.Enabled}
 	if raw, exists := values[conversationReplySettingKey]; !exists {
 		values[conversationReplySettingKey] = defaultConversationReplySettings()
 	} else if config, decodeErr := decodeConversationReplySettings(jsonBytes(raw)); decodeErr == nil {
@@ -200,10 +200,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			return nil, mergeErr
 		}
 		nextWakeUp = &normalized
-		values["product.wakeup"] = map[string]any{
-			"enabled":          normalized.Enabled,
-			"interval_seconds": normalized.IntervalSeconds,
-		}
+		values["product.wakeup"] = map[string]any{"enabled": normalized.Enabled}
 	}
 	secrets := mapValue(payload["secrets"])
 	clear := arrayValue(payload["clear_secrets"])
@@ -350,10 +347,7 @@ func mergeWakeUpSettings(previous WakeUpSettings, raw any) (WakeUpSettings, erro
 	if !ok {
 		return WakeUpSettings{}, errors.New("product_wakeup_invalid")
 	}
-	merged := map[string]any{
-		"enabled":          previous.Enabled,
-		"interval_seconds": previous.IntervalSeconds,
-	}
+	merged := map[string]any{"enabled": previous.Enabled}
 	for key, value := range input {
 		switch key {
 		case "enabled":
@@ -361,13 +355,9 @@ func mergeWakeUpSettings(previous WakeUpSettings, raw any) (WakeUpSettings, erro
 				return WakeUpSettings{}, errors.New("product_wakeup_invalid")
 			}
 		case "interval_seconds":
-			if _, isString := value.(string); isString {
-				return WakeUpSettings{}, errors.New("product_wakeup_invalid")
-			}
-			parsed, ok := numberFloat(value)
-			if !ok || parsed != float64(int(parsed)) {
-				return WakeUpSettings{}, errors.New("product_wakeup_invalid")
-			}
+			// Retired: the cadence is fixed (T-289). A stale client may still
+			// send it; it is dropped instead of failing the whole save.
+			continue
 		default:
 			return WakeUpSettings{}, errors.New("product_wakeup_invalid")
 		}

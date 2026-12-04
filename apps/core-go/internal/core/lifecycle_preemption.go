@@ -79,11 +79,14 @@ func supersedeLifecycleForCognitionTx(ctx context.Context, tx pgx.Tx, fluctlight
 	}
 	// Only new inbox facts call this helper. Replayed cognition completion
 	// must not erase a more recent idle decision.
+	// A new fact during a routine (30m) wait, or a retired backoff, brings the
+	// next wake within 10 minutes; the planned due moves with it.
 	if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents
-		SET payload=payload-'idle_noop_streak'-'idle_backoff_until',
+		SET payload=(payload-'idle_noop_streak'-'idle_backoff_until'-'idle_slot') ||
+		      jsonb_build_object('wake_next_due', to_char(LEAST(COALESCE(next_attempt_at,now()+interval '10 minutes'),now()+interval '10 minutes') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')),
 		    next_attempt_at=LEAST(COALESCE(next_attempt_at,now()+interval '10 minutes'),now()+interval '10 minutes')
 		WHERE intent_type='wake_up.current' AND payload->>'fluctlight_id'=$1
-		  AND (payload ? 'idle_noop_streak' OR payload ? 'idle_backoff_until')`, fluctlightID); err != nil {
+		  AND (payload ? 'idle_noop_streak' OR payload ? 'idle_backoff_until' OR payload->>'idle_phase'='routine_30m')`, fluctlightID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `

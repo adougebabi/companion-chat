@@ -47,7 +47,7 @@ export function parityDomains({data,owner,clock,chars,clone}) {
   'vision.understanding':{enabled:replySettings.vision},
   'product.autonomy':{mode:autonomy.outreachPaused?'paused':'active',allowed_actions:[...autonomy.actions],confirm_action_types:[...autonomy.confirm],budget_remaining:autonomy.budget,concurrency_limit:autonomy.concurrency,cooldown_seconds:autonomy.cooldown,outreach_paused:autonomy.outreachPaused,notifications_muted:false,quiet_hours:{start:autonomy.start,end:autonomy.end,timezone:'Asia/Shanghai',days:[0,1,2,3,4,5,6]}},
   'product.notifications':{messages:runtime.messages,goals:runtime.goals,media:runtime.media},
-  'product.wakeup':{enabled:runtime.wake,interval_seconds:runtime.wakeInterval},
+  'product.wakeup':{enabled:runtime.wake},
   'product.summary':{interval_seconds:runtime.summaryInterval,max_runes:runtime.summaryRunes},
   'product.goal_retry':{max_attempts:runtime.goalRetries,base_seconds:runtime.retryBase,max_seconds:runtime.retryMax},
   'llm.queue':{generated_concurrency:runtime.generatedConcurrency,embedding_concurrency:runtime.embeddingConcurrency},

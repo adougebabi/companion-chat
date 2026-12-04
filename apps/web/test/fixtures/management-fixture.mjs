@@ -10,7 +10,7 @@ export function managementFixture({owner,fid,date,scenario='normal',journeys=fal
    'vision.understanding':{enabled:true,model_ref:'vision_understanding'},
    'media.comfyui':{baseUrl:'http://fixture-image.invalid',generation_timeout_seconds:120,workflow:{'1':{class_type:'CLIPTextEncode',inputs:{text:'{{prompt}}'}}},custom_preserved:{owner:'fixture'}},
    'product.autonomy':{mode:'active',allowed_actions:['proactive_message','moment'],confirm_action_types:[],budget_remaining:1000,concurrency_limit:1,cooldown_seconds:60,outreach_paused:false,notifications_muted:false,quiet_hours:{start:'22:00',end:'08:00',timezone:'Asia/Shanghai',days:[1,2,3,4,5]},custom_preserved:'keep'},
-   'product.wakeup':{enabled:true,interval_seconds:600},'product.summary':{interval_seconds:360,max_runes:2048},'product.goal_retry':{max_attempts:3,base_seconds:60,max_seconds:3600},
+   'product.wakeup':{enabled:true},'product.summary':{interval_seconds:360,max_runes:2048},'product.goal_retry':{max_attempts:3,base_seconds:60,max_seconds:3600},
    'llm.queue':{generated_concurrency:1,embedding_concurrency:1},'product.notifications':{messages:true,goals:true,media:true},
    system_one:{enabled:true,media_enabled:true,endpoint:'http://fixture-system-one.invalid/v1/systemone',points,timeout_ms:1000,budget_ms:2000,concurrency:1,batch_size:4,response_bytes:65536,request_bytes:131072,strategy:'choice_argmax',min_probability:.6,min_margin:.1,max_deferrals:3,deferral_seconds:60,retention_days:7,model:'fixture',model_revision:'fixture-v1'}
   });

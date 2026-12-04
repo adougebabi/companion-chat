@@ -14,19 +14,28 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// WakeUp cadence (Owner design, T-289): the first wake comes 10 minutes after
+// the last conversation message; a wake may declare a short-term need (every
+// 10 minutes, or a character-given time within bounds); otherwise a routine
+// check runs every 30 minutes. The Worker reads due times from PostgreSQL and
+// owns no cadence of its own.
 const (
-	defaultWakeUpIntervalSeconds = 10 * 60
-	minWakeUpIntervalSeconds     = 10 * 60
-	maxWakeUpIntervalSeconds     = 10 * 60
-	wakeUpFirstIdleDelay         = 10 * time.Minute
+	wakeUpFirstIdleDelay     = 10 * time.Minute
+	wakeUpShortTermInterval  = 10 * time.Minute
+	wakeUpRoutineInterval    = 30 * time.Minute
+	wakeUpRequestedMinDelay  = 5 * time.Minute
+	wakeUpRequestedMaxDelay  = 24 * time.Hour
+	wakeUpPhaseFirst         = "first_10m"
+	wakeUpPhaseShortTerm     = "short_term_10m"
+	wakeUpPhaseRequested     = "short_term_at"
+	wakeUpPhaseRoutine       = "routine_30m"
+	wakeUpPhaseBoundary      = "life_boundary"
+	wakeUpNextNeedNone       = "none"
+	wakeUpNextNeedInterval   = "every_10_minutes"
+	wakeUpNextNeedAt         = "at"
+	wakeUpRequestedAtPayload = "wake_requested_at"
+	wakeUpNextDuePayload     = "wake_next_due"
 )
-
-type wakeUpIdleClock struct {
-	Epoch        string
-	Since        time.Time
-	Slot         int
-	BackoffUntil time.Time
-}
 
 type wakeUpIdleEpochContextKey struct{}
 type wakeUpCycleContextKey struct{}
@@ -87,46 +96,6 @@ func wakeUpExecutionCurrentTx(ctx context.Context, tx pgx.Tx, cycle int) (bool, 
 	return wakeUpExecutionMatches(status, decodeObject(raw), cycle, expectedWakeUpIdleEpoch(ctx)), nil
 }
 
-func wakeUpIdlePhase(slot int) string {
-	if slot == 0 {
-		return "first_10m"
-	}
-	return "recurring_10m"
-}
-
-func wakeUpIdleClockFromPayload(payload map[string]any) (wakeUpIdleClock, bool) {
-	if intValue(payload["idle_version"]) != 1 || strings.TrimSpace(stringValue(payload["idle_epoch"])) == "" {
-		return wakeUpIdleClock{}, false
-	}
-	since, err := time.Parse(time.RFC3339Nano, stringValue(payload["idle_since"]))
-	if err != nil || intValue(payload["idle_slot"]) < 0 {
-		return wakeUpIdleClock{}, false
-	}
-	until, _ := wakeUpBackoffUntil(payload)
-	return wakeUpIdleClock{BackoffUntil: until, Epoch: stringValue(payload["idle_epoch"]), Since: since.UTC(), Slot: intValue(payload["idle_slot"])}, true
-}
-
-func wakeUpIdleDue(clock wakeUpIdleClock, _ int) time.Time {
-	if !clock.BackoffUntil.IsZero() {
-		return clock.BackoffUntil
-	}
-	return clock.Since.Add(time.Duration(clock.Slot+1) * wakeUpFirstIdleDelay)
-}
-
-func nextWakeUpIdleClock(clock wakeUpIdleClock, now time.Time, _ int) wakeUpIdleClock {
-	next := clock
-	next.BackoffUntil = time.Time{}
-	next.Slot++
-	elapsed := now.UTC().Sub(clock.Since)
-	if elapsed >= 0 {
-		futureSlot := int(elapsed / wakeUpFirstIdleDelay)
-		if futureSlot > next.Slot {
-			next.Slot = futureSlot
-		}
-	}
-	return next
-}
-
 func setWakeUpIdleEpochTx(ctx context.Context, tx pgx.Tx, fluctlightID, messageID string, acceptedAt time.Time) error {
 	if strings.TrimSpace(messageID) == "" {
 		return errors.New("wake_up_idle_message_required")
@@ -139,7 +108,7 @@ func setWakeUpIdleEpochTx(ctx context.Context, tx pgx.Tx, fluctlightID, messageI
 	var raw []byte
 	err := tx.QueryRow(ctx, `SELECT payload FROM public.platform_workflow_intents WHERE intent_id=$1 AND intent_type='wake_up.current' FOR UPDATE`, intentID).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		payload := map[string]any{"fluctlight_id": fluctlightID, "cycle": 0, "idle_version": 1, "idle_epoch": messageID, "idle_since": acceptedAt.UTC().Format(time.RFC3339Nano), "idle_slot": 0, "idle_phase": wakeUpIdlePhase(0)}
+		payload := map[string]any{"fluctlight_id": fluctlightID, "cycle": 0, "idle_version": 1, "idle_epoch": messageID, "idle_since": acceptedAt.UTC().Format(time.RFC3339Nano), "idle_phase": wakeUpPhaseFirst, wakeUpNextDuePayload: formatWakeUpInstant(acceptedAt.UTC().Add(wakeUpFirstIdleDelay))}
 		inserted, insertErr := tx.Exec(ctx, `INSERT INTO public.platform_workflow_intents(intent_id,workflow_id,task_queue,intent_type,payload,status,next_attempt_at) VALUES($1,$2,'lifecycle','wake_up.current',$3,'completed',$4) ON CONFLICT (intent_id) DO NOTHING`, intentID, "wake_up:"+fluctlightID, jsonBytes(payload), acceptedAt.UTC().Add(wakeUpFirstIdleDelay))
 		if insertErr != nil || inserted.RowsAffected() == 1 {
 			return insertErr
@@ -150,48 +119,30 @@ func setWakeUpIdleEpochTx(ctx context.Context, tx pgx.Tx, fluctlightID, messageI
 		return err
 	}
 	payload := decodeObject(raw)
-	resetWakeUpBackoff(payload)
+	clearRetiredWakeUpCadence(payload)
+	delete(payload, wakeUpRequestedAtPayload)
 	payload["idle_version"] = 1
 	payload["idle_epoch"] = messageID
 	payload["idle_since"] = acceptedAt.UTC().Format(time.RFC3339Nano)
-	payload["idle_slot"] = 0
-	payload["idle_phase"] = wakeUpIdlePhase(0)
+	payload["idle_phase"] = wakeUpPhaseFirst
+	payload[wakeUpNextDuePayload] = formatWakeUpInstant(acceptedAt.UTC().Add(wakeUpFirstIdleDelay))
 	delete(payload, "idle_last_settled_cycle")
 	_, err = tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET payload=$2,next_attempt_at=$3,status=CASE WHEN status IN ('superseded','cancelled','failed','dead_letter') THEN 'completed' ELSE status END WHERE intent_id=$1 AND intent_type='wake_up.current'`, intentID, jsonBytes(payload), acceptedAt.UTC().Add(wakeUpFirstIdleDelay))
 	return err
 }
 
-// WakeUpSettings controls the durable internal-life timer. The interval is a
-// product invariant: both the durable clock and the settings projection expose
-// the same ten-minute base cadence. Consecutive idle checks can back off.
-// Enabled remains owner-editable.
+// WakeUpSettings controls the durable internal-life timer. The cadence is the
+// fixed Owner design above, not a setting; only Enabled is owner-editable.
+// A retired stored interval_seconds is ignored on read and dropped on write.
 type WakeUpSettings struct {
-	Enabled         bool `json:"enabled"`
-	IntervalSeconds int  `json:"interval_seconds"`
+	Enabled bool `json:"enabled"`
 }
 
 func defaultWakeUpSettings() WakeUpSettings {
-	return WakeUpSettings{Enabled: true, IntervalSeconds: defaultWakeUpIntervalSeconds}
+	return WakeUpSettings{Enabled: true}
 }
 
-func nextWakeUpDue(previousDue, now time.Time, intervalSeconds int) time.Time {
-	if intervalSeconds <= 0 {
-		intervalSeconds = defaultWakeUpIntervalSeconds
-	}
-	now = now.UTC()
-	interval := time.Duration(intervalSeconds) * time.Second
-	if previousDue.IsZero() {
-		return now.Add(interval)
-	}
-	previousDue = previousDue.UTC()
-	if previousDue.After(now) {
-		return previousDue
-	}
-	steps := now.Sub(previousDue)/interval + 1
-	return previousDue.Add(steps * interval)
-}
-
-func (a *App) ensureWakeUpNextDue(ctx context.Context, fluctlightID string, cycle, intervalSeconds int, reason string) (time.Time, error) {
+func (a *App) ensureWakeUpNextDue(ctx context.Context, fluctlightID string, cycle int, reason string) (time.Time, error) {
 	var nextDue time.Time
 	err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
 		if lifecycleIntentID(ctx) != "" {
@@ -207,7 +158,7 @@ func (a *App) ensureWakeUpNextDue(ctx context.Context, fluctlightID string, cycl
 			}
 		}
 		var err error
-		nextDue, err = updateWakeUpNextDueTx(ctx, tx, fluctlightID, cycle, intervalSeconds, a.now().UTC())
+		nextDue, err = updateWakeUpNextDueTx(ctx, tx, fluctlightID, cycle, a.now().UTC(), wakeUpCadencePlan{})
 		return err
 	})
 	if err != nil {
@@ -253,15 +204,6 @@ func normalizeWakeUpSettings(value map[string]any) WakeUpSettings {
 	if enabled, ok := value["enabled"].(bool); ok {
 		settings.Enabled = enabled
 	}
-	if raw, ok := value["interval_seconds"]; ok {
-		settings.IntervalSeconds = int(numberOrDefault(raw, float64(settings.IntervalSeconds)))
-	}
-	if settings.IntervalSeconds < minWakeUpIntervalSeconds {
-		settings.IntervalSeconds = minWakeUpIntervalSeconds
-	}
-	if settings.IntervalSeconds > maxWakeUpIntervalSeconds {
-		settings.IntervalSeconds = maxWakeUpIntervalSeconds
-	}
 	return settings
 }
 
@@ -285,7 +227,7 @@ func (a *App) readWakeUpSettings(ctx context.Context) (WakeUpSettings, error) {
 // EnsureWakeUpIntents repairs the stable clock independently of Schedule.
 // Schedule enriches WakeUp context but never owns autonomous-lifecycle liveness.
 func (a *App) EnsureWakeUpIntents(ctx context.Context) (int64, error) {
-	settings, err := a.readWakeUpSettings(ctx)
+	_, err := a.readWakeUpSettings(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -305,7 +247,7 @@ func (a *App) EnsureWakeUpIntents(ctx context.Context) (int64, error) {
 				now()+($1 * interval '1 second')
 			FROM public.fluctlights AS f
 			WHERE f.status='active'
-			ON CONFLICT (intent_id) DO NOTHING`, settings.IntervalSeconds)
+			ON CONFLICT (intent_id) DO NOTHING`, int(wakeUpFirstIdleDelay/time.Second))
 		if err != nil {
 			return err
 		}
@@ -331,6 +273,7 @@ func (a *App) EnsureWakeUpIntents(ctx context.Context) (int64, error) {
 		repaired, err := tx.Exec(ctx, `
 			UPDATE public.platform_workflow_intents AS i
 			SET status='completed',next_attempt_at=CASE
+				WHEN i.payload ? 'wake_next_due' THEN GREATEST(now(), (i.payload->>'wake_next_due')::timestamptz)
 				WHEN i.payload ? 'idle_backoff_until' THEN GREATEST(now(), (i.payload->>'idle_backoff_until')::timestamptz)
 				WHEN i.payload->>'idle_version'='1' AND i.payload ? 'idle_since' THEN
 					GREATEST(now(), (i.payload->>'idle_since')::timestamptz +
@@ -359,7 +302,7 @@ func (a *App) EnsureWakeUpIntents(ctx context.Context) (int64, error) {
 			WHERE i.intent_type='wake_up.current'
 			  AND i.payload->>'fluctlight_id'=f.id
 			  AND f.status='active'
-			  AND i.next_attempt_at IS NULL`, settings.IntervalSeconds)
+			  AND i.next_attempt_at IS NULL`, int(wakeUpFirstIdleDelay/time.Second))
 		if err != nil {
 			return err
 		}
@@ -396,7 +339,7 @@ func (a *App) ReconcileWakeUpIntents(ctx context.Context) (int64, error) {
 // does not requeue failed executions; retry policy remains owned by the
 // dispatcher reconciliation path.
 func (a *App) RepairWakeUpClocks(ctx context.Context) (int64, error) {
-	settings, err := a.readWakeUpSettings(ctx)
+	_, err := a.readWakeUpSettings(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -416,7 +359,7 @@ func (a *App) RepairWakeUpClocks(ctx context.Context) (int64, error) {
 				now()+($1 * interval '1 second')
 			FROM public.fluctlights AS f
 			WHERE f.status='active'
-			ON CONFLICT (intent_id) DO NOTHING`, settings.IntervalSeconds)
+			ON CONFLICT (intent_id) DO NOTHING`, int(wakeUpFirstIdleDelay/time.Second))
 		if err != nil {
 			return err
 		}
@@ -428,7 +371,7 @@ func (a *App) RepairWakeUpClocks(ctx context.Context) (int64, error) {
 			WHERE i.intent_type='wake_up.current'
 			  AND i.payload->>'fluctlight_id'=f.id
 			  AND f.status='active'
-			  AND i.next_attempt_at IS NULL`, settings.IntervalSeconds)
+			  AND i.next_attempt_at IS NULL`, int(wakeUpFirstIdleDelay/time.Second))
 		if err != nil {
 			return err
 		}
@@ -492,7 +435,7 @@ func (a *App) TriggerWakeUp(ctx context.Context, actorID, fluctlightID string) (
 		if err := json.Unmarshal(payloadRaw, &payload); err != nil {
 			return fmt.Errorf("wake_up_intent_payload_invalid: %w", err)
 		}
-		resetWakeUpBackoff(payload)
+		clearRetiredWakeUpCadence(payload)
 		cycle := intValue(payload["cycle"])
 		release = wakeUpRelease{IntentID: intentID, WorkflowID: workflowID, FluctlightID: fluctlightID, Cycle: cycle, DueAt: nextDue}
 		result = map[string]any{"id": fluctlightID, "intent_id": intentID, "workflow_id": workflowID}
@@ -637,9 +580,7 @@ func wakeUpScheduleStatus(schedule map[string]any) string {
 // External effects are frozen only after their capability contract and hard
 // execution invariants pass; delivery itself remains owned by a Temporal
 // action workflow.
-func updateWakeUpNextDueTx(ctx context.Context, tx pgx.Tx, fluctlightID string, cycle, intervalSeconds int, now time.Time, decisions ...wakeUpBackoffDecision) (time.Time, error) {
-	// Keep each user-idle phase anchored to the accepted message. Legacy
-	// activation clocks without an idle epoch retain completion cadence.
+func updateWakeUpNextDueTx(ctx context.Context, tx pgx.Tx, fluctlightID string, cycle int, now time.Time, plan wakeUpCadencePlan) (time.Time, error) {
 	var payloadRaw []byte
 	var existingDue *time.Time
 	if err := tx.QueryRow(ctx, `
@@ -652,53 +593,29 @@ func updateWakeUpNextDueTx(ctx context.Context, tx pgx.Tx, fluctlightID string, 
 	} else if err != nil {
 		return time.Time{}, err
 	}
-	if intervalSeconds <= 0 {
-		intervalSeconds = defaultWakeUpIntervalSeconds
-	}
 	payload := decodeObject(payloadRaw)
 	epoch := firstString(payload["idle_epoch"], "activation")
 	if previous, exists := payload["last_settled_cycle"]; exists && intValue(previous) == cycle && stringValue(payload["last_settled_epoch"]) == epoch && existingDue != nil {
 		return existingDue.UTC(), nil
 	}
 	payload["last_settled_cycle"], payload["last_settled_epoch"] = cycle, epoch
-	nextDue := now.UTC().Add(wakeUpFirstIdleDelay)
-	if clock, ok := wakeUpIdleClockFromPayload(payload); ok {
-		if cycle > 0 && intValue(payload["idle_last_settled_cycle"]) == cycle && existingDue != nil {
-			return existingDue.UTC(), nil
-		}
-		nextClock := nextWakeUpIdleClock(clock, now, intervalSeconds)
-		nextDue = wakeUpIdleDue(nextClock, intervalSeconds)
-		for !nextDue.After(now.UTC()) {
-			nextClock.Slot++
-			nextDue = wakeUpIdleDue(nextClock, intervalSeconds)
-		}
-		payload["idle_slot"] = nextClock.Slot
-		payload["idle_phase"] = wakeUpIdlePhase(nextClock.Slot)
-		payload["idle_last_settled_cycle"] = cycle
+	clearRetiredWakeUpCadence(payload)
+	now = now.UTC()
+	storedRequest, _ := parseWakeUpInstant(payload[wakeUpRequestedAtPayload])
+	nextDue, phase, keepRequest := plan.due(now, storedRequest)
+	var err error
+	if capped, capErr := capWakeUpDueForGoalsTx(ctx, tx, fluctlightID, now, nextDue); capErr != nil {
+		return time.Time{}, capErr
+	} else if capped.Before(nextDue) {
+		nextDue, phase = capped, wakeUpPhaseBoundary
+	}
+	if keepRequest.After(nextDue) {
+		payload[wakeUpRequestedAtPayload] = formatWakeUpInstant(keepRequest)
 	} else {
-		for !nextDue.After(now.UTC()) {
-			nextDue = nextDue.Add(wakeUpFirstIdleDelay)
-		}
+		delete(payload, wakeUpRequestedAtPayload)
 	}
-	streak := intValue(payload["idle_noop_streak"])
-	resetWakeUpBackoff(payload)
-	if len(decisions) > 0 && decisions[0].Idle {
-		streak++
-		if streak > 3 {
-			streak = 3
-		}
-		nextDue = now.UTC().Add(wakeUpIdleBackoffDelay(streak))
-		if deadline := decisions[0].Deadline; !deadline.IsZero() && deadline.Before(nextDue) {
-			nextDue = deadline
-		}
-		var err error
-		nextDue, err = capWakeUpBackoffForGoalsTx(ctx, tx, fluctlightID, now, nextDue)
-		if err != nil {
-			return time.Time{}, err
-		}
-		payload["idle_noop_streak"] = streak
-		payload["idle_backoff_until"] = nextDue.Format(time.RFC3339Nano)
-	}
+	payload["idle_phase"] = phase
+	payload[wakeUpNextDuePayload] = formatWakeUpInstant(nextDue)
 	command, err := tx.Exec(ctx, `
 		UPDATE public.platform_workflow_intents
 		SET next_attempt_at=$2,attempt_count=0,payload=$3,status='completed',completed_at=now(),started_at=NULL,last_error=NULL

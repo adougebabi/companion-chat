@@ -1882,15 +1882,6 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 	if foundation != nil {
 		developingSelfClaims = arrayValue(mapValue(foundation["developing_self"])["claims"])
 	}
-	wakeUpSettings := defaultWakeUpSettings()
-	if configured, settingsErr := a.readWakeUpSettings(ctx); settingsErr == nil {
-		wakeUpSettings = configured
-	} else {
-		slog.Default().Warn("Go Core activation uses default WakeUp interval",
-			"fluctlight_id", id,
-			"error_type", fmt.Sprintf("%T", settingsErr),
-		)
-	}
 	var result Fluctlight
 	foundationRevisionID := randomID("foundation_revision_")
 	err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
@@ -1918,7 +1909,7 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 			if err := a.bindInitialWorldTx(ctx, tx, actorID, id, true); err != nil {
 				return err
 			}
-			return ensureCreationLifecycleIntentsTx(ctx, tx, id, wakeUpSettings.IntervalSeconds, now)
+			return ensureCreationLifecycleIntentsTx(ctx, tx, id, now)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -1971,7 +1962,7 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 		if _, err := a.ensureVisualIdentityInitializationTx(ctx, tx, id, "initialization", "foundation:"+id, corePersona); err != nil {
 			return err
 		}
-		if err := ensureCreationLifecycleIntentsTx(ctx, tx, id, wakeUpSettings.IntervalSeconds, now); err != nil {
+		if err := ensureCreationLifecycleIntentsTx(ctx, tx, id, now); err != nil {
 			return err
 		}
 		profileIDs := personalityProfileIDs(corePersona)
@@ -2092,7 +2083,7 @@ func validateInitializationSourceReplayTx(ctx context.Context, tx pgx.Tx, ownerA
 	return nil
 }
 
-func ensureCreationLifecycleIntentsTx(ctx context.Context, tx pgx.Tx, fluctlightID string, intervalSeconds int, now time.Time) error {
+func ensureCreationLifecycleIntentsTx(ctx context.Context, tx pgx.Tx, fluctlightID string, now time.Time) error {
 	if _, err := ensureWardrobePreparationTx(ctx, tx, fluctlightID, "initialization:"+fluctlightID); err != nil {
 		return err
 	}
@@ -2107,7 +2098,7 @@ func ensureCreationLifecycleIntentsTx(ctx context.Context, tx pgx.Tx, fluctlight
 	); err != nil {
 		return err
 	}
-	wakeDue := nextWakeUpDue(time.Time{}, now, intervalSeconds)
+	wakeDue := now.UTC().Add(wakeUpFirstIdleDelay)
 	command, err := tx.Exec(ctx, `
 		INSERT INTO public.platform_workflow_intents(
 			intent_id,workflow_id,task_queue,intent_type,payload,status,next_attempt_at

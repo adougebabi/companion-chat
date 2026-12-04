@@ -327,22 +327,22 @@ func TestAcceptedUserMessageOwnsWakeUpIdleEpochAndAbsolutePhases(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := withTransaction(ctx, repository.Pool(), func(tx pgx.Tx) error {
-		_, err := updateWakeUpNextDueTx(ctx, tx, fluctlightID, 1, 1800, t0.Add(10*time.Minute))
+		_, err := updateWakeUpNextDueTx(ctx, tx, fluctlightID, 1, t0.Add(10*time.Minute), wakeUpCadencePlan{})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	clock = readClock()
-	if clock["idle_phase"] != "recurring_10m" || !due.Equal(t0.Add(20*time.Minute)) {
-		t.Fatalf("first Wake-up completion did not schedule absolute t+30: %s due=%s", payload, due)
+	if clock["idle_phase"] != wakeUpPhaseRoutine || !due.Equal(t0.Add(40*time.Minute)) {
+		t.Fatalf("first Wake-up without a short-term need did not schedule the 30-minute routine check: %s due=%s", payload, due)
 	}
 	if err := withTransaction(ctx, repository.Pool(), func(tx pgx.Tx) error {
-		_, err := updateWakeUpNextDueTx(ctx, tx, fluctlightID, 1, 1800, t0.Add(11*time.Minute))
+		_, err := updateWakeUpNextDueTx(ctx, tx, fluctlightID, 1, t0.Add(11*time.Minute), wakeUpCadencePlan{})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if replay := readClock(); replay["idle_phase"] != "recurring_10m" || !due.Equal(t0.Add(20*time.Minute)) {
+	if replay := readClock(); replay["idle_phase"] != wakeUpPhaseRoutine || !due.Equal(t0.Add(40*time.Minute)) {
 		t.Fatalf("duplicate Wake-up completion advanced phase twice: %s due=%s", payload, due)
 	}
 }
@@ -365,7 +365,7 @@ func TestNewUserIdleEpochFencesOldWakeUpFinalAndToolTransactions(t *testing.T) {
 		t.Fatalf("stale Wake-up started Provider work: %#v %v", beforeModel, err)
 	}
 	wakeID := "wake_up_" + stableDigest(fluctlightID+":"+jsonString(1))
-	settlement, err := app.persistCommittedWakeUp(staleCtx, wakeID, fluctlightID, 1, 1800, ContextProjection{}, map[string]any{"action_type": "no_op"}, agentCommittedOutcome{}, conversationID, "no_op", "no_action_selected")
+	settlement, err := app.persistCommittedWakeUp(staleCtx, wakeID, fluctlightID, 1, ContextProjection{}, map[string]any{"action_type": "no_op"}, agentCommittedOutcome{}, conversationID, "no_op", "no_action_selected")
 	if err != nil || settlement["status"] != "cancelled" {
 		t.Fatalf("stale Wake-up final settlement was not cancelled: %#v %v", settlement, err)
 	}

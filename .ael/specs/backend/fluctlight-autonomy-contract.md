@@ -9,7 +9,7 @@ paths:
     - apps/core-go/internal/core/wakeup.go
     - apps/core-go/internal/core/wakeup_backoff.go
     - apps/core-go/internal/core/wakeup_event_context_integration_test.go
-    - apps/core-go/internal/core/wakeup_idle_backoff_integration_test.go
+    - apps/core-go/internal/core/wakeup_cadence_integration_test.go
     - apps/core-go/internal/core/wakeup_intents_test.go
     - apps/core-go/internal/core/wakeup_outreach_protocol_test.go
     - apps/core-go/internal/core/wakeup_progress.go
@@ -192,18 +192,29 @@ WakeUp Agent for one cycle and completes.
   `platform_workflow_intents.next_attempt_at`, status and payload cycle are the
   authority; each outcome writes the next due time in the same transaction as
   its cognition fact. Redis `fluctlight:wakeup:due:<fid>` is only a hint.
-- Current cadence (code): an accepted user message starts a new idle epoch
-  (`idle_epoch`, `idle_since`, `idle_slot`) with the first cycle at t0+10m and
-  later slots every 10 minutes; WakeUp's own proactive message does not reset
-  t0. Consecutive idle cycles (no-op, read-only or duplicate-suppressed
-  results) back off 20m / 40m / 60m (`wakeUpIdleBackoffDelay`), capped by the
-  next Schedule item boundary, active activity `not_before` / `active_until`,
-  and pending Goal handoff review times. `product.wakeup.interval_seconds`
-  exists but is clamped to 600; `product.wakeup.enabled=false` pauses the timer.
-- Planned cadence (Owner target, task T-289): the first wake comes 10 minutes
-  after the last conversation message and declares whether short-term wakes are
-  needed — then every 10 minutes, or at a time the character gives; otherwise a
-  routine check runs every 30 minutes.
+- Cadence (Owner design, T-289; constants in `wakeup.go`, the Worker owns no
+  interval): an accepted user message starts a new idle epoch (`idle_epoch`,
+  `idle_since`) and the first wake comes 10 minutes later (`first_10m`); a
+  newer message restarts that timer and clears any pending requested time;
+  a message the WakeUp itself publishes starts a new epoch the same way.
+  Each settled cycle may return an optional `next_wake` declaration:
+  `need=every_10_minutes` wakes again after 10 minutes (`short_term_10m`);
+  `need=at` with an RFC3339 `at` wakes at that time (`short_term_at`), bounded
+  to [now+5m, now+24h] (out-of-range values are clamped, a malformed time falls
+  back to 10 minutes, unknown needs are ignored); `need=none` or no declaration
+  runs the routine check after 30 minutes (`routine_30m`). A requested time
+  later than the next routine check stays pending in `wake_requested_at`
+  until reached, replaced or cleared by `none`; an undeclared cycle (failed
+  run, sleep, disabled, inactive) keeps it. The next due is never later than
+  the next Schedule item boundary, active activity `not_before` /
+  `active_until` (`life_boundary`) or a pending Goal handoff review time.
+  The clock payload records `idle_phase` and `wake_next_due`; the persisted
+  wake result records the `next_wake` declaration and any adjustment. A new
+  inbox fact during a routine wait brings the next wake within 10 minutes.
+  `product.wakeup.enabled=false` pauses the timer; `product.wakeup` has no
+  interval (a stored or submitted `interval_seconds` is ignored/dropped).
+  Rows written by the retired cadence (`idle_slot`, `idle_noop_streak`,
+  `idle_backoff_until`) keep their due until their next settlement.
 - Each released cycle carries its frozen idle epoch and cycle; at start, before
   any Tool mutation and at settlement Core rechecks both under the lifecycle
   lock. A newer user message cancels stale work without a wake fact, child
