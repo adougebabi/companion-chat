@@ -131,7 +131,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    recovery:reportFailure('recovery','事件恢复尝试失败',r,r.recovery_result?.error_code,tid,r.recovery_result)
   };
  }
- const issueLink=(id,label,attr='data-world-issue')=>id?`<a ${attr} href="#/diag/recovery?${esc(new URLSearchParams({record:id,returnTo:link(selected,runId)}).toString())}">${esc(label)}</a>`:'';
+ const issueLink=(id,label,attr='data-world-issue')=>id?`<a ${attr} style="text-decoration:underline;text-underline-offset:2px;font-weight:600" href="#/diag/recovery?${esc(new URLSearchParams({record:id,returnTo:link(selected,runId)}).toString())}">${esc(label)}</a>`:'';
  const pinOnOpen=event=>{if(event.target.closest?.('[data-world-issue],[data-world-summary-issue]'))pinOperationIssues(actor);};
  el.addEventListener('click',pinOnOpen);
  const updateURL=()=>window.history.replaceState(null,'',link(selected,runId));
@@ -251,7 +251,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    const templates=page.items.map(t=>`<a data-domain-ui="item" class="lrow" href="${link(t.id)}" data-select-template="${esc(t.id)}">
     <span class="grow">${esc(eventName(t))}</span><span>${templateStatus(t.enabled)}</span>
    </a>`).join('');
-   el.innerHTML=`<p role="status" data-domain-ui="alert" class="banner err" data-world-failure-summary hidden style="display:none"></p><div class="grid g2"><div data-domain-ui="card" class="card stack">
+   el.innerHTML=`<p role="status" data-domain-ui="alert" class="banner err" data-world-failure-summary hidden style="display:none;margin-bottom:16px"></p><div class="grid g2"><div data-domain-ui="card" class="card stack">
     <h3>世界事件模板</h3>
     <p class="small muted">应用来源、启用状态和实际执行分别记录。环境变化不等于角色已经移动或结识人物。</p>
     ${templates||'<p class="small muted">尚无已应用模板。请在创作中心保存、发布并应用到当前世界。</p>'}

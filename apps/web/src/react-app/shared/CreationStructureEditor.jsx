@@ -81,7 +81,7 @@ function ObjectFields({ value, field, label, disabled, onChange, omitFields }) {
     setExtraKey("");
     setAdding(false);
   };
-  const addLabel = label ? `补充「${label}」字段` : "补充内容";
+  const addLabel = label && !label.startsWith("其他设定") ? `补充「${label}」字段` : "补充自定义内容";
   return <div className="creation-structure-fields">
     {entries.map(([key, item], index) => <ValueEditor key={key} value={item} field={key} parentField={field}
       label={labelFor(key, index)} disabled={disabled} onChange={(next) => onChange({ ...value, [key]: next })}/>)}
@@ -242,14 +242,25 @@ function ValueEditor({ value, field, parentField, label, disabled, onChange, roo
       <option value={true}>是</option><option value={false}>否</option>
     </ChoiceSelect></div>;
   if (["initial_relationships", "relationship_seeds"].includes(parentField) && field === "target_actor_id" && typeof value === "string") {
-    const isUser = ["owner", "actor_user"].includes(value);
+    const isUser = ["owner", "actor_user"].includes(value) || /^human[-_]/i.test(value);
     return <div className="creation-structure-field"><Label htmlFor={id}>关系对象</Label>
-      <ChoiceSelect id={id} aria-label="关系对象" value={value} disabled={disabled} contentPosition="popper" contentClassName="creation-select-content"
-        onChange={(event) => onChange(event.target.value)}>
+      <ChoiceSelect id={id} aria-label="关系对象" value={isUser ? value : value ? "__recorded_target" : ""} disabled={disabled} contentPosition="popper" contentClassName="creation-select-content"
+        onChange={(event) => onChange(event.target.value === "__recorded_target" ? value : event.target.value)}>
         <option value={isUser ? value : "actor_user"}>你</option>
-        {!isUser && <option value={value}>{value ? `已记录对象（${value}）` : "尚未填写"}</option>}
+        {!isUser && <option value={value ? "__recorded_target" : ""}>{value ? "已记录对象" : "尚未填写"}</option>}
       </ChoiceSelect>
       <small className="muted">初始化时的关系对象为你。</small>
+    </div>;
+  }
+  if (["initial_goals", "initial_intentions"].includes(parentField) && field === "scope" && typeof value === "string") {
+    const options = [["general", "通用（长期有效）"], ["personal", "仅自己"], ["relationship", "特定关系"]];
+    return <div className="creation-structure-field"><Label htmlFor={id}>{label}</Label>
+      <ChoiceSelect id={id} aria-label={label} value={value} disabled={disabled} contentPosition="popper" contentClassName="creation-select-content"
+        onChange={(event) => onChange(event.target.value)}>
+        {!value && <option value="">请选择适用范围</option>}
+        {options.map(([optValue, optLabel]) => <option key={optValue} value={optValue}>{optLabel}</option>)}
+        {value && !options.some(([optValue]) => optValue === value) && <option value={value}>{creationPreviewLabel(value)}</option>}
+      </ChoiceSelect>
     </div>;
   }
   if (parentField === "personality_system" && field === "mode" && typeof value === "string") return <div className="creation-structure-field">

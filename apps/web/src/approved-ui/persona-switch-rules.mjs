@@ -50,12 +50,73 @@ export function newSwitchRule(kind, rules = [], profiles = []) {
   };
 }
 
-/** Change kind; a clock rule gains a default window, a scene rule drops it. */
+/** Change kind; a clock rule gains/restores a window, a scene rule stashes it without losing edits. */
 export function setSwitchRuleKind(rule, kind) {
   const next = { ...rule, kind };
-  if (kind === SWITCH_KIND_SCHEDULE) next.schedule = isSwitchClock(rule.schedule?.start) && isSwitchClock(rule.schedule?.end) ? rule.schedule : { start: "18:00", end: "08:00" };
-  else delete next.schedule;
+  if (kind === SWITCH_KIND_SCHEDULE) {
+    const saved = isSwitchClock(rule.schedule?.start) && isSwitchClock(rule.schedule?.end)
+      ? rule.schedule
+      : isSwitchClock(rule._savedSchedule?.start) && isSwitchClock(rule._savedSchedule?.end)
+        ? rule._savedSchedule
+        : { start: "18:00", end: "08:00" };
+    next.schedule = saved;
+    delete next._savedSchedule;
+    if (rule.kind !== SWITCH_KIND_SCHEDULE) next.condition = "";
+  } else {
+    if (isSwitchClock(rule.schedule?.start) && isSwitchClock(rule.schedule?.end)) {
+      next._savedSchedule = rule.schedule;
+    }
+    delete next.schedule;
+  }
   return next;
+}
+
+const clockMinutes = (value) => {
+  const [h, m] = String(value).split(":").map(Number);
+  return h * 60 + m;
+};
+
+export function switchWindowDurationMinutes(start, end) {
+  if (!isSwitchClock(start) || !isSwitchClock(end) || start === end) return 0;
+  const s = clockMinutes(start), e = clockMinutes(end);
+  return e > s ? e - s : 24 * 60 - s + e;
+}
+
+export function formatSwitchDuration(minutes) {
+  if (!minutes || minutes <= 0) return "";
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return h && m ? `${h} 小时 ${m} 分` : h ? `${h} 小时` : `${m} 分钟`;
+}
+
+export function switchWindowNearAllDay(start, end) {
+  return isSwitchClock(start) && isSwitchClock(end) && end < start && switchWindowDurationMinutes(start, end) >= 20 * 60;
+}
+
+function clockIntervals(start, end) {
+  const s = clockMinutes(start), e = clockMinutes(end);
+  if (e > s) return [[s, e]];
+  return [[s, 24 * 60], [0, e]];
+}
+
+export function switchScheduleOverlaps(rules) {
+  const overlaps = new Map();
+  const active = rules
+    .map((rule, index) => ({ rule, index }))
+    .filter(({ rule }) => rule?.enabled !== false && switchRuleIsSchedule(rule) && rule.target_profile_id && isSwitchClock(rule.schedule?.start) && isSwitchClock(rule.schedule?.end) && rule.schedule.start !== rule.schedule.end);
+  for (let i = 0; i < active.length; i++) {
+    for (let j = i + 1; j < active.length; j++) {
+      const a = active[i], b = active[j];
+      if (a.rule.target_profile_id !== b.rule.target_profile_id) continue;
+      const aInt = clockIntervals(a.rule.schedule.start, a.rule.schedule.end);
+      const bInt = clockIntervals(b.rule.schedule.start, b.rule.schedule.end);
+      const hit = aInt.some(([as, ae]) => bInt.some(([bs, be]) => as < be && bs < ae));
+      if (hit) {
+        overlaps.set(a.index, `与第 ${b.index + 1} 条切往同一人格的定时规则时段重叠`);
+        overlaps.set(b.index, `与第 ${a.index + 1} 条切往同一人格的定时规则时段重叠`);
+      }
+    }
+  }
+  return overlaps;
 }
 
 const profileName = (profiles, id) => profiles.find((profile) => profile.id === id)?.name || id || "未指定人格";
@@ -67,10 +128,16 @@ export function describeSwitchRule(rule, profiles = []) {
   const off = rule?.enabled === false ? "（已停用）" : "";
   if (switchRuleIsSchedule(rule)) {
     const { start = "", end = "" } = rule.schedule || {};
-    const overnight = isSwitchClock(start) && isSwitchClock(end) && end < start ? "（跨夜）" : "";
+    const mins = switchWindowDurationMinutes(start, end);
+    const overnight = switchWindowNearAllDay(start, end)
+      ? `（跨夜 · ${formatSwitchDuration(mins)}，接近全天）`
+      : isSwitchClock(start) && isSwitchClock(end) && end < start
+        ? "（跨夜）"
+        : "";
     return `定时：每天 ${start || "?"}–${end || "?"}${overnight} ${target}${source}${off}`;
   }
-  const condition = String(rule?.condition || "").trim() || "未填写条件";
+  const raw = String(rule?.condition || "").trim();
+  const condition = raw ? (raw.length > 18 ? `${raw.slice(0, 18)}…` : raw) : "未填写条件";
   return `场景：${condition} ${target}${source}${off}`;
 }
 
@@ -78,30 +145,44 @@ export function describeSwitchRule(rule, profiles = []) {
 export function validateSwitchRules(rules, profiles = []) {
   const problems = [], ids = new Set(), declared = new Set(profiles.map((profile) => profile.id));
   rules.forEach((rule, index) => {
-    const add = (message) => problems.push({ index, message: `第 ${index + 1} 条规则：${message}` });
+    const add = (message, field = "") => problems.push({ index, field, message: `第 ${index + 1} 条规则：${message}` });
     const id = String(rule?.id || "").trim();
     if (!id) add("缺少规则标识");
     else if (ids.has(id)) add(`规则标识「${id}」重复`);
     ids.add(id);
-    if (rule?.kind != null && rule.kind !== SWITCH_KIND_SCHEDULE && rule.kind !== SWITCH_KIND_SCENE) add("切换方式只能是定时或场景");
-    if (!rule?.target_profile_id) add("请选择切换到的人格");
-    else if (declared.size && !declared.has(rule.target_profile_id)) add("切换到的人格不在人格档案里");
+    if (rule?.kind != null && rule.kind !== SWITCH_KIND_SCHEDULE && rule.kind !== SWITCH_KIND_SCENE) add("切换方式只能是定时或场景", "kind");
+    if (!rule?.target_profile_id) add("请选择切换到的人格", "target_profile_id");
+    else if (declared.size && !declared.has(rule.target_profile_id)) add("切换到的人格不在人格档案里", "target_profile_id");
     if (rule?.source_profile_id) {
-      if (declared.size && !declared.has(rule.source_profile_id)) add("来源人格不在人格档案里");
-      if (rule.source_profile_id === rule.target_profile_id) add("来源人格和目标人格不能相同");
+      if (declared.size && !declared.has(rule.source_profile_id)) add("来源人格不在人格档案里", "source_profile_id");
+      if (rule.source_profile_id === rule.target_profile_id) add("来源人格和目标人格不能相同", "source_profile_id");
     }
     if (switchRuleIsSchedule(rule)) {
       const { start, end } = rule.schedule || {};
-      if (!isSwitchClock(start) || !isSwitchClock(end)) add("开始和结束时间要写成 24 小时制 HH:MM");
-      else if (start === end) add("开始和结束时间不能相同");
-    } else if (!String(rule?.condition || "").trim()) add("场景切换需要写明条件");
+      if (!isSwitchClock(start)) add("开始时间需为 24 小时制 HH:MM", "start");
+      if (!isSwitchClock(end)) add("结束时间需为 24 小时制 HH:MM", "end");
+      if (isSwitchClock(start) && isSwitchClock(end) && start === end) add("开始和结束时间不能相同", "end");
+    } else {
+      if (!String(rule?.condition || "").trim()) add("场景切换需要写明条件", "condition");
+      if (rule?.priority != null && rule?.priority !== "") {
+        const num = typeof rule.priority === "number" ? rule.priority : /^-?\d+$/.test(String(rule.priority).trim()) ? Number(rule.priority) : NaN;
+        if (!Number.isInteger(num) || num < -99 || num > 99) add("优先级需为 -99 到 99 的整数", "priority");
+      } else if (rule?.priority === "") {
+        add("优先级需为 -99 到 99 的整数", "priority");
+      }
+    }
   });
   return problems;
 }
 
-/** Before saving: a clock rule without its own wording records its window as condition text. */
+/** Before saving: strip internal stash and record window as condition text if empty. */
 export function finalizeSwitchRules(rules) {
-  return rules.map((rule) => switchRuleIsSchedule(rule) && !String(rule.condition || "").trim()
-    ? { ...rule, condition: `每天 ${rule.schedule.start}-${rule.schedule.end}` }
-    : rule);
+  return rules.map((rule) => {
+    const clean = { ...rule };
+    delete clean._savedSchedule;
+    if (typeof clean.priority === "string") clean.priority = Number(clean.priority);
+    return switchRuleIsSchedule(clean) && !String(clean.condition || "").trim()
+      ? { ...clean, condition: `每天 ${clean.schedule.start}-${clean.schedule.end}` }
+      : clean;
+  });
 }

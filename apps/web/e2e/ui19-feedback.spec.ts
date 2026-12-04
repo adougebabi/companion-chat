@@ -70,7 +70,7 @@ test.describe('business task read errors',()=>{
   await press(page,dialog.getByRole('button',{name:'返回通知'}));
   await openOperationRecords(page,/待核对/,true);
   const facts=page.locator('section').filter({has:page.getByRole('heading',{name:'失败诊断',exact:true})}).last();
-  await expect(facts).toContainText('browser_network_error');
+  await expect(facts).toContainText('浏览器未收到网络连接响应');
   await expect(facts).toContainText('浏览器生成');
   await expect(facts).toContainText('未收到 HTTP 响应');
   await expect(facts.getByText('HTTP 状态',{exact:true})).toHaveCount(0);

@@ -23,7 +23,7 @@ export function formatChineseDate(value: unknown): string {
     timeZone: "Asia/Shanghai", year: "numeric", month: "numeric", day: "numeric",
   }).formatToParts(new Date(value));
   const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${fields.year}年${fields.month}月${fields.day}日`;
+  return `${fields.year}年${Number(fields.month)}月${Number(fields.day)}日`;
 }
 
 export function formatChineseInstant(value: unknown): string {
@@ -35,5 +35,5 @@ export function formatChineseInstant(value: unknown): string {
     hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).formatToParts(new Date(value));
   const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${fields.year}年${fields.month}月${fields.day}日 ${fields.hour}:${fields.minute} (北京时间)`;
+  return `${fields.year}年${Number(fields.month)}月${Number(fields.day)}日 ${fields.hour}:${fields.minute} (北京时间)`;
 }

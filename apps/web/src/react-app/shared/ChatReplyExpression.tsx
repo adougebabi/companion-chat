@@ -9,6 +9,8 @@ import {replyLayout} from '@/lib/reply-parts.mjs';
 export default function ChatReplyExpression({text, attachments, defaultThoughtOpen}: {text: string; attachments?: ReactNode; defaultThoughtOpen?: boolean}) {
   const {blocks, thoughts} = replyLayout(text);
   const lastBubble = blocks.findLastIndex(block => block.kind === 'bubble');
+  const spokenChars = blocks.reduce((sum, block) => sum + (block.kind === 'bubble' ? block.pieces.reduce((n, p) => n + p.text.trim().length, 0) : 0), 0);
+  const shortReply = spokenChars > 0 && spokenChars <= 6;
   const [open, setOpen] = useState(Boolean(defaultThoughtOpen));
   const [clippedBelow, setClippedBelow] = useState(false);
   const thoughtRef = useRef<HTMLDivElement>(null);
@@ -32,7 +34,7 @@ export default function ChatReplyExpression({text, attachments, defaultThoughtOp
     };
   }, [open, thoughts.length]);
 
-  return <div className="companion-reply" data-chat-reply="">
+  return <div className="companion-reply" data-chat-reply="" data-short-reply={shortReply ? "" : undefined}>
     {blocks.map((block, index) => block.kind === 'action'
       ? <p key={index} className="companion-reply-action">{block.text}</p>
       : <Bubble key={index} className="replica-message-bubble" variant="outline" align="start">
@@ -47,17 +49,19 @@ export default function ChatReplyExpression({text, attachments, defaultThoughtOp
       <BubbleContent className="companion-bubble">{attachments}</BubbleContent>
     </Bubble>}
     {thoughts.length > 0 && <Collapsible ref={thoughtRef} className="companion-reply-thought" open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="companion-reply-thought-trigger">
-        <MessageCircleIcon size={14} aria-hidden="true"/>
-        <span>心声</span>
-        <ChevronRightIcon size={14} aria-hidden="true" className="companion-reply-thought-chevron"/>
-      </CollapsibleTrigger>
+      <div className="companion-reply-thought-header">
+        <CollapsibleTrigger className="companion-reply-thought-trigger">
+          <MessageCircleIcon size={14} aria-hidden="true"/>
+          <span>心声</span>
+          <ChevronRightIcon size={14} aria-hidden="true" className="companion-reply-thought-chevron"/>
+        </CollapsibleTrigger>
+        {open && clippedBelow && <button type="button" className="companion-reply-thought-overflow-hint" onClick={() => thoughtRef.current?.scrollIntoView({block: 'end', behavior: 'smooth'})}>
+          向下查看 ↓
+        </button>}
+      </div>
       <CollapsibleContent className="companion-reply-thought-content">
         {thoughts.map((thought, index) => <p key={index}>{thought}</p>)}
       </CollapsibleContent>
-      {open && clippedBelow && <button type="button" className="companion-reply-thought-overflow-hint" onClick={() => thoughtRef.current?.scrollIntoView({block: 'nearest', behavior: 'smooth'})}>
-        下方还有心声，点击查看 ↓
-      </button>}
     </Collapsible>}
   </div>;
 }

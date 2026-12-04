@@ -17,7 +17,8 @@ const labels = {
   target_actor_id: '关系对象', role: '关系', metrics: '初始指标',
   summary: '关系摘要', emotional_association: '情感联想',
   familiarity: '熟悉程度', trust: '信任', affection: '好感',
-  importance: '重要度', urgency: '紧迫度', scope: '范围', action: '意图', confidence: '把握程度',
+  custom: '自定义扩展', extra: '补充设定', metadata: '补充信息', scope: '适用范围',
+  importance: '重要度', urgency: '紧迫度', action: '意图', confidence: '把握程度',
   goal_index: '关联目标', profile_id: '人格视角', description: '说明',
   style: '风格', preferred_style: '偏好风格', fit: '版型', colors: '偏好颜色',
   color_palette: '配色', materials: '偏好材质', clothing: '服装偏好',
@@ -85,7 +86,7 @@ export default function CreationPreviewValue({value, field = '', parentField = '
     });
     return entries.length ? <dl className="creation-preview-facts">{entries.map(([key, item], index) => <div key={key}>
       <dt>{field === 'role' && key === 'label' ? '关系称呼' : metrics.get(key)?.label || creationPreviewLabel(key, index)}</dt>
-      <dd>{key === 'target_actor_id' && ['owner', 'actor_user'].includes(item) ? '你' : metrics.has(key)
+      <dd>{key === 'target_actor_id' && (['owner', 'actor_user'].includes(item) || /^human[-_]/i.test(String(item))) ? '你' : metrics.has(key)
         ? new Intl.NumberFormat('zh-CN', {style:'percent', maximumFractionDigits:2}).format(item)
         : <CreationPreviewValue value={item} field={key} parentField={field} compact={compact}/>}</dd>
     </div>)}</dl> : <span className="muted">尚未记录</span>;
@@ -105,7 +106,7 @@ export default function CreationPreviewValue({value, field = '', parentField = '
   const choices = field === 'ownership' ? wardrobeOwnershipOptions : field === 'availability' ? wardrobeAvailabilityOptions : [];
   const choice = choices.find(item => item.value === value);
   if (choice) return <span>{choice.label}</span>;
-  const aliases = {single:'单一人格',multiple:'多重人格',black:'黑色',brown:'棕色',blonde:'金色',long:'长发',shoulder_length:'齐肩',short_hair:'短发',spring:'春',summer:'夏',autumn:'秋',winter:'冬',gentle:'温和',direct:'直接',natural:'自然'};
+  const aliases = {single:'单一人格',multiple:'多重人格',general:'通用（长期有效）',personal:'仅自己',relationship:'特定关系',black:'黑色',brown:'棕色',blonde:'金色',long:'长发',shoulder_length:'齐肩',short_hair:'短发',spring:'春',summer:'夏',autumn:'秋',winter:'冬',gentle:'温和',direct:'直接',natural:'自然'};
   if (Object.hasOwn(aliases,value)) return <span>{aliases[value]}</span>;
   const translated = enumLabel(value);
   return <span>{typeof translated !== 'string' || translated === '未分类' ? String(value) : translated}</span>;
