@@ -175,6 +175,19 @@ override.
   dispatched|result`, `adk.run.termination`, all sharing the parent
   correlation and a bounded `run_id`. Tool events keep call ID, capability,
   surface, status, error code, original non-image arguments and their digest.
+  An unsuccessful result (failed/rejected/cancelled/timeout, or handled with a
+  `warning_code`) also keeps the bounded Core feedback it returned to the model
+  as `detail` (`boundedOperationalCause`), never model text.
+- A failed `adk.run.termination` carries `failed_tool_results`: the last ≤ 8
+  unsuccessful Tool results of the run's trace, each with capability, call ID,
+  status, `code` (error or warning code), 1-based `attempt` within that
+  capability, optional `detail` and the emitting `model_call_id` /
+  `model_sequence`. No arguments, prompts or responses.
+- `OwnerTask` adds `failure_diagnosis` for a failed/dead-letter task: the
+  latest failed `adk.run.termination` of the task correlation (or of a model
+  run whose `parent_run_id` is that correlation), projected to stage, reason,
+  iterations, Tool counts, `failed_tool_results`, role, model call ID, finish
+  reason and `at`. Absent when no such event exists.
 - A Tool event's `model_call_id` comes from the trace recorded at the physical
   Generate/Stream boundary, never from "the latest model row".
 - "Model received the Tool result" is true only when the next actual
@@ -185,7 +198,8 @@ override.
   unknown`): output with ToolCall IDs is a `tool_request`; only completed
   output with zero ToolCalls is `final_response`. Old rows without markers stay
   `unknown`. Tool summaries are capped at 32. The browser only groups and
-  sorts; diagnostics timestamps use the viewer's zone and name it.
+  sorts; diagnostics timestamps use the viewer's zone and name it. Tool
+  summaries carry `warning_code` and `detail` when recorded.
 - Public chat NDJSON never shows physical intermediate responses.
 
 ## Turns, lifecycle and other projections

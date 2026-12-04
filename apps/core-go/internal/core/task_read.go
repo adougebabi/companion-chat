@@ -140,7 +140,17 @@ func (a *App) OwnerTask(ctx context.Context, owner, id string) (map[string]any, 
 			correlationID = "media:" + mediaIntentID
 		}
 	}
+	var failureDiagnosis map[string]any
+	if status == "failed" || status == "dead_letter" {
+		failureDiagnosis, err = a.ownerTaskFailureDiagnosis(ctx, correlationID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	result := map[string]any{"task_id": intent, "workflow_id": workflow, "fluctlight_id": input["fluctlight_id"], "kind": kind, "type": kind, "title": kind, "state": status, "status": status, "runs": attempts, "steps": steps, "has_more_steps": hasMore, "created_at": created.Format(time.RFC3339Nano), "started_at": started, "completed_at": completed, "next_attempt_at": next, "correlation_id": correlationID, "source": source}
+	if failureDiagnosis != nil {
+		result["failure_diagnosis"] = failureDiagnosis
+	}
 	applyCognitionTaskOutcome(result, outcome)
 	return result, nil
 }

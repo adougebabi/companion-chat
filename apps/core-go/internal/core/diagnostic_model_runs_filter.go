@@ -175,7 +175,8 @@ func (a *App) decorateModelRunRounds(ctx context.Context, runs []map[string]any)
 	}
 	rows, err := a.DB.Pool().Query(ctx, `SELECT event_type,jsonb_build_object(
 		'model_call_id',payload->'model_call_id','sequence',payload->'sequence','tool_call_ids',payload->'tool_call_ids',
-		'status',payload->'status','call_id',payload->'call_id','capability',payload->'capability','error_code',payload->'error_code')
+		'status',payload->'status','call_id',payload->'call_id','capability',payload->'capability','error_code',payload->'error_code',
+		'warning_code',payload->'warning_code','detail',payload->'detail')
 		FROM public.diagnostic_events WHERE event_type IN ('adk.model.input','adk.model.output','adk.tool.requested','adk.tool.dispatched','adk.tool.rejected','adk.tool.result') AND payload->>'model_call_id'=ANY($1::text[]) ORDER BY created_at,id LIMIT 4096`, callIDs)
 	if err != nil {
 		return err
@@ -228,6 +229,12 @@ func (a *App) decorateModelRunRounds(ctx context.Context, runs []map[string]any)
 			tool["status"] = stringValue(payload["status"])
 			if code := stringValue(payload["error_code"]); code != "" {
 				tool["error_code"] = code
+			}
+			if code := stringValue(payload["warning_code"]); code != "" {
+				tool["warning_code"] = code
+			}
+			if detail := stringValue(payload["detail"]); detail != "" {
+				tool["detail"] = detail
 			}
 		}
 	}

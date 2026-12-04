@@ -12,6 +12,7 @@ import {ReadState,Feedback} from "../shared/Presentation";
 import WorkflowRecovery from '../shared/WorkflowRecovery';
 import MediaTaskRecovery from '../shared/MediaTaskRecovery';
 import TaskExecutionResults,{TaskLifecycle} from '../shared/TaskExecutionResults';
+import TaskFailureDiagnosis from '../shared/TaskFailureDiagnosis';
 import useWorkspaceRead from '../shared/useWorkspaceRead';
 import {useWorkspace} from '../page';
 import {domainName,errorMessage,errorRecord,stateLabel} from '@/v3/domain-presentation.mjs';
@@ -72,8 +73,8 @@ export default function TaskDetailPage({route,embedded=false,surface='business',
   {failed&&taskNeedsModelConfiguration(task,preparation)&&<Button asChild variant="outline" className="self-start"><a href={'#/settings?section='+encodeURIComponent('模型用途')+'&returnTo='+encodeURIComponent(initialization?returnTo||back:'#/diag?view=tasks&taskId='+encodeURIComponent(id))}>{source?'去配置通用模型':'去配置模型用途'}</a></Button>}
  </div>
  <Tabs value={detailTab} onValueChange={value=>{setDetailTab(value);if(value!=='input')setTechnicalOpen(false);}}><TabsList variant="line"><TabsTrigger value="progress">执行阶段</TabsTrigger>{diagnostic&&<TabsTrigger value="logs">模型调用</TabsTrigger>}<TabsTrigger value="input">任务信息</TabsTrigger></TabsList>
- <TabsContent value="progress" className="replica-task-progress-panel">{stages.length>0&&<><div className="replica-task-progress" role="progressbar" aria-label="已记录阶段" aria-valuenow={completed} aria-valuemin={0} aria-valuemax={stages.length}><i style={{width:`${completed/stages.length*100}%`}}/></div><ol className="replica-task-stages">{stages.map((entry:any,index:number)=>row(entry,index))}</ol></>}<TaskLifecycle task={task} steps={steps} diagnostic={diagnostic}/>{diagnostic&&task.has_more_steps&&<Button type="button" variant="link" onClick={()=>w.navigatePath('/diag/lifecycle?intentId='+encodeURIComponent(task.task_id||id))}>查看完整生命周期</Button>}</TabsContent>
- {diagnostic&&<TabsContent value="logs"><TaskExecutionResults task={task} calls={calls} available={callsAvailable} isReflection={isReflection}/></TabsContent>}
+ <TabsContent value="progress" className="replica-task-progress-panel"><TaskFailureDiagnosis task={task} diagnostic={diagnostic}/>{stages.length>0&&<><div className="replica-task-progress" role="progressbar" aria-label="已记录阶段" aria-valuenow={completed} aria-valuemin={0} aria-valuemax={stages.length}><i style={{width:`${completed/stages.length*100}%`}}/></div><ol className="replica-task-stages">{stages.map((entry:any,index:number)=>row(entry,index))}</ol></>}<TaskLifecycle task={task} steps={steps} diagnostic={diagnostic}/>{diagnostic&&task.has_more_steps&&<Button type="button" variant="link" onClick={()=>w.navigatePath('/diag/lifecycle?intentId='+encodeURIComponent(task.task_id||id))}>查看完整生命周期</Button>}</TabsContent>
+ {diagnostic&&<TabsContent value="logs"><TaskFailureDiagnosis task={task} diagnostic/><TaskExecutionResults task={task} calls={calls} available={callsAvailable} isReflection={isReflection}/></TabsContent>}
  <TabsContent value="input"><DetailFields items={[
   {label:'任务类型',value:taskTypeLabel(task)},
   {label:'关联角色',value:character||(task.fluctlight_id?'角色名称未读到':'未关联角色')},

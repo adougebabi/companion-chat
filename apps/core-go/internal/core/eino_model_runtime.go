@@ -1234,7 +1234,7 @@ func (p *ProviderClient) generateWithADK(ctx context.Context, call EinoModelCall
 		// Record every ADK termination, including setup/binding failures that happen
 		// before RunADKLoop can issue a physical model request. Event persistence
 		// detaches from caller cancellation in RecordDiagnosticEvent.
-		recordADKTerminationDiagnostic(ctx, p, call, loopResult, runErr)
+		recordADKTerminationDiagnostic(ctx, p, call, loopResult, adkContext.Trace, runErr)
 	}()
 	if strings.TrimSpace(call.Agent.Name) == "" {
 		id, ok := formalAgentForSchema(call.SchemaName)
@@ -1529,7 +1529,7 @@ func validateADKFinalContractForSchema(message *schema.Message, role, schemaName
 	return nil
 }
 
-func recordADKTerminationDiagnostic(ctx context.Context, provider *ProviderClient, call EinoModelCall, result ADKLoopResult, runErr error) {
+func recordADKTerminationDiagnostic(ctx context.Context, provider *ProviderClient, call EinoModelCall, result ADKLoopResult, trace *ADKCapabilityTrace, runErr error) {
 	if provider == nil || provider.DB == nil || provider.DB.Pool() == nil {
 		return
 	}
@@ -1547,6 +1547,13 @@ func recordADKTerminationDiagnostic(ctx context.Context, provider *ProviderClien
 	payload := map[string]any{
 		"run_id": runID, "stage": "termination", "status": status, "reason": reason,
 		"iterations": result.Iterations, "tool_call_count": len(result.ToolCalls), "tool_result_count": len(result.ToolResults),
+	}
+	if runErr != nil {
+		// Name the step, attempt and recorded cause of the Tool results that
+		// did not complete; a no-progress stop otherwise shows only its code.
+		if failed := adkFailedToolAttempts(trace); len(failed) > 0 {
+			payload["failed_tool_results"] = failed
+		}
 	}
 	var empty *aiagent.EmptyFinalMessageError
 	if errors.As(runErr, &empty) {

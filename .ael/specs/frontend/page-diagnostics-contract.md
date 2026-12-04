@@ -4,6 +4,7 @@ paths:
     - apps/web/src/react-app/shared/TaskRecordDialog.tsx
     - apps/web/src/react-app/pages/TaskDetailPage.tsx
     - apps/web/src/react-app/shared/TaskExecutionResults.tsx
+    - apps/web/src/react-app/shared/TaskFailureDiagnosis.tsx
     - apps/web/src/react-app/shared/WorkflowRecovery.tsx
     - apps/web/src/react-app/shared/DiagnosticCreationContext.tsx
     - apps/web/src/react-app/shared/DiagnosticRecordView.tsx
@@ -19,6 +20,7 @@ paths:
     - apps/web/src/react-app/shared/CallRecordView.tsx
     - apps/web/src/approved-ui/task-model-call-presentation.mjs
     - apps/web/src/approved-ui/task-presentation.mjs
+    - apps/web/src/approved-ui/task-failure-presentation.mjs
     - apps/web/src/approved-ui/diagnostic-object-read.mjs
     - apps/web/src/approved-ui/diagnostic-record-export.mjs
     - apps/web/src/approved-ui/call-record-presentation.mjs
@@ -56,6 +58,20 @@ preference; a fresh entry defaults to tasks.
   correlated model-run records: rounds, success/failure, per-call
   status/duration/input/output/error), 任务信息 (human fields, lifecycle and full
   task JSON behind explicit controls).
+- Failure diagnosis (`TaskFailureDiagnosis`): a failed/dead-letter task with
+  a Core `failure_diagnosis` shows a card at the top of 执行阶段 and 模型调用:
+  停止原因 (Chinese for the termination reason), 失败步骤 (Tool label;
+  diagnostic surface adds the capability name) and each unsuccessful attempt
+  ("第 N 次尝试 · 参数校验不通过 / 回复决定没有通过校验 / …" plus a readable
+  hint translated from Core's schema feedback). The diagnostic surface also
+  shows the Core feedback text and an expandable 查看原始错误 with the
+  diagnosis JSON; the business surface shows human labels only. The task
+  failure reason uses the same summary instead of the generic code message;
+  without a diagnosis the previous message stays.
+- A physical call that completed but whose Tool results were rejected/failed
+  (`tool_summaries` status failed/rejected/cancelled/timeout, or handled with
+  a warning) is labelled 已返回 · 工具未通过 (amber), opens like a failure and
+  lists each rejected Tool with its reason; it is never shown as 成功.
 - Progress is recorded business state only — never a percentage from status or
   lifecycle `steps.name` (dispatcher/workflow_start/activity). Event counts and
   `attempt_count` never become physical call rounds. A newer attempt cannot

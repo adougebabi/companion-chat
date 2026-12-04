@@ -622,6 +622,11 @@ func (i *appADKCapabilityInvoker) recordADKToolDiagnostic(ctx context.Context, e
 				data["warning_code"], data["disposition"] = out["warning_code"], out["disposition"]
 				data["effect_applied"], data["mutation_committed"] = false, false
 			}
+			if adkToolResultProblem(result.Status, result.ErrorCode, out) != "" {
+				if detail := adkToolResultDetail(out); detail != "" {
+					data["detail"] = detail
+				}
+			}
 			if result.CapabilityName == goalPlannerCommit && out["warnings"] != nil {
 				data["warnings"] = out["warnings"]
 			}

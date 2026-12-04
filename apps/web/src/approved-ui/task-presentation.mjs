@@ -1,4 +1,5 @@
 import {domainName,errorMessage,stateLabel} from '../v3/domain-presentation.mjs';
+import {taskFailureDiagnosis,callToolProblems} from './task-failure-presentation.mjs';
 // Every task belongs to exactly one group. Counts, filters and row presentation
 // consume this projection together; an unrecognized backend state stays visible.
 export const taskStatusGroups=Object.freeze([
@@ -173,6 +174,13 @@ export function taskFailureReason(task,preparation){
  // The transport marker can sit in last_error while error_code holds a generic
  // code; the recorded HTTP status is the more precise cause.
  const transport=recordedProviderFailure(raw)||recordedProviderFailure(task?.source?.last_error||task?.last_error);if(transport)return transport;
+ // A recorded ADK termination names the stop reason, step and attempt; prefer it
+ // over the generic code message so the Owner sees why the run gave up.
+ const diagnosis=taskFailureDiagnosis(task);
+ if(diagnosis&&['failed','dead_letter'].includes(task?.status)){
+  const delivered=task?.reply_delivered??task?.source?.reply_delivered;
+  return ((task?.kind||task?.type)==='cognition.processing'&&delivered!==true?'回复未发送：':'')+diagnosis.summary;
+ }
  if((task?.kind||task?.type)==='goal.plan'&&/^\s*sql:\s*no rows in result set\s*$/i.test(String(raw||'')))return ['failed','dead_letter'].includes(task?.status)?'规划任务没有找到对应资料，已停止。':'规划任务没有找到对应资料，请重新读取任务状态。';
  if(['wardrobe_preparation_context_failed','wardrobe_provider_assignment_unavailable','wardrobe_provider_unconfigured'].includes(current?.error_code)&&current?.result?.failure_reason)return current.result.failure_reason;
  if(taskNeedsModelConfiguration(task,current)){const reason=safeDiagnosticReason(raw,current?.error_code,'模型配置暂时无法读取，请核对原始记录。').replace('原资料与已完成步骤会保留。','已有角色、世界与准备记录会保留。'),summary=reason.includes('已有角色、世界')?reason:reason+' 已有角色、世界与准备记录会保留。';return summary;}
@@ -222,5 +230,5 @@ export function taskRoundRecords(records=[]){
  return records.map((record,index)=>({record,call:record.data||{},index})).sort((a,b)=>{
   const start=Date.parse(a.call.started_at||a.record.occurred_at),end=Date.parse(b.call.started_at||b.record.occurred_at);
   return Number.isFinite(start)&&Number.isFinite(end)?start-end||a.index-b.index:a.index-b.index;
- }).map(({record,call},index)=>({record,call,label:Number.isInteger(call.sequence)&&call.sequence>=0?`第 ${call.sequence} 轮`:`调用记录 ${index+1}`,status:['completed','succeeded','success'].includes(call.status)?'success':['failed','error','dead_letter','timeout'].includes(call.status)?'failure':'other'}));
+ }).map(({record,call},index)=>({record,call,label:Number.isInteger(call.sequence)&&call.sequence>=0?`第 ${call.sequence} 轮`:`调用记录 ${index+1}`,status:['completed','succeeded','success'].includes(call.status)?(callToolProblems(call).length?'tool_failure':'success'):['failed','error','dead_letter','timeout'].includes(call.status)?'failure':'other'}));
 }
