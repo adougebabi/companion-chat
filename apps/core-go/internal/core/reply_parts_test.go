@@ -177,3 +177,40 @@ func TestDirectReplyRepairsDoubleEncodedParts(t *testing.T) {
 		t.Fatalf("text = %q", got)
 	}
 }
+
+// T-351: a local model escaped quotes into object keys and wrapped decision
+// strings in objects. The reply text must still be published.
+func TestDirectReplyRepairsDamagedKeysAndDecision(t *testing.T) {
+	raw := "{\"decision\":{\"action_type\":{\"\\\"influences\":[],\"type\":\"reply\"},\"response_intent\":{\"\\\"influences\":[],\",\\\"response_intent\":\"回复对方的宽容，并尝试通过发送图片来缓解尴尬。\",\"action_type\":\"reply\"}},\"parts\":[{\"text\":\"唔...（手指有些紧绷，不自觉地绞了一下衣角）好，那、那我找一张构图比较简单的，发给你看看。\",\"type\":\"speech\"},{\"\\\"action\":\"放下手中的绘图笔，有些局促地从相册里翻找着，指尖因为紧张而显得有些僵硬。\",\"type\":\"action\"},{\"thought\":\"他这么说...是觉得我刚才的表现太笨拙了吗？感觉自己像个连图片都发不好的小笨蛋。\",\"type\":\"thought\"}]}"
+	for _, replyOnly := range []bool{false, true} {
+		definition := directMainReplyCapability{replyOnly: replyOnly}.Definition()
+		definition.Name = conversationReplyCapabilityName
+		normalized, err := normalizeNativeModelArguments([]byte(raw), definition)
+		if err != nil {
+			t.Fatalf("replyOnly=%v normalize: %v", replyOnly, err)
+		}
+		args := decodeObject(normalized)
+		decision := mapValue(args["decision"])
+		if decision["action_type"] != "reply" || decision["response_intent"] != "回复对方的宽容，并尝试通过发送图片来缓解尴尬。" {
+			t.Fatalf("replyOnly=%v decision = %#v", replyOnly, decision)
+		}
+		want := "唔...（手指有些紧绷，不自觉地绞了一下衣角）好，那、那我找一张构图比较简单的，发给你看看。（放下手中的绘图笔，有些局促地从相册里翻找着，指尖因为紧张而显得有些僵硬。）（心声：他这么说...是觉得我刚才的表现太笨拙了吗？感觉自己像个连图片都发不好的小笨蛋。）"
+		if got := replyArgumentText(args); got != want {
+			t.Fatalf("replyOnly=%v text = %q", replyOnly, got)
+		}
+	}
+}
+
+func TestDirectReplyDecisionRepairDropsUnfixableFields(t *testing.T) {
+	raw := `{"decision":{"response_intent":{"note":"x"},"influences":"none","bogus":1,"thought":null},"parts":[{"type":"speech","text":"好。"}]}`
+	definition := directMainReplyCapability{}.Definition()
+	definition.Name = conversationReplyCapabilityName
+	normalized, err := normalizeNativeModelArguments([]byte(raw), definition)
+	if err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	decision := mapValue(decodeObject(normalized)["decision"])
+	if decision["response_intent"] != "reply" || decision["influences"] != nil || decision["bogus"] != nil {
+		t.Fatalf("decision = %#v", decision)
+	}
+}

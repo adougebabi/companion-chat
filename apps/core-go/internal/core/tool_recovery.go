@@ -63,6 +63,16 @@ func normalizeNativeModelArguments(arguments json.RawMessage, definition Capabil
 				arguments = jsonBytes(args)
 			}
 		}
+		if structured && args != nil && (args["text"] != nil || args["parts"] != nil) {
+			if decision, isObject := args["decision"].(map[string]any); isObject {
+				repaired, dropped := repairReplyDecision(decision, mapValue(mapValue(definition.InputSchema["properties"])["decision"]))
+				args["decision"] = repaired
+				arguments = jsonBytes(args)
+				if len(dropped) > 0 {
+					slog.Warn("reply.decision.repaired", "capability", definition.Name, "dropped_fields", dropped)
+				}
+			}
+		}
 		if args != nil && (args["text"] != nil || args["parts"] != nil) {
 			switch decision := args["decision"].(type) {
 			case string:
@@ -93,4 +103,60 @@ func withToolDefault(schema map[string]any, value any) map[string]any {
 func handledStaleReplyRecovery(result CapabilityResult) bool {
 	out := mapValue(result.Output)
 	return result.Status == "handled" && result.CapabilityName == conversationReplyCapabilityName && out["recovery_anchor"] == "stale_reply" && out["refresh_reply"] == true && out["effect_applied"] == false && out["mutation_committed"] == false
+}
+
+// repairReplyDecision keeps the reply when a model damages the optional
+// decision object: keys are cleaned, a string field wrapped in an object is
+// unwrapped, and any field that still does not fit its schema is dropped (the
+// same rule Prepare applies to invalid decision metadata). response_intent
+// falls back to "reply".
+func repairReplyDecision(decision, schema map[string]any) (map[string]any, []string) {
+	properties := mapValue(schema["properties"])
+	if len(properties) == 0 {
+		return decision, nil
+	}
+	repaired := map[string]any{}
+	dropped := []string{}
+	for key, value := range looseKeyObject(decision) {
+		if value == nil {
+			continue
+		}
+		property, known := properties[key]
+		if !known {
+			dropped = append(dropped, key)
+			continue
+		}
+		propertySchema := mapValue(property)
+		if nested, isObject := value.(map[string]any); isObject && schemaAcceptsString(propertySchema) {
+			nested = looseKeyObject(nested)
+			value = nil
+			for _, candidate := range []string{key, "type", "value"} {
+				if text := stringValue(nested[candidate]); text != "" {
+					value = text
+					break
+				}
+			}
+		}
+		if value == nil || capability.ValidateCapabilitySchemaValue(value, propertySchema) != nil {
+			dropped = append(dropped, key)
+			continue
+		}
+		repaired[key] = value
+	}
+	if stringValue(repaired["response_intent"]) == "" {
+		repaired["response_intent"] = "reply"
+	}
+	return repaired, dropped
+}
+
+func schemaAcceptsString(schema map[string]any) bool {
+	if schema["type"] == "string" {
+		return true
+	}
+	for _, kind := range arrayValue(schema["type"]) {
+		if kind == "string" {
+			return true
+		}
+	}
+	return false
 }

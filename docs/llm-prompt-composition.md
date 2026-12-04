@@ -347,7 +347,9 @@ Direct `conversation_reply` 的正文字段是有序的 `parts`（2026-12-02）�
 折叠的心声（`apps/web/src/lib/reply-parts.mjs`）。模型误发纯 `text` 时按同一规则拆分后
 继续发布，不回退重试。part 把正文写在类型同名键（`{"type":"action","action":"…"}`）、`content` 或只给类型键
 （`{"action":"…"}`）时，在 schema 校验前改写为 `{type,text}`；`parts` 被二次编码成字符串时
-先解码；正文里残留的 HTML 标签（如 `</span>`）会被去掉（T-351）。direct 协议第 6 条要求任何
+先解码；正文里残留的 HTML 标签（如 `</span>`）会被去掉；键名里转义残留的引号、反斜杠、逗号
+（如 `"\"action"`）会被清掉；`decision` 中被包成对象的字符串字段取回内层值，仍不符合 schema 的
+可选字段在校验前丢弃，`response_intent` 缺失时补 `reply`（T-351）。direct 协议第 6 条要求任何
 图片（照片、自拍、自己的画、截图）都先调用 `media.image.generate`，不能只在 action 里写“发了图”。
 主动消息与 fact-only Writer 仍提交纯文本，展示时同样解析括号。
 注册表和原有执行回执使用能力标识 `conversation.reply`。

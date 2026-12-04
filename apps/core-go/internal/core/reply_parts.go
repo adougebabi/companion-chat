@@ -91,7 +91,8 @@ func normalizeReplyParts(raw []any) ([]replyPart, error) {
 // type ({"type":"action","action":"…"}), under content, or name only the type
 // key ({"action":"…"}); all of these carry the same part.
 func replyPartFields(value map[string]any) (string, string) {
-	kind := strings.TrimSpace(stringValue(value["type"]))
+	value = looseKeyObject(value)
+	kind := strings.ToLower(strings.TrimSpace(stringValue(value["type"])))
 	if kind == "" {
 		for _, candidate := range []string{replyPartSpeech, replyPartAction, replyPartThought} {
 			if stringValue(value[candidate]) != "" {
@@ -108,6 +109,26 @@ func replyPartFields(value map[string]any) (string, string) {
 		text = stringValue(value["content"])
 	}
 	return kind, replyMarkupTag.ReplaceAllString(text, "")
+}
+
+// looseKey undoes the escaping damage a model sometimes leaves in an object
+// key, such as "\"action", ",\"response_intent" or " Type ".
+func looseKey(key string) string {
+	return strings.ToLower(strings.Trim(key, " \t\r\n\"'`\\,:{}[]"))
+}
+
+// looseKeyObject returns the object with cleaned keys. A key that is already
+// clean wins over a damaged duplicate.
+func looseKeyObject(value map[string]any) map[string]any {
+	cleaned := make(map[string]any, len(value))
+	for key, item := range value {
+		if clean := looseKey(key); clean != "" {
+			if _, exists := cleaned[clean]; !exists || key == clean {
+				cleaned[clean] = item
+			}
+		}
+	}
+	return cleaned
 }
 
 // repairReplyPartItems rewrites every part as {type, text} before schema
