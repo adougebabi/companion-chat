@@ -40,6 +40,7 @@ func replyMediaClaimInvoker(t *testing.T, choice string) (*appADKCapabilityInvok
 }
 
 func TestReplyMediaClaimSendsBackAConfirmedClaimOnce(t *testing.T) {
+	withReplyActionsOffered(t)
 	invoker, calls, closeServer := replyMediaClaimInvoker(t, "yes")
 	defer closeServer()
 	code, detail, blocked := invoker.replyClaimsUnsentMedia(context.Background(), directMainReplyCapability{}, []byte(replyMediaClaimFixture))
@@ -54,6 +55,7 @@ func TestReplyMediaClaimSendsBackAConfirmedClaimOnce(t *testing.T) {
 }
 
 func TestReplyMediaClaimKeepsReplyWhenNotConfirmedOrNotCandidate(t *testing.T) {
+	withReplyActionsOffered(t)
 	for _, choice := range []string{"no", "unclear"} {
 		invoker, calls, closeServer := replyMediaClaimInvoker(t, choice)
 		if _, _, blocked := invoker.replyClaimsUnsentMedia(context.Background(), directMainReplyCapability{}, []byte(replyMediaClaimFixture)); blocked || *calls != 1 {

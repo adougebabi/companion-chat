@@ -74,7 +74,12 @@ cognition-model/Writer-model split and no cross-model fallback topology.
   optional) in one native call. Each part is `speech` (words actually sent; one
   chat bubble each), `action` (visible action/expression, no parentheses) or
   `thought` (inner voice the other person does not hear); at least one speech
-  or action part. The chat wire schema (`chatToolDefinition`) offers `parts` and a
+  or action part. **Action is paused** (`replyActionOffered = false`, T-351):
+  the schema offers only `speech` and `thought`, an action part (or （…）
+  inside speech) is dropped, an action-only reply is rejected by the schema,
+  and the direct main turn reads earlier assistant messages without their
+  （…） actions (an action-only message is kept). Stored text and the browser
+  are unchanged; fact-only and proactive replies are unaffected. The chat wire schema (`chatToolDefinition`) offers `parts` and a
   `decision` with only `response_intent`, matching the prompt and validation.
   Before validation, part and decision keys are cleaned of stray quotes,
   backslashes and punctuation; a part's text under its type key or `content`

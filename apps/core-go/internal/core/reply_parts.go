@@ -22,6 +22,15 @@ const (
 
 const replyThoughtMarker = "心声："
 
+// replyActionOffered is off for now (T-351): the local roleplay model used the
+// action part to narrate sending a picture ("拍了张照片发过去") instead of calling
+// media.image.generate, and its own earlier actions in history reinforced it.
+// While off, the direct reply offers only speech and thought, an action the
+// model still writes is dropped, and earlier actions are left out of the
+// conversation history the model reads. Stored text and the browser are
+// unchanged, so existing actions still render.
+var replyActionOffered = false
+
 // Inner-voice prefixes the model may write inside parentheses when it puts a
 // thought in plain text instead of a thought part.
 var replyThoughtPrefixes = []string{"心声：", "心声:", "心想：", "心想:", "内心：", "内心:", "心里想：", "心里想:", "OS：", "OS:", "os：", "os:"}
@@ -32,11 +41,17 @@ type replyPart struct {
 }
 
 func replyPartsSchema() map[string]any {
+	description := "Your reply in the order it happens. speech: words you actually send; one item per chat bubble. action: your visible action or expression, without parentheses. thought: your inner voice, which the other person does not hear. Use at least one speech or action item."
+	types := enumStringSchema(replyPartSpeech, replyPartAction, replyPartThought)
+	if !replyActionOffered {
+		description = "Your reply in the order it happens. speech: words you actually send; one item per chat bubble. thought: your inner voice, which the other person does not hear. Use at least one speech item."
+		types = enumStringSchema(replyPartSpeech, replyPartThought)
+	}
 	return map[string]any{
 		"type": "array", "minItems": 1, "maxItems": 24,
-		"description": "Your reply in the order it happens. speech: words you actually send; one item per chat bubble. action: your visible action or expression, without parentheses. thought: your inner voice, which the other person does not hear. Use at least one speech or action item.",
+		"description": description,
 		"items": objectSchema(map[string]any{
-			"type": enumStringSchema(replyPartSpeech, replyPartAction, replyPartThought),
+			"type": types,
 			"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 4000},
 		}, []string{"type", "text"}, false),
 	}
@@ -75,6 +90,9 @@ func normalizeReplyParts(raw []any) ([]replyPart, error) {
 			return nil, errors.New("reply part type must be speech, action or thought")
 		}
 	}
+	if !replyActionOffered {
+		parts = withoutReplyActions(parts)
+	}
 	visible := false
 	for _, part := range parts {
 		if part.Type != replyPartThought {
@@ -82,9 +100,38 @@ func normalizeReplyParts(raw []any) ([]replyPart, error) {
 		}
 	}
 	if !visible {
+		if !replyActionOffered {
+			return nil, errors.New("reply needs at least one speech part")
+		}
 		return nil, errors.New("reply needs at least one speech or action part")
 	}
 	return parts, nil
+}
+
+func withoutReplyActions(parts []replyPart) []replyPart {
+	kept := make([]replyPart, 0, len(parts))
+	for _, part := range parts {
+		if part.Type != replyPartAction {
+			kept = append(kept, part)
+		}
+	}
+	return kept
+}
+
+// replyHistoryTextForModel is a stored reply as the chat model reads it in
+// history. While actions are not offered, earlier actions are left out so the
+// model does not imitate them; a reply that was only actions is kept as is.
+func replyHistoryTextForModel(text string) string {
+	if replyActionOffered || !strings.Contains(text, "（") {
+		return text
+	}
+	parts := withoutReplyActions(parseReplyText(text))
+	for _, part := range parts {
+		if part.Type == replyPartSpeech {
+			return canonicalReplyText(parts)
+		}
+	}
+	return text
 }
 
 // replyPartFields reads one part. Models sometimes put the text under the part
@@ -144,6 +191,19 @@ func repairReplyPartItems(raw []any) []any {
 		}
 		kind, text := replyPartFields(value)
 		repaired = append(repaired, map[string]any{"type": kind, "text": text})
+	}
+	if !replyActionOffered {
+		// Drop actions while another part remains; an action-only reply is
+		// left for the schema to reject so the model is told to use speech.
+		kept := make([]any, 0, len(repaired))
+		for _, item := range repaired {
+			if part, ok := item.(map[string]any); !ok || part["type"] != replyPartAction {
+				kept = append(kept, item)
+			}
+		}
+		if len(kept) > 0 {
+			repaired = kept
+		}
 	}
 	return repaired
 }

@@ -357,7 +357,14 @@ direct 回复说已经拍照或发图、本轮却没有调用 `media.image.gener
 由 System One 决策点 `reply.media_claim` 判断回复是否声称此刻已拍或已发；确认后把回复以
 `reply_media_claim_without_image` 退回模型一次（要发就先调图片工具，不发就改写），每回合最多一次，
 第二次照原样发布。System One 未启用、出错或判断不明确时不拦截（T-351）。direct 协议第 6 条要求任何
-图片（照片、自拍、自己的画、截图）都先调用 `media.image.generate`，不能只在 action 里写“发了图”。
+图片（照片、自拍、自己的画、截图）都直接调用 `media.image.generate`，不能只说已经拍了或发了。
+**action 暂停提供**（2026-12-04，T-351）：本地角色扮演模型拿到 action 栏位后，多数时候用动作描写
+“拍了张照片发过去”而不调用图片工具，历史里它自己写过的这类动作又被反复模仿。`replyActionOffered`
+关闭期间：`parts` schema 只提供 `speech` 与 `thought`；模型仍写的 action（含 speech 里的（…））被丢弃，
+只有 action 的回复由 schema 拒绝并要求用 speech；direct 主回合读到的历史 assistant 消息去掉（…）动作
+（只有动作的消息原样保留）；协议第 1、6、8 条不再描述动作。消息表与浏览器不变，已有动作照常显示；
+fact-only 与主动消息不受影响。direct 模式的 `capability_catalog` 描述改为“已有的工具（如
+`media_image_generate`）直接调用，只有「其他能力」里的才需加载”，去掉了“拍照前先查目录”的多余一步。
 主动消息与 fact-only Writer 仍提交纯文本，展示时同样解析括号。
 注册表和原有执行回执使用能力标识 `conversation.reply`。
 场景回归还核对普通对话、无副作用的续接及同一回合的幂等重放。

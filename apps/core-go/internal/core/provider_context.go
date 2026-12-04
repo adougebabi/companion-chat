@@ -393,6 +393,9 @@ func recentPromptFragmentsForSurface(projection ContextProjection, surface Provi
 		if strings.TrimSpace(content) == "" {
 			continue
 		}
+		if role == "assistant" && surface == ProviderContextSurfaceConversationMain {
+			content = replyHistoryTextForModel(content)
+		}
 		msgTz := defaultTz
 		stamp := formatMessageTimeWithTimezone(stringValue(message["created_at"]), msgTz)
 		sender := "actor_self"

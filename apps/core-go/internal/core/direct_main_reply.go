@@ -26,7 +26,7 @@ type directMainCatalogCapability struct{ Capability }
 
 func (c directMainCatalogCapability) Definition() CapabilityDefinition {
 	definition := c.Capability.Definition()
-	definition.Description = "Discover and load an action before replying. For an unresolved photo or selfie that you choose to make now, query all authorized tools once before calling media_image_generate. A directory call does not start the action. One call with {\"names\":[]} returns every authorized schema for the next native request."
+	definition.Description = "Load a tool listed under 其他能力 before using it. Tools you already have, such as media_image_generate, need no loading; call them directly. A directory call does not start the action. One call with {\"names\":[]} returns every authorized schema for the next native request."
 	return definition
 }
 
@@ -43,8 +43,14 @@ func (c directMainReplyCapability) Definition() CapabilityDefinition {
 		"parts":    replyPartsSchema(),
 		"decision": directMainDecisionSchema(),
 	}
+	if !replyActionOffered {
+		d.Description = strings.Replace(d.Description, "speech, action and thought", "speech and thought", 1)
+	}
 	if c.replyOnly {
 		d.Description = "Send your natural reply to the original message. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
+		if !replyActionOffered {
+			d.Description = strings.Replace(d.Description, "speech, action and thought", "speech and thought", 1)
+		}
 		decision := mapValue(properties["decision"])
 		original := mapValue(decision["properties"])
 		mapValue(original["influences"])["description"] = "Use the empty array []. This reply-only request does not need influence citations."

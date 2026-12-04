@@ -49,6 +49,7 @@ func TestCanonicalReplyTextRoundTrips(t *testing.T) {
 }
 
 func TestNormalizeReplyPartsMovesParenthesesOutOfSpeech(t *testing.T) {
+	withReplyActionsOffered(t)
 	parts, err := normalizeReplyParts([]any{
 		map[string]any{"type": "speech", "text": "（笑）好呀"},
 		map[string]any{"type": "action", "text": "（伸了个懒腰）"},
@@ -74,6 +75,7 @@ func TestNormalizeReplyPartsRequiresVisiblePart(t *testing.T) {
 }
 
 func TestAdoptReplyPartsAcceptsPlainText(t *testing.T) {
+	withReplyActionsOffered(t)
 	args, err := adoptReplyParts(map[string]any{"text": "（点头）好。"})
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +89,7 @@ func TestAdoptReplyPartsAcceptsPlainText(t *testing.T) {
 }
 
 func TestDirectMainReplySchemaUsesParts(t *testing.T) {
+	withReplyActionsOffered(t)
 	schema := (directMainReplyCapability{}).Definition().InputSchema
 	properties := mapValue(schema["properties"])
 	if _, ok := properties["text"]; ok {
@@ -105,6 +108,7 @@ func TestDirectMainReplySchemaUsesParts(t *testing.T) {
 }
 
 func TestLabelledPrivateReplyNormalizesWithoutRewritingOrdinaryText(t *testing.T) {
+	withReplyActionsOffered(t)
 	raw := "speech:好\nspeech：走吧\naction:（戴上帽子）\nthought:快下雨了"
 	want := "好\n走吧\n（戴上帽子）\n（心声：快下雨了）"
 	for _, args := range []map[string]any{{"text": raw}, {"parts": []any{map[string]any{"type": "speech", "text": raw}}}} {
@@ -141,6 +145,7 @@ func TestLegacyLabelledPublicationReplayKeepsOriginalIdentity(t *testing.T) {
 // T-351: a model put the action text under "action" instead of "text" and
 // leaked a </span> into speech; the whole reply used to fail schema validation.
 func TestDirectReplyRepairsMisnamedPartTextAndStrayMarkup(t *testing.T) {
+	withReplyActionsOffered(t)
 	raw := `{"decision":{"action_type":"reply","influences":[],"response_intent":"show a piece"},"parts":[` +
 		`{"text":"有一张完成度比较高的，你可以看看。","type":"speech"},` +
 		`{"action":"手指在屏幕上滑动，点开相册。","type":"action"},` +
@@ -167,6 +172,7 @@ func TestDirectReplyRepairsMisnamedPartTextAndStrayMarkup(t *testing.T) {
 }
 
 func TestDirectReplyRepairsDoubleEncodedParts(t *testing.T) {
+	withReplyActionsOffered(t)
 	raw := `{"decision":{"response_intent":"x"},"parts":"[{\"type\":\"action\",\"action\":\"点点头。\"},{\"type\":\"speech\",\"text\":\"好。\"}]"}`
 	definition := directMainReplyCapability{}.Definition()
 	definition.Name = conversationReplyCapabilityName
@@ -182,6 +188,7 @@ func TestDirectReplyRepairsDoubleEncodedParts(t *testing.T) {
 // T-351: a local model escaped quotes into object keys and wrapped decision
 // strings in objects. The reply text must still be published.
 func TestDirectReplyRepairsDamagedKeysAndDecision(t *testing.T) {
+	withReplyActionsOffered(t)
 	raw := "{\"decision\":{\"action_type\":{\"\\\"influences\":[],\"type\":\"reply\"},\"response_intent\":{\"\\\"influences\":[],\",\\\"response_intent\":\"回复对方的宽容，并尝试通过发送图片来缓解尴尬。\",\"action_type\":\"reply\"}},\"parts\":[{\"text\":\"唔...（手指有些紧绷，不自觉地绞了一下衣角）好，那、那我找一张构图比较简单的，发给你看看。\",\"type\":\"speech\"},{\"\\\"action\":\"放下手中的绘图笔，有些局促地从相册里翻找着，指尖因为紧张而显得有些僵硬。\",\"type\":\"action\"},{\"thought\":\"他这么说...是觉得我刚才的表现太笨拙了吗？感觉自己像个连图片都发不好的小笨蛋。\",\"type\":\"thought\"}]}"
 	for _, replyOnly := range []bool{false, true} {
 		definition := directMainReplyCapability{replyOnly: replyOnly}.Definition()
