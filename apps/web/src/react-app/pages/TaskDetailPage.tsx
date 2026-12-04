@@ -54,6 +54,8 @@ export default function TaskDetailPage({route,embedded=false,surface='business',
  const calls=useWorkspaceRead({identity:['task-execution-rounds',surface,id,task?.correlation_id],characterScoped:false,enabled:diagnostic&&detailTab==='logs'&&callsAvailable,keyOf:(row:any)=>row.ref,read:(cursor:string)=>w.services.diagnosticsClient.page('model-runs',{correlationId:task.correlation_id,limit:20,...(cursor?{cursor}:{})})});
  const callsHref=task?.correlation_id?'#/diag?view=calls&correlationId='+encodeURIComponent(task.correlation_id)+'&returnTo='+encodeURIComponent(back.startsWith('/inbox')||back.startsWith('/diag/pending')?'#'+back:'#/diag?view=tasks&taskId='+encodeURIComponent(id)+(returnTo?'&returnTo='+encodeURIComponent(returnTo):'')):'';
  const character=w.state.characters?.find((entry:any)=>entry.id===task?.fluctlight_id)?.name;
+ const startedRuns=steps.filter((entry:any)=>entry?.event_type==='activity_started'||entry?.status==='activity_started').length;
+ const displayRuns=Number.isInteger(task?.runs)?Math.max(task.runs,startedRuns):startedRuns>0?startedRuns:null;
  const completed=stages.filter((entry:any)=>['completed','succeeded'].includes(entry.status)).length;
  const domainControl=source&&<div className="replica-task-recovery-controls"><Button asChild><a href={source}>{taskSourceLabel(task)}</a></Button></div>;
  const row=(entry:any,index:number)=><li key={entry.id||index} className="replica-task-stage"><span className={"replica-stage-number"+(entry.status==='running'?' active':'')}>{entry.status==='running'?<Loader2 size={13} className="animate-spin"/>:['completed','succeeded'].includes(entry.status)?<Check size={13}/>:index+1}</span><div><h3>{domainName(entry.name,'已记录环节')}</h3><p>{stateLabel(entry.status,'已记录')}{taskEventReason(entry)?' · '+taskEventReason(entry):''}</p>{entry.detail&&<p>{entry.detail}</p>}{entry.at&&<time dateTime={entry.at} title={diagnosticInstant(entry.at)}>{diagnosticInstant(entry.at)}</time>}</div></li>;
@@ -78,7 +80,7 @@ export default function TaskDetailPage({route,embedded=false,surface='business',
  <TabsContent value="input"><DetailFields items={[
   {label:'任务类型',value:taskTypeLabel(task)},
   {label:'关联角色',value:character||(task.fluctlight_id?'角色名称未读到':'未关联角色')},
-  ...(Number.isInteger(task.runs)?[{label:'执行尝试',value:`${task.runs} 次`}]:[]),
+  ...(displayRuns!==null?[{label:'执行尝试',value:`${displayRuns} 次`}]:[]),
   ...[['创建时间',task.created_at],['开始时间',task.started_at],['结束时间',task.completed_at],['下次尝试时间',task.next_attempt_at]].filter(([,value])=>value&&(!isReflection||typeof value==='string'&&Number.isFinite(Date.parse(value)))).map(([label,value])=>({label,value:<time dateTime={value}>{diagnosticInstant(value)}</time>})),
   ...(!task.workflow_id&&source?[{label:'处理入口',value:taskSourceLabel(task)}]:[]),
  ]}/>{task.workflow_id&&<div ref={setTaskDetailsTarget} className="replica-task-info-recovery"/>}{diagnostic&&detailTab==='input'&&<div className="replica-task-source-info">{callsHref&&<Button asChild variant="link"><a href={callsHref}>查看关联模型调用 <ArrowUpRight size={12}/></a></Button>}<Button type="button" variant="link" aria-expanded={technicalOpen} onClick={()=>setTechnicalOpen(value=>!value)}>{technicalOpen?'收起任务原始记录':'查看完整任务记录'}</Button>{technicalOpen&&<><JsonDetails value={task} title={isReflection?"原始反思任务记录（诊断）":"完整任务信息与关联来源"} downloadOnly/>{(!isReflection||stages.length>0)&&<JsonDetails value={stages} title="业务阶段依据与来源" downloadOnly/>}</>}</div>}</TabsContent>

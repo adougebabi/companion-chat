@@ -86,6 +86,14 @@ test('queued unattempted task uses a preparation link while retaining the backen
  try{const outer=document.querySelector('[role=dialog]');assert.match(outer.querySelector('.replica-task-overview').textContent,/已受理，尚未开始执行/);await tab(v,'任务信息');assert.match(outer.textContent,/执行尝试0 次/);assert.equal(button(outer,'恢复初始衣柜准备'),undefined);await v.click(button(outer,'查看初始衣柜准备'));assert.equal(destination,'/c/A/life/wardrobe');}finally{await v.dispose();}
 });
 
+test('task runs count reflects activity_started lifecycle steps when task.runs is stale 0 (T-194)',async()=>{
+ const {default:Record}=await vite.ssrLoadModule('/src/react-app/shared/TaskRecordDialog.tsx'),w=workspace();
+ const steps=Array.from({length:9},(_,i)=>({id:'step-'+i,event_type:'activity_started',status:'activity_started',at:`2026-11-20T01:0${i}:00Z`}));
+ w.services.operationsClient={task:async()=>({task_id:'stale-runs',kind:'wardrobe.initialize',fluctlight_id:'A',status:'failed',runs:0,steps})};
+ const v=await mountReact(vite,Record,{workspace:w,props:{surface:'business',taskId:'stale-runs',onClose(){}}});
+ try{const outer=document.querySelector('[role=dialog]');await tab(v,'任务信息');assert.match(outer.textContent,/执行尝试9 次/);assert.doesNotMatch(outer.textContent,/执行尝试0 次/);}finally{await v.dispose();}
+});
+
 test('failed media task recovers the original attempt and follows the accepted new task',async()=>{
  const {default:Record}=await vite.ssrLoadModule('/src/react-app/shared/TaskRecordDialog.tsx'),w=workspace(),writes=[],reads=[];
  const media={id:'media-original',owner_fluctlight_id:'A',workflow_id:'media-workflow',status:'failed',revision:8,prompt:'{"purpose":"chat"}',provider_prompt:'saved prompt',provider_job_id:'provider-job',execution:{status:'failed'}};
