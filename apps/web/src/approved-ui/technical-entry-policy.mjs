@@ -8,6 +8,7 @@ export const diagnosticReaderOwners = {
  'src/react-app/shared/JsonDetails.tsx':['JsonDetails'],
  'src/react-app/pages/TaskDetailPage.tsx':['TaskDetailPage'],
  'src/react-app/shared/TaskExecutionResults.tsx':['TaskExecutionResults','TaskLifecycle'],
+ 'src/react-app/shared/TaskFailureDiagnosis.tsx':['TaskFailureDiagnosis'],
  'src/react-app/shared/WorkflowRecovery.tsx':['WorkflowRecovery'],
  'src/react-app/shared/ServiceDiagnostics.tsx':['ServiceDiagnostics'],
  'src/react-app/shared/DiagnosticRecordView.tsx':['DiagnosticRecordView'],

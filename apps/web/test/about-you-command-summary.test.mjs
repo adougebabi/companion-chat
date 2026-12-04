@@ -70,11 +70,14 @@ function harness(state = {}) {
     './RecordView': 'react-app/shared/RecordView.tsx',
     '@/approved-ui/people-presentation.mjs': 'approved-ui/people-presentation.mjs',
     '@/approved-ui/task-presentation.mjs': 'approved-ui/task-presentation.mjs',
+    './task-failure-presentation.mjs': 'approved-ui/task-failure-presentation.mjs',
+    '../v3/runtime-catalog.mjs': 'v3/runtime-catalog.mjs',
     '../approved-ui/behavior-enum-labels.mjs': 'approved-ui/behavior-enum-labels.mjs',
     '@/v3/domain-presentation.mjs': 'v3/domain-presentation.mjs',
     '../v3/domain-presentation.mjs': 'v3/domain-presentation.mjs',
     '../lib/fluctlight-display.ts': 'lib/fluctlight-display.ts',
     './instant.ts': 'lib/instant.ts',
+    '@/lib/instant': 'lib/instant.ts',
     '../lib/actor-user-background.ts': 'lib/actor-user-background.ts',
   };
   function load(id) {

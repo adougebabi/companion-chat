@@ -64,7 +64,7 @@ for(const file of files){
     const hybrid=['src/react-app/pages/TaskDetailPage.tsx','src/react-app/shared/WorkflowRecovery.tsx'].includes(relative);
     const owner=owningComponent(node);
     if(!diagnosticReaderOwners[relative]?.includes(owner))report(node,'未登记的原件阅读组件：'+(owner||'匿名组件'));
-    const lifecycle=relative==='src/react-app/shared/TaskExecutionResults.tsx'&&owner==='TaskLifecycle';
+    const lifecycle=(relative==='src/react-app/shared/TaskExecutionResults.tsx'&&owner==='TaskLifecycle')||(relative==='src/react-app/shared/TaskFailureDiagnosis.tsx'&&owner==='TaskFailureDiagnosis');
     if((hybrid||lifecycle)&&!gated(node,'diagnostic'))report(node,'共享任务读取器原件必须由诊断视图能力守卫，不能依赖开发者开关或CSS');
    }
    if(tag==='OperationIssueNotice')report(node,'业务页壳层排查入口已撤销');

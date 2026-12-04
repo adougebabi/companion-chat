@@ -119,7 +119,7 @@ test('世界事件设置首屏仅显示中文状态，打开模板可阅读中�
   assert.match(detail.textContent, /自动检查 · 间隔 60 分钟 · 冷却 120 分钟 · 每次自动检查选中概率 0% · 持续 30 分钟/);
   assert.match(detail.textContent, /周末 · 22:00—05:00（跨夜） · 时间条件按角色时区判断 · 要求角色实际在场 · 限定已有地点/);
   assert.match(detail.textContent, /天气 · 指定地点：市集下起细雨 <短时>/);
-  assert.match(detail.textContent, /最近检查 2026-11-23 11:05 \(北京时间\)/);
+  assert.match(detail.textContent, /最近检查 2026年11月23日 11:05（北京时间）/);
   assert.doesNotMatch(detail.textContent, /最近触发/);
   assertCleanBody(host);
   assertDownloads(detail, [template]);
@@ -131,8 +131,8 @@ test('执行历史和详情显示中文状态、判定与恢复信息，诊断�
   const detail = host.querySelector('[data-run-detail]');
   assert.deepEqual([...list.querySelectorAll('a b')].map(node => node.textContent), ['已应用', '条件拦截，未应用']);
   assert.match(list.textContent, /拦截原因 时段条件未满足/);
-  assert.match(detail.textContent, /窗口开始 2026-11-23 11:05 \(北京时间\)/);
-  assert.match(detail.textContent, /实际结束 2026-11-23 11:35 \(北京时间\)/);
+  assert.match(detail.textContent, /窗口开始 2026年11月23日 11:05（北京时间）/);
+  assert.match(detail.textContent, /实际结束 2026年11月23日 11:35（北京时间）/);
   assert.match(detail.textContent, /天气 · 指定地点：市集下起细雨/);
   assert.match(detail.textContent, /恢复状态 已恢复/);
   assert.match(detail.textContent, /原效果已解除/);
@@ -166,7 +166,7 @@ test('空业务字段省略，待重试提交保留业务摘要及完整诊断�
   host.querySelector(`[data-select-template="${template.id}"]`).click();
   await tick();
   const retry = detail.querySelector('[data-original]').parentElement;
-  assert.match(retry.textContent, /受控触发 · 计划触发 2026-11-23 11:05 \(北京时间\) · 原因 核对阵雨效果/);
+  assert.match(retry.textContent, /受控触发 · 计划触发 2026年11月23日 11:05（北京时间） · 原因 核对阵雨效果/);
   assertCleanBody(host);
   assertDownloads(retry, [pending]);
 });
