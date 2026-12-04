@@ -12,7 +12,7 @@ import (
 // Head identifies the Go-owned schema bundle. Released identifiers are never
 // rewritten; explicit forward data/configuration upgrades preserve unrelated
 // settings, domain records and audit history.
-const Head = "0122_drop_model_roles_prompt_budget"
+const Head = "0122_drop_prompt_budget"
 const DropModelRolesPromptBudgetPreviousHead = "0121_system_one"
 const SystemOneNamingPreviousHead = "0120_memory_recall_repair"
 const MemoryRecallPreviousHead = "0119_media_publication_time"

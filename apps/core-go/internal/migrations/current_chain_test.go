@@ -45,8 +45,11 @@ func assertCurrentAdditiveChain(t *testing.T) {
 	got = append(got[:1], append([]string{SystemOneNamingPreviousHead}, got[1:]...)...)
 	want = append([]string{"0121_system_one"}, want...)
 	got = append(got[:1], append([]string{DropModelRolesPromptBudgetPreviousHead}, got[1:]...)...)
-	want = append([]string{"0122_drop_model_roles_prompt_budget"}, want...)
+	want = append([]string{"0122_drop_prompt_budget"}, want...)
 	for i := range want {
+		if len(got[i]) > 32 {
+			t.Fatalf("additive chain[%d]=%q exceeds 32-char alembic_version limit (%d)", i, got[i], len(got[i]))
+		}
 		if got[i] != want[i] {
 			t.Fatalf("additive chain[%d]=%q, want %q", i, got[i], want[i])
 		}
