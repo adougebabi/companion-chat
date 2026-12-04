@@ -40,6 +40,16 @@ func browserPage(page map[string]any) map[string]any {
 	for _, value := range array(page["messages"]) {
 		messages = append(messages, browserMessage(object(value)))
 	}
+	pendingMedia := make([]any, 0)
+	for _, value := range array(page["pending_media"]) {
+		item := object(value)
+		pendingMedia = append(pendingMedia, map[string]any{
+			"id":           item["id"],
+			"fluctlightId": item["fluctlight_id"],
+			"status":       item["status"],
+			"createdAt":    item["created_at"],
+		})
+	}
 	next := page["next_before_sequence"]
 	if next == nil {
 		next = nil
@@ -49,6 +59,7 @@ func browserPage(page map[string]any) map[string]any {
 		"participants":       participants,
 		"messages":           messages,
 		"nextBeforeSequence": next,
+		"pendingMedia":       pendingMedia,
 	}
 }
 

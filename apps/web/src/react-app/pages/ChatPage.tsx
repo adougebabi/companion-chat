@@ -11,6 +11,7 @@ import ChatReplyExpression from '../shared/ChatReplyExpression';
 import WorkspaceDialog from '../shared/WorkspaceDialog';
 import MediaPreview from '../shared/MediaPreview';
 import {Marker,MarkerContent} from '@/components/ui/marker';
+import {Skeleton} from '@/components/ui/skeleton';
 import {Spinner} from '@/components/ui/spinner';
 import WorkspacePageHeader from '../shared/WorkspacePageHeader';
 import WorkspaceMomentArt from '../shared/WorkspaceMomentArt';
@@ -177,7 +178,7 @@ export default function ChatPage({
       setNow(Date.now());
       polling = true;
       try {
-        if (store.hasPendingTurn || store.hasSettlingTurn)
+        if (store.hasPendingTurn || store.hasSettlingTurn || (!store.sending && store.hasGeneratingMedia))
           await store.refreshActiveTurn(true);
         else if (
           !store.sending &&
@@ -214,6 +215,10 @@ export default function ChatPage({
         )
       : [];
   const candidatePreview = snapshot.candidatePreview;
+  const pendingMedia =
+    snapshot.fluctlightId === character.id && Array.isArray(snapshot.pendingMedia)
+      ? snapshot.pendingMedia
+      : [];
   const visibleCandidate = candidatePreview && candidatePreview.fluctlightId === character.id &&
     candidatePreview.conversationId === snapshot.conversation?.id &&
     candidatePreview.turnId === snapshot.activeTurnId ? candidatePreview : null;
@@ -444,6 +449,59 @@ export default function ChatPage({
               </Message></MessageScrollerItem>
             );
           })}
+          {pendingMedia.map((item) => (
+            <MessageScrollerItem key={item.id} messageId={item.id}>
+              <Message align="start" className="companion-message">
+                <CharacterAvatar
+                  className="replica-message-avatar"
+                  name={character.name}
+                  initial={character.initial}
+                  color={character.color}
+                  src={character._directory?.avatar}
+                />
+                <MessageContent className="companion-message-body">
+                  <MessageHeader className="companion-message-meta">
+                    <span>{character.name}</span>
+                    <ControlHint text={userInstant(item.createdAt)}>
+                      <time dateTime={item.createdAt} aria-label={userInstant(item.createdAt)}>
+                        {workspace.clock(item.createdAt, "Asia/Shanghai")}
+                      </time>
+                    </ControlHint>
+                  </MessageHeader>
+                  <div
+                    className="companion-message-image"
+                    data-pending-media={item.status}
+                  >
+                    {item.status === "failed" ? (
+                      <>
+                        <div
+                          className="companion-message-image-preview companion-message-image-placeholder"
+                          data-state="error"
+                          role="alert"
+                        >
+                          <span className="companion-image-status">图片生成失败，未能送达。</span>
+                        </div>
+                        <span>图片生成失败</span>
+                      </>
+                    ) : (
+                      <>
+                        <div
+                          className="companion-message-image-preview companion-message-image-placeholder"
+                          data-state="processing"
+                          role="status"
+                          aria-label="正在生成图片"
+                        >
+                          <Skeleton className="companion-message-image-skeleton" />
+                          <span className="companion-image-status">正在生成图片…</span>
+                        </div>
+                        <span>正在生成图片…</span>
+                      </>
+                    )}
+                  </div>
+                </MessageContent>
+              </Message>
+            </MessageScrollerItem>
+          ))}
           {showCandidate && visibleCandidate && <MessageScrollerItem messageId={visibleCandidate.candidateId}>
             <section className="companion-message-body" aria-label="生成预览" data-candidate-preview>
               <p className="companion-message-meta">生成预览 · 尚未核验</p>

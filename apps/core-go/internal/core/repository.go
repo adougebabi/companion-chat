@@ -321,7 +321,52 @@ func (r *PostgresRepository) History(ctx context.Context, conversationID, actorI
 	for left, right := 0, len(messages)-1; left < right; left, right = left+1, right-1 {
 		messages[left], messages[right] = messages[right], messages[left]
 	}
-	return ConversationPage{Conversation: conversation, Participants: participants, Messages: messages, NextBefore: nextBefore}, nil
+	var pendingMedia []ConversationPendingMedia
+	if before == nil {
+		mediaRows, err := r.pool.Query(ctx, `
+			SELECT m.id, m.owner_fluctlight_id, m.status, m.created_at
+			FROM public.media_intents m
+			WHERE m.conversation_id = $1
+			  AND m.kind = 'image'
+			  AND m.studio_job_id IS NULL
+			  AND NOT EXISTS (
+			    SELECT 1 FROM public.conversation_messages cm
+			    WHERE cm.conversation_id = $1
+			      AND cm.idempotency_key = 'media:' || m.id || ':conversation-result'
+			  )
+			  AND (
+			    m.status IN ('pending', 'submitting', 'running', 'reviewed_ready')
+			    OR (m.status IN ('failed', 'cancelled', 'submission_unknown') AND m.created_at >= now() - interval '30 minutes')
+			  )
+			ORDER BY m.created_at ASC, m.id ASC
+			LIMIT 20
+		`, conversationID)
+		if err != nil {
+			return ConversationPage{}, fmt.Errorf("read Core conversation pending media: %w", err)
+		}
+		defer mediaRows.Close()
+		for mediaRows.Next() {
+			var intentID, ownerID, status string
+			var createdAt time.Time
+			if err := mediaRows.Scan(&intentID, &ownerID, &status, &createdAt); err != nil {
+				return ConversationPage{}, fmt.Errorf("scan Core conversation pending media: %w", err)
+			}
+			viewStatus := "generating"
+			if status == "failed" || status == "cancelled" || status == "submission_unknown" {
+				viewStatus = "failed"
+			}
+			pendingMedia = append(pendingMedia, ConversationPendingMedia{
+				ID:           "pending_media_" + stableDigest(intentID),
+				FluctlightID: ownerID,
+				Status:       viewStatus,
+				CreatedAt:    createdAt.UTC().Format(time.RFC3339Nano),
+			})
+		}
+		if err := mediaRows.Err(); err != nil {
+			return ConversationPage{}, fmt.Errorf("iterate Core conversation pending media: %w", err)
+		}
+	}
+	return ConversationPage{Conversation: conversation, Participants: participants, Messages: messages, NextBefore: nextBefore, PendingMedia: pendingMedia}, nil
 }
 
 type rowScanner interface{ Scan(...any) error }

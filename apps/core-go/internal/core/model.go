@@ -75,9 +75,17 @@ type Message struct {
 	TurnReplyRetryable     bool       `json:"turn_reply_retryable,omitempty"`
 }
 
+type ConversationPendingMedia struct {
+	ID           string `json:"id"`
+	FluctlightID string `json:"fluctlight_id"`
+	Status       string `json:"status"`
+	CreatedAt    string `json:"created_at"`
+}
+
 type ConversationPage struct {
-	Conversation Conversation  `json:"conversation"`
-	Participants []Participant `json:"participants"`
-	Messages     []Message     `json:"messages"`
-	NextBefore   *int          `json:"next_before_sequence"`
+	Conversation Conversation               `json:"conversation"`
+	Participants []Participant              `json:"participants"`
+	Messages     []Message                  `json:"messages"`
+	NextBefore   *int                       `json:"next_before_sequence"`
+	PendingMedia []ConversationPendingMedia `json:"pending_media,omitempty"`
 }
