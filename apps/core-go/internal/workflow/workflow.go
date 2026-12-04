@@ -41,7 +41,7 @@ const (
 	reflectionMaximumAttempts     = 5
 	goalEvaluationMaximumAttempts = 5
 	wakeUpMaximumAttempts         = 5
-	scheduleMaximumAttempts       = 3
+	scheduleMaximumAttempts       = 2
 	cognitionMaximumAttempts      = 3
 	actionMaximumAttempts         = 5
 	dispatcherIntentOrder         = "CASE WHEN intent_type = 'persona.compile' THEN 0 WHEN intent_type LIKE 'cognition.%' THEN 0 WHEN intent_type LIKE 'media.%' THEN 1 WHEN intent_type LIKE 'schedule.%' THEN 2 WHEN intent_type LIKE 'wake_up.%' THEN 3 WHEN intent_type LIKE 'daily_review.%' THEN 4 WHEN intent_type LIKE 'autonomy.%' THEN 5 WHEN intent_type LIKE 'capability.%' THEN 6 WHEN intent_type LIKE 'reflection.%' THEN 7 WHEN intent_type LIKE 'visual_identity.%' THEN 8 ELSE 9 END"
