@@ -21,6 +21,8 @@ paths:
 
 ## Character reply rendering
 
+An inner-voice disclosure opens downward without moving the visible messages. Its width follows the widest speech bubble in the same reply and stays stable when content is revealed. New or streaming chat messages follow the bottom only while the reader is following the latest messages.
+
 Previously stored assistant text with line-leading `speech:`, `action:` or
 `thought:` is read through the same expression renderer in the timeline and
 history drawer. User messages retain their literal text. The mobile conversation

@@ -47,6 +47,8 @@ Routes: `#/settings?section=…`, `#/diag?view=…` (see
 
 ## Configuration
 
+The only selectable reply failure policy is explicit failure (error). Historical legacy_fallback settings display as effective error, matching Core. Opening the page leaves configuration untouched. A later change to the reply configuration writes its supported policy.
+
 - Saved values are authoritative; Core defaults supply new unsaved values.
   `value_sources[key] === "runtime_default"` marks runtime defaults; only
   acknowledged values become `stored`. Viewing a category never mutates config.

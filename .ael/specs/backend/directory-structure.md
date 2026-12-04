@@ -13,7 +13,7 @@ apps/core-go/
   cmd/api/                 API composition root (Core HTTP + in-process browser boundary)
   cmd/worker/              Temporal Worker, dispatcher, outbox publisher/consumers
   cmd/migrate/             explicit schema migration
-  cmd/setup-token/, cmd/backupctl/, cmd/kev-config/, ...   one-shot operator tools
+  cmd/setup-token/, cmd/backupctl/, cmd/system-one-config/, ...   one-shot operator tools
   internal/core/           domain App, repositories, capabilities, Provider adapters
   internal/workflow/       Temporal workflows/activities, dispatch, reconciliation
   internal/httpapi/        /internal/* handlers + browser_backend.go adapter
