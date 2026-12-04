@@ -217,7 +217,7 @@ body {
 
 /* Keep compact visuals while providing a 44px mobile pointer target.
    Explicit content also covers Radix radio/checkbox ::after hit areas. */
-@media (width < 640px) {
+@media (width < 640px), (pointer: coarse) {
   .replica-library .tag-filter > button { position: relative; }
   :is(button, a)[data-size="icon"]:not([data-day])::after,
   [data-slot="radio-group-item"]::after,

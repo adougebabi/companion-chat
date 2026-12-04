@@ -7,11 +7,17 @@ import {switchProfilesOf, switchRulesOf} from '@/approved-ui/persona-switch-rule
 import {wardrobeCategoryLabel, wardrobeSlotLabel, wardrobeOwnershipOptions, wardrobeAvailabilityOptions} from '@/lib/wardrobe-form.ts';
 
 const labels = {
-  eyes: '眼睛 / 瞳色', family: '家庭背景', hair: '发型', body_type: '体态',
+  eyes: '眼睛 / 瞳色', family: '家庭背景', hair: '发型', hair_style: '发型', body_type: '体态',
+  physical_features: '外貌特征', style_preferences: '风格偏好', education: '教育经历', occupation: '职业',
+  background: '背景经历', hobbies: '爱好',
+  category: '分类', slot: '穿着部位', ownership: '归属', available: '是否可用', currently_worn: '是否正在穿着',
+  id: '人格标识', name: '名称', identity: '身份', personality: '性格',
+  behavioral_policy: '表达与相处', voice: '声音与说话方式', fears: '担忧', desires: '愿望',
+  core_relationship: '人格间关系', core_conflict: '核心分歧',
   target_actor_id: '关系对象', role: '关系', metrics: '初始指标',
   summary: '关系摘要', emotional_association: '情感联想',
   familiarity: '熟悉程度', trust: '信任', affection: '好感',
-  importance: '重要度', urgency: '紧迫度', scope: '范围', action: '意图',
+  importance: '重要度', urgency: '紧迫度', scope: '范围', action: '意图', confidence: '把握程度',
   goal_index: '关联目标', profile_id: '人格视角', description: '说明',
   style: '风格', preferred_style: '偏好风格', fit: '版型', colors: '偏好颜色',
   color_palette: '配色', materials: '偏好材质', clothing: '服装偏好',

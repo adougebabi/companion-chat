@@ -345,7 +345,8 @@ export default function CharacterWizardView({ model: m }) {
         </Button>}
       </div>
       {editing ? <>
-        <CreationStructureEditor value={structured.value} field={path.at(-1)} disabled={busy || locked}
+        <CreationStructureEditor value={structured.value} field={path.at(-1)} label={label} disabled={busy || locked}
+          omitFields={path.join(".") === "core_persona.personality_system" ? new Set(["mode"]) : undefined}
           onChange={(next) => {
             const draft = { ...structured, value: next };
             d.structureDraft = draft;

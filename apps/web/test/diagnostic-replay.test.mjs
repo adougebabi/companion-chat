@@ -57,13 +57,13 @@ test('pagination failure keeps confirmed records and retries the exact opaque cu
     assert.match(view.host.textContent,/1 个来源仍有后续页/);
     await view.click(button(view.host,'继续读取事件与工具'));
     assert.match(view.host.textContent,/读取失败，已读记录保留/);
-    assert.match(view.host.querySelector('[data-testid=replay-record]').textContent,/retained/);
+    assert.match(view.host.querySelector('[data-testid=replay-record] a[href*="/diag/record/"]').getAttribute('href'),/retained/);
     fail=false;await view.click(button(view.host,'重试事件与工具'));
     assert.match(view.host.textContent,/已读取 2 条记录/);
-    assert.match(view.host.querySelector('[data-testid=replay-record]').textContent,/retained/);
+    assert.match(view.host.querySelector('[data-testid=replay-record] a[href*="/diag/record/"]').getAttribute('href'),/retained/);
     assert.deepEqual(w.reads.filter(read=>read.cursor).map(read=>read.cursor),['opaque:/next?','opaque:/next?']);
     await view.click(button(view.host,'上一条记录'));
-    assert.match(view.host.querySelector('[data-testid=replay-record]').textContent,/earlier/);
+    assert.match(view.host.querySelector('[data-testid=replay-record] a[href*="/diag/record/"]').getAttribute('href'),/earlier/);
     assert.deepEqual(w.writes,[]);
   } finally {await view.dispose();}
 });
@@ -92,7 +92,7 @@ test('owner and correlation changes discard unresolved previous scope results',a
     assert.doesNotMatch(view.host.textContent,/STALE/);
     const current=pending.filter(entry=>entry.query.correlationId==='run-new');
     await act(async()=>{for(const entry of current)entry.resolve(page(entry.kind==='events'?[record('CURRENT',null)]:[]));});await view.flush();
-    assert.match(view.host.textContent,/CURRENT/);assert.doesNotMatch(view.host.textContent,/STALE/);
+    assert.match(view.host.querySelector('[data-testid=replay-record] a[href*="/diag/record/"]').getAttribute('href'),/CURRENT/);assert.doesNotMatch(view.host.textContent,/STALE/);
     assert.deepEqual(w.writes,[]);
   } finally {await view.dispose();}
 });
@@ -104,7 +104,7 @@ test('snapshot change and nonadvancing cursor retain earlier evidence and explic
     try {
       await view.click(button(view.host,'继续读取事件与工具'));
       assert.match(view.host.textContent,/读取失败/);
-      assert.match(view.host.textContent,/confirmed/);assert.doesNotMatch(view.host.textContent,/UNVERIFIED/);
+      assert.match(view.host.querySelector('[data-testid=replay-record] a[href*="/diag/record/"]').getAttribute('href'),/confirmed/);assert.doesNotMatch(view.host.textContent,/UNVERIFIED/);
     } finally {await view.dispose();}
   }
 });

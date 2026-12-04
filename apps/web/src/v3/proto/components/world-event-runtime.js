@@ -83,7 +83,7 @@ function runOutcome(r,executionLink){
  const filter=Object.hasOwn(filterReasons,reason)?filterReasons[reason]
   :typeof reason==='string'&&!/^[a-z0-9]+(?:[_.:-][a-z0-9_-]+)+$/i.test(reason.trim())?readableText(reason):'';
  return `${r.status==='filtered'?line(fact('拦截原因',filter)):''}
-  ${executionLink?`<p data-domain-ui="alert" class="banner err">${executionLink}。请重新查询原执行。</p>`:''}
+  ${executionLink?`<p data-domain-ui="alert" class="banner err"><span>${executionLink}。请重新查询原执行。</span></p>`:''}
   ${['not_required','pending','completed','failed','recovered','scheduled'].includes(r.recovery_status)
    ?line(fact('恢复状态',r.recovery_status==='completed'?'已恢复':worldRecordLabel(r.recovery_status))):''}`;
 }
@@ -110,10 +110,11 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
  function updateFailureSummary(){
   const summary=el.querySelector('[data-world-failure-summary]');
   if(!summary)return;
-  const titles=new Set(operationIssues(actor).filter(item=>item.active&&issueKeys.has(item.key)&&item.data?.template_id===selected).map(item=>item.title));
-  const text=[...titles].join('、');
-  if(summary.textContent!==text)summary.textContent=text;
-  summary.hidden=titles.size===0;
+  const seen=new Set();
+  const items=operationIssues(actor).filter(item=>item.active&&issueKeys.has(item.key)&&item.data?.template_id===selected).filter(item=>{if(seen.has(item.title))return false;seen.add(item.title);return true;});
+  summary.innerHTML=items.length?`<span>${items.map(item=>issueLink(item.id,`查看「${item.title}」排查`,'data-world-summary-issue')).join('、')}</span>`:'';
+  summary.hidden=items.length===0;
+  summary.style.display=items.length===0?'none':'';
  }
  function reportFailure(kind,title,record,code,tid=selected,details=record){
   if(!alive())return;
@@ -130,8 +131,8 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    recovery:reportFailure('recovery','事件恢复尝试失败',r,r.recovery_result?.error_code,tid,r.recovery_result)
   };
  }
- const issueLink=(id,label)=>id?`<a data-world-issue href="#/diag/recovery?${esc(new URLSearchParams({record:id,returnTo:link(selected,runId)}).toString())}">${esc(label)}</a>`:'';
- const pinOnOpen=event=>{if(event.target.closest?.('[data-world-issue]'))pinOperationIssues(actor);};
+ const issueLink=(id,label,attr='data-world-issue')=>id?`<a ${attr} href="#/diag/recovery?${esc(new URLSearchParams({record:id,returnTo:link(selected,runId)}).toString())}">${esc(label)}</a>`:'';
+ const pinOnOpen=event=>{if(event.target.closest?.('[data-world-issue],[data-world-summary-issue]'))pinOperationIssues(actor);};
  el.addEventListener('click',pinOnOpen);
  const updateURL=()=>window.history.replaceState(null,'',link(selected,runId));
  function runRecord(r){
@@ -154,7 +155,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    ${source}
    ${EventDefinitionSummary(t.definition)}
    ${line(timeFact('下次检查',t.next_check_at),timeFact('最近检查',t.last_checked_at),timeFact('最近触发',t.last_triggered_at))}
-   ${t.error_code?`<p data-domain-ui="alert" class="banner err">${issueLink(templateIssue,'模板检查未完成')}。请重读模板与执行。</p>`:''}
+   ${t.error_code?`<p data-domain-ui="alert" class="banner err"><span>${issueLink(templateIssue,'模板检查未完成')}。请重读模板与执行。</span></p>`:''}
    ${Field({label:'启用运行模板',name:'enabled',type:'checkbox',attrs:{'data-enabled':true,checked:t.enabled,disabled:busy||!writable()}})}
    <p class="small muted">开关只修改运行设置。关闭页面不会取消已受理执行；排队收据不能代表效果已应用。</p>
    <form data-trigger class="stack">
@@ -228,7 +229,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
     ${effectSummary(r.result?.effects)}
     ${line(recovery?.status==='already_resolved'&&'原效果已解除',
      timeFact('恢复时间',recovery?.start_at),timeFact('最近恢复尝试',recovery?.last_attempt_at))}
-    ${recovery?.error_code?`<p data-domain-ui="alert" class="banner err">${issueLink(issues.recovery,'上次恢复尝试失败')}。请重新查询原执行。</p>`:''}
+    ${recovery?.error_code?`<p data-domain-ui="alert" class="banner err"><span>${issueLink(issues.recovery,'上次恢复尝试失败')}。请重新查询原执行。</span></p>`:''}
     ${r.life_event_id?`<a href="#/c/${encodeURIComponent(fid)}/world/event/${encodeURIComponent(r.life_event_id)}">查看实际生活事件</a>`:''}
     <div class="row">
      <button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-query>重新查询原执行</button>
@@ -250,7 +251,7 @@ export function mountWorldEventRuntime(el,ctx,{alive:parentAlive=()=>true}={}){
    const templates=page.items.map(t=>`<a data-domain-ui="item" class="lrow" href="${link(t.id)}" data-select-template="${esc(t.id)}">
     <span class="grow">${esc(eventName(t))}</span><span>${templateStatus(t.enabled)}</span>
    </a>`).join('');
-   el.innerHTML=`<p role="status" class="small" data-world-failure-summary hidden></p><div class="grid g2"><div data-domain-ui="card" class="card stack">
+   el.innerHTML=`<p role="status" data-domain-ui="alert" class="banner err" data-world-failure-summary hidden style="display:none"></p><div class="grid g2"><div data-domain-ui="card" class="card stack">
     <h3>世界事件模板</h3>
     <p class="small muted">应用来源、启用状态和实际执行分别记录。环境变化不等于角色已经移动或结识人物。</p>
     ${templates||'<p class="small muted">尚无已应用模板。请在创作中心保存、发布并应用到当前世界。</p>'}

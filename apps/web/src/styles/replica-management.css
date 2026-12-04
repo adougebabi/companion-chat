@@ -74,7 +74,7 @@
 .replica-configuration-content [data-slot=tabs-list]{background:transparent;width:100%;height:auto;padding:0;border-bottom:1px solid #e3e8dd;justify-content:flex-start;gap:23px}.replica-configuration-content [data-slot=tabs-list] [role=tab]{height:auto;min-height:0;flex:none;padding:0 2px 12px;border:0;border-radius:0;color:#7d8872;box-shadow:none}.replica-configuration-content [data-slot=tabs-list] [role=tab][data-state=active]{color:#33563d;font-weight:600}.replica-configuration-content [data-slot=tabs-list] [role=tab]::after{bottom:-1px;background:#547b4b}
 .replica-configuration-content [role=tab]{font-size:12px}
 .replica-management .settings-group>.form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-@media(max-width:950px){.replica-management-layout{grid-template-columns:1fr;gap:22px}.replica-management-nav{position:static;display:flex;flex-wrap:nowrap;gap:5px;overflow-x:auto;min-width:0}.replica-management-nav button{width:auto;flex:none;white-space:nowrap;font-size:11px;padding:9px 12px}.replica-settings-head{align-items:flex-start;flex-direction:column}.replica-management .settings-group{padding:18px!important}}
+@media(max-width:950px){.replica-management-layout{grid-template-columns:1fr;gap:22px}.replica-management-nav{position:static;display:flex;flex-wrap:wrap;gap:6px;min-width:0}.replica-management-nav button{width:auto;flex:none;white-space:nowrap;font-size:11px;padding:9px 12px}.replica-settings-head{align-items:flex-start;flex-direction:column}.replica-management .settings-group{padding:18px!important}}
 @media(max-width:700px){.replica-management .replica-settings-head>small{display:none}.replica-management .form-grid,.replica-management .settings-group>.form-grid{grid-template-columns:1fr}.replica-management .settings-save-bar{flex-wrap:wrap;bottom:4px;padding:12px}.replica-management .settings-save-bar>p,.replica-management .settings-save-bar>[role=alert]{flex-basis:100%}.replica-management .management-block{padding:15px}.replica-configuration-content [role=tab],.replica-management button:not([data-size="icon"]):not([role=switch]):not([role=checkbox]):not([role=slider]){min-height:44px}.replica-management .replica-page-actions{justify-content:flex-start}}
 .replica-diagnostics{display:grid;gap:20px;min-width:0}
 .replica-diagnostic-calls{display:grid;gap:16px;min-width:0}
@@ -221,7 +221,7 @@
 
 .replica-data-domain .replica-management-nav a{line-height:1.5}
 .react-workspace .replica-data-domain .replica-management-nav .domain-rich-label{line-height:inherit}
-@media(max-width:950px){.replica-data-domain .replica-management-nav>[data-domain-react-control]{flex:none}.replica-data-domain .replica-management-nav a{width:auto;white-space:nowrap;font-size:11px!important;padding:9px 12px}}
+@media(max-width:950px){.replica-data-domain .replica-management-nav{flex-wrap:wrap}.replica-data-domain .replica-management-nav>[data-domain-react-control]{flex:none}.replica-data-domain .replica-management-nav a{width:auto;white-space:nowrap;font-size:11px!important;padding:9px 12px}}
 .replica-task-summary.replica-task-summary-embedded{padding:0;border:0;background:transparent;box-shadow:none}
 .replica-task-meta{margin-bottom:18px}
 .replica-task-progress{height:5px;border-radius:5px;background:#edf0e7;overflow:hidden;margin:0}

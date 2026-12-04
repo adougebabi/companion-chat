@@ -105,7 +105,7 @@ export default function DiagnosticReplayPanel({correlationId}: {correlationId: s
     </div>
     {selected && <article ref={detailRef} data-testid="replay-record" className="grid gap-2">
       <h4>{sourceLabels[selected.kind as SourceKind] || selected.kind} · {taskEventTitle({...selected.data,...selected.data?.payload})}</h4>
-      <DetailFields items={[{label:'记录时间',value:diagnosticInstant(selected.occurred_at)},{label:'记录引用',value:selected.ref},{label:'状态范围',value:selected.kind==='events'?'事件发生时的快照':'本次读取的来源记录'}]}/>
+      <DetailFields items={[{label:'记录时间',value:diagnosticInstant(selected.occurred_at)},{label:'记录来源',value:sourceLabels[selected.kind as SourceKind] || '运行记录'},{label:'状态范围',value:selected.kind==='events'?'事件发生时的快照':'本次读取的来源记录'}]}/>
       {taskEventReason({...selected.data,...selected.data?.payload})&&<Feedback kind="information">{taskEventReason({...selected.data,...selected.data?.payload})}</Feedback>}
       <RawContent label="完整回放记录" value={selected} missing="记录未读到"/>
       <Button asChild variant="link"><a href={'#/diag/record/'+encodeURIComponent(selected.kind)+'/'+encodeURIComponent(selected.ref)+'?returnTo='+encodeURIComponent(window.location.hash)}>查看此条完整记录与来源</a></Button>

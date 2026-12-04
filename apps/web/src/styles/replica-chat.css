@@ -787,6 +787,7 @@
 .companion-reply-thought{width:100%;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--secondary);overflow:hidden}
 /* Size the disclosure from the visible reply, independently of its hidden prose. */
 .companion-reply:has(> .companion-reply-thought){width:fit-content}
+.companion-reply:has(> .companion-reply-thought[data-state="open"]){min-width:min(16rem,100%)}
 .companion-reply-thought{container-type:inline-size}
 .companion-reply:has(> .companion-reply-thought):has(> [data-slot="bubble"]) > .companion-reply-action{contain:inline-size;width:100%}
 .companion-reply:has(> .companion-reply-thought):not(:has(> [data-slot="bubble"])){min-width:min(12rem,100%)}
@@ -798,6 +799,8 @@
 .companion-reply-thought-content{margin:0 14px 12px;padding-left:12px;border-left:2px solid var(--primary)}
 .companion-reply-thought-content p{margin:0;font-size:12px;line-height:1.9;color:var(--foreground);overflow-wrap:anywhere;white-space:pre-wrap}
 .companion-reply-thought-content p+p{margin-top:6px}
+.companion-reply-thought-overflow-hint{display:inline-flex;align-items:center;gap:4px;margin:0 14px 12px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--background);color:var(--primary);font-size:11px;line-height:1.4;cursor:pointer}
+.companion-message-list{padding-bottom:56px}
 .replica-chat .companion-reply .replica-message-bubble{max-width:100%}
 
 @container (width < 96px) {

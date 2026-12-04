@@ -30,13 +30,6 @@ const suggestions = {
   profiles: [["id", ""], ["name", ""], ["identity", {}], ["personality", {}], ["behavioral_policy", {}], ["voice", {}], ["fears", []], ["desires", []]],
   metrics: [["familiarity", 0.5], ["trust", 0.5], ["affection", 0.5]],
 };
-const labels = {
-  hair_style: "发型", body_type: "体态", physical_features: "外貌特征", style_preferences: "风格偏好",
-  education: "教育经历", hobbies: "爱好", category: "分类", slot: "穿着部位", ownership: "归属",
-  available: "是否可用", currently_worn: "是否正在穿着", id: "人格标识", name: "名称",
-  identity: "身份", personality: "性格", behavioral_policy: "表达与相处", voice: "声音与说话方式",
-  fears: "担忧", desires: "愿望", core_relationship: "人格间关系", core_conflict: "核心分歧",
-};
 // Fields whose string value names a declared persona profile. They are chosen
 // from the profiles being edited instead of typed as raw identifiers.
 const profileRefFields = new Set(["active_profile_id", "default_profile_id", "dominant_profile_id", "source_profile_id",
@@ -64,7 +57,7 @@ const uniqueProfileId = (items) => {
 const groupHints = {
   extensions: "放置上面没有覆盖的设定，例如口头禅来源、特别的纪念日。",
 };
-const labelFor = (field, index = 0) => labels[field] || creationPreviewLabel(field, index);
+const labelFor = (field, index = 0) => creationPreviewLabel(field, index);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const listTemplates = {
   wardrobe_items: ["衣物", { category: "", slot: "", description: "", ownership: "unknown", available: true, currently_worn: false }],
@@ -78,9 +71,9 @@ const listTemplates = {
   character_constraints: ["边界", ""],
 };
 
-function ObjectFields({ value, field, disabled, onChange }) {
+function ObjectFields({ value, field, label, disabled, onChange, omitFields }) {
   const [adding, setAdding] = useState(false), [extraKey, setExtraKey] = useState("");
-  const entries = ordered(field, Object.entries(value)), available = (suggestions[field] || []).filter(([key]) => !Object.hasOwn(value, key));
+  const entries = ordered(field, Object.entries(value).filter(([key]) => !omitFields?.has(key))), available = (suggestions[field] || []).filter(([key]) => !Object.hasOwn(value, key) && !omitFields?.has(key));
   const key = extraKey.trim(), duplicate = !!key && Object.hasOwn(value, key);
   const addKey = () => {
     if (!key || duplicate) return;
@@ -88,6 +81,7 @@ function ObjectFields({ value, field, disabled, onChange }) {
     setExtraKey("");
     setAdding(false);
   };
+  const addLabel = label ? `补充「${label}」字段` : "补充内容";
   return <div className="creation-structure-fields">
     {entries.map(([key, item], index) => <ValueEditor key={key} value={item} field={key} parentField={field}
       label={labelFor(key, index)} disabled={disabled} onChange={(next) => onChange({ ...value, [key]: next })}/>)}
@@ -95,8 +89,8 @@ function ObjectFields({ value, field, disabled, onChange }) {
       <strong>这一组还没有内容</strong>
       <span>{groupHints[field] ? `${groupHints[field]}` : ""}{available.length ? "可以从「补充常用字段」选一项，或" : "可以"}用「添加自定义字段」写下新的设定名称，再填写内容。</span>
     </div>}
-    <div className="creation-structure-add" role="group" aria-label="补充内容">
-      {entries.length > 0 && <span className="creation-structure-add-title">补充内容</span>}
+    <div className="creation-structure-add" role="group" aria-label={addLabel}>
+      {entries.length > 0 && <span className="creation-structure-add-title">{addLabel}</span>}
       {available.length > 0 && <ChoiceSelect aria-label="补充常用字段" contentPosition="popper" contentClassName="creation-select-content" value="" disabled={disabled} onChange={(event) => {
         const item = available.find(([key]) => key === event.target.value);
         if (item) onChange({ ...value, [item[0]]: clone(item[1]) });
@@ -183,9 +177,11 @@ function ProfileOrder({ value, profiles, disabled, onChange }) {
     <small className="muted">人格意见不一致时，排在前面的人格优先。</small>
     {value.length ? <ol className="creation-structure-order">{value.map((item, index) => <li key={`${item}-${index}`}>
       <span>{name(item)}</span>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled || index === 0} aria-label={`上移${name(item)}`} onClick={() => move(index, index - 1)}>上移</Button>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled || index === value.length - 1} aria-label={`下移${name(item)}`} onClick={() => move(index, index + 1)}>下移</Button>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled} aria-label={`移除${name(item)}`} onClick={() => onChange(value.filter((_, at) => at !== index))}>移除</Button>
+      <div className="creation-structure-order-actions">
+        <Button type="button" variant="ghost" size="sm" disabled={disabled || index === 0} aria-label={`上移${name(item)}`} onClick={() => move(index, index - 1)}>上移</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={disabled || index === value.length - 1} aria-label={`下移${name(item)}`} onClick={() => move(index, index + 1)}>下移</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} aria-label={`移除${name(item)}`} onClick={() => onChange(value.filter((_, at) => at !== index))}>移除</Button>
+      </div>
     </li>)}</ol> : <div className="creation-structure-empty"><strong>还没有排序</strong><span>从下方选择人格加入顺序。</span></div>}
     {unused.length > 0 && <ChoiceSelect aria-label="加入优先顺序" value="" disabled={disabled} contentPosition="popper" contentClassName="creation-select-content"
       onChange={(event) => { if (event.target.value) onChange([...value, event.target.value]); }}>
@@ -207,7 +203,7 @@ function ProfileIdField({ id, value, disabled, onChange }) {
   </div>;
 }
 
-function ValueEditor({ value, field, parentField, label, disabled, onChange, root = false }) {
+function ValueEditor({ value, field, parentField, label, disabled, onChange, root = false, omitFields }) {
   const id = useId(), [customWardrobe, setCustomWardrobe] = useState(false), personaProfiles = useContext(SwitchProfiles);
   const inPersona = personaProfiles !== null, profiles = personaProfiles || [];
   if (parentField === "personality_system" && field === "switching" && (value == null || typeof value === "object"))
@@ -238,7 +234,7 @@ function ValueEditor({ value, field, parentField, label, disabled, onChange, roo
     return root ? content : <Disclosure title={<GroupTitle label={label} count={value.length}/>} open>{content}</Disclosure>;
   }
   if (typeof value === "object") {
-    const content = <ObjectFields value={value} field={field} disabled={disabled} onChange={onChange}/>;
+    const content = <ObjectFields value={value} field={field} label={label} disabled={disabled} onChange={onChange} omitFields={omitFields}/>;
     return root ? content : <Disclosure title={<GroupTitle label={label} empty={isEmptyValue(value)}/>} open>{content}</Disclosure>;
   }
   if (typeof value === "boolean") return <div className="creation-structure-field"><Label htmlFor={id}>{label}</Label>
@@ -295,9 +291,9 @@ function ValueEditor({ value, field, parentField, label, disabled, onChange, roo
   </div>;
 }
 
-export default function CreationStructureEditor({ value, field, disabled, onChange }) {
+export default function CreationStructureEditor({ value, field, label, disabled, onChange, omitFields }) {
   return <SwitchProfiles.Provider value={field === "personality_system" ? switchProfilesOf(value) : null}>
-    <div className="creation-structure-editor"><ValueEditor value={value} field={field} label={labelFor(field)}
-      root disabled={disabled} onChange={onChange}/></div>
+    <div className="creation-structure-editor"><ValueEditor value={value} field={field} label={label || labelFor(field)}
+      root disabled={disabled} onChange={onChange} omitFields={omitFields}/></div>
   </SwitchProfiles.Provider>;
 }
