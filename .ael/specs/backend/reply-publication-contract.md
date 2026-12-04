@@ -74,7 +74,13 @@ cognition-model/Writer-model split and no cross-model fallback topology.
   optional) in one native call. Each part is `speech` (words actually sent; one
   chat bubble each), `action` (visible action/expression, no parentheses) or
   `thought` (inner voice the other person does not hear); at least one speech
-  or action part. Core normalizes the parts, splits any （…） left inside
+  or action part. The chat wire schema (`chatToolDefinition`) offers `parts` and a
+  `decision` with only `response_intent`, matching the prompt and validation.
+  Before validation, part and decision keys are cleaned of stray quotes,
+  backslashes and punctuation; a part's text under its type key or `content`
+  is moved to `text`; a decision string field wrapped in an object is
+  unwrapped and decision fields that still do not fit are dropped.
+  Core normalizes the parts, splits any （…） left inside
   speech, and stores **one canonical text** so history, memory and summaries
   keep reading a single string: speech as is (consecutive speech separated by
   a newline), action → （…）, thought → （心声：…）. A plain-text call is split
@@ -170,7 +176,11 @@ public.conversation_reply_drafts, conversation_messages.reply_metadata
   local observation into the durable continuation without inventing a message.
 - Direct mode: a photo is delivered as its own message when generation finishes;
   after `media.image.generate` is accepted the next request publishes the reply
-  (reply-only schema). `RetryDirectReply` reschedules only the reply of the
+  (reply-only schema). How the reply talks about a photo does not hold it back,
+  with one exception: when System One (`reply.media_claim`) confirms the reply
+  claims a picture was already taken or sent while the turn has no
+  `media.image.generate` call, the reply is returned to the model once
+  (`reply_media_claim_without_image`); the next reply is published as it is. `RetryDirectReply` reschedules only the reply of the
   original turn, keeping user message, media job, operation identities and
   receipts; capacity waits defer within the original deadline.
 - Frozen assignments persist without secrets. A resumed draft re-reads the

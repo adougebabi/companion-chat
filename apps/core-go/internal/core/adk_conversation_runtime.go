@@ -377,6 +377,14 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 				return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
 			}
 		}
+		if code, detail, blocked := i.replyClaimsUnsentMedia(ctx, capability, arguments); blocked {
+			result := CapabilityResult{CallID: callID, CapabilityName: capabilityName, Status: "rejected",
+				ErrorCode: code, Output: map[string]any{"detail": detail, "retry_same_arguments": false, "effect_applied": false},
+				ProviderRequestID: modelIdentity.ProviderRequestID, CorrelationID: "capability:" + callID}
+			i.trace.AppendResult(result)
+			i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, result.Status, result.ErrorCode, argumentsJSON)
+			return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
+		}
 	}
 	if gate := systemOnePersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName {
 		if revision, adopted := gate.adoptedRevision(ctx); adopted {

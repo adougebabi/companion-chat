@@ -59,10 +59,14 @@ identities and provider model IDs retain compatibility.
 `decision.Points`: `runtime.wakeup`, `runtime.reflection`,
 `goal.completion_check`, `goal.replenish_plan`, `tools.select`,
 `persona.switch`, `context.select`, `media.subject_route`,
-`media.capture_plan`, `media.view_plan`, `world.event.admit`.
+`media.capture_plan`, `media.view_plan`, `world.event.admit`,
+`reply.media_claim`.
 
 `Config.Allows(point)` = global `enabled` AND the point flag; `media.*` points
-additionally require `media_enabled`. Missing media point keys default to on.
+additionally require `media_enabled`. Missing media point keys and a missing
+`reply.media_claim` key default to on. The `kev_decisions` decision-point check
+is widened idempotently on every migration run
+(`systemOneReplyMediaClaimPointSQL`).
 Saved configs must contain the first seven points; unknown keys are rejected.
 
 ## Defaults (`decision.DefaultConfig`)
@@ -172,7 +176,11 @@ location and current time — never the full current state. On a single
 highest-priority `yes`, Core prepares the switch, rechecks the persona
 revision, and executes the independent `persona.switch` Tool with operation
 `system_one_switch_<id>` and the expected revision; the proposed batch is discarded
-and the turn regenerates against refreshed context. Ties → `original_used/
+and the turn regenerates against refreshed context. The committed switch
+(invocation with that operation ID and its receipt) is appended to the turn's
+ADK trace, because settlement extends the current-facts CAS through the trace
+receipts; without it every reply after the switch fails `current_facts_stale`
+(T-376). Ties → `original_used/
 ambiguous_rules`; stale revision → refresh; `no` keeps the profile. Rejected
 proposals are excluded from Agent events/ExecutedToolCalls via request-scoped
 callbacks; no synthetic native IDs or Tool successes.
@@ -209,6 +217,20 @@ second batch may carry per-question points, each rechecked at Admit). Off
 switches mean no media HTTP. Details in
 [Media capture plan](media-capture-plan-contract.md).
 
+### `reply.media_claim`
+
+Direct private reply only, before the reply Tool executes
+(`reply_media_claim.go`). Asked only when the image plugin is enabled, this
+turn has no `media.image.generate` invocation and no earlier correction, and a
+local cue (拍了张、照片、截图、插画、发过去、给你看 …) matches a speech or action
+part; thought parts are never checked. One choice question: does the reply say
+the character has already taken a photo or sent a picture now (plans, offers,
+refusals, hypotheticals, remembered pictures and gestures are `no`)? State:
+`{current_input, speech, action}`. An admitted `yes` returns the reply to the
+model once as `rejected` / `reply_media_claim_without_image` (call the image
+tool first, or rewrite without the claim); the next reply is published as it
+is. `no`, unclear, disabled or any failure never holds the reply.
+
 ### `world.event.admit`
 
 Mandatory gate: a generated world event enters the executable store only with
@@ -229,11 +251,13 @@ unclear, `no` or failure never admits (no original-path fallback). See
 | Torn journal tail | Quarantine tail, keep complete rows |
 | Automatic gate `no` | Defer up to `max_deferrals`, then original |
 | `world.event.admit` not `yes` | Not admitted |
+| `reply.media_claim` not `yes`, or already corrected this turn | Reply proceeds |
 
 ## Tests
 
 `ai/decision/decision_test.go`, `system_one_test.go`, `system_one_context_test.go`,
 `system_one_diagnostics_test.go`, `system_one_wakeup_gate_test.go`,
+`reply_media_claim_test.go`,
 `system_one_wakeup_integration_test.go`, `tool_preselect_test.go`,
 `tool_preselect_budget_test.go`, `migrations/system_one_timeout_test.go`. Temporal
 tests cover durable deferral and manual override. Live System One probes

@@ -171,8 +171,10 @@ func (c directMainReplyCapability) Prepare(ctx context.Context, invocation Capab
 		}
 	}
 	// Photos are delivered as their own message when generation finishes, so
-	// the reply text is never held back or re-asked because of how it talks
-	// about a photo.
+	// the reply text is not held back because of how it talks about a photo.
+	// The one exception runs before Prepare: a reply that System One confirms
+	// claims a picture was taken or sent without any media.image.generate call
+	// this turn is sent back once (reply_media_claim.go).
 	return withCapabilityPreparedData(invocation, "direct_main_settlement", map[string]any{"projection": projection, "decision": decision, "response_plan": plan, "expression_suggestions": suggestions})
 }
 

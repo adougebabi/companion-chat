@@ -547,6 +547,9 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, dropModelRolesPromptBudgetSQL); err != nil {
 		return fmt.Errorf("drop model_roles prompt budget constraint: %w", err)
 	}
+	if _, err := tx.Exec(ctx, systemOneReplyMediaClaimPointSQL); err != nil {
+		return fmt.Errorf("widen System One decision points: %w", err)
+	}
 	if len(revisions) == 1 && strings.TrimSpace(revisions[0]) != Head {
 		if _, err := tx.Exec(ctx, `DELETE FROM public.alembic_version`); err != nil {
 			return err
@@ -2727,6 +2730,29 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_initialization_source_link_immutable' AND tgrelid='public.fluctlight_initialization_source_links'::regclass) THEN
     CREATE TRIGGER trg_initialization_source_link_immutable BEFORE UPDATE OR DELETE ON public.fluctlight_initialization_source_links FOR EACH ROW EXECUTE FUNCTION public.reject_initialization_source_mutation();
   END IF;
+END $$;
+`
+
+// Idempotent on every start: the decision-point check must accept every
+// point the decision package can record (reply.media_claim was added for
+// T-351 without a new migration head).
+const systemOneReplyMediaClaimPointSQL = `
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint
+    WHERE conrelid='public.kev_decisions'::regclass
+      AND conname='kev_decisions_decision_point_check'
+      AND pg_get_constraintdef(oid) NOT LIKE '%reply.media_claim%') THEN
+  ALTER TABLE public.kev_decisions DROP CONSTRAINT kev_decisions_decision_point_check;
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint
+    WHERE conrelid='public.kev_decisions'::regclass
+      AND conname='kev_decisions_decision_point_check') THEN
+  ALTER TABLE public.kev_decisions ADD CONSTRAINT kev_decisions_decision_point_check
+   CHECK(decision_point IN ('runtime.wakeup','runtime.reflection','goal.completion_check',
+    'goal.replenish_plan','tools.select','persona.switch','context.select',
+    'media.subject_route','media.capture_plan','media.view_plan','world.event.admit',
+    'reply.media_claim'));
+ END IF;
 END $$;
 `
 

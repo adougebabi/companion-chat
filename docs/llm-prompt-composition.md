@@ -352,7 +352,11 @@ Direct `conversation_reply` 的正文字段是有序的 `parts`（2026-12-02）�
 可选字段在校验前丢弃，`response_intent` 缺失时补 `reply`（T-351）。
 聊天场景发给模型的 `conversation_reply` 工具定义（`chatToolDefinition`）在 direct 模式下提供 `parts`
 与只含 `response_intent` 的精简 `decision`，与提示词和 Core 校验一致；此前它统一换成 `{text}`，
-模型看到的工具定义与提示词要求不一致（T-351）。direct 协议第 6 条要求任何
+模型看到的工具定义与提示词要求不一致（T-351）。
+direct 回复说已经拍照或发图、本轮却没有调用 `media.image.generate` 时：speech/action 命中本地关键词粗筛后，
+由 System One 决策点 `reply.media_claim` 判断回复是否声称此刻已拍或已发；确认后把回复以
+`reply_media_claim_without_image` 退回模型一次（要发就先调图片工具，不发就改写），每回合最多一次，
+第二次照原样发布。System One 未启用、出错或判断不明确时不拦截（T-351）。direct 协议第 6 条要求任何
 图片（照片、自拍、自己的画、截图）都先调用 `media.image.generate`，不能只在 action 里写“发了图”。
 主动消息与 fact-only Writer 仍提交纯文本，展示时同样解析括号。
 注册表和原有执行回执使用能力标识 `conversation.reply`。
