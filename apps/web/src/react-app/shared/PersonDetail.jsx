@@ -18,6 +18,7 @@ import { PeopleFact, PeopleReader } from "./PeopleParts";
 
 import { validTimeRange } from "./schedule-presentation.mjs";
 import DateTimeField from "./DateTimeField";
+import TimeField from "./TimeField";
 import PersonRecords from "./PersonRecords";
 import { afterPaint } from "../page";
 import {
@@ -633,8 +634,7 @@ function NpcWorkFields({ draft: d, edit, places }) {
   const time = (label, key) =>
     field(
       label,
-      <FieldInput
-        type="time"
+      <TimeField
         aria-label={label}
         value={work[key] || ""}
         onChange={(e) => set({ [key]: e.target.value })}

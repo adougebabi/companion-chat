@@ -41,7 +41,7 @@ export default function ModelCallDetails({record,onRecover,onOpenMedia,technical
  </>;
  return <div className="replica-model-call-detail">
   {!embedded&&<div className="replica-model-call-overview"><strong>{model}</strong><DiagnosticStatus status={call.status}/><p>{callDurationLabel(call,{includeSource:false})} · {callStageLabel(call)}</p></div>}
-  {(present(call.error_code)||present(call.error))&&<section aria-label="调用错误"><Feedback kind="error" title="调用错误"><p>{taskModelFailureReason(call)}</p><div className="replica-model-call-error">{present(call.error_code)&&<StoredCallValue value={call.error_code} missing=""/>}{present(call.error)&&<CallValue label="完整调用错误" value={call.error} missing=""/>}</div></Feedback></section>}
+  {(present(call.error_code)||present(call.error))&&<section aria-label="调用错误"><Feedback kind="error" title="调用错误"><p>{taskModelFailureReason(call)}</p>{present(call.error)&&<div className="replica-model-call-error"><CallValue label="完整调用错误" value={call.error} missing=""/></div>}</Feedback></section>}
   {/* Actions stay above long payloads so they are reachable without scrolling past them. */}
   {(onRecover||media&&call.result?.asset_id&&onOpenMedia)&&<div className="replica-model-call-actions">
    {onRecover&&<Button variant="outline" className="replica-model-call-recovery" data-testid="diag-drawer-retry" onClick={onRecover}>查看调用来源与关联记录</Button>}

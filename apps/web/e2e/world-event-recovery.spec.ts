@@ -102,7 +102,7 @@ for(const single of ['template','recovery'] as const)test('first screen identifi
  await expect(summary).toContainText(title);
  await expect(summary).toBeInViewport();
  await expect(page.locator('[data-technical-entry="global-workspace"]')).toHaveCount(0);
- await press(page,page.getByRole('link',{name:single==='template'? '模板检查未完成':'上次恢复尝试失败',exact:true}));
+ await press(page,summary.getByRole('link').first());
  await expect(page.getByRole('combobox',{name:'操作排查记录'})).toContainText(title);
  if(single==='recovery')await expect(page.getByText('fixture-recovery-trace',{exact:true}).first()).toBeVisible();
 });

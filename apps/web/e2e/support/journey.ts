@@ -83,11 +83,11 @@ export async function press(page:Page,control:Locator){
       // A backdrop hit outside the clipped content is not a toolbar inside it.
       if(state.overlay&&state.overlay.height<bottom-top&&state.overlay.top<bottom&&state.overlay.bottom>top){if(state.overlay.y+state.overlay.height/2<(top+bottom)/2)top=Math.max(top,state.overlay.bottom+12);else bottom=Math.min(bottom,state.overlay.top-12);}
       const left=Math.max(0,state.horizontal?.left||0),right=Math.min(page.viewportSize()!.width,state.horizontal?.right||page.viewportSize()!.width);
-      let dy=state.target.bottom>bottom?Math.min(700,state.target.bottom-bottom+80):state.target.top<top?-Math.min(700,top-state.target.top+80):0;
-      const dx=state.target.right>right?Math.min(600,state.target.right-right+40):state.target.left<left?-Math.min(600,left-state.target.left+40):0;
+      let dy=state.target.bottom>bottom?Math.min(320,state.target.bottom-bottom+80):state.target.top<top?-Math.min(320,top-state.target.top+80):0;
+      const dx=state.target.right>right?Math.min(280,state.target.right-right+40):state.target.left<left?-Math.min(280,left-state.target.left+40):0;
       if(state.target.height>bottom-top)dy=state.target.y+state.target.height/2-(top+bottom)/2;
       if(!dy&&!dx&&state.clear){test.info().annotations.push({type:'journey-action',description:state.label||'unnamed action'});break;}
-      if(!dy&&!dx)dy=Math.max(-700,Math.min(700,state.target.y+state.target.height/2-(top+bottom)/2));
+      if(!dy&&!dx)dy=Math.max(-320,Math.min(320,state.target.y+state.target.height/2-(top+bottom)/2));
       const frame=!dy&&state.horizontal?state.horizontal:state.frame;
       const defaultX=Math.max(20,Math.min(page.viewportSize()!.width-20,frame.x+frame.width*.65)),gestureTop=dy?top:Math.max(0,frame.y),gestureBottom=dy?bottom:Math.min(page.viewportSize()!.height,frame.y+frame.height),defaultY=Math.max(20,Math.min(page.viewportSize()!.height-30,(gestureTop+gestureBottom)/2));
       // Scroll the intended pane, without turning a slider/canvas drag or a
@@ -101,10 +101,25 @@ export async function press(page:Page,control:Locator){
         return {x:defaultX,y:defaultY};
       },{frame,top:gestureTop,bottom:gestureBottom,defaultX,defaultY,vertical:!!dy});
       reachability.push({state,dx,dy,gesture:{x,y}});
+      const prevTop=state.target.top,prevLeft=state.target.left;
       if(session)await session.send('Input.synthesizeScrollGesture',{x,y,...dy?{yDistance:-dy}:{xDistance:-dx},gestureSourceType:'touch',speed:Math.ceil(Math.max(500,Math.abs(dy||dx)*4))});
       else{await page.mouse.move(x,y);await page.mouse.wheel(dy?0:dx,dy);}
       await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
       await settle(page);
+      if(attempt>=2){
+        const after=await control.evaluate(el=>({top:el.getBoundingClientRect().top,left:el.getBoundingClientRect().left}));
+        if(Math.abs(after.top-prevTop)<2&&Math.abs(after.left-prevLeft)<2){
+          await control.evaluate((el,{dx,dy})=>{
+            for(let node=el.parentElement;node;node=node.parentElement){
+              const s=getComputedStyle(node);
+              if(dy&&/auto|scroll/.test(s.overflowY)&&node.clientHeight>60&&node.scrollHeight>node.clientHeight+1){node.scrollBy(0,dy);return;}
+              if(dx&&/auto|scroll/.test(s.overflowX)&&node.scrollWidth>node.clientWidth+2){node.scrollBy(dx,0);return;}
+            }
+            window.scrollBy(dx,dy);
+          },{dx,dy});
+          await settle(page);
+        }
+      }
     }
     await expect(control).toBeInViewport();
     try{

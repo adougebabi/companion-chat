@@ -172,7 +172,7 @@ func TestPhysicalBudgetCompactionPreservesCurrentStateAndToolProtocol(t *testing
 	result := &schema.Message{Role: schema.Tool, ToolCallID: "wear", Content: `{"status":"completed","items":["borrowed-shirt"]}`}
 	input := []*schema.Message{{Role: schema.System, Content: "trusted"}, {Role: schema.User, Content: "[RUNTIME CONTEXT]\nactual wearing\n[/RUNTIME CONTEXT]"}, {Role: schema.User, Content: "拍借来的衣服"}, call, result}
 	compact, err := model.preparePhysicalInput(context.Background(), input)
-	if err != nil || model.enforcePhysicalInputBudget(context.Background(), compact) != nil {
+	if err != nil || model.recordPhysicalInputDiagnostics(context.Background(), compact) != nil {
 		t.Fatalf("safe reasoning compaction failed: %v", err)
 	}
 	if len(compact) != len(input) || compact[1].Content != input[1].Content || compact[2].Content != input[2].Content || compact[3].ToolCalls[0].ID != compact[4].ToolCallID || compact[4].Content != result.Content || call.ReasoningContent == "" {
@@ -194,7 +194,7 @@ func TestPhysicalBudgetDropsOnlyCompleteHistoricalTurnsAndKeepsOversizeLatestRes
 	}
 	compact = append(compact, &schema.Message{Role: schema.Assistant, ToolCalls: []schema.ToolCall{{ID: "latest", Function: schema.FunctionCall{Name: "wardrobe.inspect", Arguments: `{}`}}}}, &schema.Message{Role: schema.Tool, ToolCallID: "latest", Content: strings.Repeat("必需结果", 2000)})
 	protected, err := model.preparePhysicalInput(context.Background(), compact)
-	if err != nil || len(protected) != len(compact) || model.enforcePhysicalInputBudget(context.Background(), protected) != nil {
+	if err != nil || len(protected) != len(compact) || model.recordPhysicalInputDiagnostics(context.Background(), protected) != nil {
 		t.Fatalf("oversize required result silently discarded: %#v err=%v", protected, err)
 	}
 }

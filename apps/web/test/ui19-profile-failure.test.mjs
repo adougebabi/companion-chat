@@ -26,7 +26,7 @@ test('failure diagnostics serialize nested causes and report missing server trac
  const vite=await createServer();try{
   const {errorRecord}=await vite.ssrLoadModule('/src/v3/domain-presentation.mjs'),{operationFailureFacts}=await vite.ssrLoadModule('/src/approved-ui/operation-failure-facts.mjs');
   const server=Object.assign(Error('received failure'),{code:'foundation_failed',status:503,transport:{method:'POST',path:'/api/fluctlights/A/foundation-revisions',identifiers:{},headers:{}}}),wrapped=Error('中文业务提示',{cause:server}),record=JSON.parse(JSON.stringify(errorRecord(wrapped))),result=operationFailureFacts(record);
-  assert.equal(record.cause.code,'foundation_failed');assert.equal(record.cause.message,'received failure');assert.equal(result.hasServerResponse,true);assert.equal(result.hasTracking,false);assert.equal(result.facts.find(row=>row.label==='错误码').value,'foundation_failed');
+  assert.equal(record.cause.code,'foundation_failed');assert.equal(record.cause.message,'received failure');assert.equal(result.hasServerResponse,true);assert.equal(result.hasTracking,false);assert.equal(result.facts.find(row=>row.label==='失败原因').value,'身份设定保存失败');
   server.cause=wrapped;assert.doesNotThrow(()=>JSON.stringify(errorRecord(wrapped)));assert.equal(server.cause,wrapped);
  }finally{await vite.close();}
 });

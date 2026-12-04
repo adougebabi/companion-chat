@@ -33,7 +33,7 @@ func TestPhysicalEinoContinuationBudgetCountsToolResultAndMultimodalImage(t *tes
 		{Role: schema.Assistant, ToolCalls: []schema.ToolCall{{ID: "call-1", Type: "function", Function: schema.FunctionCall{Name: "wardrobe.inspect", Arguments: `{}`}}}},
 		{Role: schema.Tool, ToolCallID: "call-1", Content: strings.Repeat("真实衣柜查询结果", 1500)},
 	}
-	if err := model.enforcePhysicalInputBudget(context.Background(), input); err != nil {
+	if err := model.recordPhysicalInputDiagnostics(context.Background(), input); err != nil {
 		t.Fatalf("oversize real Tool result was sent to Provider or misclassified: %v", err)
 	}
 	parts, err := providerMessagesToEino([]map[string]any{{"role": "user", "content": []any{

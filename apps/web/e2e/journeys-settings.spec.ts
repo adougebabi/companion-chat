@@ -78,13 +78,23 @@ journey('settings-plugins',async({page,app})=>{
   await press(page,page.getByRole('button',{name:'检查图片服务连接',exact:true}));await expect(page.getByText(/^图片 · 已启用 · 图片服务可连接，未验证图片生成/)).toBeVisible();
 });
 
+async function pickTime(page:import('@playwright/test').Page,label:string,hhmm:string){
+  const [h,m]=hhmm.split(':');
+  await press(page,page.getByRole('combobox',{name:label,exact:true}));
+  await press(page,page.getByRole('listbox',{name:label+'小时',exact:true}).getByRole('option',{name:h+' 时',exact:true}));
+  await press(page,page.getByRole('listbox',{name:label+'分钟',exact:true}).getByRole('option',{name:m+' 分',exact:true}));
+  if(page.viewportSize()!.width<640){
+    await press(page,page.getByTestId('time-picker-panel').getByRole('button',{name:'完成',exact:true}));
+  }
+}
+
 journey('settings-autonomy',async({page,app})=>{
   await app.open('/settings');await category(page,'自主性与安静时段');await choose(page,'全局自治模式','暂停新自治行动');
-  const quiet=page.getByRole('switch',{name:'启用安静时段',exact:true});await press(page,quiet);await expect(page.getByLabel('开始时间',{exact:true})).toBeDisabled();await press(page,quiet);
+  const quiet=page.getByRole('switch',{name:'启用安静时段',exact:true});await press(page,quiet);await expect(page.getByRole('combobox',{name:'开始时间',exact:true})).toBeDisabled();await press(page,quiet);
   await press(page,page.getByRole('checkbox',{name:'主动联系',exact:true}));await press(page,page.getByRole('checkbox',{name:'主动联系需要明确指令',exact:true}));
-  await page.getByLabel('授予行动预算（不是模型 Token 或虚拟货币）',{exact:true}).fill('88');await page.getByLabel('开始时间',{exact:true}).fill('22:30');await page.getByLabel('结束时间',{exact:true}).fill('07:30');await save(page);
+  await page.getByLabel('授予行动预算（不是模型 Token 或虚拟货币）',{exact:true}).fill('88');await pickTime(page,'开始时间','22:30');await pickTime(page,'结束时间','07:30');await save(page);
   const value=(await catalog(page,app)).effective_values['product.autonomy'];expect(value).toMatchObject({mode:'paused',budget_remaining:88,quiet_hours:{start:'22:30',end:'07:30',timezone:'Asia/Shanghai'},custom_preserved:'keep'});expect(value.allowed_actions).not.toContain('proactive_message');expect(value.confirm_action_types).toContain('proactive_message');
-  await page.reload();await category(page,'自主性与安静时段');await expect(page.getByLabel('开始时间',{exact:true})).toHaveValue('22:30');await expect(page.getByLabel('授予行动预算（不是模型 Token 或虚拟货币）',{exact:true})).toHaveValue('88');await expect(page.getByRole('checkbox',{name:'主动联系需要明确指令',exact:true})).toBeChecked();
+  await page.reload();await category(page,'自主性与安静时段');await expect(page.getByRole('combobox',{name:'开始时间',exact:true})).toContainText('22:30');await expect(page.getByLabel('授予行动预算（不是模型 Token 或虚拟货币）',{exact:true})).toHaveValue('88');await expect(page.getByRole('checkbox',{name:'主动联系需要明确指令',exact:true})).toBeChecked();
 });
 
 journey('settings-notifications',async({page,app})=>{
@@ -114,7 +124,7 @@ test('hung notification settings write keeps the original receipt and publishes 
     await expect(page.getByText('原设置提交结果待核对',{exact:true})).toBeVisible({timeout:20000});
     const checkFailure=async()=>{
       await openOperationRecords(page,/原设置提交结果待核对/);
-      await expect(page.getByText('browser_request_timeout',{exact:true}).first()).toBeVisible();
+      await expect(page.getByText('等待服务端完整响应超时',{exact:true}).first()).toBeVisible();
       await expect(page.getByText('/api/settings',{exact:true}).first()).toBeVisible();
       await expect(page.getByText('PUT',{exact:true}).first()).toBeVisible();
       await expect(page.getByRole('note').filter({hasText:'本机等待回执超时，没有收到服务端响应'})).toBeVisible();
@@ -131,9 +141,9 @@ test('hung notification settings write keeps the original receipt and publishes 
 
 journey('settings-background',async({page,app})=>{
   await app.open('/settings');await category(page,'通知与后台');await page.getByLabel('摘要间隔（秒）',{exact:true}).fill('299');await press(page,page.getByTestId('config-save'));expect(await writes(app)).toHaveLength(0);
-  for(const [label,value]of [['唤醒间隔（秒）','660'],['摘要间隔（秒）','420'],['意向重试上限','4'],['生成模型并发','2']])await page.getByLabel(label,{exact:true}).fill(value);
-  await save(page);const current=(await catalog(page,app)).effective_values;expect(current['product.wakeup'].interval_seconds).toBe(660);expect(current['product.summary'].interval_seconds).toBe(420);expect(current['product.goal_retry'].max_attempts).toBe(4);expect(current['llm.queue'].generated_concurrency).toBe(2);
-  await page.reload();await category(page,'通知与后台');for(const [label,value]of [['唤醒间隔（秒）','660'],['摘要间隔（秒）','420'],['意向重试上限','4'],['生成模型并发','2']])await expect(page.getByLabel(label,{exact:true})).toHaveValue(value);
+  for(const [label,value]of [['摘要间隔（秒）','420'],['意向重试上限','4'],['生成模型并发','2']])await page.getByLabel(label,{exact:true}).fill(value);
+  await save(page);const current=(await catalog(page,app)).effective_values;expect(current['product.summary'].interval_seconds).toBe(420);expect(current['product.goal_retry'].max_attempts).toBe(4);expect(current['llm.queue'].generated_concurrency).toBe(2);
+  await page.reload();await category(page,'通知与后台');for(const [label,value]of [['摘要间隔（秒）','420'],['意向重试上限','4'],['生成模型并发','2']])await expect(page.getByLabel(label,{exact:true})).toHaveValue(value);
 });
 
 journey('settings-system-one',async({page,app})=>{

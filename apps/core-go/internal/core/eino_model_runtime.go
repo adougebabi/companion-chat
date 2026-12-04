@@ -138,7 +138,7 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 	}
 	budgetModel := *m
 	budgetModel.responseFormat = effectiveResponseFormat
-	if err := budgetModel.enforcePhysicalInputBudget(ctx, input); err != nil {
+	if err := budgetModel.recordPhysicalInputDiagnostics(ctx, input); err != nil {
 		return nil, err
 	}
 	sequence := uint64(1)
@@ -276,7 +276,7 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 	}
 	budgetModel := *m
 	budgetModel.responseFormat = effectiveResponseFormat
-	if err := budgetModel.enforcePhysicalInputBudget(ctx, input); err != nil {
+	if err := budgetModel.recordPhysicalInputDiagnostics(ctx, input); err != nil {
 		return nil, err
 	}
 	sequence := uint64(1)
@@ -461,7 +461,7 @@ func (m *queuedToolCallingChatModel) finishPhysicalInput(ctx context.Context, in
 	return input, nil
 }
 
-func (m *queuedToolCallingChatModel) enforcePhysicalInputBudget(ctx context.Context, input []*schema.Message) error {
+func (m *queuedToolCallingChatModel) recordPhysicalInputDiagnostics(ctx context.Context, input []*schema.Message) error {
 	messages := make([]map[string]any, 0, len(input))
 	for _, message := range input {
 		if message != nil {
@@ -1177,7 +1177,7 @@ func (p *ProviderClient) generateWithEino(ctx context.Context, call EinoModelCal
 	if call.JSONMode {
 		budgetFormat = providerResponseFormatForSchema(call.Role, call.SchemaName, call.ResponseSchema)
 	}
-	if err := (&queuedToolCallingChatModel{assignment: call.Assignment, definitions: call.Definitions, responseFormat: budgetFormat}).enforcePhysicalInputBudget(ctx, input); err != nil {
+	if err := (&queuedToolCallingChatModel{assignment: call.Assignment, definitions: call.Definitions, responseFormat: budgetFormat}).recordPhysicalInputDiagnostics(ctx, input); err != nil {
 		return einoModelResponse{}, err
 	}
 	extra := providerSamplingFields(call.Assignment)
@@ -1687,7 +1687,7 @@ func (p *ProviderClient) streamWithEino(ctx context.Context, assignment provider
 	if err := p.guardVisionInput(ctx, assignment, input); err != nil {
 		return "", err
 	}
-	if err := (&queuedToolCallingChatModel{assignment: assignment}).enforcePhysicalInputBudget(ctx, input); err != nil {
+	if err := (&queuedToolCallingChatModel{assignment: assignment}).recordPhysicalInputDiagnostics(ctx, input); err != nil {
 		return "", err
 	}
 	factory := NewEinoModelFactory(p.HTTP)

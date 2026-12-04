@@ -766,11 +766,22 @@
 }
 
 /* Persona switch rules (creation preview and profile page). */
-.persona-switch-rules { display: grid; gap: 12px; min-width: 0; }
-.persona-switch-rules .creation-action-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.persona-switch-rule { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
-.persona-switch-rule-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.persona-switch-rules { display: grid; gap: 14px; min-width: 0; }
+.replica-profile .creation-action-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.persona-switch-rules .creation-action-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.persona-switch-add-row { margin-bottom: 4px; }
+.persona-switch-undo { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: var(--radius); font-size: 12px; }
+.persona-switch-rule { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.persona-switch-rule-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; }
 .persona-switch-rule-head strong { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
-.persona-switch-rule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.persona-switch-delete { flex-shrink: 0; }
+.persona-switch-rule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; align-items: start; }
 .persona-switch-rule label { display: grid; gap: 6px; min-width: 0; }
+.persona-switch-priority { display: inline-flex; align-items: center; gap: 6px; max-width: 170px; }
+.persona-switch-priority input { text-align: center; min-width: 0; }
+.persona-switch-enabled-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; padding-top: 18px; }
 .persona-switch-summary { display: grid; gap: 6px; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+@media (width < 640px) {
+  .persona-switch-delete { min-height: 44px; min-width: 44px; }
+  .persona-switch-enabled-row { padding-top: 4px; min-height: 44px; }
+}

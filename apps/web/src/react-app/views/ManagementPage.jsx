@@ -4,6 +4,7 @@ import {modelCallGroups} from '@/approved-ui/task-model-call-presentation.mjs';
 import {modelRouteGroups,modelRouteLabel} from '@/approved-ui/model-route-presentation.mjs';
 import {Select,SelectTrigger,SelectValue,SelectContent,SelectGroup,SelectLabel,SelectItem} from '@/components/ui/select';
 import SettingsSections from '../shared/SettingsSections';
+import TimeField from '../shared/TimeField';
 import DiagnosticsWorkspace from "@/react-app/shared/DiagnosticsWorkspace";
 import {useRef,useState,useEffect,useContext} from 'react';
 import WorkspaceDialog from '../shared/WorkspaceDialog';
@@ -359,8 +360,9 @@ export function ManagementPageView({ view: view }) {
                   <div className="form-grid">
                     <label>
                       {"开始时间"}
-                      <FieldInput
-                        type="time"
+                      <TimeField
+                        name="quietStart"
+                        aria-label="开始时间"
                         value={view.quiet.value.start}
                         onChange={(event) => {
                           ((h) => (view.quiet.value.start = h))(
@@ -371,8 +373,9 @@ export function ManagementPageView({ view: view }) {
                     </label>
                     <label>
                       {"结束时间"}
-                      <FieldInput
-                        type="time"
+                      <TimeField
+                        name="quietEnd"
+                        aria-label="结束时间"
                         value={view.quiet.value.end}
                         onChange={(event) => {
                           ((h) => (view.quiet.value.end = h))(

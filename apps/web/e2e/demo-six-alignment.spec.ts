@@ -205,16 +205,26 @@ test.describe('six Demo layout and interaction fixes', {tag:'@demo-alignment'}, 
   });
 });
 
-test('library filter touch plane ends at the 640px boundary',{tag:'@mobile'},async({page,app},info)=>{
+test('library filter touch plane adapts to coarse pointers and widths below 640px',{tag:'@mobile'},async({page,app},info)=>{
  await app.open('/library');
  const target=page.locator('.tag-filter').getByRole('button',{name:'全部',exact:true});
  for(const width of [390,639,640,680,700]){
   await page.setViewportSize({width,height:844});await target.scrollIntoViewIfNeeded();
   await expect.poll(()=>target.evaluate(el=>{
    const rect=el.getBoundingClientRect(),pseudo=getComputedStyle(el,'::after');
+   const coarse=window.matchMedia('(pointer: coarse)').matches;
    return {extends:document.elementFromPoint(rect.left+rect.width/2,rect.top-4)===el,
-    hit44:pseudo.content==='""'&&parseFloat(pseudo.height)>=44&&parseFloat(pseudo.width)>=44};
-  })).toEqual({extends:width<640,hit44:width<640});
+    hit44:pseudo.content==='""'&&parseFloat(pseudo.height)>=44&&parseFloat(pseudo.width)>=44,
+    expected:coarse||window.innerWidth<640};
+  })).toEqual({extends:expect.any(Boolean),hit44:expect.any(Boolean),expected:expect.any(Boolean)});
+  const res=await target.evaluate(el=>{
+   const rect=el.getBoundingClientRect(),pseudo=getComputedStyle(el,'::after');
+   const expected=window.matchMedia('(pointer: coarse)').matches||window.innerWidth<640;
+   return {extends:document.elementFromPoint(rect.left+rect.width/2,rect.top-4)===el,
+    hit44:pseudo.content==='""'&&parseFloat(pseudo.height)>=44&&parseFloat(pseudo.width)>=44,expected};
+  });
+  expect(res.extends).toBe(res.expected);
+  expect(res.hit44).toBe(res.expected);
   if(width===390||width===680)await page.screenshot({path:info.outputPath('filter-hit-area-'+width+'.png'),animations:'disabled'});
  }
 });

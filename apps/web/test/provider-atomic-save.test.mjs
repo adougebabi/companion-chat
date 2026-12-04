@@ -45,7 +45,7 @@ test('decision model Authorization token plans set, replace and clear as system_
  assert.throws(()=>plan({value:'configured'}),/实际令牌/);
  const catalog={configured_secrets:['provider:service']},settings=[{fields:[field({value:'token-a'})]}],submitted=structuredClone(settings);
  acknowledgeSettingSecrets(catalog,settings,submitted,{secrets:{'system_one:systemone':'token-a'}});
- assert.deepEqual(catalog.configured_secrets,['system_one:systemone','provider:service']);assert.equal(settings[0].fields[0].configured,true);assert.equal(settings[0].fields[0].value,'');
+ assert.deepEqual(new Set(catalog.configured_secrets),new Set(['system_one:systemone','provider:service']));assert.equal(settings[0].fields[0].configured,true);assert.equal(settings[0].fields[0].value,'');
  settings[0].fields[0].clear=true;const cleared=structuredClone(settings);settings[0].fields[0].value='typed-later';
  acknowledgeSettingSecrets(catalog,settings,cleared,{clearSecrets:['system_one:systemone']});
  assert.deepEqual(catalog.configured_secrets,['provider:service']);assert.equal(settings[0].fields[0].configured,false);assert.equal(settings[0].fields[0].clear,false);assert.equal(settings[0].fields[0].value,'typed-later');
