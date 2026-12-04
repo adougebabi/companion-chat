@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createServer } from './support/module-server.mjs';
+import { installDOM } from './helpers/react-dom.mjs';
+
+const env = installDOM();
+const vite = await createServer({
+  root: fileURLToPath(new URL('../', import.meta.url)),
+  appType: 'custom',
+  logLevel: 'silent',
+  server: { middlewareMode: true },
+});
+const load = (path) => vite.ssrLoadModule('/src/' + path);
+test.after(async () => {
+  await vite.close();
+  env.restore();
+});
+
+const { copyTextWithFallback } = await load('react-app/shared/RawContent.tsx');
+
+test('copyTextWithFallback falls back to execCommand when clipboard API is unavailable or fails', async () => {
+  const originalExec = document.execCommand;
+  const originalClipboard = navigator.clipboard;
+  const originalSecure = globalThis.isSecureContext;
+  let execCalls = 0;
+  let capturedValue = '';
+
+  try {
+    Object.defineProperty(globalThis, 'isSecureContext', { value: false, configurable: true });
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    document.execCommand = (cmd) => {
+      execCalls += 1;
+      assert.equal(cmd, 'copy');
+      capturedValue = document.activeElement?.value || '';
+      return true;
+    };
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const res = await copyTextWithFallback('回复内容测试', host);
+    assert.deepEqual(res, { ok: true, reason: '' });
+    assert.equal(execCalls, 1);
+    assert.equal(capturedValue, '回复内容测试');
+
+    // Also falls back when navigator.clipboard.writeText rejects in secure context.
+    Object.defineProperty(globalThis, 'isSecureContext', { value: true, configurable: true });
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async () => { throw new Error('NotAllowedError'); } },
+      configurable: true,
+    });
+    const res2 = await copyTextWithFallback('二次回退测试', host);
+    assert.deepEqual(res2, { ok: true, reason: '' });
+    assert.equal(execCalls, 2);
+    assert.equal(capturedValue, '二次回退测试');
+
+    // Returns understandable reason when both clipboard API and execCommand fail.
+    document.execCommand = () => false;
+    const res3 = await copyTextWithFallback('失败原因测试', host);
+    assert.equal(res3.ok, false);
+    assert.match(res3.reason, /手动选择复制/);
+    host.remove();
+  } finally {
+    document.execCommand = originalExec;
+    Object.defineProperty(navigator, 'clipboard', { value: originalClipboard, configurable: true });
+    Object.defineProperty(globalThis, 'isSecureContext', { value: originalSecure, configurable: true });
+  }
+});
+
+test('replica-diagnostics.css disables nested scrollbars inside model call detail', () => {
+  const css = fs.readFileSync(
+    new URL('../src/styles/replica-diagnostics.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /\.replica-model-call-detail \.replica-raw-content-body\s*\{\s*max-height:\s*none;\s*overflow:\s*visible\s*\}/,
+  );
+});

@@ -1,9 +1,47 @@
-import {useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Braces,Check,ChevronDown,Copy} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Collapsible,CollapsibleContent,CollapsibleTrigger} from '@/components/ui/collapsible';
 
 const asText=(value:unknown)=>typeof value==='string'?value:JSON.stringify(value,null,2);
+
+export async function copyTextWithFallback(text:string,host:HTMLElement|null=null):Promise<{ok:boolean;reason:string}>{
+ if(typeof navigator!=='undefined'&&navigator.clipboard?.writeText&&globalThis.isSecureContext!==false){
+  try{
+   await navigator.clipboard.writeText(text);
+   return {ok:true,reason:''};
+  }catch{}
+ }
+ if(typeof document==='undefined'||typeof document.execCommand!=='function'){
+  return {ok:false,reason:'当前环境不支持剪贴板写入，请展开后手动选择复制。'};
+ }
+ const container=host??document.body;
+ if(!container)return {ok:false,reason:'当前环境不支持剪贴板写入，请展开后手动选择复制。'};
+ const area=document.createElement('textarea');
+ area.value=text;
+ area.setAttribute('readonly','');
+ area.style.position='fixed';
+ area.style.left='-9999px';
+ area.style.top='0';
+ area.style.opacity='0';
+ const active=document.activeElement as HTMLElement|null;
+ container.appendChild(area);
+ try{
+  area.focus({preventScroll:true});
+  area.select();
+  area.setSelectionRange(0,text.length);
+  const copied=document.execCommand('copy');
+  if(copied)return {ok:true,reason:''};
+  return {ok:false,reason:'浏览器未允许自动复制，请展开后手动选择复制。'};
+ }catch{
+  return {ok:false,reason:'浏览器未允许自动复制，请展开后手动选择复制。'};
+ }finally{
+  area.remove();
+  if(active&&active.isConnected&&typeof active.focus==='function'){
+   try{active.focus({preventScroll:true});}catch{}
+  }
+ }
+}
 
 /**
  * RawContent — collapsed by default; expands one recorded value (prompt,
@@ -14,23 +52,29 @@ const asText=(value:unknown)=>typeof value==='string'?value:JSON.stringify(value
  */
 export default function RawContent({label,value,missing,children,rawToggle=false}:{label:string;value:unknown;missing:string;children?:ReactNode;rawToggle?:boolean}){
  const [copy,setCopy]=useState<'idle'|'done'|'failed'>('idle');
+ const [copyReason,setCopyReason]=useState('');
  const [open,setOpen]=useState(false),[raw,setRaw]=useState(false);
+ const headRef=useRef<HTMLDivElement>(null),timerRef=useRef<ReturnType<typeof setTimeout>|null>(null);
+ useEffect(()=>()=>{if(timerRef.current)clearTimeout(timerRef.current);},[]);
  const absent=value===undefined||value===null||value==='';
  if(absent)return <p className="replica-raw-content-missing">{label}：{missing}</p>;
  const text=asText(value),lines=text.split('\n').length;
  async function copyValue(){
-  try{await navigator.clipboard.writeText(text);setCopy('done');}catch{setCopy('failed');}
-  setTimeout(()=>setCopy('idle'),2500);
+  if(timerRef.current)clearTimeout(timerRef.current);
+  const result=await copyTextWithFallback(text,headRef.current);
+  setCopy(result.ok?'done':'failed');
+  setCopyReason(result.reason);
+  timerRef.current=setTimeout(()=>{setCopy('idle');setCopyReason('');},2500);
  }
  const wire=<pre className="replica-model-call-wire">{text}</pre>;
  return <Collapsible className="replica-raw-content" open={open} onOpenChange={setOpen}>
-  <div className="replica-raw-content-head">
+  <div className="replica-raw-content-head" ref={headRef}>
    <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm" className="replica-raw-content-trigger"><ChevronDown aria-hidden="true"/>{label}<span className="replica-raw-content-size">{lines>1?`${lines} 行`:`${text.length} 字`}</span></Button></CollapsibleTrigger>
    <span className="replica-raw-content-actions">
     {rawToggle&&children&&<Button type="button" variant="ghost" size="sm" aria-pressed={raw} onClick={()=>{setRaw(!raw);setOpen(true);}}><Braces aria-hidden="true"/>{raw?'查看可读视图':'查看原始 JSON'}</Button>}
-    <Button type="button" variant="ghost" size="sm" onClick={()=>void copyValue()} aria-label={'复制'+label}>{copy==='done'?<Check aria-hidden="true"/>:<Copy aria-hidden="true"/>}{copy==='done'?'已复制':copy==='failed'?'复制失败':'复制'}</Button>
+    <Button type="button" variant="ghost" size="sm" onClick={()=>void copyValue()} aria-label={'复制'+label} title={copy==='failed'&&copyReason?copyReason:undefined}>{copy==='done'?<Check aria-hidden="true"/>:<Copy aria-hidden="true"/>}{copy==='done'?'已复制':copy==='failed'?'复制失败':'复制'}</Button>
    </span>
-   <span className="sr-only" role="status">{copy==='done'?label+'已复制':copy==='failed'?label+'复制失败，请展开后手动选择':''}</span>
+   <span className="sr-only" role="status">{copy==='done'?label+'已复制':copy==='failed'?`${label}复制失败：${copyReason||'请展开后手动选择'}`:''}</span>
   </div>
   <CollapsibleContent className="replica-raw-content-body">{children&&!(rawToggle&&raw)?children:wire}</CollapsibleContent>
  </Collapsible>;

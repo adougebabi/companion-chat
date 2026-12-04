@@ -77,6 +77,7 @@
 .replica-raw-content-trigger[data-state=open]>svg:first-child{transform:rotate(180deg)}
 .replica-raw-content-size{font-size:11px;color:var(--muted-foreground);font-weight:400}
 .replica-raw-content-body{min-width:0;margin-top:6px;max-height:min(50dvh,420px);overflow:auto;overscroll-behavior:contain}
+.replica-model-call-detail .replica-raw-content-body{max-height:none;overflow:visible}
 .replica-raw-content-body .replica-model-call-wire{max-height:none;overflow:visible}
 .replica-raw-content-missing{margin:0;font-size:12px;color:var(--muted-foreground)}
 /* CallRecordView: readable model-call input/output inside RawContent. */
