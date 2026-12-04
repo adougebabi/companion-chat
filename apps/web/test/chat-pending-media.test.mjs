@@ -81,12 +81,22 @@ test('conversation controller tracks pendingMedia lifecycle from generating to c
   }
 });
 
-test('ChatPage renders Skeleton for generating media and error alert for failed media', () => {
+test('ChatPage renders Skeleton without text for generating media, compact card for failed media, and hides when turn failed', () => {
   const chat = fs.readFileSync(
     new URL('../src/react-app/pages/ChatPage.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(chat, /data-pending-media=\{item\.status\}/);
+  const css = fs.readFileSync(
+    new URL('../src/styles/replica-chat.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(chat, /data-pending-media="generating"/);
   assert.match(chat, /<Skeleton className="companion-message-image-skeleton"\s*\/>/);
-  assert.match(chat, /图片生成失败，未能送达。/);
+  assert.match(chat, /className="companion-message-image-skeleton-icon"/);
+  assert.doesNotMatch(chat, /正在生成图片…/);
+  assert.match(chat, /className="companion-message-image-failed"/);
+  assert.match(chat, /<span>图片生成失败，未能送达<\/span>/);
+  assert.doesNotMatch(chat, /<span>图片生成失败<\/span>/);
+  assert.match(chat, /!latestTurnFailed/);
+  assert.match(css, /aspect-ratio:\s*4\s*\/\s*3/);
 });

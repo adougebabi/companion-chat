@@ -338,6 +338,21 @@ func (r *PostgresRepository) History(ctx context.Context, conversationID, actorI
 			    m.status IN ('pending', 'submitting', 'running', 'reviewed_ready')
 			    OR (m.status IN ('failed', 'cancelled', 'submission_unknown') AND m.created_at >= now() - interval '30 minutes')
 			  )
+			  AND NOT EXISTS (
+			    SELECT 1 FROM public.conversation_messages u
+			    LEFT JOIN public.cognition_inbox ci ON ci.id = u.source_fact_id
+			    WHERE u.conversation_id = $1
+			      AND u.kind = 'user'
+			      AND u.sequence = (
+			        SELECT MAX(u2.sequence) FROM public.conversation_messages u2
+			        WHERE u2.conversation_id = $1 AND u2.kind = 'user' AND u2.created_at <= m.created_at + interval '1 second'
+			      )
+			      AND ci.status = 'failed'
+			      AND NOT EXISTS (
+			        SELECT 1 FROM public.conversation_messages a
+			        WHERE a.conversation_id = $1 AND a.kind = 'assistant' AND a.turn_id = u.turn_id
+			      )
+			  )
 			ORDER BY m.created_at ASC, m.id ASC
 			LIMIT 20
 		`, conversationID)

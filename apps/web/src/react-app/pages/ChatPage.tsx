@@ -13,6 +13,7 @@ import MediaPreview from '../shared/MediaPreview';
 import {Marker,MarkerContent} from '@/components/ui/marker';
 import {Skeleton} from '@/components/ui/skeleton';
 import {Spinner} from '@/components/ui/spinner';
+import {ImageIcon, ImageOff} from 'lucide-react';
 import WorkspacePageHeader from '../shared/WorkspacePageHeader';
 import WorkspaceMomentArt from '../shared/WorkspaceMomentArt';
 import WearingSummary from '../shared/WearingSummary';
@@ -215,8 +216,21 @@ export default function ChatPage({
         )
       : [];
   const candidatePreview = snapshot.candidatePreview;
+  const lastUserMessage = messages.findLast((message) => message.kind === "user");
+  const latestTurnFailed = Boolean(
+    lastUserMessage &&
+      ["failed", "cancelled"].includes(lastUserMessage.turnStatus || "") &&
+      !messages.some(
+        (message) =>
+          message.kind === "assistant" &&
+          lastUserMessage.turnId &&
+          message.turnId === lastUserMessage.turnId,
+      ),
+  );
   const pendingMedia =
-    snapshot.fluctlightId === character.id && Array.isArray(snapshot.pendingMedia)
+    snapshot.fluctlightId === character.id &&
+    Array.isArray(snapshot.pendingMedia) &&
+    !latestTurnFailed
       ? snapshot.pendingMedia
       : [];
   const visibleCandidate = candidatePreview && candidatePreview.fluctlightId === character.id &&
@@ -468,36 +482,35 @@ export default function ChatPage({
                       </time>
                     </ControlHint>
                   </MessageHeader>
-                  <div
-                    className="companion-message-image"
-                    data-pending-media={item.status}
-                  >
-                    {item.status === "failed" ? (
-                      <>
-                        <div
-                          className="companion-message-image-preview companion-message-image-placeholder"
-                          data-state="error"
-                          role="alert"
-                        >
-                          <span className="companion-image-status">图片生成失败，未能送达。</span>
-                        </div>
-                        <span>图片生成失败</span>
-                      </>
-                    ) : (
-                      <>
-                        <div
-                          className="companion-message-image-preview companion-message-image-placeholder"
-                          data-state="processing"
-                          role="status"
-                          aria-label="正在生成图片"
-                        >
-                          <Skeleton className="companion-message-image-skeleton" />
-                          <span className="companion-image-status">正在生成图片…</span>
-                        </div>
-                        <span>正在生成图片…</span>
-                      </>
-                    )}
-                  </div>
+                  {item.status === "failed" ? (
+                    <div
+                      className="companion-message-image-failed"
+                      data-pending-media="failed"
+                      role="alert"
+                    >
+                      <ImageOff size={15} aria-hidden="true" />
+                      <span>图片生成失败，未能送达</span>
+                    </div>
+                  ) : (
+                    <div
+                      className="companion-message-image"
+                      data-pending-media="generating"
+                    >
+                      <div
+                        className="companion-message-image-preview companion-message-image-placeholder"
+                        data-state="processing"
+                        role="status"
+                        aria-label="正在生成图片"
+                      >
+                        <Skeleton className="companion-message-image-skeleton" />
+                        <ImageIcon
+                          size={24}
+                          className="companion-message-image-skeleton-icon"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </MessageContent>
               </Message>
             </MessageScrollerItem>
