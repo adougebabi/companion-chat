@@ -1,6 +1,6 @@
 import {Button} from '@/components/ui/button';
 import {createPortal} from 'react-dom';
-import {useRef,useState} from 'react';
+import {useRef,useState,type ReactNode} from 'react';
 import {MoreHorizontal} from 'lucide-react';
 import {Tabs,TabsTrigger,TabsContent} from '@/components/ui/tabs';
 import {DetailFields,ResponsiveTabsList,Feedback} from '@/components/patterns';
@@ -10,6 +10,7 @@ import {recordedCallValue,callValueLabel,callDurationLabel,callStageLabel,callPu
 import '../../styles/replica-diagnostic-calls.css';
 import DiagnosticReplayPanel from './DiagnosticReplayPanel';
 import RawContent from './RawContent';
+import {CallInputView,CallOutputView} from './CallRecordView';
 
 /** The exact stored wire value, without parsing or flattening provider structures. */
 export function StoredCallValue({value,missing}:{value:unknown;missing:string}){
@@ -20,9 +21,9 @@ export function StoredCallValue({value,missing}:{value:unknown;missing:string}){
  return <pre className="replica-model-call-wire">{typeof value==='string'?value:JSON.stringify(value,null,2)}</pre>;
 }
 /** Present values collapse behind RawContent; missing/null/empty keep StoredCallValue's distinct wording. */
-function CallValue({label,value,missing}:{label:string;value:unknown;missing:string}){
+function CallValue({label,value,missing,rawToggle=false,children}:{label:string;value:unknown;missing:string;rawToggle?:boolean;children?:ReactNode}){
  if(value===undefined||value===null||value==='')return <div className="replica-model-call-stored"><h4>{label}</h4><StoredCallValue value={value} missing={missing}/></div>;
- return <RawContent label={label} value={value} missing={missing}><StoredCallValue value={value} missing=""/></RawContent>;
+ return <RawContent label={label} value={value} missing={missing} rawToggle={rawToggle}>{children??<StoredCallValue value={value} missing=""/>}</RawContent>;
 }
 export default function ModelCallDetails({record,onRecover,onOpenMedia,technicalTarget,embedded=false}:{record:any;onRecover?:()=>unknown;onOpenMedia?:(id:string)=>unknown;technicalTarget?:HTMLElement|null;embedded?:boolean}){
  const [tab,setTab]=useState('content'),infoRef=useRef<HTMLDivElement>(null);
@@ -36,7 +37,7 @@ export default function ModelCallDetails({record,onRecover,onOpenMedia,technical
  const attributes=[['用途',callPurpose(call,record.label||'用途未记录').label],['耗时',callDurationLabel(call,{includeSource:false})]];
  for(const [key,label] of [['sequence','调用序号'],['round_count','来源统计调用数'],['stage','调用阶段']])if(present(recordedCallValue(call,key)))attributes.push([label,key==='stage'?callStageLabel(call):callValueLabel(recordedCallValue(call,key),'未记录')]);
  const contents=<>
-  <section className="replica-model-call-field" aria-label="调用内容"><CallValue label="请求内容" value={call.prompt} missing="此调用未记录请求内容。"/><CallValue label="返回内容" value={call.response} missing="此调用未记录返回内容。"/></section>
+  <section className="replica-model-call-field" aria-label="调用内容"><CallValue label="请求内容" value={call.prompt} missing="此调用未记录请求内容。" rawToggle><CallInputView value={call.prompt}/></CallValue><CallValue label="返回内容" value={call.response} missing="此调用未记录返回内容。" rawToggle><CallOutputView value={call.response} input={call.prompt}/></CallValue></section>
   {media&&<section className="replica-model-call-field" data-testid="media-call-details"><h3>媒体生成记录</h3>{['provider_prompt','negative_prompt','parameters','workflow_id','result'].filter(key=>Object.hasOwn(call,key)).map(key=><CallValue key={key} label={({provider_prompt:'服务请求',negative_prompt:'负面提示词',parameters:'生成参数',workflow_id:'工作流',result:'输出'} as Record<string,string>)[key]} value={call[key]} missing="尚未记录"/>)}</section>}
  </>;
  return <div className="replica-model-call-detail">

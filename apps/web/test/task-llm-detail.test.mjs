@@ -10,7 +10,7 @@ test.after(async()=>{await vite.close();env.restore();});
 const load=path=>vite.ssrLoadModule('/src/'+path),button=(host,text)=>[...host.querySelectorAll('button')].find(n=>n.textContent.trim()===text);
 const call=(ref,data)=>({ref,kind:'model-runs',data});
 // Stored payloads are collapsed by default (opened on demand); expand before reading them.
-async function expand(v){for(const node of [...v.host.querySelectorAll('.replica-raw-content-trigger[aria-expanded=false]')])await v.click(node);}
+async function expand(v){for(const node of [...v.host.querySelectorAll('.replica-raw-content-trigger[aria-expanded=false]')])await v.click(node);for(const toggle of [...v.host.querySelectorAll('button')].filter(n=>n.textContent.trim()==='查看原始 JSON'))await v.click(toggle);}
 const payload={prompt:{messages:[{role:'system',content:'完整运行规则'},{role:'assistant',content:null,tool_calls:[{id:'physical-tool',function:{name:'inventory_lookup',arguments:'{"count":0}'}}]}],extra:{enabled:false,zero:0,nothing:null,list:[]}},response:{choices:[{message:{content:null,tool_calls:[{id:'response-tool',function:{name:'wear',arguments:'{"confirm":false}'}}]}}],extension:{kept:true}},status:'error',error_code:'provider_exact_code',error:{message:'精确调用错误',nested:{retry:false}},model_id:'actual-model'};
 // R16: stored Request/Response are owned by the model-call detail, never task detail.
 const selected=data=>({id:'physical',label:'思考与通用分析',model:'actual-model',_record:call('physical',data)});

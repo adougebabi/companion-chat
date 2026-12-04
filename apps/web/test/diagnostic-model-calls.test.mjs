@@ -14,7 +14,7 @@ async function mount(w){const previous=window.location.hash;window.location.hash
 async function changeCorrelation(value){await act(async()=>{window.location.hash='#/diag?view=calls&correlationId='+value;window.dispatchEvent(new window.HashChangeEvent('hashchange'));});}
 test('primary list stays compact and call dialog owns raw values, Close and source focus',async()=>{
  const moves=[],w=workspace(async(kind)=>({items:kind==='model-runs'?[row('physical',{status:'error',error_code:'exact_provider_code',error:{message:'实际调用失败'}})]:[],next_cursor:''}));w.navigatePath=value=>moves.push(value);
- const v=await mount(w);try{const surface=v.host.querySelector('.replica-model-calls-surface');assert.match(surface.textContent,/最近的模型调用/);assert.equal(v.host.querySelector('[data-testid=diag-filters]'),null);assert.equal(v.host.querySelector('[aria-label=更多运行记录]'),null);const source=surface.querySelector('[data-testid=diag-open-physical]');assert.match(source.textContent,/实际用途 physical/);assert.match(source.textContent,/耗时未记录/);assert.match(source.textContent,/失败/);assert.equal(source.querySelectorAll('button').length,0);await v.click(source);let dialog=document.querySelector('[role=dialog]');assert.ok(dialog.classList.contains('replica-model-call-dialog'));assert.ok(!dialog.classList.contains('replica-dialog-wide'));assert.doesNotMatch(dialog.querySelector('[aria-label=调用错误]').textContent,/exact_provider_code/);assert.match(dialog.querySelector('[aria-label=调用错误]').textContent,/实际调用失败/);for(const node of [...dialog.querySelectorAll('.replica-raw-content-trigger[aria-expanded=false]')])await v.click(node);assert.deepEqual([...dialog.querySelectorAll('pre')].slice(-2).map(n=>n.textContent),[JSON.stringify(row('physical').data.prompt,null,2),'false']);assert.match(dialog.querySelector('[aria-label=调用错误]').textContent,/实际调用失败/);await v.click(button(dialog,'查看调用来源与关联记录'));assert.equal(moves.at(-1),'/diag/record/model-runs/physical');await v.click(button(dialog,'关闭'));assert.equal(document.querySelector('[role=dialog]'),null);assert.equal(document.activeElement,source);await v.click(button(v.host,'筛选与更多运行记录'));assert.ok(v.host.querySelector('[data-testid=diag-filters]'));assert.ok(v.host.querySelector('[aria-label=更多运行记录]'));assert.ok(v.host.querySelector('[aria-label=调用类型]'));}finally{await v.dispose();}
+ const v=await mount(w);try{const surface=v.host.querySelector('.replica-model-calls-surface');assert.match(surface.textContent,/最近的模型调用/);assert.equal(v.host.querySelector('[data-testid=diag-filters]'),null);assert.equal(v.host.querySelector('[aria-label=更多运行记录]'),null);const source=surface.querySelector('[data-testid=diag-open-physical]');assert.match(source.textContent,/实际用途 physical/);assert.match(source.textContent,/耗时未记录/);assert.match(source.textContent,/失败/);assert.equal(source.querySelectorAll('button').length,0);await v.click(source);let dialog=document.querySelector('[role=dialog]');assert.ok(dialog.classList.contains('replica-model-call-dialog'));assert.ok(!dialog.classList.contains('replica-dialog-wide'));assert.doesNotMatch(dialog.querySelector('[aria-label=调用错误]').textContent,/exact_provider_code/);assert.match(dialog.querySelector('[aria-label=调用错误]').textContent,/实际调用失败/);for(const node of [...dialog.querySelectorAll('.replica-raw-content-trigger[aria-expanded=false]')])await v.click(node);assert.match(dialog.querySelector('[data-testid=call-input]').textContent,/任务数据.*完整请求/s);assert.doesNotMatch(dialog.querySelector('[data-testid=call-input]').textContent,/\\n/);for(const toggle of [...dialog.querySelectorAll('button')].filter(n=>n.textContent.trim()==='查看原始 JSON'))await v.click(toggle);assert.deepEqual([...dialog.querySelectorAll('pre')].slice(-2).map(n=>n.textContent),[JSON.stringify(row('physical').data.prompt,null,2),'false']);assert.match(dialog.querySelector('[aria-label=调用错误]').textContent,/实际调用失败/);await v.click(button(dialog,'查看调用来源与关联记录'));assert.equal(moves.at(-1),'/diag/record/model-runs/physical');await v.click(button(dialog,'关闭'));assert.equal(document.querySelector('[role=dialog]'),null);assert.equal(document.activeElement,source);await v.click(button(v.host,'筛选与更多运行记录'));assert.ok(v.host.querySelector('[data-testid=diag-filters]'));assert.ok(v.host.querySelector('[aria-label=更多运行记录]'));assert.ok(v.host.querySelector('[aria-label=调用类型]'));}finally{await v.dispose();}
 });
 test('main pagination retries the exact opaque cursor and correlation while retaining confirmed data',async()=>{
  const reads=[];let fail=true;
@@ -41,6 +41,26 @@ test('disabled debug reading explains operator authorization and cannot look lik
   assert.doesNotMatch(v.host.textContent,/FLUCTLIGHT_DIAGNOSTIC_DEBUG_READ|diagnostic_debug_read_disabled|重启 API/);
   assert.doesNotMatch(v.host.textContent,/当前还没有这类调用记录/);
   assert.equal(document.querySelector('[role=dialog]'),null);
+ }finally{await v.dispose();}
+});
+
+test('model call prompt renders messages by role with real newlines and keeps raw JSON behind toggle',async()=>{
+ const multiline={messages:[{role:'system',content:'第一行\n第二行'},{role:'user',content:'你好\n世界'}]};
+ const v=await mount(workspace(async(kind)=>({items:kind==='model-runs'?[row('multiline',{prompt:multiline,response:{reply:'收到\n回复'}})] : [],next_cursor:''})));
+ try{
+  await v.click(v.host.querySelector('[data-testid=diag-open-multiline]'));
+  const dialog=document.querySelector('[role=dialog]');
+  await v.click([...dialog.querySelectorAll('.replica-raw-content-trigger')].find(n=>n.textContent.startsWith('请求内容')));
+  const input=dialog.querySelector('[data-testid=call-input]');
+  assert.ok(input);
+  assert.match(input.textContent,/运行规则.*第一行\n第二行.*任务数据.*你好\n世界/s);
+  assert.doesNotMatch(input.textContent,/\\n/);
+  assert.equal(dialog.querySelector('pre.replica-model-call-wire'),null);
+  await v.click(button(dialog,'查看原始 JSON'));
+  const raw=dialog.querySelector('pre.replica-model-call-wire');
+  assert.ok(raw);
+  assert.equal(raw.textContent,JSON.stringify(multiline,null,2));
+  assert.ok(button(dialog,'复制'));
  }finally{await v.dispose();}
 });
 

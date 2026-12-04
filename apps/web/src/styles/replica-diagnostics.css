@@ -82,6 +82,7 @@
 .replica-raw-content-missing{margin:0;font-size:12px;color:var(--muted-foreground)}
 /* CallRecordView: readable model-call input/output inside RawContent. */
 .replica-raw-content-actions{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.replica-raw-content-copy-error{flex:1 0 100%;margin:2px 0 0;font-size:12px;line-height:1.5;color:var(--destructive)}
 .replica-raw-content-body:has(>.call-record){max-height:none;overflow:visible}
 .call-record{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.7}
 .call-record-message{display:grid;gap:8px;min-width:0}

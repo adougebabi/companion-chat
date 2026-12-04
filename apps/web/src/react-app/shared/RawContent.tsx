@@ -64,7 +64,7 @@ export default function RawContent({label,value,missing,children,rawToggle=false
   const result=await copyTextWithFallback(text,headRef.current);
   setCopy(result.ok?'done':'failed');
   setCopyReason(result.reason);
-  timerRef.current=setTimeout(()=>{setCopy('idle');setCopyReason('');},2500);
+  timerRef.current=setTimeout(()=>{setCopy('idle');setCopyReason('');},result.ok?2500:5000);
  }
  const wire=<pre className="replica-model-call-wire">{text}</pre>;
  return <Collapsible className="replica-raw-content" open={open} onOpenChange={setOpen}>
@@ -72,9 +72,10 @@ export default function RawContent({label,value,missing,children,rawToggle=false
    <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm" className="replica-raw-content-trigger"><ChevronDown aria-hidden="true"/>{label}<span className="replica-raw-content-size">{lines>1?`${lines} 行`:`${text.length} 字`}</span></Button></CollapsibleTrigger>
    <span className="replica-raw-content-actions">
     {rawToggle&&children&&<Button type="button" variant="ghost" size="sm" aria-pressed={raw} onClick={()=>{setRaw(!raw);setOpen(true);}}><Braces aria-hidden="true"/>{raw?'查看可读视图':'查看原始 JSON'}</Button>}
-    <Button type="button" variant="ghost" size="sm" onClick={()=>void copyValue()} aria-label={'复制'+label} title={copy==='failed'&&copyReason?copyReason:undefined}>{copy==='done'?<Check aria-hidden="true"/>:<Copy aria-hidden="true"/>}{copy==='done'?'已复制':copy==='failed'?'复制失败':'复制'}</Button>
+    <Button type="button" variant="ghost" size="sm" onClick={()=>void copyValue()} aria-label={'复制'+label}>{copy==='done'?<Check aria-hidden="true"/>:<Copy aria-hidden="true"/>}{copy==='done'?'已复制':copy==='failed'?'复制失败':'复制'}</Button>
    </span>
-   <span className="sr-only" role="status">{copy==='done'?label+'已复制':copy==='failed'?`${label}复制失败：${copyReason||'请展开后手动选择'}`:''}</span>
+   {copy==='failed'&&<p className="replica-raw-content-copy-error" role="status">{copyReason||'无法自动复制，请展开后手动选择复制。'}</p>}
+   <span className="sr-only" role="status">{copy==='done'?label+'已复制':''}</span>
   </div>
   <CollapsibleContent className="replica-raw-content-body">{children&&!(rawToggle&&raw)?children:wire}</CollapsibleContent>
  </Collapsible>;

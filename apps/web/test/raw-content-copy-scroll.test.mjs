@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from './support/module-server.mjs';
-import { installDOM } from './helpers/react-dom.mjs';
+import { installDOM, mountReact } from './helpers/react-dom.mjs';
 
 const env = installDOM();
 const vite = await createServer({
@@ -18,7 +18,7 @@ test.after(async () => {
   env.restore();
 });
 
-const { copyTextWithFallback } = await load('react-app/shared/RawContent.tsx');
+const { default: RawContent, copyTextWithFallback } = await load('react-app/shared/RawContent.tsx');
 
 test('copyTextWithFallback falls back to execCommand when clipboard API is unavailable or fails', async () => {
   const originalExec = document.execCommand;
@@ -77,4 +77,30 @@ test('replica-diagnostics.css disables nested scrollbars inside model call detai
     css,
     /\.replica-model-call-detail \.replica-raw-content-body\s*\{\s*max-height:\s*none;\s*overflow:\s*visible\s*\}/,
   );
+});
+
+test('RawContent renders a visible Chinese failure line near copy button on mobile and desktop', async () => {
+  const originalExec = document.execCommand;
+  const originalClipboard = navigator.clipboard;
+  const originalSecure = globalThis.isSecureContext;
+  Object.defineProperty(globalThis, 'isSecureContext', { value: false, configurable: true });
+  Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+  document.execCommand = () => false;
+  const v = await mountReact(vite, RawContent, {
+    props: { label: '请求内容', value: { messages: [{ role: 'user', content: '测试' }] }, missing: '未记录' },
+  });
+  try {
+    const copyButton = [...v.host.querySelectorAll('button')].find((n) => n.textContent.trim() === '复制');
+    assert.ok(copyButton);
+    await v.click(copyButton);
+    const err = v.host.querySelector('.replica-raw-content-copy-error');
+    assert.ok(err, 'failure reason must be rendered visibly, not only in title or sr-only');
+    assert.equal(err.classList.contains('sr-only'), false);
+    assert.match(err.textContent, /手动选择复制/);
+  } finally {
+    await v.dispose();
+    document.execCommand = originalExec;
+    Object.defineProperty(navigator, 'clipboard', { value: originalClipboard, configurable: true });
+    Object.defineProperty(globalThis, 'isSecureContext', { value: originalSecure, configurable: true });
+  }
 });
