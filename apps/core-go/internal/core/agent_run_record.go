@@ -62,9 +62,6 @@ func classifyAgentRunFailure(err error) (string, string) {
 	if errors.As(err, &typed) {
 		return typed.stage, safeAgentFailureCode(typed.code, "tool_execution_failed")
 	}
-	if strings.Contains(err.Error(), "working_memory_required_budget_exceeded") {
-		return "model_input", "working_memory_required_budget_exceeded"
-	}
 	if strings.Contains(err.Error(), "decision_influence_") && strings.Contains(err.Error(), "_ref_unknown") {
 		return "model_output", "decision_influence_ref_unknown"
 	}

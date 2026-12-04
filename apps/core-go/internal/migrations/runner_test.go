@@ -401,6 +401,9 @@ func TestPromptContextMemoryMigrationAddsValidatedModelPromptBudgets(t *testing.
 	if !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles DROP CONSTRAINT ck_model_roles_prompt_budget") {
 		t.Fatal("existing v1-only constraint is not upgraded for the 16K policy")
 	}
+	if !strings.Contains(dropModelRolesPromptBudgetSQL, "ALTER TABLE public.model_roles DROP CONSTRAINT IF EXISTS ck_model_roles_prompt_budget") {
+		t.Fatal("0122 migration does not drop ck_model_roles_prompt_budget")
+	}
 }
 
 func TestLifecycleDiagnosticSchemaAddsCorrelationLookupIndexes(t *testing.T) {
