@@ -386,10 +386,6 @@ func TestPromptContextMemoryMigrationAddsValidatedModelPromptBudgets(t *testing.
 		"context_window_tokens integer NOT NULL DEFAULT 65536",
 		"max_input_tokens integer NOT NULL DEFAULT 49152",
 		"prompt_budget_policy_version varchar(64) NOT NULL DEFAULT 'prompt-budget.v1'",
-		"ck_model_roles_prompt_budget",
-		"prompt_budget_policy_version IN ('prompt-budget.v1','prompt-budget.v2')",
-		"max_input_tokens + token_budget + CASE WHEN prompt_budget_policy_version='prompt-budget.v2' THEN 512 ELSE 4096 END <= context_window_tokens",
-		"invalid model role budget(s)",
 	} {
 		if !strings.Contains(schemaSQL, fragment) && !strings.Contains(promptContextMemorySchemaSQL, fragment) {
 			t.Fatalf("model prompt budget migration missing %q", fragment)
@@ -398,8 +394,8 @@ func TestPromptContextMemoryMigrationAddsValidatedModelPromptBudgets(t *testing.
 	if !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles ADD COLUMN IF NOT EXISTS context_window_tokens") || !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles ADD COLUMN IF NOT EXISTS max_input_tokens") || !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles ADD COLUMN IF NOT EXISTS prompt_budget_policy_version") {
 		t.Fatalf("0032 model prompt budget ALTER contract is incomplete: %s", promptContextMemorySchemaSQL)
 	}
-	if !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles DROP CONSTRAINT ck_model_roles_prompt_budget") {
-		t.Fatal("existing v1-only constraint is not upgraded for the 16K policy")
+	if strings.Contains(schemaSQL, "ck_model_roles_prompt_budget") || strings.Contains(promptContextMemorySchemaSQL, "ck_model_roles_prompt_budget") {
+		t.Fatal("self-repair schemaSQL / promptContextMemorySchemaSQL must not recreate ck_model_roles_prompt_budget")
 	}
 	if !strings.Contains(dropModelRolesPromptBudgetSQL, "ALTER TABLE public.model_roles DROP CONSTRAINT IF EXISTS ck_model_roles_prompt_budget") {
 		t.Fatal("0122 migration does not drop ck_model_roles_prompt_budget")
@@ -707,6 +703,46 @@ func TestReplyMediaMigrationIsAdditiveAndIsolatedFromLegacyDispatcher(t *testing
 	for _, unsafe := range []string{"DROP TABLE", "DELETE FROM", "platform_workflow_intents", "ALTER COLUMN status"} {
 		if strings.Contains(replyMediaSchemaSQL, unsafe) {
 			t.Fatalf("unsafe/shared protocol migration %s", unsafe)
+		}
+	}
+}
+
+func TestMigrationHeadsFitAlembicVersionLimit(t *testing.T) {
+	heads := []string{
+		Head, DropModelRolesPromptBudgetPreviousHead, SystemOneNamingPreviousHead, MemoryRecallPreviousHead,
+		MediaPublicationTimePreviousHead, ClaimEvidencePreviousHead, MediaSubmissionGuardPreviousHead,
+		RuntimeSummarySnapshotPreviousHead, EmbeddingModelSnapshotPreviousHead, SegmentModelSnapshotPreviousHead,
+		DailyModelSnapshotPreviousHead, GoalModelSnapshotPreviousHead, PersonaModelSnapshotPreviousHead,
+		VisualModelSnapshotPreviousHead, MediaModelSnapshotPreviousHead, WardrobeModelSnapshotPreviousHead,
+		ExpressionLearningPreviousHead, SummaryCorrectionPreviousHead, AgentModelSamplingPreviousHead,
+		SystemOneOneMinutePreviousHead, WorldEventStartersPreviousHead, SharedWorldsPreviousHead,
+		SerialLLMQueuePreviousHead, SystemOneTimeoutPreviousHead, DurableTurnDiagnosticsPreviousHead,
+		GenericModelBudgetPreviousHead, OwnerSchedulesPreviousHead, WardrobeWorldStructurePreviousHead,
+		PlaceDefaultsPreviousHead, BusinessBackupsPreviousHead, WorkflowControlsPreviousHead,
+		DiagnosticOperationsPreviousHead, ConfigurationCommandsPreviousHead, MomentNPCInteractionsPreviousHead,
+		MomentFeedPreviousHead, MediaLifecyclePreviousHead, RoleMediaReferencesPreviousHead,
+		OwnerMediaRequestsPreviousHead, MediaReferenceGrantsPreviousHead, OwnerMediaPreviousHead,
+		StudioOutfitsPreviousHead, WorldItemsPreviousHead, StudioFoundationPreviousHead,
+		StudioVisualStylePreviousHead, StudioMediaPreviousHead, StudioJobsPreviousHead,
+		WorldEventsPreviousHead, WorldEncounterRuntimePreviousHead, PromiseLifecyclePreviousHead,
+		OutfitHistoryPreviousHead, InventoryManagementPreviousHead, VisualBriefPreviousHead,
+		PersonaGovernancePreviousHead, SelfGovernancePreviousHead, DiaryPreviousHead,
+		RoleAutonomyPreviousHead, NotificationCenterPreviousHead, LifePlacePreviousHead,
+		WorldCatalogPreviousHead, WorldRuntimePreviousHead, GoalAgentCadencePreviousHead,
+		GoalPlannerCadencePreviousHead, GoalPlannerPreviousHead, GoalReconciliationPreviousHead,
+		GoalGovernancePreviousHead, GoalClosurePreviousHead, GoalExecutionPreviousHead,
+		ActorUserBackgroundPreviousHead, ProactiveTopicsPreviousHead, HistoryRepairPreviousHead,
+		DiagnosticPaginationPreviousHead, RuntimeSummaryPreviousHead, InventoryUsagePreviousHead,
+		ActorFactsPreviousHead, ConversationDailyMemoryPreviousHead, AgentRunDiagnosticsPreviousHead,
+		ActivityAuthorityPreviousHead, MessageTimePreviousHead, PreviousHead, MemoryProvenanceHead,
+		EffectiveLifeHead, WorkingPersonaHead, ToolExecutionSourceHead, InitializationSourceHead,
+		PromptContextMemoryHead, EvolutionAuthorityHead, LifeContextRevisionHead, MemoryLifecycleHead,
+		AffectCanonicalHead, ProjectHealthHead, CapabilityRuntimeHead, CapabilityRuntimePreviousHead,
+		ReleasedHead,
+	}
+	for _, head := range heads {
+		if len(head) == 0 || len(head) > 32 {
+			t.Fatalf("migration version %q has length %d (must be 1..32 for alembic_version.version_num)", head, len(head))
 		}
 	}
 }

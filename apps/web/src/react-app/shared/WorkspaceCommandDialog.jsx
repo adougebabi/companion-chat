@@ -158,6 +158,11 @@ export default function WorkspaceCommandDialog({
         }
         footer={(!composer || visibleError || recoveryMessage || state.review) &&
           <div className="replica-command-footer">
+            {state.busy && !visibleError && (
+              <InlineFeedback kind="progress">
+                {action.busyMessage || "正在提交请求并确认最新状态，请稍候…"}
+              </InlineFeedback>
+            )}
             {(visibleError || recoveryMessage) && (
               <InlineFeedback kind={state.readbackPending||state.pending&&!state.pending.rejection?'action-required':state.needsRebase||state.pending?.rejection?'warning':'error'}>
                 {visibleError || recoveryMessage}

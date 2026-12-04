@@ -41,6 +41,29 @@ const reviewSources = {
   legacy_unknown: "早期评审来源待确认",
 };
 
+const transientReadCodes = new Set(["browser_request_timeout", "browser_network_error"]);
+
+async function retryTransientRead(readFn, checkFn, isLive) {
+  let lastError;
+  for (let step = 0; step < 4; step++) {
+    try {
+      const value = await readFn();
+      checkFn(value);
+      return value;
+    } catch (cause) {
+      lastError = cause;
+      const retryable =
+        transientReadCodes.has(cause?.code) ||
+        cause?.status === 408 ||
+        cause?.status === 504 ||
+        cause?.retryRead === true;
+      if (!retryable || step === 3 || !isLive()) throw cause;
+      await new Promise((resolve) => setTimeout(resolve, 600 * (step + 1)));
+    }
+  }
+  throw lastError;
+}
+
 const timelineEventTitles = new Map([
   ["candidate_created", "已创建候选形象"],
   ["candidate_accepted", "已接受候选形象"],
@@ -474,6 +497,7 @@ export default function VisualWorkspace({ model: m }) {
         "查看候选后选择通过或不通过，结果会记录为人工评审。",
       wide: true,
       submitLabel: "提交人工评审",
+      busyMessage: "正在提交人工评审并确认视觉身份状态，请稍候…",
       disabled: m.readOnly,
       preAdmissionConflicts: ["visual_review_conflict", "revision_conflict"],
       initial: {
@@ -572,15 +596,24 @@ export default function VisualWorkspace({ model: m }) {
         return { ...d, visualRevision: row.current_revision };
       },
       onSaved: async (r, body) => {
-        const fresh = await readIdentity();
-        if (body.decision === "accepted") {
-          if (
-            fresh.current_revision < body.expectedVisualRevision + 1 ||
-            (fresh.current_revision === body.expectedVisualRevision + 1 &&
-              fresh.canonical_asset_id !== candidate)
-          )
-            throw Error("接受后的规范参考尚未读回。");
-        } else {
+        const fresh = await retryTransientRead(
+          readIdentity,
+          (row) => {
+            if (body.decision === "accepted") {
+              if (
+                row.current_revision < body.expectedVisualRevision + 1 ||
+                (row.current_revision === body.expectedVisualRevision + 1 &&
+                  row.canonical_asset_id !== candidate)
+              ) {
+                const err = Error("接受后的规范参考尚未读回。");
+                err.retryRead = true;
+                throw err;
+              }
+            }
+          },
+          m.live,
+        );
+        if (body.decision !== "accepted") {
           const prior = fresh.session?.attempts?.find(
             (a) => a.attempt_number === attempt,
           );
@@ -618,16 +651,15 @@ export default function VisualWorkspace({ model: m }) {
                 ? "重新生成建议已记录，下一次实际候选单独显示。"
                 : "重新生成建议已记录，本次回执没有启动下一次尝试。",
           );
-          await timeline.load();
-          if (body.decision === "accepted" && m.live())
-            try {
-              await m.service.refresh();
-            } catch {
+          void timeline.load();
+          if (body.decision === "accepted") {
+            void m.service.refresh().catch(() => {
               if (m.live())
                 setNotice(
                   "规范参考已接受并读回；其他页面显示暂未刷新，可重新读取头像。",
                 );
-            }
+            });
+          }
         }
       },
       fields: (d, edit) => (
@@ -729,6 +761,7 @@ export default function VisualWorkspace({ model: m }) {
       description: "查看这张图片后选择通过或不通过，结果会记录为人工评审。",
       wide: true,
       submitLabel: "提交人工评审",
+      busyMessage: `正在提交${title}人工评审并确认状态，请稍候…`,
       disabled: m.readOnly,
       preAdmissionConflicts: ["visual_review_conflict", "revision_conflict"],
       initial: { decision: "", feedback: "", visualRevision: row.visual_revision, reviewRevision: row.revision, reviewed: false },
@@ -761,21 +794,27 @@ export default function VisualWorkspace({ model: m }) {
         return { ...d, reviewRevision: currentReview.revision };
       },
       onSaved: async (_result, body) => {
-        const original = await client.generatedVisualAssetReview(fid, reviewId);
         const expectedStatus = body.decision === "accepted" ? "accepted" : "rejected";
-        if (original.fluctlight_id !== fid || original.id !== reviewId || original.kind !== kind || original.candidate_asset_id !== candidate || original.reference_asset_id !== reference || original.status !== expectedStatus || original.review_source !== "manual")
-          throw Error("原图片的人工评审尚未完整读回。");
-        const fresh = await readIdentity();
+        await retryTransientRead(
+          () => client.generatedVisualAssetReview(fid, reviewId),
+          (original) => {
+            if (original.fluctlight_id !== fid || original.id !== reviewId || original.kind !== kind || original.candidate_asset_id !== candidate || original.reference_asset_id !== reference || original.status !== expectedStatus || original.review_source !== "manual") {
+              const err = Error("原图片的人工评审尚未完整读回。");
+              err.retryRead = true;
+              throw err;
+            }
+          },
+          m.live,
+        );
+        const fresh = await retryTransientRead(readIdentity, () => {}, m.live);
         if (m.live()) {
           identityRef.current.adopt({ items: [fresh], next_cursor: "" });
           setNotice(body.decision === "accepted" ? `${title}已通过人工评审。` : `${title}的修改要求已记录，新的候选正在准备。`);
-          await timeline.load();
-          if (kind === "avatar" && body.decision === "accepted" && m.live()) {
-            try {
-              await m.service.refresh();
-            } catch {
+          void timeline.load();
+          if (kind === "avatar" && body.decision === "accepted") {
+            void m.service.refresh().catch(() => {
               if (m.live()) setNotice("头像已通过审核；其他页面暂未刷新，可重新读取头像。");
-            }
+            });
           }
         }
       },
