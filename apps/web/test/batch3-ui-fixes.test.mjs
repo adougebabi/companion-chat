@@ -47,7 +47,8 @@ test('T-362: timezoneOptions provide Chinese city labels and Combobox uses subst
 test('T-358 & T-357: unknown keys do not expose raw English names and array item add labels use groupLabel', () => {
   assert.equal(creationPreviewLabel('keep'), '保留方式');
   assert.equal(creationPreviewLabel('hometown vibe'), '家乡氛围');
-  assert.equal(creationPreviewLabel('completely_unknown_field_xyz', 2), '其他设定 3');
+  assert.equal(creationPreviewLabel('family_ties'), '家庭关系');
+  assert.equal(creationPreviewLabel('completely_unknown_field_xyz', 2), '其他设定 · 补充扩展项 3');
 
   const editor = fs.readFileSync(
     new URL('../src/react-app/shared/CreationStructureEditor.jsx', import.meta.url),

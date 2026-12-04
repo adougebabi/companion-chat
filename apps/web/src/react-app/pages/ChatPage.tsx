@@ -549,10 +549,8 @@ export default function ChatPage({
           )}
               </MessageScrollerContent>
             </MessageScrollerViewport>
+            <MessageScrollerButton aria-label="回到最新消息" className="companion-scroll-bottom-button"/>
           </MessageScroller>
-          <div className="companion-scroll-bottom-host">
-            <MessageScrollerButton aria-label="回到最新消息"/>
-          </div>
         </MessageScrollerProvider>
         <div className="companion-composer">
           {snapshot.recoveryStorageError&&<Feedback kind="action-required" actions={<Button type="button" variant="outline" onClick={()=>store.rereadLocalRecovery()}>重新读取本机原请求记录</Button>}>{snapshot.recoveryStorageError}</Feedback>}

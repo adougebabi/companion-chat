@@ -412,7 +412,7 @@ export function ManagementPageView({ view: view }) {
                       </ChoiceSelect>
                     </label>
                   </div>
-                  <p>{"生效日期（Asia/Shanghai，支持跨夜）"}</p>
+                  <p>{"生效日期（北京时间，支持跨夜）"}</p>
                   <ToggleGroup type="multiple" variant="outline" disabled={!view.quiet.value.enabled} aria-label="安静时段生效星期" value={view.quiet.value.days} onValueChange={values=>view.quiet.value.days=values} className="max-w-full flex-wrap justify-start">{readValue(Yi).map(day=><ToggleGroupItem key={day} value={day}>{day}</ToggleGroupItem>)}</ToggleGroup>
                 </fieldset>
               </Surface>

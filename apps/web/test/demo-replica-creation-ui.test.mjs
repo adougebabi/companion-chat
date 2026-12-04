@@ -292,7 +292,7 @@ test("opening and applying a nullable structured extension preserves null withou
   try {
     await selectTab(f, "生活设定");
     const card = [...f.v.host.querySelectorAll(".creation-structured")].find(
-      (n) => /^其他设定 \d+$/.test(n.querySelector("h2")?.textContent ?? ""),
+      (n) => /^其他设定 · 补充扩展项 \d+$/.test(n.querySelector("h2")?.textContent ?? ""),
     );
     await f.v.click(button(card, "编辑内容"));
     assert.equal(dialog(), undefined, "theme editing is inline");
@@ -732,7 +732,7 @@ test('T-305 persona edit state chooses persona references by name, orders priori
     assert.equal(active.textContent,'主人格');
     assert.equal(editor.querySelector('[role=combobox][aria-label="主导人格"]').textContent,'主人格');
     assert.match(editor.textContent,/人格档案 1 · 主人格/);
-    assert.match(editor.textContent,/其他设定 \d+/);
+    assert.match(editor.textContent,/其他设定 · 补充扩展项 \d+/);
     assert.doesNotMatch(editor.textContent,/favorite season/);
     assert.match(editor.textContent,/这一组还没有内容/);
     assert.match(editor.textContent,/添加自定义字段/);

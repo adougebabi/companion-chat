@@ -70,8 +70,8 @@ test('请求失败显示中文摘要和北京时间，诊断链接可用且下�
   assert.match(summaryText(host),/换装请求\s+执行失败/);
   assert.match(summaryText(host),/对象 浅蓝外套/);
   assert.match(summaryText(host),/提交理由 准备出门/);
-  assert.match(summaryText(host),/提交时间 2026-11-20 09:37 \(北京时间\)/);
-  assert.match(summaryText(host),/完成时间 2026-11-20 09:42 \(北京时间\)/);
+  assert.match(summaryText(host),/提交时间 2026年11月20日 09:37（北京时间）/);
+  assert.match(summaryText(host),/完成时间 2026年11月20日 09:42（北京时间）/);
   assert.match(summaryText(host),/失败原因 本次请求未能完成判断/);
   assert.doesNotMatch(summaryText(host),/评估失败|Error|worker\.internal|processRequest|worker\.js|owner_life_assessment_failed/);
   assert.equal(host.querySelector('a[href="#/diag/task/intent_hidden"]').textContent,'回应处理 · 已完成');
@@ -104,7 +104,7 @@ test('日程建议显示实际结果，缺失字段和无法解析的内部名�
   assert.match(summaryText(host),/对象 整理读书笔记/);
   assert.match(summaryText(host),/处理结论 请求记录显示所需变更已提交/);
   assert.match(summaryText(host),/实际结果 读书笔记已加入日程/);
-  assert.match(summaryText(host),/完成时间 2026-11-20 10:15 \(北京时间\)/);
+  assert.match(summaryText(host),/完成时间 2026年11月20日 10:15（北京时间）/);
   assert.doesNotMatch(summaryText(host),/提交时间|提交理由|10:42/);
   assertOnlyDownload(host,record);
 });

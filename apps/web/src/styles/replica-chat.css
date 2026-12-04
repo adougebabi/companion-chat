@@ -807,10 +807,8 @@
 .companion-reply-thought-content p{margin:0;font-size:12px;line-height:1.9;color:var(--foreground);overflow-wrap:anywhere;white-space:pre-wrap}
 .companion-reply-thought-content p+p{margin-top:6px}
 .companion-reply-thought-overflow-hint{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin-right:10px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--background);color:var(--primary);font-size:11px;line-height:1.4;cursor:pointer;white-space:nowrap}
-.companion-message-list{padding-bottom:16px}
-.companion-scroll-bottom-host{display:flex;justify-content:flex-end;padding:6px 14px;z-index:5;flex-shrink:0}
-.companion-scroll-bottom-host:has([data-active="false"]){display:none}
-.companion-scroll-bottom-host [data-slot="message-scroller-button"]{position:static;transform:none}
+.replica-chat .companion-message-list{padding-bottom:48px}
+.companion-scroll-bottom-button[data-slot="message-scroller-button"]{position:absolute;inset-inline-start:auto;right:16px;bottom:12px;transform:none;width:36px;height:36px;border-radius:9999px;z-index:5;box-shadow:0 2px 8px rgba(0,0,0,0.08)}
 .replica-chat .companion-reply .replica-message-bubble{max-width:100%}
 
 @container (width < 96px) {

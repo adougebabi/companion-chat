@@ -56,7 +56,7 @@ function RuleEditor({ rule, index, profiles, disabled, problems, overlapWarning,
   return <fieldset className="persona-switch-rule" aria-label={`切换规则 ${index + 1}`}>
     <div className="persona-switch-rule-head">
       <strong>{describeSwitchRule(rule, profiles)}</strong>
-      <Button type="button" variant="ghost" size="sm" className="persona-switch-delete text-destructive hover:text-destructive" aria-label={`删除第 ${index + 1} 条规则`} disabled={disabled} onClick={onRemove}>删除</Button>
+      <Button type="button" variant="ghost" className="persona-switch-delete text-destructive hover:text-destructive" aria-label={`删除第 ${index + 1} 条规则`} disabled={disabled} onClick={onRemove}>删除</Button>
     </div>
     <div className="persona-switch-rule-grid">
       <Label htmlFor={`${id}-kind`}>切换方式

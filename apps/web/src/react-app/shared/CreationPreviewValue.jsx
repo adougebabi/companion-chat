@@ -7,7 +7,12 @@ import {switchProfilesOf, switchRulesOf} from '@/approved-ui/persona-switch-rule
 import {wardrobeCategoryLabel, wardrobeSlotLabel, wardrobeOwnershipOptions, wardrobeAvailabilityOptions} from '@/lib/wardrobe-form.ts';
 
 const labels = {
-  eyes: '眼睛 / 瞳色', family: '家庭背景', hair: '发型', hair_style: '发型', body_type: '体态',
+  eyes: '眼睛 / 瞳色', family: '家庭背景', family_ties: '家庭关系', family_background: '家庭背景',
+  social_circle: '社交圈', daily_routine: '日常作息', sleep_schedule: '作息时间', diet: '饮食习惯',
+  speech_style: '说话风格', values: '价值观', secrets: '隐藏心事', quirks: '小习惯',
+  appearance_details: '外貌细节', lifestyle: '生活方式', relationships: '人际关系',
+  milestones: '重要经历', cultural_background: '文化背景', living_environment: '居住环境',
+  hair: '发型', hair_style: '发型', body_type: '体态',
   physical_features: '外貌特征', style_preferences: '风格偏好', education: '教育经历', occupation: '职业',
   background: '背景经历', hobbies: '爱好',
   category: '分类', slot: '穿着部位', ownership: '归属', available: '是否可用', currently_worn: '是否正在穿着',
@@ -58,7 +63,7 @@ export function creationPreviewLabel(key, index = 0) {
   // addressable without exposing raw English keys to the user.
   if (typeof label === 'string' && label !== '自定义字段') return label;
   if (/[\u3400-\u9fff]/u.test(key)) return String(key);
-  return `其他设定 ${index + 1}`;
+  return `其他设定 · 补充扩展项 ${index + 1}`;
 }
 export const hasCreationPreviewValue = value => value != null && value !== '' &&
   (Array.isArray(value) ? value.some(hasCreationPreviewValue) :
