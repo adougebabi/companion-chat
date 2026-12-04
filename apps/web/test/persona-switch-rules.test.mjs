@@ -26,9 +26,9 @@ test('rules are read from both declared shapes and written back without losing s
 });
 
 test('rules read as one Chinese line with persona names', () => {
-  assert.equal(describeSwitchRule(system.switching.rules[0], profiles), '定时：每天 18:00–08:00（跨夜） → 切到 夜晚（仅从 白天）');
+  assert.equal(describeSwitchRule(system.switching.rules[0], profiles), '定时：每天 18:00–08:00（跨夜） → 切到 夜晚 · 仅从 白天');
   assert.equal(describeSwitchRule(system.switching.rules[1], profiles), '场景：去商场 → 切到 夜晚');
-  assert.equal(describeSwitchRule({ condition: '旧规则', target_profile_id: 'night', enabled: false }, profiles), '场景：旧规则 → 切到 夜晚（已停用）');
+  assert.equal(describeSwitchRule({ condition: '旧规则', target_profile_id: 'night', enabled: false }, profiles), '已停用 · 场景：旧规则 → 切到 夜晚');
 });
 
 test('validation mirrors what Core can execute', () => {

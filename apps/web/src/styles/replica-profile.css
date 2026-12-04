@@ -777,11 +777,15 @@
 .persona-switch-delete { flex-shrink: 0; }
 .persona-switch-rule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; align-items: start; }
 .persona-switch-rule label { display: grid; gap: 6px; min-width: 0; }
+.persona-switch-rule [data-time-field] { min-height: 39px; height: auto; border-color: #dfe5db; border-radius: 7px; font-weight: 400; box-shadow: none; }
 .persona-switch-priority { display: inline-flex; align-items: center; gap: 6px; max-width: 170px; }
 .persona-switch-priority input { text-align: center; min-width: 0; }
-.persona-switch-enabled-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; padding-top: 18px; }
+.persona-switch-enabled-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 39px; padding-top: 18px; }
 .persona-switch-summary { display: grid; gap: 6px; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+@media (width < 1024px), (pointer: coarse) {
+  .persona-switch-rule-head .persona-switch-delete[data-slot="button"] { min-height: 44px; min-width: 44px; height: 44px; }
+}
 @media (width < 640px) {
-  .persona-switch-delete { min-height: 44px; min-width: 44px; }
+  .persona-switch-rule [data-time-field] { min-height: 46px; font-size: 16px; border-radius: var(--mobile-control-radius); }
   .persona-switch-enabled-row { padding-top: 4px; min-height: 44px; }
 }

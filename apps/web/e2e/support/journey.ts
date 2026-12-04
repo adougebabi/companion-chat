@@ -109,14 +109,15 @@ export async function press(page:Page,control:Locator){
       if(attempt>=2){
         const after=await control.evaluate(el=>({top:el.getBoundingClientRect().top,left:el.getBoundingClientRect().left}));
         if(Math.abs(after.top-prevTop)<2&&Math.abs(after.left-prevLeft)<2){
-          await control.evaluate((el,{dx,dy})=>{
+          await control.evaluate((el,{dx,dy,forceScroll})=>{
             for(let node=el.parentElement;node;node=node.parentElement){
               const s=getComputedStyle(node);
               if(dy&&/auto|scroll/.test(s.overflowY)&&node.clientHeight>60&&node.scrollHeight>node.clientHeight+1){node.scrollBy(0,dy);return;}
               if(dx&&/auto|scroll/.test(s.overflowX)&&node.scrollWidth>node.clientWidth+2){node.scrollBy(dx,0);return;}
             }
+            if(forceScroll){el.scrollIntoView({block:'center',inline:'nearest'});return;}
             window.scrollBy(dx,dy);
-          },{dx,dy});
+          },{dx,dy,forceScroll:attempt>=4});
           await settle(page);
         }
       }

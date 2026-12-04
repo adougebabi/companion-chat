@@ -601,7 +601,7 @@ export default function CharacterDetailPageView({ model: m }) {
                 </Section>
                 <Section
                   title="人格切换规则"
-                  description="定时规则按角色所在时区的时间自动切换；场景规则由 System One 根据对话和场景判断。"
+                  description="定时规则按角色所在时区的时间自动切换；场景规则根据对话和场景智能判断。"
                   action={!m.switchRulesEditing.value && (
                     <Button variant="outline" size="sm" disabled={m.readOnly.value || !m.detail.value || m.switchRulesSaving.value}
                       onClick={() => m.editSwitchRules()}>

@@ -797,9 +797,9 @@
 .companion-reply-thought{container-type:inline-size}
 .companion-reply:has(> .companion-reply-thought):has(> [data-slot="bubble"]) > .companion-reply-action{contain:inline-size;width:100%}
 .companion-reply:has(> .companion-reply-thought):not(:has(> [data-slot="bubble"])){min-width:min(12rem,100%)}
-.companion-reply-thought-header{display:flex;align-items:center;gap:4px;width:100%}
+.companion-reply-thought-header{display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%}
 .companion-reply-thought-trigger{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:var(--touch-target);padding:0 14px;background:transparent;border:0;font-size:12px;color:var(--foreground);cursor:pointer;text-align:left}
-.companion-reply-thought-trigger>span{flex:1}
+.companion-reply-thought-trigger>span{flex:1;white-space:nowrap}
 .companion-reply-thought-trigger:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
 .companion-reply-thought-chevron{transition:transform .15s ease}
 .companion-reply-thought[data-state="open"] .companion-reply-thought-chevron{transform:rotate(-90deg)}
@@ -808,9 +808,9 @@
 .companion-reply-thought-content p+p{margin-top:6px}
 .companion-reply-thought-overflow-hint{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin-right:10px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--background);color:var(--primary);font-size:11px;line-height:1.4;cursor:pointer;white-space:nowrap}
 .companion-message-list{padding-bottom:16px}
-.companion-scroll-bottom-host{position:relative;height:0;z-index:5}
-.companion-scroll-bottom-host [data-slot="message-scroller-button"]{position:absolute;right:14px;bottom:8px;left:auto;transform:none}
-.companion-scroll-bottom-host [data-slot="message-scroller-button"][data-active="false"]{display:none}
+.companion-scroll-bottom-host{display:flex;justify-content:flex-end;padding:6px 14px;z-index:5;flex-shrink:0}
+.companion-scroll-bottom-host:has([data-active="false"]){display:none}
+.companion-scroll-bottom-host [data-slot="message-scroller-button"]{position:static;transform:none}
 .replica-chat .companion-reply .replica-message-bubble{max-width:100%}
 
 @container (width < 96px) {

@@ -10,7 +10,7 @@ export default function ChatReplyExpression({text, attachments, defaultThoughtOp
   const {blocks, thoughts} = replyLayout(text);
   const lastBubble = blocks.findLastIndex(block => block.kind === 'bubble');
   const spokenChars = blocks.reduce((sum, block) => sum + (block.kind === 'bubble' ? block.pieces.reduce((n, p) => n + p.text.trim().length, 0) : 0), 0);
-  const shortReply = spokenChars > 0 && spokenChars <= 6;
+  const shortReply = spokenChars > 0 && spokenChars <= 10;
   const [open, setOpen] = useState(Boolean(defaultThoughtOpen));
   const [clippedBelow, setClippedBelow] = useState(false);
   const thoughtRef = useRef<HTMLDivElement>(null);

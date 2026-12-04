@@ -124,8 +124,8 @@ const profileName = (profiles, id) => profiles.find((profile) => profile.id === 
 /** One readable line, e.g. "定时：每天 18:00–08:00（跨夜）→ 切到 夜晚". */
 export function describeSwitchRule(rule, profiles = []) {
   const target = `→ 切到 ${profileName(profiles, rule?.target_profile_id)}`;
-  const source = rule?.source_profile_id ? `（仅从 ${profileName(profiles, rule.source_profile_id)}）` : "";
-  const off = rule?.enabled === false ? "（已停用）" : "";
+  const source = rule?.source_profile_id ? ` · 仅从 ${profileName(profiles, rule.source_profile_id)}` : "";
+  const prefix = rule?.enabled === false ? "已停用 · " : "";
   if (switchRuleIsSchedule(rule)) {
     const { start = "", end = "" } = rule.schedule || {};
     const mins = switchWindowDurationMinutes(start, end);
@@ -134,11 +134,11 @@ export function describeSwitchRule(rule, profiles = []) {
       : isSwitchClock(start) && isSwitchClock(end) && end < start
         ? "（跨夜）"
         : "";
-    return `定时：每天 ${start || "?"}–${end || "?"}${overnight} ${target}${source}${off}`;
+    return `${prefix}定时：每天 ${start || "?"}–${end || "?"}${overnight} ${target}${source}`;
   }
   const raw = String(rule?.condition || "").trim();
   const condition = raw ? (raw.length > 18 ? `${raw.slice(0, 18)}…` : raw) : "未填写条件";
-  return `场景：${condition} ${target}${source}${off}`;
+  return `${prefix}场景：${condition} ${target}${source}`;
 }
 
 /** Problems that would make Core disable or reject a rule; [] when all rules are executable. */
