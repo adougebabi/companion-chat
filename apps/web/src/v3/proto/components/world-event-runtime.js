@@ -3,7 +3,7 @@ import { readingFields } from '../../../approved-ui/reading-fields.mjs';
 import {operationIssues,publishOperationIssue,releaseOperationIssue,pinOperationIssues} from '../../../approved-ui/operation-issue-store.mjs';
 import {errorMessage,errorRecord} from '../../domain-presentation.mjs';
 import {isInternalId} from '../../internal-id.mjs';
-import {userInstant} from '../../presentation-time.mjs';
+import {formatChineseInstant} from '../../../lib/instant.ts';
 import {MissingWorld,worldRecordLabel,definitionCondition} from './world-presentation.js';
 import {eventEffectLabels} from './event-definition.js';
 import * as store from '../store.js';
@@ -32,7 +32,7 @@ const filterReasons={
 };
 const templateStatus=enabled=>enabled===true?'启用':enabled===false?'停用':'';
 const runStatus=status=>Object.hasOwn(statusLabels,status)?statusLabels[status]:'执行状态待确认';
-const displayTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?userInstant(value):'';
+const displayTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?formatChineseInstant(value):'';
 const fact=(label,value)=>value?`${label} ${value}`:'';
 const timeFact=(label,value)=>fact(label,displayTime(value));
 function line(...facts){

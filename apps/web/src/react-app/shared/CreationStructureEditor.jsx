@@ -71,7 +71,7 @@ const listTemplates = {
   character_constraints: ["边界", ""],
 };
 
-function ObjectFields({ value, field, label, disabled, onChange, omitFields }) {
+function ObjectFields({ value, field, label, groupLabel, disabled, onChange, omitFields }) {
   const [adding, setAdding] = useState(false), [extraKey, setExtraKey] = useState("");
   const entries = ordered(field, Object.entries(value).filter(([key]) => !omitFields?.has(key))), available = (suggestions[field] || []).filter(([key]) => !Object.hasOwn(value, key) && !omitFields?.has(key));
   const key = extraKey.trim(), duplicate = !!key && Object.hasOwn(value, key);
@@ -81,7 +81,12 @@ function ObjectFields({ value, field, label, disabled, onChange, omitFields }) {
     setExtraKey("");
     setAdding(false);
   };
-  const addLabel = label && !label.startsWith("其他设定") ? `补充「${label}」字段` : "补充自定义内容";
+  const contextLabel = /^第\s*\d+\s*项$/.test(String(label || "").trim())
+    ? (groupLabel || labelFor(field))
+    : label;
+  const addLabel = contextLabel && !contextLabel.startsWith("其他设定")
+    ? `补充「${contextLabel}」字段`
+    : "补充自定义内容";
   return <div className="creation-structure-fields">
     {entries.map(([key, item], index) => <ValueEditor key={key} value={item} field={key} parentField={field}
       label={labelFor(key, index)} disabled={disabled} onChange={(next) => onChange({ ...value, [key]: next })}/>)}
@@ -123,7 +128,7 @@ function ArrayFields({ value, field, disabled, onChange }) {
   return <div className="creation-structure-list">
     {value.map((item, index) => <fieldset className="creation-structure-item" key={rows.current.keys[index]}>
       <legend>{itemTitle(item, index)}</legend>
-      <ValueEditor value={item} field={field} label={`第 ${index + 1} 项`} disabled={disabled} root
+      <ValueEditor value={item} field={field} label={`第 ${index + 1} 项`} groupLabel={template ? template[0] : labelFor(field)} disabled={disabled} root
         onChange={(next) => onChange(value.map((before, i) => i === index ? next : before))}/>
       <Button type="button" variant="ghost" disabled={disabled} aria-label={`移除第 ${index + 1} 项`} onClick={() => {
         rows.current.keys.splice(index, 1); onChange(value.filter((_, i) => i !== index));
@@ -203,7 +208,7 @@ function ProfileIdField({ id, value, disabled, onChange }) {
   </div>;
 }
 
-function ValueEditor({ value, field, parentField, label, disabled, onChange, root = false, omitFields }) {
+function ValueEditor({ value, field, parentField, label, groupLabel, disabled, onChange, root = false, omitFields }) {
   const id = useId(), [customWardrobe, setCustomWardrobe] = useState(false), personaProfiles = useContext(SwitchProfiles);
   const inPersona = personaProfiles !== null, profiles = personaProfiles || [];
   if (parentField === "personality_system" && field === "switching" && (value == null || typeof value === "object"))
@@ -234,7 +239,7 @@ function ValueEditor({ value, field, parentField, label, disabled, onChange, roo
     return root ? content : <Disclosure title={<GroupTitle label={label} count={value.length}/>} open>{content}</Disclosure>;
   }
   if (typeof value === "object") {
-    const content = <ObjectFields value={value} field={field} label={label} disabled={disabled} onChange={onChange} omitFields={omitFields}/>;
+    const content = <ObjectFields value={value} field={field} label={label} groupLabel={groupLabel} disabled={disabled} onChange={onChange} omitFields={omitFields}/>;
     return root ? content : <Disclosure title={<GroupTitle label={label} empty={isEmptyValue(value)}/>} open>{content}</Disclosure>;
   }
   if (typeof value === "boolean") return <div className="creation-structure-field"><Label htmlFor={id}>{label}</Label>

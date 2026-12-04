@@ -31,6 +31,7 @@ import {
 } from "@/approved-ui/configuration-draft.mjs";
 import { errorMessage, domainName, stateLabel, feedbackDiagnostic, errorRecord, readErrorMessage } from "@/v3/domain-presentation.mjs";
 import { randomId } from "@/random-id.mjs";
+import { formatChineseInstant } from "@/lib/instant";
 import { userInstant } from "@/v3/presentation-time.mjs";
 import {diagnosticInstant,diagnosticDateLabel} from "@/approved-ui/task-presentation.mjs";
 import {callPurposeSearchQuery} from '@/approved-ui/task-model-call-presentation.mjs';
@@ -1060,7 +1061,7 @@ function createManagementPageController(props, context, lifecycle) {
         openDiagnostics:()=>w.navigatePath('/diag?'+navigationQuery({view:'tasks'})),
         openSettings:section=>w.navigatePath('/settings?'+navigationQuery({section})),
         sectionLabel:value=>({"聊天回复":"回复行为","看图理解":"图片理解设置"})[value]||value,
-        userInstant,diagnosticPages,loadMoreDiagnostics,referenceRecord,openReference,
+        userInstant: formatChineseInstant,diagnosticPages,loadMoreDiagnostics,referenceRecord,openReference,
         selectReference:value=>{reference.value=value;selectedId.value=null;referenceRecord.value=null;},
         loadMoreReference:()=>readReference(reference.value,true),
         retryReference:()=>readReference(reference.value,referenceSections.value.find(section=>section.title===reference.value)?.failedMore||false),

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ClockIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -83,16 +83,31 @@ export default function TimeField({
   const controlId = id || generatedId;
   const compact = useCompactViewport();
   const [open, setOpen] = useState(false);
+  const hourListRef = useRef<HTMLDivElement>(null);
+  const minuteListRef = useRef<HTMLDivElement>(null);
   const parsed = parseClock(value);
   const [draftHour, setDraftHour] = useState(() => parsed.hour || "09");
   const [draftMinute, setDraftMinute] = useState(() => parsed.minute || "00");
 
   useEffect(() => {
-    if (open) {
-      const next = parseClock(value);
-      setDraftHour(next.hour || "09");
-      setDraftMinute(next.minute || "00");
-    }
+    if (!open) return;
+    const next = parseClock(value);
+    setDraftHour(next.hour || "09");
+    setDraftMinute(next.minute || "00");
+    const scrollSelected = () => {
+      for (const list of [hourListRef.current, minuteListRef.current]) {
+        const selected = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (selected && typeof selected.scrollIntoView === "function") {
+          selected.scrollIntoView({ block: "center", inline: "nearest" });
+        }
+      }
+    };
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(scrollSelected) : 0;
+    const timer = setTimeout(scrollSelected, 30);
+    return () => {
+      if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
   }, [open, value]);
 
   const minutes = useMemo(
@@ -114,7 +129,7 @@ export default function TimeField({
       <div className="grid grid-cols-2 gap-2">
         <div className="grid gap-1">
           <span className="px-2 text-xs font-medium text-muted-foreground">时</span>
-          <div className="max-h-56 overflow-y-auto rounded-md border border-border p-1" role="listbox" aria-label={`${label}小时`}>
+          <div ref={hourListRef} className="max-h-56 overflow-y-auto rounded-md border border-border p-1" role="listbox" aria-label={`${label}小时`}>
             {hours.map((h) => (
               <button
                 key={h}
@@ -138,7 +153,7 @@ export default function TimeField({
         </div>
         <div className="grid gap-1">
           <span className="px-2 text-xs font-medium text-muted-foreground">分</span>
-          <div className="max-h-56 overflow-y-auto rounded-md border border-border p-1" role="listbox" aria-label={`${label}分钟`}>
+          <div ref={minuteListRef} className="max-h-56 overflow-y-auto rounded-md border border-border p-1" role="listbox" aria-label={`${label}分钟`}>
             {minutes.map(({ value: m, custom }) => (
               <button
                 key={m}

@@ -26,14 +26,20 @@ export function formatChineseDate(value: unknown): string {
   return `${fields.year}年${Number(fields.month)}月${Number(fields.day)}日`;
 }
 
-export function formatChineseInstant(value: unknown): string {
+export function formatChineseInstant(
+  value: unknown,
+  options: { includeSeconds?: boolean } = {},
+): string {
   if (!value) return "未记录";
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return "时间未知";
   if (/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return formatChineseDate(value);
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai", year: "numeric", month: "numeric", day: "numeric",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   }).formatToParts(new Date(value));
   const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${fields.year}年${Number(fields.month)}月${Number(fields.day)}日 ${fields.hour}:${fields.minute} (北京时间)`;
+  const time = options.includeSeconds
+    ? `${fields.hour}:${fields.minute}:${fields.second}`
+    : `${fields.hour}:${fields.minute}`;
+  return `${fields.year}年${Number(fields.month)}月${Number(fields.day)}日 ${time}（北京时间）`;
 }

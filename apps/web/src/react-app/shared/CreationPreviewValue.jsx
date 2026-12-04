@@ -39,6 +39,10 @@ const labels = {
   enabled: '是否启用', shared_memory: '共享记忆', extensions: '扩展资料',
   extra_detail: '其他细节', extra_note: '其他说明', extension_count: '扩展资料数量',
   custom_metric: '自定义指标', unknown_goal: '其他目标设定', custom_intention: '其他意图设定',
+  keep: '保留方式', hometown: '家乡', hometown_vibe: '家乡氛围', vibe: '氛围', tone: '基调',
+  notes: '补充说明', note: '说明', value: '内容', label: '名称', items: '条目',
+  details: '细节', tags: '标签', preferences: '偏好', habits: '习惯',
+  constraints: '约束', traits: '特质', memories: '记忆', goals: '目标',
   strategy: '处理方式', priority: '优先顺序', dominant_profile_id: '主导人格', tie_breaker: '僵持时的处理',
   default_profile_id: '默认人格', cooldown_seconds: '冷却时间（秒）', from_profile_id: '影响来自',
   to_profile_id: '影响对象', strength: '影响强度', direction: '影响方式', fusion_progress: '融合进度',
@@ -48,12 +52,13 @@ const labels = {
 // extensions apart, while the 其他设定 prefix still marks them as unrecognised.
 const humanizeKey = key => String(key).replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase();
 export function creationPreviewLabel(key, index = 0) {
-  const label = Object.hasOwn(labels,key) ? labels[key] : semanticLabel(key);
+  const normalized = String(key).trim().replace(/[\s\-.]+/g, '_').toLowerCase();
+  const label = Object.hasOwn(labels,key) ? labels[key] : Object.hasOwn(labels,normalized) ? labels[normalized] : semanticLabel(key);
   // Unknown extensions have no reliable translation. Keep them individually
-  // addressable; their exact keys and values remain in the full-setting editor.
+  // addressable without exposing raw English keys to the user.
   if (typeof label === 'string' && label !== '自定义字段') return label;
   if (/[\u3400-\u9fff]/u.test(key)) return String(key);
-  return humanizeKey(key) ? `其他设定 · ${humanizeKey(key)}` : `其他设定 ${index + 1}`;
+  return `其他设定 ${index + 1}`;
 }
 export const hasCreationPreviewValue = value => value != null && value !== '' &&
   (Array.isArray(value) ? value.some(hasCreationPreviewValue) :

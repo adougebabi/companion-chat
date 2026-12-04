@@ -4,7 +4,8 @@ import {useWorkspace} from '../page';
 import {errorMessage,stateLabel} from '@/v3/domain-presentation.mjs';
 import {DetailFields,Feedback,RecordList,RecordListItem} from '@/components/patterns';
 import RawContent from './RawContent';
-import {diagnosticInstant,taskEventReason,taskEventTitle} from '@/approved-ui/task-presentation.mjs';
+import {formatChineseInstant} from '@/lib/instant';
+import {taskEventReason,taskEventTitle} from '@/approved-ui/task-presentation.mjs';
 
 const sourceLabels = {
   events: '事件与工具',
@@ -96,7 +97,7 @@ export default function DiagnosticReplayPanel({correlationId}: {correlationId: s
     <p role="status">已读取 {rows.length} 条记录{loading ? '，正在读取来源…' : ''}{unread.length ? `，${unread.length} 个来源仍有后续页` : ''}{errors.length ? `，${errors.length} 个来源读取失败` : ''}。</p>
     {rows.length>0&&<RecordList label="已读取的运行过程">{rows.map(row=>{
       const data={...row.data,...row.data?.payload},reason=taskEventReason(data);
-      return <RecordListItem key={recordKey(row)} title={sourceLabels[row.kind as SourceKind]+' · '+taskEventTitle(data)} status={stateLabel(data.status,'状态未记录')} meta={diagnosticInstant(row.occurred_at)} actions={<Button variant="link" onClick={()=>{setSelectedKey(recordKey(row));requestAnimationFrame(()=>detailRef.current?.scrollIntoView({block:'start',behavior:'smooth'}));}}>查看这条记录</Button>}>{reason&&<p>{reason}</p>}</RecordListItem>;
+      return <RecordListItem key={recordKey(row)} title={sourceLabels[row.kind as SourceKind]+' · '+taskEventTitle(data)} status={stateLabel(data.status,'状态未记录')} meta={formatChineseInstant(row.occurred_at,{includeSeconds:true})} actions={<Button variant="link" onClick={()=>{setSelectedKey(recordKey(row));requestAnimationFrame(()=>detailRef.current?.scrollIntoView({block:'start',behavior:'smooth'}));}}>查看这条记录</Button>}>{reason&&<p>{reason}</p>}</RecordListItem>;
     })}</RecordList>}
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" disabled={!selected || selectedIndex === 0} onClick={() => setSelectedKey(recordKey(rows[selectedIndex - 1]))}>上一条记录</Button>
@@ -105,7 +106,7 @@ export default function DiagnosticReplayPanel({correlationId}: {correlationId: s
     </div>
     {selected && <article ref={detailRef} data-testid="replay-record" className="grid gap-2">
       <h4>{sourceLabels[selected.kind as SourceKind] || selected.kind} · {taskEventTitle({...selected.data,...selected.data?.payload})}</h4>
-      <DetailFields items={[{label:'记录时间',value:diagnosticInstant(selected.occurred_at)},{label:'记录序号',value:`第 ${selectedIndex + 1} 条（共 ${rows.length} 条）`},{label:'状态范围',value:selected.kind==='events'?'事件发生时的快照':'本次读取的来源记录'}]}/>
+      <DetailFields items={[{label:'记录时间',value:formatChineseInstant(selected.occurred_at,{includeSeconds:true})},{label:'记录序号',value:`第 ${selectedIndex + 1} 条（共 ${rows.length} 条）`},{label:'状态范围',value:selected.kind==='events'?'事件发生时的快照':'本次读取的来源记录'}]}/>
       {taskEventReason({...selected.data,...selected.data?.payload})&&<Feedback kind="information">{taskEventReason({...selected.data,...selected.data?.payload})}</Feedback>}
       <RawContent label="完整回放记录" value={selected} missing="记录未读到"/>
       <Button asChild variant="link"><a href={'#/diag/record/'+encodeURIComponent(selected.kind)+'/'+encodeURIComponent(selected.ref)+'?returnTo='+encodeURIComponent(window.location.hash)}>查看此条完整记录与来源</a></Button>

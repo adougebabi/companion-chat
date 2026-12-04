@@ -376,6 +376,11 @@ export function ManagementPageView({ view: view }) {
                       <TimeField
                         name="quietEnd"
                         aria-label="结束时间"
+                        nextDay={Boolean(
+                          view.quiet.value.start &&
+                          view.quiet.value.end &&
+                          view.quiet.value.end < view.quiet.value.start,
+                        )}
                         value={view.quiet.value.end}
                         onChange={(event) => {
                           ((h) => (view.quiet.value.end = h))(

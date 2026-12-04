@@ -62,6 +62,19 @@ const cityChineseNames={
  'Africa/Algiers':'阿尔及尔 阿尔及利亚','Africa/Tunis':'突尼斯',
  'Africa/Khartoum':'喀土穆 苏丹','Africa/Juba':'朱巴 南苏丹','Africa/Harare':'哈拉雷 津巴布韦',
  'Africa/Lusaka':'卢萨卡 赞比亚','Africa/Maputo':'马普托 莫桑比克','Africa/Kinshasa':'金沙萨 刚果',
+ 'Asia/Srednekolymsk':'斯雷德涅科雷姆斯克 俄罗斯','Asia/Magadan':'马加丹 俄罗斯','Asia/Vladivostok':'符拉迪沃斯托克 海参崴 俄罗斯',
+ 'Asia/Yakutsk':'雅库茨克 俄罗斯','Asia/Irkutsk':'伊尔库茨克 俄罗斯','Asia/Krasnoyarsk':'克拉斯诺亚尔斯克 俄罗斯',
+ 'Asia/Novosibirsk':'新西伯利亚 俄罗斯','Asia/Yekaterinburg':'叶卡捷琳堡 俄罗斯','Asia/Kamchatka':'堪察加 俄罗斯',
+ 'Asia/Anadyr':'阿纳德尔 俄罗斯','Asia/Sakhalin':'萨哈林 俄罗斯','Asia/Ust-Nera':'乌斯季涅拉 俄罗斯',
+ 'America/Rio_Branco':'里奥布朗库 巴西','America/Eirunepe':'埃鲁内佩 巴西','America/Porto_Acre':'阿克里 巴西',
+ 'America/Bogota':'波哥大 哥伦比亚','America/Lima':'利马 秘鲁','America/Santiago':'圣地亚哥 智利',
+ 'America/Caracas':'加拉加斯 委内瑞拉','America/Montevideo':'蒙得维的亚 乌拉圭','America/Asuncion':'亚松森 巴拉圭',
+ 'America/La_Paz':'拉巴斯 玻利维亚','America/Guayaquil':'瓜亚基尔 厄瓜多尔','America/Havana':'哈瓦那 古巴',
+ 'America/Santo_Domingo':'圣多明各 多米尼加','America/Guatemala':'危地马拉城','America/Costa_Rica':'圣何塞 哥斯达黎加',
+ 'America/Juneau':'朱诺 阿拉斯加','America/Sitka':'锡特卡 阿拉斯加','America/Nome':'诺姆 阿拉斯加',
+ 'America/Adak':'埃达克 阿拉斯加','America/Regina':'里贾纳 加拿大','America/St_Johns':'圣约翰斯 加拿大',
+ 'Pacific/Fiji':'斐济','Pacific/Tahiti':'塔希提 大溪地','Pacific/Port_Moresby':'莫尔兹比港 巴布亚新几内亚',
+ 'Pacific/Noumea':'努美阿 新喀里多尼亚',
 };
 const englishCity=(zone)=>String(zone).split('/').pop()?.replace(/_/g,' ')||String(zone);
 const cityLabel=(zone)=>{

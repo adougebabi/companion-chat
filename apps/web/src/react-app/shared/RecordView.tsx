@@ -1,5 +1,6 @@
 import {domainName,stateLabel} from '@/v3/domain-presentation.mjs';
-import {timezoneLabel,userInstant} from '@/v3/presentation-time.mjs';
+import {timezoneLabel} from '@/v3/presentation-time.mjs';
+import {formatChineseInstant} from '@/lib/instant';
 import {taskModelFailureReason} from '@/approved-ui/task-presentation.mjs';
 import {Fragment} from 'react';
 const labels:Record<string,string>={affected_count:'影响数量',event_type:'记录类型',agent_id:'执行场景',occurred_at:'发生时间',data:'记录内容',kind:'记录类型',ref:'记录引用',context:'请求上下文',text:'正文',content:'内容',message:'说明',summary:'摘要',result:'结果',status:'状态',role:'消息角色',name:'名称',description:'描述',type:'类型',source:'来源',value:'记录值',reason:'原因',error:'错误',code:'错误代码',detail:'详细说明',details:'详情',model:'模型',model_id:'模型',created_at:'记录时间',started_at:'开始时间',completed_at:'完成时间',revision:'版本',foundation_revision:'身份版本',runtime_revision:'运行版本',core_persona:'身份核心',provenance:'来源说明',initialization_source:'创建来源',foundation_revisions:'身份修订',persona_switch_history:'人格切换历史',persona_compilation:'人格整理',working_personas:'当前人格',structured:'结构化结果',arguments:'参数',tool_calls:'工具请求',executed_tool_calls:'已执行工具',image_url:'图片',usage:'用量',finish_reason:'结束原因',trend:'变化趋势（记录量表）',strength:'强度（记录量表）',stability:'稳定性（记录量表）',request_id:'请求标识'};
@@ -21,7 +22,7 @@ export default function RecordView({value,emptyText='尚未记录',hideEmpty=fal
    if(['error_code','reason_code'].includes(field))return <span>{Object.hasOwn(states,value)?states[value]:taskModelFailureReason({error_code:value})}</span>;
    if(['task_type','intent_type','purpose','logical_role','binding_role','scenario','event_type'].includes(field))return <span>{Object.hasOwn(states,value)?states[value]:domainName(value,'其他已记录类型')}</span>;
    if(['kind','record_kind'].includes(field)&&Object.hasOwn(kindLabels,value))return <span>{kindLabels[value]}</span>;
-   if(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(value)&&Number.isFinite(Date.parse(value)))return <time dateTime={value}>{userInstant(value)}</time>;
+   if(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(value)&&Number.isFinite(Date.parse(value)))return <time dateTime={value}>{formatChineseInstant(value)}</time>;
    if(Object.hasOwn(states,value))return <span>{states[value]}</span>;
    if(stateLabel(value,'')!=='')return <span>{stateLabel(value,'')}</span>;
   }

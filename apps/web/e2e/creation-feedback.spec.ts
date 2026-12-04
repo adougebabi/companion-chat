@@ -132,7 +132,7 @@ test('uncoded response identifies the browser fallback and actual HTTP status @c
   await source(page,app);
   await press(page,page.getByTestId('wizard-analyze'));
   await openOperationRecords(page,/^人物资料整理失败/);
-  const facts=page.locator('main dl').filter({has:page.getByText('错误码来源',{exact:true})}).first();
+  const facts=page.locator('main dl').filter({has:page.getByText('错误来源',{exact:true})}).first();
   await expect(facts).toContainText('浏览器生成');
   await expect(facts).toContainText('503');
 });

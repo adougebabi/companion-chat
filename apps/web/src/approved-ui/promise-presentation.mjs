@@ -11,10 +11,10 @@ export function promisePlace(value){const place=value?.request?.place;return [..
 export const promisePlaceMatched=value=>!!text(value?.request?.place?.id);
 /** Internal English notes stay in the diagnostic download; people read the Chinese reasons. */
 export const readableReason=value=>/[\u3400-\u9fff]/u.test(text(value))?text(value):'';
-const dayFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',weekday:'short'});
+const dayFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'numeric',day:'numeric',weekday:'short'});
 const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const dayKey=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
-const dayLabel=date=>{const v=Object.fromEntries(dayFormat.formatToParts(date).map(part=>[part.type,part.value]));return `${v.month}月${v.day}日 ${v.weekday}`;};
+const dayLabel=date=>{const v=Object.fromEntries(dayFormat.formatToParts(date).map(part=>[part.type,part.value]));return `${v.year}年${Number(v.month)}月${Number(v.day)}日 ${v.weekday}`;};
 /** Beijing-time window such as "11月22日 周日 14:00–15:30", or "最迟 …" with only a deadline. */
 export function promiseWindowLabel(start,end){
  const valid=value=>{if(!value)return null;const date=new Date(value);return Number.isFinite(date.getTime())?date:null;};
