@@ -148,11 +148,12 @@ var chatMarkdownMetadataKeys = map[string]bool{
 
 // chatMarkdownOpaque reports business data that must reach the model exactly
 // as stored (schemas, documents, actor-owned values). It stays inline JSON.
+// The world environment has its own readable rendering.
 func chatMarkdownOpaque(key string, value any) bool {
 	if chatMarkdownIsScalar(value) {
 		return false
 	}
-	return key == "world_environment" || promptOpaqueDataField(key, value)
+	return promptOpaqueDataField(key, value)
 }
 
 func chatMarkdownLabel(key string) string {
@@ -293,6 +294,12 @@ func renderChatMarkdownValue(value any, depth int) string {
 		label := chatMarkdownLabel(key)
 		if items, ok := chatMarkdownList(child); ok && len(items) == 0 {
 			builder.WriteString(indent + "- " + label + "：无\n")
+			continue
+		}
+		if world := mapValue(child); key == "world_environment" && world != nil {
+			if body := renderChatWorldEnvironment(world, depth+1); body != "" {
+				builder.WriteString(indent + "- " + label + "：\n" + body)
+			}
 			continue
 		}
 		if chatMarkdownOpaque(key, child) {
