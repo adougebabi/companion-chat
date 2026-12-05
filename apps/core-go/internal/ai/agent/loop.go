@@ -73,6 +73,27 @@ func (trace *ADKCapabilityTrace) recordModelToolCalls(providerRequestID string, 
 	}
 }
 
+// RecordCoreToolCall binds a call that Core runs on the character's behalf
+// after reading its reply (for example, the picture the reply says was sent)
+// to the model request whose reply asked for it. toolIndex must not collide
+// with the model's own calls in that request; callers use a high offset.
+func (trace *ADKCapabilityTrace) RecordCoreToolCall(callID, providerRequestID string, sequence uint64, toolIndex int) bool {
+	callID = strings.TrimSpace(callID)
+	if trace == nil || callID == "" {
+		return false
+	}
+	trace.mu.Lock()
+	defer trace.mu.Unlock()
+	if trace.ModelCalls == nil {
+		trace.ModelCalls = make(map[string]ADKToolCallModelIdentity)
+	}
+	if _, exists := trace.ModelCalls[callID]; exists {
+		return false
+	}
+	trace.ModelCalls[callID] = ADKToolCallModelIdentity{ProviderRequestID: strings.TrimSpace(providerRequestID), ModelCallSequence: sequence, ToolIndex: toolIndex}
+	return true
+}
+
 func (trace *ADKCapabilityTrace) ModelIdentity(callID string) (ADKToolCallModelIdentity, bool) {
 	if trace == nil {
 		return ADKToolCallModelIdentity{}, false

@@ -353,17 +353,12 @@ Direct `conversation_reply` 的正文字段是有序的 `parts`（2026-12-02）�
 聊天场景发给模型的 `conversation_reply` 工具定义（`chatToolDefinition`）在 direct 模式下提供 `parts`
 与只含 `response_intent` 的精简 `decision`，与提示词和 Core 校验一致；此前它统一换成 `{text}`，
 模型看到的工具定义与提示词要求不一致（T-351）。
-direct 回复说已经拍照或发图、本轮却没有调用 `media.image.generate` 时：speech/action 命中本地关键词粗筛后，
-由 System One 决策点 `reply.media_claim` 判断回复是否声称此刻已拍或已发；确认后把回复以
-`reply_media_claim_without_image` 退回模型一次（要发就先调图片工具，不发就改写），每回合最多一次，
-第二次照原样发布。System One 未启用、出错或判断不明确时不拦截（T-351）。direct 协议第 6 条要求任何
-图片（照片、自拍、自己的画、截图）都直接调用 `media.image.generate`，不能只说已经拍了或发了。
-**action 暂停提供**（2026-12-04，T-351）：本地角色扮演模型拿到 action 栏位后，多数时候用动作描写
-“拍了张照片发过去”而不调用图片工具，历史里它自己写过的这类动作又被反复模仿。`replyActionOffered`
-关闭期间：`parts` schema 只提供 `speech` 与 `thought`；模型仍写的 action（含 speech 里的（…））被丢弃，
-只有 action 的回复由 schema 拒绝并要求用 speech；direct 主回合读到的历史 assistant 消息去掉（…）动作
-（只有动作的消息原样保留）；协议第 1、6、8 条不再描述动作。消息表与浏览器不变，已有动作照常显示；
-fact-only 与主动消息不受影响。direct 模式的 `capability_catalog` 描述改为“已有的工具（如
+direct 回复说此刻拍了照/发了图或换了衣服、本轮却没有对应调用时，不再退回模型：System One 回复效果
+（决策点 `reply.media_claim`、`reply.outfit_claim`，T-384）在回复进入回合轨迹前读取 speech 与 action，
+确认后由 Core 经同一调用路径先执行 `wardrobe.wear`（每个部位从自有可穿的衣物中选择），再执行
+`media.image.generate`；回复按原样发布，执行回执照常进入结算。direct 协议第 5 条改为“换衣服、拍照发图
+直接在回复里做出来，系统会照着执行”，不再要求模型自己调用这两个工具。T-351 暂停的 action 段已恢复：
+动作里写的发图或换装同样会被执行。direct 模式的 `capability_catalog` 描述改为“已有的工具（如
 `media_image_generate`）直接调用，只有「其他能力」里的才需加载”，去掉了“拍照前先查目录”的多余一步。
 主动消息与 fact-only Writer 仍提交纯文本，展示时同样解析括号。
 注册表和原有执行回执使用能力标识 `conversation.reply`。

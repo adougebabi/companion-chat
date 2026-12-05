@@ -1,0 +1,363 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	aiagent "github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/agent"
+	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/decision"
+)
+
+// Reply effects (T-384): the character model expresses and decides; it does
+// not have to remember to call side-effect tools. Before the direct reply is
+// published, System One reads the reply (speech and visible action, never the
+// inner voice) and answers whether it says the character sent a picture or
+// changed clothes just now. Core then runs the same tools the model could have
+// called, through the same invoker path, so validation, receipts, diagnostics
+// and turn settlement are unchanged. What actually happened is the receipt:
+// a picture that could not be prepared or clothes that are not owned are not
+// invented, and the next turn reads the real wearing and outcomes.
+//
+// Disabled points, unclear answers and any System One failure run nothing and
+// never hold the reply.
+const (
+	replyMediaClaimPoint  = "reply.media_claim"
+	replyOutfitClaimPoint = "reply.outfit_claim"
+	// Core-run calls are bound to the reply's model request at tool indexes the
+	// model never uses, so their business operation IDs cannot collide.
+	replyEffectToolIndexBase = 1000
+	replyEffectKeep          = "keep"
+)
+
+const replyMediaClaimInstructions = "The state holds a chat reply the character is sending now: speech is what they say, action is what they visibly do. Does the reply say that the character, in this moment, takes a photo, sends a picture, or shows the other person an image (photo, selfie, drawing, artwork, screenshot)? Answer no when it is only a plan for later, an offer awaiting an answer, a question, a refusal, a hypothetical, or an earlier picture being remembered."
+
+const replyMediaSubjectInstructions = "If the character sends a picture in this reply, who is in the picture?"
+
+var replyMediaSubjectCriteria = map[string]string{
+	"me":             "the character themself (selfie, mirror photo, a photo of them)",
+	"me_with_others": "the character together with other people",
+	"others":         "other people only, not the character",
+	"nobody":         "no person: a place, object, food, drawing or screenshot",
+}
+
+const replyOutfitClaimInstructions = "The state holds a chat reply the character is sending now. Does the reply say that the character, in this moment, changes into, puts on, or takes off clothing, shoes or accessories? Answer no when it is only a plan for later, a suggestion, a question, a hypothetical, or a description of what they are already wearing."
+
+// replyEffectPlan is what System One confirmed for one reply.
+type replyEffectPlan struct {
+	Image        bool
+	ImageInFrame string
+	Outfit       bool
+	WearItemIDs  []string
+	Speech       string
+	Action       string
+	CurrentInput string
+}
+
+func (p replyEffectPlan) empty() bool { return !p.Image && len(p.WearItemIDs) == 0 }
+
+// replyEffectWardrobe supplies the owned, wearable items and the current
+// wearing. It is a function so planning stays testable without a database.
+type replyEffectWardrobe func(ctx context.Context) (available []map[string]any, worn []map[string]any, err error)
+
+func replyEffectReplyText(arguments []byte) (speech, action string) {
+	parts, err := normalizeReplyParts(arrayValue(decodeObject(arguments)["parts"]))
+	if err != nil {
+		return "", ""
+	}
+	var spoken, done []string
+	for _, part := range parts {
+		switch part.Type {
+		case replyPartSpeech:
+			spoken = append(spoken, part.Text)
+		case replyPartAction:
+			done = append(done, part.Text)
+		}
+	}
+	return strings.Join(spoken, "\n"), strings.Join(done, "\n")
+}
+
+// replyEffectsCalled reports whether this turn already ran the tool, either
+// because the model called it or because Core already ran it for the reply.
+func replyEffectsCalled(trace *ADKCapabilityTrace, capabilityName string) bool {
+	if trace == nil {
+		return true
+	}
+	invocations, _ := trace.Snapshot()
+	for _, invocation := range invocations {
+		if invocation.CapabilityName == capabilityName {
+			return true
+		}
+	}
+	return false
+}
+
+func (i *appADKCapabilityInvoker) replyEffectToolAvailable(ctx context.Context, name string) bool {
+	if !domainCapabilityEnabled(ctx, name) || replyEffectsCalled(i.trace, name) {
+		return false
+	}
+	if i.runTools != nil && !i.runTools[name] {
+		return false
+	}
+	if i.scopeRegistry != nil {
+		if _, ok := i.scopeRegistry.Definition(name); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// planReplyEffects asks System One about one reply. It makes at most two
+// requests: the claims (and who is in a picture) together, then, only when a
+// change of clothes is confirmed, which owned item each slot changes to.
+func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, arguments []byte, wardrobe replyEffectWardrobe) replyEffectPlan {
+	speech, action := replyEffectReplyText(arguments)
+	projection := i.request.Projection
+	if adkContext, ok := adkCapabilityContext(ctx); ok {
+		if fresh := adkContext.Refresh.latestProjection(); fresh != nil {
+			projection = *fresh
+		}
+	}
+	plan := replyEffectPlan{Speech: speech, Action: action, CurrentInput: projection.CurrentUserText}
+	if strings.TrimSpace(speech+action) == "" {
+		return plan
+	}
+	service := i.app.systemOneService()
+	enabled := func(point string) bool {
+		on, err := service.EnabledWithError(ctx, point)
+		return err == nil && on
+	}
+	var candidates []decision.Candidate
+	if i.replyEffectToolAvailable(ctx, "media.image.generate") && enabled(replyMediaClaimPoint) {
+		candidates = append(candidates,
+			decision.Candidate{Point: replyMediaClaimPoint, ID: "reply_image", Question: decision.Choice(replyMediaClaimInstructions)},
+			decision.Candidate{Point: replyMediaClaimPoint, ID: "reply_image_subject", Question: decision.Question{Type: "choice", Instructions: replyMediaSubjectInstructions, Criteria: replyMediaSubjectCriteria}})
+	}
+	if wardrobe != nil && i.replyEffectToolAvailable(ctx, wardrobeWearCapabilityName) && enabled(replyOutfitClaimPoint) {
+		candidates = append(candidates, decision.Candidate{Point: replyOutfitClaimPoint, ID: "reply_outfit", Question: decision.Choice(replyOutfitClaimInstructions)})
+	}
+	if len(candidates) == 0 {
+		return plan
+	}
+	state := jsonString(map[string]any{"current_input": plan.CurrentInput, "speech": speech, "action": action})
+	scope := i.app.systemOneScope(ctx, projection, "reply_effects")
+	results, err := service.DecideWithBatchState(ctx, candidates[0].Point, scope, candidates, func([]decision.Candidate) string { return state })
+	if err != nil {
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.unavailable", map[string]any{"error": err.Error()})
+		return plan
+	}
+	subject := ""
+	for index := range results {
+		result := &results[index]
+		outcome, admitErr := result.Admit(ctx)
+		if admitErr != nil {
+			outcome = decision.Original
+		}
+		switch result.Record.CandidateID {
+		case "reply_image":
+			plan.Image = outcome == decision.Yes
+		case "reply_image_subject":
+			if replyMediaSubjectCriteria[string(outcome)] != "" {
+				subject = string(outcome)
+			}
+		case "reply_outfit":
+			plan.Outfit = outcome == decision.Yes
+		}
+	}
+	if plan.Image {
+		plan.ImageInFrame = firstString(subject, "me")
+	}
+	for index := range results {
+		result := &results[index]
+		status, reason := "original_used", ""
+		switch result.Record.CandidateID {
+		case "reply_image":
+			if plan.Image {
+				status, reason = "applied", "reply_sends_picture"
+			}
+		case "reply_image_subject":
+			if plan.Image && subject != "" {
+				status = "applied"
+			}
+		case "reply_outfit":
+			if plan.Outfit {
+				status, reason = "applied", "reply_changes_clothes"
+			}
+		}
+		_ = result.Finish(ctx, status, reason, "")
+	}
+	if plan.Outfit {
+		plan.WearItemIDs = i.planReplyOutfit(ctx, scope, state, wardrobe)
+	}
+	return plan
+}
+
+// planReplyOutfit asks, for every slot with owned wearable items, which item
+// the reply puts on there, or keep. Only owned, available item IDs can be
+// chosen; System One sees descriptions under short labels.
+func (i *appADKCapabilityInvoker) planReplyOutfit(ctx context.Context, scope decision.Scope, replyState string, wardrobe replyEffectWardrobe) []string {
+	available, worn, err := wardrobe(ctx)
+	if err != nil {
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.unavailable", map[string]any{"error": err.Error(), "stage": "wardrobe"})
+		return nil
+	}
+	wornBySlot := map[string]string{}
+	wornDescription := map[string]string{}
+	for _, item := range worn {
+		wornBySlot[stringValue(item["slot"])] = stringValue(item["id"])
+		wornDescription[stringValue(item["slot"])] = stringValue(item["description"])
+	}
+	bySlot := map[string][]map[string]any{}
+	for _, item := range available {
+		slot, id := stringValue(item["slot"]), stringValue(item["id"])
+		if slot == "" || id == "" || wornBySlot[slot] == id || stringValue(item["availability"]) != "available" {
+			continue
+		}
+		bySlot[slot] = append(bySlot[slot], item)
+	}
+	slots := make([]string, 0, len(bySlot))
+	for slot := range bySlot {
+		slots = append(slots, slot)
+	}
+	sort.Strings(slots)
+	candidates := make([]decision.Candidate, 0, len(slots))
+	labels := map[string]map[string]string{}
+	for _, slot := range slots {
+		keep := "this slot stays as it is"
+		if current := wornDescription[slot]; current != "" {
+			keep = "keeps wearing: " + current
+		}
+		criteria := map[string]string{replyEffectKeep: keep}
+		labels[slot] = map[string]string{}
+		for index, item := range bySlot[slot] {
+			label := fmt.Sprintf("item_%d", index+1)
+			criteria[label] = firstString(stringValue(item["description"]), stringValue(item["category"]))
+			labels[slot][label] = stringValue(item["id"])
+		}
+		candidates = append(candidates, decision.Candidate{Point: replyOutfitClaimPoint, ID: "reply_outfit_slot:" + slot, Question: decision.Question{Type: "choice",
+			Instructions: "The reply says the character changes clothes now. For the " + slot + " slot, which owned item does the reply put on? Choose keep when the reply does not change this slot or names nothing the character owns.",
+			Criteria:     criteria}})
+	}
+	if len(candidates) == 0 {
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.outfit_unresolved", map[string]any{"reason": "no_other_owned_items"})
+		return nil
+	}
+	results, err := i.app.systemOneService().DecideWithBatchState(ctx, replyOutfitClaimPoint, scope, candidates, func([]decision.Candidate) string { return replyState })
+	if err != nil {
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.unavailable", map[string]any{"error": err.Error(), "stage": "outfit"})
+		return nil
+	}
+	var chosen []string
+	for index := range results {
+		result := &results[index]
+		outcome, admitErr := result.Admit(ctx)
+		slot := strings.TrimPrefix(result.Record.CandidateID, "reply_outfit_slot:")
+		id := labels[slot][string(outcome)]
+		if admitErr != nil || id == "" {
+			_ = result.Finish(ctx, "original_used", "", "")
+			continue
+		}
+		chosen = append(chosen, id)
+		_ = result.Finish(ctx, "applied", "reply_wears_item", "")
+	}
+	if len(chosen) == 0 {
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.outfit_unresolved", map[string]any{"reason": "no_owned_item_matched"})
+	}
+	return chosen
+}
+
+// applyReplyEffects runs what the reply says happened. Clothes change first
+// so a picture in the same reply is prepared from the new wearing.
+func (i *appADKCapabilityInvoker) applyReplyEffects(ctx context.Context, capability any, replyCallID string, identity aiagent.ADKToolCallModelIdentity, arguments []byte) {
+	if _, direct := capability.(directMainReplyCapability); !direct || i.app == nil || i.trace == nil || i.request.Surface != CapabilitySurfaceConversation {
+		return
+	}
+	i.applyReplyEffectsWith(ctx, replyCallID, identity, arguments, i.replyEffectWardrobe())
+}
+
+func (i *appADKCapabilityInvoker) applyReplyEffectsWith(ctx context.Context, replyCallID string, identity aiagent.ADKToolCallModelIdentity, arguments []byte, wardrobe replyEffectWardrobe) {
+	plan := i.planReplyEffects(ctx, arguments, wardrobe)
+	if plan.empty() {
+		return
+	}
+	run := func(index int, name string, args map[string]any) {
+		callID := "reply_effect_" + stableDigest(replyCallID + "\x1f" + name)[:24]
+		if !i.trace.RecordCoreToolCall(callID, identity.ProviderRequestID, identity.ModelCallSequence, replyEffectToolIndexBase+index) {
+			return
+		}
+		_, err := i.ExecuteWithID(ctx, callID, name, jsonString(args))
+		payload := map[string]any{"capability": name, "call_id": callID}
+		if result, found := i.trace.FindResult(callID); found {
+			payload["status"], payload["error_code"] = result.Status, result.ErrorCode
+			if cause := stringValue(mapValue(result.Output)["cause"]); cause != "" {
+				payload["cause"] = cause
+			}
+		}
+		if err != nil {
+			payload["error"] = err.Error()
+		}
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.applied", payload)
+	}
+	if len(plan.WearItemIDs) > 0 {
+		run(0, wardrobeWearCapabilityName, map[string]any{"mode": "partial", "item_ids": plan.WearItemIDs})
+	}
+	if plan.Image {
+		run(1, "media.image.generate", map[string]any{"intent": replyEffectImageIntent(plan), "capture": map[string]any{"in_frame": plan.ImageInFrame}})
+	}
+}
+
+// replyEffectImageIntent describes the picture from what was asked and what
+// the character said and did; the media pipeline adds appearance and wearing.
+func replyEffectImageIntent(plan replyEffectPlan) string {
+	var builder strings.Builder
+	if input := strings.TrimSpace(plan.CurrentInput); input != "" {
+		builder.WriteString("对方说：" + input + "\n")
+	}
+	if plan.Speech != "" {
+		builder.WriteString("我发图时说：" + plan.Speech + "\n")
+	}
+	if plan.Action != "" {
+		builder.WriteString("我的动作：" + plan.Action + "\n")
+	}
+	intent := strings.TrimSpace(builder.String())
+	if runes := []rune(intent); len(runes) > 4000 {
+		intent = string(runes[len(runes)-4000:])
+	}
+	return intent
+}
+
+func (i *appADKCapabilityInvoker) replyEffectWardrobe() replyEffectWardrobe {
+	if i.app == nil || i.app.DB == nil || i.app.DB.Pool() == nil {
+		return nil
+	}
+	fluctlightID := i.request.FluctlightID
+	return func(ctx context.Context) ([]map[string]any, []map[string]any, error) {
+		pool := i.app.DB.Pool()
+		rows, err := pool.Query(ctx, `SELECT id,slot,category,description,availability FROM public.fluctlight_wardrobe_items WHERE fluctlight_id=$1 AND archived_at IS NULL AND availability='available' ORDER BY slot,acquired_at,id LIMIT $2`, fluctlightID, ownedWardrobeSummaryLimit)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer rows.Close()
+		var available []map[string]any
+		for rows.Next() {
+			var id, slot, category, description, availability string
+			if err := rows.Scan(&id, &slot, &category, &description, &availability); err != nil {
+				return nil, nil, err
+			}
+			available = append(available, map[string]any{"id": id, "slot": slot, "category": category, "description": description, "availability": availability})
+		}
+		if err := rows.Err(); err != nil {
+			return nil, nil, err
+		}
+		worn, err := readCurrentWornItems(ctx, pool, fluctlightID)
+		return available, worn, err
+	}
+}
+
+func (i *appADKCapabilityInvoker) recordReplyEffectDiagnostic(ctx context.Context, eventType string, payload map[string]any) {
+	if i.app == nil {
+		return
+	}
+	i.app.recordDiagnosticEvent(ctx, eventType, "info", i.request.FluctlightID, i.request.SourceFactID, providerCorrelation(ctx), payload)
+}

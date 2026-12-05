@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var Points = []string{"runtime.wakeup", "runtime.reflection", "goal.completion_check", "goal.replenish_plan", "tools.select", "persona.switch", "context.select", "media.subject_route", "media.capture_plan", "media.view_plan", "world.event.admit", "reply.media_claim"}
+var Points = []string{"runtime.wakeup", "runtime.reflection", "goal.completion_check", "goal.replenish_plan", "tools.select", "persona.switch", "context.select", "media.subject_route", "media.capture_plan", "media.view_plan", "world.event.admit", "reply.media_claim", "reply.outfit_claim"}
 
 type Config struct {
 	MediaEnabled    bool            `json:"media_enabled"`
@@ -55,7 +55,7 @@ func (c Config) Allows(point string) bool {
 	enabled, present := c.Points[point]
 	// Points added after a configuration was saved are on until the Owner
 	// turns them off.
-	if !present && (point == "media.subject_route" || point == "media.capture_plan" || point == "media.view_plan" || point == "reply.media_claim") {
+	if !present && (point == "media.subject_route" || point == "media.capture_plan" || point == "media.view_plan" || point == "reply.media_claim" || point == "reply.outfit_claim") {
 		enabled = true
 	}
 	return c.Enabled && enabled

@@ -2734,27 +2734,38 @@ END $$;
 `
 
 // Idempotent on every start: the decision-point check must accept every
-// point the decision package can record (reply.media_claim was added for
-// T-351 without a new migration head).
-const systemOneReplyMediaClaimPointSQL = `
+// point the decision package can record. Points added after the last
+// migration head (reply.media_claim for T-351, reply.outfit_claim for T-384)
+// are listed here; the check is rebuilt only when one of them is missing.
+var systemOneDecisionPointNames = []string{"runtime.wakeup", "runtime.reflection", "goal.completion_check",
+	"goal.replenish_plan", "tools.select", "persona.switch", "context.select",
+	"media.subject_route", "media.capture_plan", "media.view_plan", "world.event.admit",
+	"reply.media_claim", "reply.outfit_claim"}
+
+var systemOneReplyMediaClaimPointSQL = func() string {
+	missing := make([]string, 0, len(systemOneDecisionPointNames))
+	quoted := make([]string, 0, len(systemOneDecisionPointNames))
+	for _, point := range systemOneDecisionPointNames {
+		missing = append(missing, "pg_get_constraintdef(oid) NOT LIKE '%"+point+"%'")
+		quoted = append(quoted, "'"+point+"'")
+	}
+	return `
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM pg_constraint
     WHERE conrelid='public.kev_decisions'::regclass
       AND conname='kev_decisions_decision_point_check'
-      AND pg_get_constraintdef(oid) NOT LIKE '%reply.media_claim%') THEN
+      AND (` + strings.Join(missing, " OR ") + `)) THEN
   ALTER TABLE public.kev_decisions DROP CONSTRAINT kev_decisions_decision_point_check;
  END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_constraint
     WHERE conrelid='public.kev_decisions'::regclass
       AND conname='kev_decisions_decision_point_check') THEN
   ALTER TABLE public.kev_decisions ADD CONSTRAINT kev_decisions_decision_point_check
-   CHECK(decision_point IN ('runtime.wakeup','runtime.reflection','goal.completion_check',
-    'goal.replenish_plan','tools.select','persona.switch','context.select',
-    'media.subject_route','media.capture_plan','media.view_plan','world.event.admit',
-    'reply.media_claim'));
+   CHECK(decision_point IN (` + strings.Join(quoted, ",") + `));
  END IF;
 END $$;
 `
+}()
 
 const dropModelRolesPromptBudgetSQL = `
 ALTER TABLE public.model_roles DROP CONSTRAINT IF EXISTS ck_model_roles_prompt_budget;

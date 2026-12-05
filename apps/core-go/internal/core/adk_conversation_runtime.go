@@ -360,6 +360,19 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 			i.recordADKToolDiagnostic(ctx, "adk.tool.recommendation_warning", callID, capabilityName, "warning", "tool_not_disclosed", argumentsJSON)
 		}
 	}
+	if capabilityName == conversationReplyCapabilityName {
+		// What the reply says happened (a picture sent, clothes changed) is run
+		// by Core before the reply enters the trace (reply_effects.go), so the
+		// settlement chains their receipts ahead of the reply's own. A reply
+		// that will be sent back for a same-batch refresh runs nothing yet.
+		sentBack := false
+		if adkContext, ok := adkCapabilityContext(ctx); ok {
+			_, _, sentBack = replyBlockedBySameBatchSideEffect(adkContext.Refresh, modelIdentity.ModelCallSequence, callID, i.app)
+		}
+		if !sentBack {
+			i.applyReplyEffects(ctx, capability, callID, modelIdentity, arguments)
+		}
+	}
 	i.trace.AppendInvocation(invocation)
 	if rejection := systemOneRejectNativeTool(ctx, capabilityName, arguments); rejection != "" {
 		result := failedCapabilityResultDetail(invocation, rejection, false, "The capability was not admitted for this request")
@@ -376,14 +389,6 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 				i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, result.Status, result.ErrorCode, argumentsJSON)
 				return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
 			}
-		}
-		if code, detail, blocked := i.replyClaimsUnsentMedia(ctx, capability, arguments); blocked {
-			result := CapabilityResult{CallID: callID, CapabilityName: capabilityName, Status: "rejected",
-				ErrorCode: code, Output: map[string]any{"detail": detail, "retry_same_arguments": false, "effect_applied": false},
-				ProviderRequestID: modelIdentity.ProviderRequestID, CorrelationID: "capability:" + callID}
-			i.trace.AppendResult(result)
-			i.recordADKToolDiagnostic(ctx, "adk.tool.rejected", callID, capabilityName, result.Status, result.ErrorCode, argumentsJSON)
-			return modelFacingToolResultForContext(ctx, ToolExecutionReceipt{Result: result}, definition)
 		}
 	}
 	if gate := systemOnePersona(ctx); gate != nil && capabilityName == personaSwitchCapabilityName {
