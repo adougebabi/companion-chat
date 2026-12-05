@@ -267,7 +267,7 @@ func testActorFactSourceRetiresEvolutionOverlay(t *testing.T, expiry bool) {
 	f := seedWardrobeToolFixture(t)
 	old := recordActorFact(t, f, "overlay-location", "assert", "location_scope", "same_building", "")
 	baseline := PersonaEvolutionState{FluctlightID: f.fluctlightID, ProfileID: "default", ProfileRef: "personality:ctx_" + stableDigest("overlay-test"), BehaviorPolicy: map[string]any{}, Personality: map[string]any{"traits": map[string]any{"openness": 0.5}}}
-	decision, err := CompileEvolutionOverlay(baseline, EvolutionOverlayRequest{Candidate: ReflectionOverlayCandidateV2{FieldPath: "traits.openness", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:a", "fact:b"}}, EvidenceWindows: []string{"window-a", "window-b"}, OccurredAt: f.app.now()}, EvolutionOverlayPolicy{})
+	decision, err := CompileEvolutionOverlay(baseline, EvolutionOverlayRequest{Candidate: ReflectionOverlayCandidateV2{FieldPath: "traits.openness", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:a", "fact:b"}}, EvidenceWindows: []string{"window-a", "window-b"}, CorroboratingEvidence: []string{"fact:c"}, OccurredAt: f.app.now()}, EvolutionOverlayPolicy{})
 	if err != nil || decision.Overlay == nil {
 		t.Fatalf("decision %#v %v", decision, err)
 	}

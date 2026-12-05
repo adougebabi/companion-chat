@@ -547,6 +547,16 @@ func (p *ProviderClient) completeWithToolsSchemaMode(ctx context.Context, role s
 			if prepared, ok := prepareModelValue(parsedStructured, structuredSchema).(map[string]any); ok {
 				parsedStructured = prepared
 			}
+			// Independent candidates (Reflection) are judged one by one: a bad
+			// item is dropped here instead of failing the whole final output.
+			var candidateRefs *providerContextRefCodec
+			if adkCtx, ok := adkCapabilityContext(ctx); ok {
+				candidateRefs = adkCtx.Refs
+			}
+			if filtered, dropped := dropInvalidCandidateItems(parsedStructured, structuredSchema, candidateRefs, role, schemaName); len(dropped) > 0 {
+				parsedStructured = filtered
+				slog.Default().Warn("Provider structured output dropped invalid candidate items", "role", role, "schema", schemaName, "correlation_id", correlationID, "dropped", jsonString(dropped))
+			}
 			if adkCtx, ok := adkCapabilityContext(ctx); ok && adkCtx.Refs != nil {
 				decoded, decodeErr := adkCtx.Refs.decode(parsedStructured)
 				if decodeErr != nil {

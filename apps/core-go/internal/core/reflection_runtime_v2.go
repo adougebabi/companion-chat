@@ -230,7 +230,7 @@ func (a *App) processReflectionV2(
 		_ = a.setReflectionWindowIdle(ctx, fluctlightID)
 		return nil, err
 	}
-	proposal, err := DecodeReflectionProposalV2(jsonBytes(normalizeReflectionProposalV2Header(completion.Structured)))
+	proposal, malformedCandidates, err := decodeReflectionProposalV2Partial(jsonBytes(normalizeReflectionProposalV2Header(completion.Structured)))
 	if err != nil {
 		_ = a.setReflectionWindowIdle(ctx, fluctlightID)
 		return nil, err
@@ -324,18 +324,18 @@ func (a *App) processReflectionV2(
 			candidatePlan.Disposition, candidatePlan.ReasonCode = EvolutionRejected, "reflection_memory_source_stale"
 			continue
 		}
-		evidenceWindows, windowErr := a.reflectionOverlayEvidenceWindows(ctx, fluctlightID, sourceWindow, candidatePlan.Domain, candidate)
+		evidenceWindows, corroborating, windowErr := a.reflectionOverlayEvidenceWindows(ctx, fluctlightID, sourceWindow, candidatePlan.Domain, candidate)
 		if windowErr != nil {
 			_ = a.setReflectionWindowIdle(ctx, fluctlightID)
 			return nil, windowErr
 		}
 		decision, compileErr := CompileEvolutionOverlay(workingOverlayState, EvolutionOverlayRequest{
 			ExpectedRevision: workingOverlayState.Revision, Candidate: candidate,
-			EvidenceWindows: evidenceWindows, OccurredAt: reflectionAt,
+			EvidenceWindows: evidenceWindows, CorroboratingEvidence: corroborating, OccurredAt: reflectionAt,
 		}, EvolutionOverlayPolicy{})
 		if compileErr != nil {
-			_ = a.setReflectionWindowIdle(ctx, fluctlightID)
-			return nil, compileErr
+			rejectReflectionCandidatePlan(candidatePlan, compileErr)
+			continue
 		}
 		if decision.Disposition != EvolutionAccepted {
 			candidatePlan.Disposition, candidatePlan.ReasonCode = decision.Disposition, decision.ReasonCode
@@ -343,8 +343,8 @@ func (a *App) processReflectionV2(
 		}
 		nextState, applyErr := ApplyEvolutionOverlay(workingOverlayState, decision)
 		if applyErr != nil {
-			_ = a.setReflectionWindowIdle(ctx, fluctlightID)
-			return nil, applyErr
+			rejectReflectionCandidatePlan(candidatePlan, applyErr)
+			continue
 		}
 		overlayDecisions[candidatePlan.CandidateID] = decision
 		workingOverlayState = nextState
@@ -352,23 +352,27 @@ func (a *App) processReflectionV2(
 	var compiledOverlayPersona *CompiledWorkingPersona
 	if workingOverlayState.Revision != overlayState.Revision {
 		effective, composeErr := ComposeEffectivePersona(workingOverlayState)
-		if composeErr != nil {
-			_ = a.setReflectionWindowIdle(ctx, fluctlightID)
-			return nil, composeErr
+		var item CompiledWorkingPersona
+		compileErr := composeErr
+		if composeErr == nil {
+			item, compileErr = a.CompileWorkingPersona(ctx, PersonaCompilationInput{
+				CorePersona: corePersonaData(projection.CorePersona), ProfileID: workingOverlayState.ProfileID,
+				EffectivePersona: map[string]any{"personality": effective.Personality, "behavioral_policy": effective.BehaviorPolicy},
+				SourceRevision:   projection.CorePersonaRevision, OverlayRevision: portraitOverlayRevision(workingOverlayState),
+			})
 		}
-		item, compileErr := a.CompileWorkingPersona(ctx, PersonaCompilationInput{
-			CorePersona: corePersonaData(projection.CorePersona), ProfileID: workingOverlayState.ProfileID,
-			EffectivePersona: map[string]any{"personality": effective.Personality, "behavioral_policy": effective.BehaviorPolicy},
-			SourceRevision:   projection.CorePersonaRevision, OverlayRevision: portraitOverlayRevision(workingOverlayState),
-		})
 		if compileErr != nil {
-			_ = a.setReflectionWindowIdle(ctx, fluctlightID)
-			return nil, compileErr
+			if ctx.Err() != nil {
+				_ = a.setReflectionWindowIdle(ctx, fluctlightID)
+				return nil, compileErr
+			}
+			rejectReflectionOverlayGroup(&plan, overlayDecisions, compileErr)
+		} else {
+			compiledOverlayPersona = &item
 		}
-		compiledOverlayPersona = &item
 	}
 	hydrateReflectionChangedRefs(&plan, proposal, evolution, overlayDecisions)
-	activeMemoryCommands, err := compileReflectionActiveMemoryCommands(reflectionV2AcceptedActiveMemoryCandidates(proposal, plan), reflectionActiveMemoryCompileRequest{
+	activeMemoryCommands, _, activeMemoryRejected, err := compileReflectionActiveMemoryCommandsPartial(reflectionV2AcceptedActiveMemoryCandidates(proposal, plan), reflectionActiveMemoryCompileRequest{
 		FluctlightID: fluctlightID, OwnerActorID: ownerActorID,
 		ProposalID: plan.ProposalID, SourceWindow: sourceWindow, Timezone: stringValue(projection.LifeContext["timezone"]), OccurredAt: reflectionAt,
 		ReferenceIndex: projection.ReferenceIndex, AllowedEvidence: memoryAllowedEvidence, EvidenceScopes: memoryEvidenceScopes,
@@ -377,7 +381,8 @@ func (a *App) processReflectionV2(
 		_ = a.setReflectionWindowIdle(ctx, fluctlightID)
 		return nil, err
 	}
-	memoryCommands, err := compileReflectionMemoryCommands(reflectionV2AcceptedMemoryProposal(proposal, plan), reflectionMemoryCompileRequest{
+	acceptedMemoryIndexes := reflectionV2AcceptedMemoryIndexes(plan)
+	memoryCommands, _, memoryRejected, err := compileReflectionMemoryCommandsPartial(reflectionV2AcceptedMemoryProposal(proposal, plan), reflectionMemoryCompileRequest{
 		FluctlightID: fluctlightID, OwnerActorID: ownerActorID,
 		ActiveProfileID: projection.ReferenceIndex.ActiveProfileID,
 		ProposalID:      plan.ProposalID, SourceWindow: sourceWindow, OccurredAt: reflectionAt,
@@ -388,6 +393,8 @@ func (a *App) processReflectionV2(
 		_ = a.setReflectionWindowIdle(ctx, fluctlightID)
 		return nil, err
 	}
+	rejectReflectionCompiledCandidates(&plan, EvolutionActiveMemory, activeMemoryRejected, nil)
+	rejectReflectionCompiledCandidates(&plan, EvolutionMemory, memoryRejected, acceptedMemoryIndexes)
 	coordinator := EvolutionState{FluctlightID: fluctlightID, Watermark: watermark, Revisions: cloneRevisionMap(baseRevisions)}
 	var nextCoordinator EvolutionState
 	var applyResult ReflectionApplyResult
@@ -402,7 +409,15 @@ func (a *App) processReflectionV2(
 	profileRef := "personality:ctx_" + stableDigest(fluctlightID+"\x1f"+profileID)
 	var memoryResults []MemoryApplyResult
 	var activeMemoryResults []ActiveMemoryApplyResult
+	// Dispositions decided inside the transaction (per-candidate savepoints)
+	// start from this plan, so the result always describes one coherent run.
+	basePlan := cloneReflectionPlan(plan)
 	err = withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
+		plan = cloneReflectionPlan(basePlan)
+		decisions := make(map[string]EvolutionOverlayDecision, len(overlayDecisions))
+		for key, value := range overlayDecisions {
+			decisions[key] = value
+		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('fluctlight_lifecycle:' || $1))`, fluctlightID); err != nil {
 			return err
 		}
@@ -414,119 +429,109 @@ func (a *App) processReflectionV2(
 		} else if superseded {
 			return errLifecycleSupersededByCognition
 		}
-		var latestStateRevision int
-		if err := tx.QueryRow(ctx, `SELECT revision FROM public.fluctlight_inner_states WHERE fluctlight_id=$1 FOR SHARE`, fluctlightID).Scan(&latestStateRevision); err != nil {
+		// The evidence window is a snapshot of processed facts. Turns settled
+		// while the model was thinking (and their inner-state revisions) belong
+		// to the next window, so they do not invalidate this one. Facts this
+		// reflection relied on must still hold; facts added since do not matter.
+		if err := validateActorFactSnapshotStillLiveTx(ctx, tx, fluctlightID, projection.ActorFacts, a.now().UTC()); err != nil {
 			return err
 		}
-		if latestStateRevision != stateRevision {
-			return ErrConflict
-		}
-		if compiledOverlayPersona != nil {
-			var currentPersonaRevision int
-			if err := tx.QueryRow(ctx, `SELECT current_revision FROM public.fluctlights WHERE id=$1 FOR SHARE`, fluctlightID).Scan(&currentPersonaRevision); err != nil {
-				return err
+		activeMemoryResults = make([]ActiveMemoryApplyResult, 0, len(activeMemoryCommands))
+		for _, command := range activeMemoryCommands {
+			var result ActiveMemoryApplyResult
+			applyErr := withReflectionSavepoint(ctx, tx, func(savepoint pgx.Tx) error {
+				applied, err := a.applyActiveMemoryCommandTx(ctx, savepoint, command)
+				if err != nil {
+					return err
+				}
+				if applied.ActiveMemoryID != "" && applied.Status == "active" {
+					if err := attachActorFactSnapshotTx(ctx, savepoint, fluctlightID, projection.ActorFacts, "active_memory", applied.ActiveMemoryID, applied.Revision, a.now().UTC()); err != nil {
+						return err
+					}
+				}
+				result = applied
+				return nil
+			})
+			if applyErr != nil {
+				if reflectionCandidateFailureIsFatal(ctx, applyErr) {
+					return applyErr
+				}
+				result = ActiveMemoryApplyResult{Operation: command.Operation, Disposition: "rejected", ReasonCode: reflectionRejectionReason(applyErr)}
 			}
-			if currentPersonaRevision != compiledOverlayPersona.SourceRevision {
-				return ErrConflict
-			}
-		}
-		if err := validateActorFactSnapshotTx(ctx, tx, fluctlightID, projection.ActorFacts, a.now().UTC(), firstString(projection.CurrentSpeaker["actor_id"], ownerActorID)); err != nil {
-			return err
-		}
-		activeMemoryResults, err = a.applyReflectionActiveMemoryCommandsTx(ctx, tx, activeMemoryCommands)
-		if err != nil {
-			return err
+			activeMemoryResults = append(activeMemoryResults, result)
 		}
 		reconcileReflectionActiveMemoryDispositions(&plan, activeMemoryResults)
-		memoryResults, err = a.applyReflectionMemoryCommandsTx(ctx, tx, memoryCommands)
-		if err != nil {
-			return err
-		}
-		for _, result := range memoryResults {
-			if result.MemoryID != "" && result.Status == "active" {
-				if err := attachActorFactSnapshotTx(ctx, tx, fluctlightID, projection.ActorFacts, "memory", result.MemoryID, result.Revision, a.now().UTC()); err != nil {
+		memoryResults = make([]MemoryApplyResult, 0, len(memoryCommands))
+		for _, command := range memoryCommands {
+			var result MemoryApplyResult
+			applyErr := withReflectionSavepoint(ctx, tx, func(savepoint pgx.Tx) error {
+				applied, err := a.applyMemoryCommandTx(ctx, savepoint, command)
+				if err != nil {
 					return err
 				}
-			}
-		}
-		for _, result := range activeMemoryResults {
-			if result.ActiveMemoryID != "" && result.Status == "active" {
-				if err := attachActorFactSnapshotTx(ctx, tx, fluctlightID, projection.ActorFacts, "active_memory", result.ActiveMemoryID, result.Revision, a.now().UTC()); err != nil {
-					return err
+				if applied.MemoryID != "" && applied.Status == "active" {
+					if err := attachActorFactSnapshotTx(ctx, savepoint, fluctlightID, projection.ActorFacts, "memory", applied.MemoryID, applied.Revision, a.now().UTC()); err != nil {
+						return err
+					}
 				}
+				result = applied
+				return nil
+			})
+			if applyErr != nil {
+				if reflectionCandidateFailureIsFatal(ctx, applyErr) {
+					return applyErr
+				}
+				result = MemoryApplyResult{Operation: command.Operation, Disposition: "rejected", ReasonCode: reflectionRejectionReason(applyErr)}
 			}
+			memoryResults = append(memoryResults, result)
 		}
 		reconcileReflectionMemoryDispositions(&plan, memoryResults)
-		if err := applyReflectionGoalCandidatesV2Tx(ctx, tx, fluctlightID, proposal, plan, evolution, a.now().UTC()); err != nil {
+		now := a.now().UTC()
+		if err := applyReflectionCandidatesIsolatedTx(ctx, tx, &plan, map[EvolutionDomain]bool{EvolutionGoal: true}, func(savepoint pgx.Tx, single *ReflectionEvolutionPlan) error {
+			return applyReflectionGoalCandidatesV2Tx(ctx, savepoint, fluctlightID, proposal, *single, evolution, now)
+		}); err != nil {
 			return err
 		}
-		if err := applyReflectionIntentionCandidatesV2Tx(ctx, tx, fluctlightID, proposal, plan, projection.ReferenceIndex, a.now().UTC()); err != nil {
+		if err := applyReflectionCandidatesIsolatedTx(ctx, tx, &plan, map[EvolutionDomain]bool{EvolutionIntention: true}, func(savepoint pgx.Tx, single *ReflectionEvolutionPlan) error {
+			return applyReflectionIntentionCandidatesV2Tx(ctx, savepoint, fluctlightID, proposal, *single, projection.ReferenceIndex, now)
+		}); err != nil {
 			return err
 		}
-		if err := applyReflectionAffectProfileV2Tx(ctx, tx, fluctlightID, proposal, plan); err != nil {
+		if err := applyReflectionDomainGroupTx(ctx, tx, &plan, EvolutionAffectProfile, func(savepoint pgx.Tx) error {
+			return applyReflectionAffectProfileV2Tx(ctx, savepoint, fluctlightID, proposal, plan)
+		}); err != nil {
 			return err
 		}
-		if err := applyReflectionRelationshipObservationsV2Tx(ctx, tx, fluctlightID, proposal, plan, projection.ReferenceIndex); err != nil {
+		if err := applyReflectionCandidatesIsolatedTx(ctx, tx, &plan, map[EvolutionDomain]bool{EvolutionRelationship: true}, func(savepoint pgx.Tx, single *ReflectionEvolutionPlan) error {
+			return applyReflectionRelationshipObservationsV2Tx(ctx, savepoint, fluctlightID, proposal, *single, projection.ReferenceIndex)
+		}); err != nil {
 			return err
 		}
-		if err := a.applyReflectionSlotCandidatesV2Tx(ctx, tx, fluctlightID, proposal, plan, evolution); err != nil {
+		if err := applyReflectionCandidatesIsolatedTx(ctx, tx, &plan, map[EvolutionDomain]bool{EvolutionDrive: true, EvolutionPreference: true, EvolutionTrigger: true}, func(savepoint pgx.Tx, single *ReflectionEvolutionPlan) error {
+			return a.applyReflectionSlotCandidatesV2Tx(ctx, savepoint, fluctlightID, proposal, *single, evolution)
+		}); err != nil {
 			return err
 		}
-		if err := a.applyReflectionDevelopingSelfV2Tx(ctx, tx, fluctlightID, proposal, &plan, evolution, projection.ActorFacts); err != nil {
+		if err := applyReflectionCandidatesIsolatedTx(ctx, tx, &plan, map[EvolutionDomain]bool{EvolutionDevelopingSelf: true}, func(savepoint pgx.Tx, single *ReflectionEvolutionPlan) error {
+			return a.applyReflectionDevelopingSelfV2Tx(ctx, savepoint, fluctlightID, proposal, single, evolution, projection.ActorFacts)
+		}); err != nil {
 			return err
 		}
-		liveOverlayState, loadErr := loadPersonaEvolutionState(ctx, tx, overlayBaseline, a.now())
-		if loadErr != nil {
-			return loadErr
-		}
-		if liveOverlayState.Revision != overlayState.Revision {
-			return errors.New("evolution_overlay_revision_conflict")
-		}
-		for _, candidatePlan := range plan.Candidates {
-			decision, ok := overlayDecisions[candidatePlan.CandidateID]
-			if !ok {
-				continue
-			}
-			live, sourceErr := reflectionMemoryEvidenceLive(ctx, tx, fluctlightID, decision.Overlay.EvidenceRefs, evolution.ReferenceIndex, a.now())
-			if sourceErr != nil {
-				return sourceErr
-			}
-			if !live {
-				return errors.New("reflection_memory_source_stale")
-			}
-			var candidate ReflectionOverlayCandidateV2
-			if candidatePlan.Domain == EvolutionBehaviorPolicy {
-				candidate = proposal.BehaviorPolicyEvolutionCandidates[candidatePlan.Index]
-			} else {
-				candidate = proposal.PersonalityEvolutionCandidates[candidatePlan.Index]
-			}
-			historyLive, historyErr := reflectionOverlayHistoryMemoryEvidenceLive(ctx, tx, fluctlightID, decision.Overlay.EvidenceWindows, evolution.SourceWindow, candidate, candidatePlan.Domain, a.now())
-			if historyErr != nil {
-				return historyErr
-			}
-			if !historyLive {
-				return errors.New("reflection_memory_source_stale")
-			}
-			nextState, applyErr := ApplyEvolutionOverlay(liveOverlayState, decision)
-			if applyErr != nil {
-				return applyErr
-			}
-			if _, persistErr := persistEvolutionOverlayTx(ctx, tx, liveOverlayState, nextState, *decision.Overlay); persistErr != nil {
-				return persistErr
-			}
-			if err := attachActorFactSnapshotTx(ctx, tx, fluctlightID, projection.ActorFacts, "evolution_overlay", decision.Overlay.ID, decision.Overlay.Revision, a.now().UTC()); err != nil {
-				return err
-			}
-			liveOverlayState = nextState
-		}
-		if compiledOverlayPersona != nil {
-			if portraitOverlayRevision(liveOverlayState) != compiledOverlayPersona.OverlayRevision {
-				return ErrConflict
-			}
-			if err := insertCompiledWorkingPersonasTx(ctx, tx, fluctlightID, []CompiledWorkingPersona{*compiledOverlayPersona}); err != nil {
-				return err
+		// Persona overlays and the compiled persona built from them stand or
+		// fall together: a moved persona revision or a stale overlay source
+		// rejects the overlay group, not the reflection.
+		if len(decisions) > 0 {
+			overlayErr := withReflectionSavepoint(ctx, tx, func(savepoint pgx.Tx) error {
+				return a.applyReflectionOverlaysTx(ctx, savepoint, fluctlightID, proposal, plan, decisions, overlayBaseline, overlayState, compiledOverlayPersona, evolution, projection.ActorFacts)
+			})
+			if overlayErr != nil {
+				if reflectionCandidateFailureIsFatal(ctx, overlayErr) {
+					return overlayErr
+				}
+				rejectReflectionOverlayGroup(&plan, decisions, overlayErr)
 			}
 		}
+		var err error
 		nextCoordinator, applyResult, err = ApplyReflectionPlan(coordinator, plan, nil)
 		if err != nil {
 			return err
@@ -545,6 +550,7 @@ func (a *App) processReflectionV2(
 		"fluctlight_id": fluctlightID, "correlation_id": correlationID, "status": applyResult.Status,
 		"watermark": toSequence, "proposal_id": plan.ProposalID, "active_memory": reflectionActiveMemoryResultSummary(activeMemoryResults), "memory": reflectionMemoryResultSummary(memoryResults),
 		"counts": applyResult.Counts, "changed_refs": applyResult.ChangedRefs, "revisions": applyResult.Revisions, "reason_codes": applyResult.ReasonCodes,
+		"malformed_candidates": malformedCandidates,
 	}, nil
 }
 
@@ -634,10 +640,14 @@ func reconcileReflectionMemoryDispositions(plan *ReflectionEvolutionPlan, result
 	}
 }
 
-func (a *App) reflectionOverlayEvidenceWindows(ctx context.Context, fluctlightID, currentWindow string, domain EvolutionDomain, candidate ReflectionOverlayCandidateV2) ([]string, error) {
+// reflectionOverlayEvidenceWindows finds earlier reflections that pushed the
+// same persona field in the same direction with still-live evidence. It
+// returns their windows (for audit and the in-transaction liveness re-check)
+// and their evidence refs, which count toward the overlay's evidence total.
+func (a *App) reflectionOverlayEvidenceWindows(ctx context.Context, fluctlightID, currentWindow string, domain EvolutionDomain, candidate ReflectionOverlayCandidateV2) ([]string, []string, error) {
 	rows, err := a.DB.Pool().Query(ctx, `SELECT from_sequence,to_sequence,payload,context_snapshot FROM public.cognition_reflection_proposals WHERE fluctlight_id=$1 AND schema_version=$2 ORDER BY to_sequence DESC LIMIT 64`, fluctlightID, reflectionProposalV2SchemaVersion)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	type historySource struct {
 		from, to int
@@ -649,40 +659,49 @@ func (a *App) reflectionOverlayEvidenceWindows(ctx context.Context, fluctlightID
 		var item historySource
 		if err := rows.Scan(&item.from, &item.to, &item.payload, &item.context); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, nil, err
 		}
 		history = append(history, item)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	rows.Close()
 	windows := []string{currentWindow}
+	var corroborating []string
 	for _, source := range history {
 		var prior ReflectionProposalV2
 		var evolution EvolutionContext
 		if json.Unmarshal(source.payload, &prior) != nil || json.Unmarshal(source.context, &evolution) != nil {
-			return nil, errors.New("reflection_overlay_history_invalid")
+			return nil, nil, errors.New("reflection_overlay_history_invalid")
 		}
 		items := prior.PersonalityEvolutionCandidates
 		if domain == EvolutionBehaviorPolicy {
 			items = prior.BehaviorPolicyEvolutionCandidates
 		}
 		for _, item := range items {
-			if item.FieldPath == candidate.FieldPath && item.Direction == candidate.Direction && item.SemanticValue == candidate.SemanticValue {
+			if reflectionOverlayCorroborates(item, candidate) {
 				live, err := reflectionMemoryEvidenceLive(ctx, a.DB.Pool(), fluctlightID, item.EvidenceRefs, evolution.ReferenceIndex, a.now())
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				if live {
 					windows = append(windows, fmt.Sprintf("sequence:%d-%d", source.from, source.to))
+					corroborating = append(corroborating, item.EvidenceRefs...)
 				}
 				break
 			}
 		}
 	}
-	return mergeStableRefs(windows), nil
+	return mergeStableRefs(windows), mergeStableRefs(corroborating), nil
+}
+
+// reflectionOverlayCorroborates: an earlier candidate supports this one when
+// it moved the same field in the same direction. The proposed wording of a
+// categorical value is model prose and is not required to repeat.
+func reflectionOverlayCorroborates(prior, candidate ReflectionOverlayCandidateV2) bool {
+	return strings.TrimSpace(prior.FieldPath) == strings.TrimSpace(candidate.FieldPath) && strings.TrimSpace(prior.Direction) == strings.TrimSpace(candidate.Direction)
 }
 
 func hydrateReflectionChangedRefs(plan *ReflectionEvolutionPlan, proposal ReflectionProposalV2, evolution EvolutionContext, overlays map[string]EvolutionOverlayDecision) {

@@ -400,6 +400,26 @@ func validateActorFactSnapshotTx(ctx context.Context, tx pgx.Tx, owner string, f
 	}
 	return nil
 }
+
+// validateActorFactSnapshotStillLiveTx checks only that every fact in the
+// snapshot is still active at the same revision. Unlike
+// validateActorFactSnapshotTx it ignores facts added after the snapshot: a
+// background learner (Reflection) that used the old set is not invalidated by
+// a new, unrelated fact.
+func validateActorFactSnapshotStillLiveTx(ctx context.Context, tx pgx.Tx, owner string, facts []map[string]any, at time.Time) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "actor-facts:"+owner); err != nil {
+		return err
+	}
+	for _, fact := range facts {
+		var revision int
+		err := tx.QueryRow(ctx, `SELECT f.revision FROM public.actor_facts f WHERE f.id=$1 AND f.owner_fluctlight_id=$2 AND f.status='active' AND f.valid_from<=$3 AND (f.valid_until IS NULL OR f.valid_until>$3) AND (f.source_message_id IS NULL OR EXISTS(SELECT 1 FROM public.conversation_messages m WHERE m.id=f.source_message_id AND md5(m.text||m.attachment_refs::text)=f.source_fingerprint)) FOR SHARE`, stringValue(fact["fact_id"]), owner, at).Scan(&revision)
+		if err != nil || revision != intValue(fact["revision"]) {
+			return fmt.Errorf("actor_fact_snapshot_stale: %w", ErrConflict)
+		}
+	}
+	return nil
+}
+
 func attachActorFactSnapshotTx(ctx context.Context, tx pgx.Tx, owner string, facts []map[string]any, kind, id string, revision int, at time.Time) error {
 	for _, fact := range facts {
 		if err := attachActorFactArtifactTx(ctx, tx, owner, stringValue(fact["fact_id"]), kind, id, revision, at); err != nil {

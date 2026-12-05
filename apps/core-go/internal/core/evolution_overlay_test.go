@@ -15,7 +15,7 @@ func TestEvolutionOverlayStageS09(t *testing.T) {
 		Personality:    map[string]any{"traits": map[string]any{"openness": 0.5}, "expression": map[string]any{"warmth": 0.6}},
 		BehaviorPolicy: map[string]any{"communication": map[string]any{"tone": "克制"}, "response": map[string]any{"style": "简洁"}},
 	}
-	policy := EvolutionOverlayPolicy{NumericMinConfidence: 0.8, CategoricalMinConfidence: 0.9, NumericMinWindows: 2, CategoricalMinWindows: 3, MaxNumericDelta: 0.1, Cooldown: 24 * time.Hour}
+	policy := EvolutionOverlayPolicy{NumericMinConfidence: 0.8, CategoricalMinConfidence: 0.9, NumericMinEvidence: 3, CategoricalMinEvidence: 4, MaxNumericDelta: 0.1, Cooldown: 24 * time.Hour}
 
 	t.Run("forbidden and non-allowlisted paths are rejected", func(t *testing.T) {
 		for _, path := range []string{"identity.name", "owner.permissions", "provider.endpoint", "character_constraints.safety", "traits.unknown"} {
@@ -26,13 +26,13 @@ func TestEvolutionOverlayStageS09(t *testing.T) {
 		}
 	})
 
-	t.Run("numeric overlay requires windows confidence max-delta and cooldown", func(t *testing.T) {
+	t.Run("numeric overlay requires evidence confidence max-delta and cooldown", func(t *testing.T) {
 		candidate := ReflectionOverlayCandidateV2{FieldPath: "traits.openness", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:1", "fact:2"}}
-		deferred, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1"}, OccurredAt: now}, policy)
-		if err != nil || deferred.Disposition != EvolutionDeferred || deferred.ReasonCode != "cross_window_evidence_required" {
-			t.Fatalf("single-window decision=%#v err=%v", deferred, err)
+		deferred, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2"}, CorroboratingEvidence: []string{"fact:2"}, OccurredAt: now}, policy)
+		if err != nil || deferred.Disposition != EvolutionDeferred || deferred.ReasonCode != "insufficient_evidence" {
+			t.Fatalf("two distinct evidence decision=%#v err=%v", deferred, err)
 		}
-		accepted, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2"}, OccurredAt: now}, policy)
+		accepted, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1"}, CorroboratingEvidence: []string{"fact:3"}, OccurredAt: now}, policy)
 		if err != nil || accepted.Disposition != EvolutionAccepted || accepted.Overlay == nil {
 			t.Fatalf("accepted decision=%#v err=%v", accepted, err)
 		}
@@ -44,19 +44,21 @@ func TestEvolutionOverlayStageS09(t *testing.T) {
 		if err != nil || next.Revision != 1 || len(next.Overlays) != 1 || state.Revision != 0 {
 			t.Fatalf("next=%#v baseline=%#v err=%v", next, state, err)
 		}
-		cooldown, err := CompileEvolutionOverlay(next, EvolutionOverlayRequest{ExpectedRevision: 1, Candidate: candidate, EvidenceWindows: []string{"w3", "w4"}, OccurredAt: now.Add(time.Hour)}, policy)
+		cooldown, err := CompileEvolutionOverlay(next, EvolutionOverlayRequest{ExpectedRevision: 1, Candidate: candidate, EvidenceWindows: []string{"w3", "w4"}, CorroboratingEvidence: []string{"fact:3", "fact:4"}, OccurredAt: now.Add(time.Hour)}, policy)
 		if err != nil || cooldown.Disposition != EvolutionDeferred || cooldown.ReasonCode != "cooldown_active" {
 			t.Fatalf("cooldown=%#v err=%v", cooldown, err)
 		}
 	})
 
-	t.Run("categorical overlay needs stronger multi-window agreement", func(t *testing.T) {
+	t.Run("categorical overlay needs more distinct evidence, not repeated wording", func(t *testing.T) {
 		candidate := ReflectionOverlayCandidateV2{FieldPath: "communication.tone", Direction: "toward", SemanticValue: "温和直接", Strength: 0.5, Confidence: 0.95, EvidenceRefs: []string{"fact:1", "fact:2", "fact:3"}}
-		deferred, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2"}, OccurredAt: now}, policy)
-		if err != nil || deferred.Disposition != EvolutionDeferred {
-			t.Fatalf("categorical insufficient windows=%#v err=%v", deferred, err)
+		deferred, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2", "w3"}, CorroboratingEvidence: []string{"fact:1", "fact:3"}, OccurredAt: now}, policy)
+		if err != nil || deferred.Disposition != EvolutionDeferred || deferred.ReasonCode != "insufficient_evidence" {
+			t.Fatalf("categorical with three distinct evidence=%#v err=%v", deferred, err)
 		}
-		accepted, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2", "w3"}, OccurredAt: now}, policy)
+		// The earlier reflection that supplied fact:4 may have worded the tone
+		// differently; only field, direction and distinct evidence count.
+		accepted, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2"}, CorroboratingEvidence: []string{"fact:4"}, OccurredAt: now}, policy)
 		if err != nil || accepted.Disposition != EvolutionAccepted || accepted.Overlay.AfterValue != "温和直接" {
 			t.Fatalf("categorical accepted=%#v err=%v", accepted, err)
 		}
@@ -64,7 +66,7 @@ func TestEvolutionOverlayStageS09(t *testing.T) {
 
 	t.Run("effective view is profile-scoped provider-safe and frozen", func(t *testing.T) {
 		candidate := ReflectionOverlayCandidateV2{FieldPath: "traits.openness", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:1", "fact:2"}}
-		accepted, _ := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2"}, OccurredAt: now}, policy)
+		accepted, _ := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2"}, CorroboratingEvidence: []string{"fact:3"}, OccurredAt: now}, policy)
 		next, _ := ApplyEvolutionOverlay(state, accepted)
 		effective, err := ComposeEffectivePersona(next)
 		if err != nil || numberOrZero(mapValue(effective.Personality["traits"])["openness"]) != 0.6 || effective.AuthorityRevision != 1 {
@@ -95,7 +97,7 @@ func TestEvolutionOverlayStageS09(t *testing.T) {
 
 	t.Run("rollback appends a compensating revision without changing baseline", func(t *testing.T) {
 		candidate := ReflectionOverlayCandidateV2{FieldPath: "traits.openness", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:1", "fact:2"}}
-		accepted, _ := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2"}, OccurredAt: now}, policy)
+		accepted, _ := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: []string{"w1", "w2"}, CorroboratingEvidence: []string{"fact:3"}, OccurredAt: now}, policy)
 		next, _ := ApplyEvolutionOverlay(state, accepted)
 		rolledBack, rollback, err := RollbackEvolutionOverlay(next, accepted.Overlay.ID, 1, []string{"owner:rollback"}, now.Add(25*time.Hour), time.Hour)
 		if err != nil || rolledBack.Revision != 2 || len(rolledBack.Overlays) != 2 || rollback.RollbackOf != accepted.Overlay.ID || rollback.Revision != 2 {
@@ -124,19 +126,54 @@ func TestReflectionOverlayEvidenceCountsHistoricalWindowsNotFacts(t *testing.T) 
 		}
 	}
 	app := &App{DB: repository}
-	windows, err := app.reflectionOverlayEvidenceWindows(context.Background(), fluctlightID, "sequence:5-6", EvolutionPersonality, candidate)
-	if err != nil || len(windows) != 1 {
-		t.Fatalf("current window facts counted as windows: %#v err=%v", windows, err)
+	windows, corroborating, err := app.reflectionOverlayEvidenceWindows(context.Background(), fluctlightID, "sequence:5-6", EvolutionPersonality, candidate)
+	if err != nil || len(windows) != 1 || len(corroborating) != 0 {
+		t.Fatalf("current window facts counted as windows: %#v %#v err=%v", windows, corroborating, err)
 	}
 	insert("overlay-window-prior-1", 1, 2)
-	windows, err = app.reflectionOverlayEvidenceWindows(ctx, fluctlightID, "sequence:5-6", EvolutionPersonality, candidate)
+	windows, corroborating, err = app.reflectionOverlayEvidenceWindows(ctx, fluctlightID, "sequence:5-6", EvolutionPersonality, candidate)
 	if err != nil || len(windows) != 2 {
 		t.Fatalf("one historical window count=%#v err=%v", windows, err)
 	}
 	insert("overlay-window-prior-2", 3, 4)
-	windows, err = app.reflectionOverlayEvidenceWindows(ctx, fluctlightID, "sequence:5-6", EvolutionPersonality, candidate)
+	windows, corroborating, err = app.reflectionOverlayEvidenceWindows(ctx, fluctlightID, "sequence:5-6", EvolutionPersonality, candidate)
 	if err != nil || len(windows) != 3 {
 		t.Fatalf("two historical windows count=%#v err=%v", windows, err)
+	}
+	// Repeating the same facts in more windows never inflates the evidence.
+	if total := mergeStableRefs(candidate.EvidenceRefs, corroborating); len(total) != 2 {
+		t.Fatalf("aliased evidence counted more than once: %#v", total)
+	}
+}
+
+func TestReflectionOverlayCorroborationIgnoresWordingButNotDirection(t *testing.T) {
+	ctx, repository := isolatedCoreTestRepository(t)
+	fluctlightID := "overlay-wording-fluctlight"
+	insert := func(id string, from, to int, item ReflectionOverlayCandidateV2) {
+		proposal := ReflectionProposalV2{SchemaVersion: reflectionProposalV2SchemaVersion, Summary: "历史窗口", BehaviorPolicyEvolutionCandidates: []ReflectionOverlayCandidateV2{item}}
+		_, err := repository.Pool().Exec(ctx, `INSERT INTO public.cognition_reflection_proposals(id,fluctlight_id,from_sequence,to_sequence,base_state_revision,payload,evidence_refs,correlation_id,status,schema_version,context_snapshot,expected_revisions,result,model_version,prompt_version,policy_version,request_digest,idempotency_key) VALUES($1,$2,$3,$4,0,$5,'[]',$1,'no_change',$6,'{}','{}','{}','model','prompt',$7,$8,$1)`, id, fluctlightID, from, to, jsonBytes(proposal), reflectionProposalV2SchemaVersion, reflectionPolicyVersion, stableDigest(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("wording-prior-1", 1, 2, ReflectionOverlayCandidateV2{FieldPath: "communication.tone", Direction: "toward", SemanticValue: "更温和一些", Strength: 0.5, Confidence: 0.95, EvidenceRefs: []string{"sequence:1", "sequence:2"}})
+	insert("wording-prior-2", 3, 4, ReflectionOverlayCandidateV2{FieldPath: "communication.tone", Direction: "away", SemanticValue: "冷淡", Strength: 0.5, Confidence: 0.95, EvidenceRefs: []string{"sequence:3", "sequence:4"}})
+	candidate := ReflectionOverlayCandidateV2{FieldPath: "communication.tone", Direction: "toward", SemanticValue: "温和直接", Strength: 0.5, Confidence: 0.95, EvidenceRefs: []string{"sequence:5", "sequence:6"}}
+	app := &App{DB: repository}
+	windows, corroborating, err := app.reflectionOverlayEvidenceWindows(ctx, fluctlightID, "sequence:5-6", EvolutionBehaviorPolicy, candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(windows) != 2 || strings.Join(corroborating, ",") != "sequence:1,sequence:2" {
+		t.Fatalf("differently worded same-direction history must corroborate, opposite direction must not: windows=%v evidence=%v", windows, corroborating)
+	}
+	state := PersonaEvolutionState{
+		FluctlightID: fluctlightID, ProfileID: "default", ProfileRef: "personality:ctx_" + strings.Repeat("c", 32),
+		Personality: map[string]any{"traits": map[string]any{"openness": 0.5}}, BehaviorPolicy: map[string]any{"communication": map[string]any{"tone": "克制"}},
+	}
+	decision, err := CompileEvolutionOverlay(state, EvolutionOverlayRequest{ExpectedRevision: 0, Candidate: candidate, EvidenceWindows: windows, CorroboratingEvidence: corroborating, OccurredAt: time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)}, EvolutionOverlayPolicy{})
+	if err != nil || decision.Disposition != EvolutionAccepted || decision.Overlay.AfterValue != "温和直接" {
+		t.Fatalf("four distinct facts across two reflections should accept the latest wording: %#v err=%v", decision, err)
 	}
 }
 

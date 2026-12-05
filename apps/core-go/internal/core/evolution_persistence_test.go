@@ -185,7 +185,7 @@ func TestEvolutionPersistenceS10(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := ReflectionOverlayCandidateV2{FieldPath: "traits.openness", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:reflection:1", "fact:reflection:2"}}
-	decision, err := CompileEvolutionOverlay(loaded, EvolutionOverlayRequest{ExpectedRevision: loaded.Revision, Candidate: candidate, EvidenceWindows: []string{"window-a", "window-b"}, OccurredAt: now}, EvolutionOverlayPolicy{})
+	decision, err := CompileEvolutionOverlay(loaded, EvolutionOverlayRequest{ExpectedRevision: loaded.Revision, Candidate: candidate, EvidenceWindows: []string{"window-a", "window-b"}, CorroboratingEvidence: []string{"fact:reflection:3"}, OccurredAt: now}, EvolutionOverlayPolicy{})
 	if err != nil || decision.Overlay == nil {
 		t.Fatalf("overlay decision=%#v err=%v", decision, err)
 	}
@@ -218,7 +218,7 @@ func TestEvolutionPersistenceS10(t *testing.T) {
 	rollbackBaseline.Overlays = append([]EvolutionOverlay(nil), rolledBack.Overlays...)
 	rollbackCandidate := ReflectionOverlayCandidateV2{FieldPath: "expression.warmth", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:reflection:1", "fact:reflection:2"}}
 	rollbackBaseline.Personality = map[string]any{"traits": map[string]any{"openness": 0.5}, "expression": map[string]any{"warmth": 0.5}}
-	atomicDecision, err := CompileEvolutionOverlay(rollbackBaseline, EvolutionOverlayRequest{ExpectedRevision: rollbackBaseline.Revision, Candidate: rollbackCandidate, EvidenceWindows: []string{"window-c", "window-d"}, OccurredAt: now.Add(50 * time.Hour)}, EvolutionOverlayPolicy{})
+	atomicDecision, err := CompileEvolutionOverlay(rollbackBaseline, EvolutionOverlayRequest{ExpectedRevision: rollbackBaseline.Revision, Candidate: rollbackCandidate, EvidenceWindows: []string{"window-c", "window-d"}, CorroboratingEvidence: []string{"fact:reflection:3"}, OccurredAt: now.Add(50 * time.Hour)}, EvolutionOverlayPolicy{})
 	if err != nil || atomicDecision.Overlay == nil {
 		t.Fatalf("atomic overlay decision=%#v err=%v", atomicDecision, err)
 	}

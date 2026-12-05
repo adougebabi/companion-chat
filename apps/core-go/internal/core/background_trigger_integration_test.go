@@ -239,10 +239,9 @@ func (r *backgroundCancellationRuntime) Cancel(_ context.Context, id, _, _ strin
 	return nil
 }
 
-func TestBackgroundNewCognitionCancelsRunningProviderAndRejectsLateWatermark(t *testing.T) {
+func TestBackgroundNewCognitionLeavesRunningReflectionToFinish(t *testing.T) {
 	f := seedWardrobeToolFixture(t)
 	backgroundTriggerRedis(t, f)
-	seedCognitiveProviderRole(t, f.ctx, f.repository, "background-cancel-"+f.suffix)
 	intentID := "reflection_intent:running-" + f.suffix
 	if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.platform_workflow_intents(intent_id,workflow_id,task_queue,intent_type,payload,status,started_at) VALUES($1,$1,'lifecycle','reflection.run',$2,'started',now())`, intentID, jsonBytes(map[string]any{"fluctlight_id": f.fluctlightID})); err != nil {
 		t.Fatal(err)
@@ -251,25 +250,8 @@ func TestBackgroundNewCognitionCancelsRunningProviderAndRejectsLateWatermark(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	entered := make(chan struct{})
-	done := make(chan error, 1)
-	f.app.Provider.HTTP = &http.Client{Transport: projectHealthRoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		close(entered)
-		<-r.Context().Done()
-		return nil, r.Context().Err()
-	})}
-	marker := ReflectionProviderCancellationMarker(intentID)
 	workflows := &backgroundCancellationRuntime{}
 	f.app.Workflows = workflows
-	go func() {
-		_, err := f.app.Provider.Structured(WithProviderCancellationKey(f.ctx, marker), "reflection", []map[string]any{{"role": "user", "content": "test"}})
-		done <- err
-	}()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Provider did not start")
-	}
 	var inbox string
 	if err := withTransaction(f.ctx, f.repository.Pool(), func(tx pgx.Tx) error {
 		var err error
@@ -278,28 +260,21 @@ func TestBackgroundNewCognitionCancelsRunningProviderAndRejectsLateWatermark(t *
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var state string
-	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT status FROM public.platform_workflow_intents WHERE intent_id=$1`, intentID).Scan(&state); err != nil || state != "superseded" {
-		t.Fatalf("enqueue did not preempt: %s %v", state, err)
-	}
 	if err := f.app.CancelLifecycleForCognition(f.ctx, f.fluctlightID, "cognition:"+inbox); err != nil {
 		t.Fatal(err)
 	}
-	if len(workflows.cancelled) != 1 || workflows.cancelled[0] != "go:"+intentID {
-		t.Fatalf("Temporal cancel not forwarded exactly once: %v", workflows.cancelled)
+	var state string
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT status FROM public.platform_workflow_intents WHERE intent_id=$1`, intentID).Scan(&state); err != nil || state != "started" {
+		t.Fatalf("new cognition preempted the running Reflection: %s %v", state, err)
 	}
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("cancelled Provider returned success")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("running Provider not cancelled")
+	if len(workflows.cancelled) != 0 {
+		t.Fatalf("Reflection workflow was cancelled: %v", workflows.cancelled)
 	}
-	if err := f.app.advanceReflectionWatermarkWithoutModel(leaseCtx, f.fluctlightID, 99); !errors.Is(err, errLifecycleSupersededByCognition) {
-		t.Fatalf("late Reflection committed: %v", err)
+	if f.app.ProviderCancellationRequested(f.ctx, ReflectionProviderCancellationMarker(intentID)) {
+		t.Fatal("Reflection Provider call received a cancellation marker")
 	}
-	if err := f.app.setReflectionWindowIdle(leaseCtx, f.fluctlightID); err != nil {
-		t.Fatal(err)
+	// The window it already claimed still commits; the new fact is the next window's.
+	if err := f.app.advanceReflectionWatermarkWithoutModel(leaseCtx, f.fluctlightID, 99); err != nil {
+		t.Fatalf("running Reflection could not finish its window: %v", err)
 	}
 }

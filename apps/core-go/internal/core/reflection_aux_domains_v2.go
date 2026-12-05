@@ -26,8 +26,11 @@ func applyReflectionRelationshipObservationsV2Tx(ctx context.Context, tx pgx.Tx,
 		if err := tx.QueryRow(ctx, `SELECT owner_fluctlight_id,COALESCE(profile_id,'default'),target_actor_id,role,metrics,trend,summary,emotional_association,provenance,revision FROM public.relationships WHERE id=$1 FOR UPDATE`, entry.EntityID).Scan(&ownerID, &profileID, &targetActorID, &roleRaw, &metricsRaw, &trend, &summary, &emotionalRaw, &provenanceRaw, &revision); err != nil {
 			return err
 		}
-		if ownerID != fluctlightID || revision != entry.Revision || profileID != activeEvolutionProfile(index) {
-			return errors.New("reflection_relationship_revision_stale")
+		// An observation is a bounded relative step, so it rebases onto the live
+		// row: per-turn relationship steps settled while Reflection ran do not
+		// make it stale. Owner and profile must still match the snapshot.
+		if ownerID != fluctlightID || profileID != activeEvolutionProfile(index) {
+			return errors.New("reflection_relationship_target_moved")
 		}
 		metrics, err := validateRelationshipMetrics(decodeObject(metricsRaw))
 		if err != nil {

@@ -1501,6 +1501,7 @@ func validateADKFinalContractForSchema(message *schema.Message, role, schemaName
 	if prepared, ok := prepareModelValue(parsed, outputSchema).(map[string]any); ok {
 		parsed = prepared
 	}
+	parsed, _ = dropInvalidCandidateItems(parsed, outputSchema, refs, role, schemaName)
 	if refs != nil {
 		decoded, decodeErr := refs.decode(parsed)
 		if decodeErr != nil {

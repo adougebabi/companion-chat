@@ -51,6 +51,18 @@ const reasons = {
   semantic_no_change:"提议与现状一致", exact_duplicate:"已有相同内容",
   reflection_memory_source_stale:"相关记忆的依据已变化", field_forbidden:"这项设定不可通过反思调整",
   field_not_allowlisted:"这项设定超出反思可调整范围",
+  insufficient_evidence:"不同的依据还不够多",
+  candidate_invalid:"提议内容不完整", foreign_evidence:"引用了这次反思之外的依据",
+  foreign_target:"指向的对象不在这次反思范围内", foreign_goal:"关联的目标不在这次反思范围内",
+  foreign_outcome:"引用的行动结果不在这次反思范围内", outcome_missing:"引用的行动结果不在这次反思范围内",
+  foreign_event:"引用的事件不在这次反思范围内", event_kind_invalid:"引用的事件类型不适用",
+  goal_rebind_forbidden:"不能把意图改挂到其他目标",
+  reflection_goal_revision_stale:"反思期间目标已有新变化", reflection_intention_revision_stale:"反思期间意图已有新变化",
+  reflection_slot_revision_stale:"反思期间这项设定已有新变化", reflection_relationship_target_moved:"关系对象已变化",
+  evolution_overlay_revision_conflict:"反思期间人格调整已有新变化", persona_revision_conflict:"反思期间角色设定已有新变化",
+  persona_overlay_revision_conflict:"反思期间人格调整已有新变化",
+  reflection_active_memory_target_overlap:"与同一次反思中的其他提议重复", reflection_memory_target_overlap:"与同一次反思中的其他提议重复",
+  reflection_active_memory_semantic_overlap:"与同一次反思中的其他提议重复", reflection_memory_semantic_overlap:"与同一次反思中的其他提议重复",
 };
 const operations = {
   create:"新增", update:"更新", revise:"修订", merge:"合并", confirm:"确认", complete:"完成",

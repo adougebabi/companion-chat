@@ -541,8 +541,8 @@ func TestReplyEffectsReplanThroughTheInvoker(t *testing.T) {
 // T-386: System One reads the exchange and Core computes the numbers.
 func TestTurnReadingPlanReadsFeelingRelationshipAndGoal(t *testing.T) {
 	invoker, fake := replyEffectsInvoker(t, map[string]string{
-		"move the character's own feelings": "much_better",
-		"affect the relationship":           "closer",
+		"move the character's own feelings":  "much_better",
+		"affect the relationship":            "closer",
 		"about one of the character's goals": "goal_1",
 	}, nil)
 	goalRef := "goal_ref_1"

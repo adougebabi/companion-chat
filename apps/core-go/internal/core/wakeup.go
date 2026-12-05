@@ -668,6 +668,11 @@ func insertReflectionIntentWithDelayTx(ctx context.Context, tx pgx.Tx, intentID,
 		if lastPublishedAt != nil && lastPublishedAt.UTC().Add(reflectionQuietPeriod).After(nextReflectionAt) {
 			nextReflectionAt = lastPublishedAt.UTC().Add(reflectionQuietPeriod)
 		}
+		if due, byTurns, err := reflectionTurnCountDueTx(ctx, tx, fluctlightID, nextReflectionAt); err != nil {
+			return err
+		} else if byTurns {
+			nextReflectionAt = due
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE public.platform_workflow_intents
 			SET status='superseded',completed_at=now(),last_error='superseded_by_newer_reflection_evidence'
