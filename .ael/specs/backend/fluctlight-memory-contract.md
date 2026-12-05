@@ -26,6 +26,7 @@ paths:
     - apps/core-go/internal/core/memory_recall_speaker_integration_test.go
     - apps/core-go/internal/core/memory_retrieval.go
     - apps/core-go/internal/core/memory_retrieval_test.go
+    - apps/core-go/internal/core/memory_sediment_retrieval_test.go
     - apps/core-go/internal/core/memory_service.go
     - apps/core-go/internal/core/memory_service_test.go
     - apps/core-go/internal/core/memory_target_resolution.go
@@ -87,7 +88,8 @@ and the prompt are read models. Prompt assembly and the no-token-cap rule:
 - `memory_event` records what should be remembered later: what someone said
   that matters later, promises, facts about the character itself, or a
   correction. Small talk and retellings of the conversation are not Memory;
-  a reply never requires a memory write.
+  a reply never requires a memory write — segment settlement sediments lasting
+  memories from the conversation anyway (see Conversation segments).
 - `memory_event` Provider arguments are only `type`, `content`, `confidence`,
   `importance`, optional `emotional_significance` (missing → 0). Owner,
   profile, conversation, evidence, visibility, time and idempotency are frozen
@@ -145,9 +147,19 @@ and the prompt are read models. Prompt assembly and the no-token-cap rule:
   types, bounded typed cues, limits and mode `salience_recent |
   lexical_salience | semantic_hybrid`.
 - Owner, status, type, visibility, viewer Actor and conversation filters run in
-  SQL **before** candidate limits, FTS or vector lookup; vector lookup gets only
-  authorized IDs and re-checks revision. Empty conversation scope is never a
-  wildcard.
+  SQL **before** candidate limits, FTS or vector lookup; vector similarity is
+  computed only for authorized IDs and re-checks revision. Empty conversation
+  scope is never a wildcard.
+- `semantic_hybrid` has two candidate paths merged by ID: the lexical/salience
+  query, and vector recall — the owner's nearest current ready vectors (same
+  model and dimensions, up to 20, IDs only) read back through the same
+  authorized query before any content is used (`vector_recall` in the trace).
+  A memory that shares no words with the query can therefore be found.
+- Score = importance + 0.5·emotional + 0.25·confidence + recency
+  − partial-source penalty + lexical + vector. Lexical (FTS rank plus matched
+  query tokens, full at 3 tokens) is capped at 1.0; vector is
+  2.0 × max(0, cosine similarity). Repeating the query's words cannot outrank a
+  memory that means the same thing.
 - FTS is lexical candidate retrieval only. Vectors compare only the same model
   and dimensions. Exact vector search is the default; HNSW needs a recorded
   benchmark (dataset size, latency, recall, filter behaviour, NAS cost).
@@ -199,7 +211,17 @@ and the prompt are read models. Prompt assembly and the no-token-cap rule:
   settlement replays without a second revision. Superseded Activities write
   nothing.
 - Core stores source `started_at`/`ended_at`, timezone and local date; the model
-  supplies only summary, ending state, open threads and core events. Context
+  supplies only summary, ending state, open threads, core events and
+  `memories` (`conversation-segment.v2`).
+- Segment memories: up to 6 lasting things the segment is worth remembering
+  (what the user shared about themselves, the character's own experience,
+  meaningful changes between them; not small talk, jokes, hypotheticals or
+  promises, which have their own record). Settlement writes each as a
+  `create` through `applyMemoryCommandTx` in the same transaction, sourced
+  from `conversation_summary:<summary id>` (frozen revision and fingerprint, so
+  raw correction invalidates them with the segment), conversation-scoped,
+  `private`, confidence 0.8, embedding enqueued by the lifecycle. An invalid
+  item is skipped in its own savepoint and never blocks the segment. Context
   uses source times, never `completed_at`. Old summaries are never segment
   input. Settlement enqueues the next uncovered window if quiet backlog remains.
 - Daily episodic Memory is retired. Segment settlement no longer enqueues
