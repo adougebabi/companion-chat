@@ -13,6 +13,8 @@ paths:
     - apps/core-go/internal/core/system_one_wakeup_gate_test.go
     - apps/core-go/internal/core/system_one_wakeup_integration_test.go
     - apps/core-go/internal/core/tool_preselect.go
+    - apps/core-go/internal/core/reply_effects.go
+    - apps/core-go/internal/core/reply_effects_test.go
     - apps/core-go/internal/httpapi/system_one.go
     - apps/core-go/cmd/system-one-config
     - apps/core-go/internal/migrations/system_one_decisions.go
@@ -63,10 +65,11 @@ identities and provider model IDs retain compatibility.
 `reply.media_claim`.
 
 `Config.Allows(point)` = global `enabled` AND the point flag; `media.*` points
-additionally require `media_enabled`. Missing media point keys and a missing
-`reply.media_claim` key default to on. The `kev_decisions` decision-point check
-is widened idempotently on every migration run
-(`systemOneReplyMediaClaimPointSQL`).
+additionally require `media_enabled`. Missing media point keys and missing
+`reply.media_claim` / `reply.outfit_claim` keys default to on. The
+`kev_decisions` decision-point check is rebuilt idempotently on every migration
+run when it lacks any point in `systemOneDecisionPointNames`
+(`systemOneReplyMediaClaimPointSQL`); a new point is added to that list.
 Saved configs must contain the first seven points; unknown keys are rejected.
 
 ## Defaults (`decision.DefaultConfig`)
@@ -217,19 +220,50 @@ second batch may carry per-question points, each rechecked at Admit). Off
 switches mean no media HTTP. Details in
 [Media capture plan](media-capture-plan-contract.md).
 
-### `reply.media_claim`
+### `reply.media_claim` / `reply.outfit_claim` — reply effects
 
-Direct private reply only, before the reply Tool executes
-(`reply_media_claim.go`). Asked only when the image plugin is enabled, this
-turn has no `media.image.generate` invocation and no earlier correction, and a
-local cue (拍了张、照片、截图、插画、发过去、给你看 …) matches a speech or action
-part; thought parts are never checked. One choice question: does the reply say
-the character has already taken a photo or sent a picture now (plans, offers,
-refusals, hypotheticals, remembered pictures and gestures are `no`)? State:
-`{current_input, speech, action}`. An admitted `yes` returns the reply to the
-model once as `rejected` / `reply_media_claim_without_image` (call the image
-tool first, or rewrite without the claim); the next reply is published as it
-is. `no`, unclear, disabled or any failure never holds the reply.
+Direct private reply only (`reply_effects.go`, T-384). The character model
+expresses and decides; it does not have to remember to call side-effect tools.
+When the model submits the direct reply, before that reply enters the turn
+trace, System One reads it and Core runs what it says happened:
+
+1. One request, state `{current_input, speech, action}` (thought parts are
+   never read):
+   - `reply_image` (point `reply.media_claim`, yes/no): does the reply say the
+     character takes a photo, sends a picture or shows an image now? Plans,
+     offers awaiting an answer, questions, refusals, hypotheticals and
+     remembered pictures are `no`.
+   - `reply_image_subject` (same point, choice `me` / `me_with_others` /
+     `others` / `nobody`): who is in the picture.
+   - `reply_outfit` (point `reply.outfit_claim`, yes/no): does the reply say
+     the character changes into, puts on or takes off clothing now?
+   A question is asked only when its point is enabled, the tool is enabled,
+   installed for the run and not already called this turn (by the model or
+   by Core).
+2. Only after an admitted outfit `yes`: one question per slot that has other
+   owned, available, not-worn items (point `reply.outfit_claim`). Choices are
+   `keep` (names the current wearing) and the slot's items under short labels
+   (`item_N`, description as criteria); the label maps back to the item ID in
+   Core, so only owned available IDs can be chosen.
+3. Core runs `wardrobe.wear` (`mode: partial`, chosen IDs) first, then
+   `media.image.generate` (`intent` from the current input, speech and action;
+   `capture.in_frame` from the subject answer, `me` when it abstains). Both go
+   through the invoker's ordinary `ExecuteWithID` path under call IDs
+   `reply_effect_<digest>` bound by `RecordCoreToolCall` to the reply's model
+   request at tool index ≥ 1000, so validation, receipts, diagnostics and
+   settlement are the model's own. Because they run before the reply is
+   appended, settlement chains their authority receipts ahead of the reply's.
+   A reply about to be sent back for a same-batch schedule/wardrobe refresh
+   runs nothing.
+
+Nothing is invented: a failed or handled receipt stays the turn's outcome
+(the next turn reads the real wearing and recent outcomes); a confirmed outfit
+change that matches no owned item wears nothing
+(`reply.effects.outfit_unresolved`). `no`, unclear, disabled points and any
+System One failure run nothing and never hold the reply
+(`reply.effects.unavailable`). Every run is recorded as
+`reply.effects.applied` with status, error code and cause. The reply is never
+returned to the model because of what it says about a picture or clothes.
 
 ### `world.event.admit`
 
@@ -251,13 +285,14 @@ unclear, `no` or failure never admits (no original-path fallback). See
 | Torn journal tail | Quarantine tail, keep complete rows |
 | Automatic gate `no` | Defer up to `max_deferrals`, then original |
 | `world.event.admit` not `yes` | Not admitted |
-| `reply.media_claim` not `yes`, or already corrected this turn | Reply proceeds |
+| `reply.media_claim` / `reply.outfit_claim` not `yes`, or tool already called this turn | Nothing run; reply proceeds |
+| Reply-effect tool fails | Receipt kept as the outcome; reply proceeds |
 
 ## Tests
 
 `ai/decision/decision_test.go`, `system_one_test.go`, `system_one_context_test.go`,
 `system_one_diagnostics_test.go`, `system_one_wakeup_gate_test.go`,
-`reply_media_claim_test.go`,
+`reply_effects_test.go` (unit and DB turns: narrated picture, narrated outfit, outfit then picture),
 `system_one_wakeup_integration_test.go`, `tool_preselect_test.go`,
 `tool_preselect_budget_test.go`, `migrations/system_one_timeout_test.go`. Temporal
 tests cover durable deferral and manual override. Live System One probes

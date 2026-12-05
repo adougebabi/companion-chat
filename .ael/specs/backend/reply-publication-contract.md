@@ -7,6 +7,7 @@ paths:
     - apps/core-go/internal/core/direct_influence_recovery_test.go
     - apps/core-go/internal/core/direct_main_reply.go
     - apps/core-go/internal/core/direct_main_reply_test.go
+    - apps/core-go/internal/core/reply_effects.go
     - apps/core-go/internal/core/direct_media_claim_rejection.go
     - apps/core-go/internal/core/direct_media_delivery_check.go
     - apps/core-go/internal/core/direct_media_delivery_claim_test.go
@@ -74,12 +75,9 @@ cognition-model/Writer-model split and no cross-model fallback topology.
   optional) in one native call. Each part is `speech` (words actually sent; one
   chat bubble each), `action` (visible action/expression, no parentheses) or
   `thought` (inner voice the other person does not hear); at least one speech
-  or action part. **Action is paused** (`replyActionOffered = false`, T-351):
-  the schema offers only `speech` and `thought`, an action part (or （…）
-  inside speech) is dropped, an action-only reply is rejected by the schema,
-  and the direct main turn reads earlier assistant messages without their
-  （…） actions (an action-only message is kept). Stored text and the browser
-  are unchanged; fact-only and proactive replies are unaffected. The chat wire schema (`chatToolDefinition`) offers `parts` and a
+  or action part. (The T-351 pause of the action part is lifted by T-384:
+  a picture or change of clothes narrated in an action is now run by Core,
+  see [System One](system-one-decision-contract.md) reply effects.) The chat wire schema (`chatToolDefinition`) offers `parts` and a
   `decision` with only `response_intent`, matching the prompt and validation.
   Before validation, part and decision keys are cleaned of stray quotes,
   backslashes and punctuation; a part's text under its type key or `content`
@@ -181,11 +179,12 @@ public.conversation_reply_drafts, conversation_messages.reply_metadata
   local observation into the durable continuation without inventing a message.
 - Direct mode: a photo is delivered as its own message when generation finishes;
   after `media.image.generate` is accepted the next request publishes the reply
-  (reply-only schema). How the reply talks about a photo does not hold it back,
-  with one exception: when System One (`reply.media_claim`) confirms the reply
-  claims a picture was already taken or sent while the turn has no
-  `media.image.generate` call, the reply is returned to the model once
-  (`reply_media_claim_without_image`); the next reply is published as it is. `RetryDirectReply` reschedules only the reply of the
+  (reply-only schema). How the reply talks about a photo or clothes never holds
+  it back. When the reply says a picture was sent or clothes were changed and
+  the turn has no such call, System One reply effects (`reply.media_claim`,
+  `reply.outfit_claim`) let Core run `wardrobe.wear` / `media.image.generate`
+  in the same turn before the reply is settled; the reply is published as
+  written. `RetryDirectReply` reschedules only the reply of the
   original turn, keeping user message, media job, operation identities and
   receipts; capacity waits defer within the original deadline.
 - Frozen assignments persist without secrets. A resumed draft re-reads the
