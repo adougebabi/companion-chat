@@ -553,6 +553,9 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, ownerPromiseOpenWindowSQL); err != nil {
 		return fmt.Errorf("allow promises without a time window: %w", err)
 	}
+	if _, err := tx.Exec(ctx, relationshipMetricsBaselineSQL); err != nil {
+		return fmt.Errorf("fill empty relationship metrics: %w", err)
+	}
 	if len(revisions) == 1 && strings.TrimSpace(revisions[0]) != Head {
 		if _, err := tx.Exec(ctx, `DELETE FROM public.alembic_version`); err != nil {
 			return err
@@ -2743,7 +2746,8 @@ END $$;
 var systemOneDecisionPointNames = []string{"runtime.wakeup", "runtime.reflection", "goal.completion_check",
 	"goal.replenish_plan", "tools.select", "persona.switch", "context.select",
 	"media.subject_route", "media.capture_plan", "media.view_plan", "world.event.admit",
-	"reply.media_claim", "reply.outfit_claim", "reply.promise_claim", "reply.plan_claim"}
+	"reply.media_claim", "reply.outfit_claim", "reply.promise_claim", "reply.plan_claim",
+	"reply.affect", "reply.relationship", "reply.goal_relevance"}
 
 var systemOneReplyMediaClaimPointSQL = func() string {
 	missing := make([]string, 0, len(systemOneDecisionPointNames))
@@ -2780,6 +2784,25 @@ DO $$ BEGIN
   ALTER TABLE public.owner_promise_links ADD CONSTRAINT ck_owner_promise_links_open_window CHECK((window_start IS NULL)=(window_end IS NULL));
  END IF;
 END $$;
+`
+
+// Idempotent on every start (T-386): a relationship stored without numbers
+// (NPC rows from world encounters, cards without metrics) gets the baseline
+// Core uses for new rows (core.relationshipBaselineMetrics), as an audited
+// revision. Rows that already carry metrics are never touched.
+const relationshipMetricsBaselineSQL = `
+WITH filled AS (
+ UPDATE public.relationships r
+ SET metrics = CASE WHEN a.actor_type='npc' THEN '{"familiarity":0.1,"trust":0.4,"affection":0.4}'::jsonb
+                    ELSE '{"familiarity":0.3,"trust":0.5,"affection":0.5}'::jsonb END,
+     revision = r.revision+1, updated_at = now()
+ FROM public.actors a
+ WHERE a.id=r.target_actor_id AND (r.metrics IS NULL OR r.metrics='{}'::jsonb)
+ RETURNING r.id,r.owner_fluctlight_id,r.revision,r.role,r.metrics,r.trend,r.summary,r.emotional_association
+)
+INSERT INTO public.relationship_revisions(id,relationship_id,revision,base_revision,role,metrics,trend,summary,emotional_association,evidence_refs,actor_id,idempotency_key)
+SELECT 'relationship_revision_baseline_'||md5(id||':'||revision::text),id,revision,revision-1,role,metrics,trend,summary,emotional_association,'[]'::jsonb,owner_fluctlight_id,'relationship-baseline:'||id||':'||revision::text FROM filled
+ON CONFLICT DO NOTHING;
 `
 
 const dropModelRolesPromptBudgetSQL = `

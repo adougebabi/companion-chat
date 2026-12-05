@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var Points = []string{"runtime.wakeup", "runtime.reflection", "goal.completion_check", "goal.replenish_plan", "tools.select", "persona.switch", "context.select", "media.subject_route", "media.capture_plan", "media.view_plan", "world.event.admit", "reply.media_claim", "reply.outfit_claim", "reply.promise_claim", "reply.plan_claim"}
+var Points = []string{"runtime.wakeup", "runtime.reflection", "goal.completion_check", "goal.replenish_plan", "tools.select", "persona.switch", "context.select", "media.subject_route", "media.capture_plan", "media.view_plan", "world.event.admit", "reply.media_claim", "reply.outfit_claim", "reply.promise_claim", "reply.plan_claim", "reply.affect", "reply.relationship", "reply.goal_relevance"}
 
 type Config struct {
 	MediaEnabled    bool            `json:"media_enabled"`

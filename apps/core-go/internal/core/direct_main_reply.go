@@ -160,6 +160,12 @@ func (c directMainReplyCapability) Prepare(ctx context.Context, invocation Capab
 		// Only scope/version faults of the Core projection remain here.
 		return invocation, newCapabilityError("direct_reply_decision_invalid", false, err)
 	}
+	// System One's reading of this reply (turn_reading.go) supplies the
+	// appraisal and goal candidates; the model is not asked for numbers.
+	reading, read := run.turnReading(invocation.CallID)
+	if read {
+		applyTurnReadingToDecision(decision, reading)
+	}
 	if len(mapValue(decision["appraisal"])) == 0 {
 		decision["cognitive_state_transition"] = "not_proposed"
 	}
@@ -175,7 +181,11 @@ func (c directMainReplyCapability) Prepare(ctx context.Context, invocation Capab
 	// The one exception runs before Prepare: a reply that System One confirms
 	// claims a picture was taken or sent without any media.image.generate call
 	// this turn is sent back once (reply_media_claim.go).
-	return withCapabilityPreparedData(invocation, "direct_main_settlement", map[string]any{"projection": projection, "decision": decision, "response_plan": plan, "expression_suggestions": suggestions})
+	prepared := map[string]any{"projection": projection, "decision": decision, "response_plan": plan, "expression_suggestions": suggestions}
+	if read {
+		prepared["turn_reading"] = reading
+	}
+	return withCapabilityPreparedData(invocation, "direct_main_settlement", prepared)
 }
 
 func (c directMainReplyCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx, invocation CapabilityInvocation, resolved CapabilityContext, target DirectToolTarget) (CapabilityResult, error) {
@@ -247,5 +257,15 @@ func (c directMainReplyCapability) SettleToolTx(ctx context.Context, tx pgx.Tx, 
 	}
 	outcome := agentCommittedOutcome{Invocations: invocations, Results: results}
 	mediaID := firstString(mediaIntentFromCommittedResults(results), directReplyRetryFromContext(ctx).intentID)
-	return c.app.settleAgentConversationTurnTx(ctx, tx, sourceFactID, turnID, request.FluctlightID, firstString(request.SubjectActorID, request.AuthorizationActorID), projection, decision, plan, map[string]any{"id": messageID}, mediaID, outcome, true)
+	speaker := firstString(request.SubjectActorID, request.AuthorizationActorID)
+	if err := c.app.settleAgentConversationTurnTx(ctx, tx, sourceFactID, turnID, request.FluctlightID, speaker, projection, decision, plan, map[string]any{"id": messageID}, mediaID, outcome, true); err != nil {
+		return err
+	}
+	var reading turnReading
+	if raw, present := value["turn_reading"]; present {
+		if err := json.Unmarshal(jsonBytes(raw), &reading); err != nil {
+			return errors.New("direct_reply_turn_reading_invalid")
+		}
+	}
+	return applyTurnRelationshipTx(ctx, tx, request.FluctlightID, speaker, projection.ReferenceIndex.ActiveProfileID, reading.Relationship, sourceFactID)
 }

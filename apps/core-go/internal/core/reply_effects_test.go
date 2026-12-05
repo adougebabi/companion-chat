@@ -40,7 +40,9 @@ func (s *replyEffectsServer) handler(w http.ResponseWriter, r *http.Request) {
 		s.questions = append(s.questions, id)
 		s.mu.Unlock()
 		choice := "unclear"
-		if _, ok := question.Criteria["unclear"]; !ok {
+		if _, ok := question.Criteria[turnReadingNone]; ok {
+			choice = turnReadingNone
+		} else if _, ok := question.Criteria["unclear"]; !ok {
 			choice = replyEffectKeep
 			if _, ok := question.Criteria[choice]; !ok {
 				for key := range question.Criteria {
@@ -105,8 +107,9 @@ func TestReplyEffectsPlanSendsThePictureTheReplyClaims(t *testing.T) {
 	if !plan.Image || plan.ImageInFrame != "me" || plan.Outfit || len(plan.WearItemIDs) != 0 {
 		t.Fatalf("plan = %#v", plan)
 	}
-	// One request carries all first-round questions; the thought is not read.
-	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 5 || strings.Contains(fake.requests[0].State, "生疏") {
+	// One request carries all first-round questions (five claims, feeling and
+	// relationship); the thought is not read.
+	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 7 || strings.Contains(fake.requests[0].State, "生疏") {
 		t.Fatalf("requests = %#v", fake.requests)
 	}
 	intent := replyEffectImageIntent(plan)
@@ -158,7 +161,7 @@ func TestReplyEffectsPlanRunsNothingWithoutAConfirmedClaim(t *testing.T) {
 	}
 	// Disabled points make no request.
 	invoker, fake = replyEffectsInvoker(t, map[string]string{"takes a photo, sends a picture": "yes"}, func(c *decision.Config) {
-		for _, point := range []string{replyMediaClaimPoint, replyOutfitClaimPoint, replyPromiseClaimPoint, replyPlanClaimPoint} {
+		for _, point := range []string{replyMediaClaimPoint, replyOutfitClaimPoint, replyPromiseClaimPoint, replyPlanClaimPoint, replyAffectPoint, replyRelationshipPoint, replyGoalPoint} {
 			c.Points[point] = false
 		}
 	})
@@ -399,7 +402,7 @@ func TestReplyEffectsPlanAsksAboutPromisesAndPlansInTheSameRequest(t *testing.T)
 	if !plan.Promise || plan.Replan || plan.Image || plan.Outfit || plan.empty() {
 		t.Fatalf("plan = %#v", plan)
 	}
-	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 5 {
+	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 7 {
 		t.Fatalf("all first-round questions belong to one request: %#v", fake.requests)
 	}
 	// A turn in which the model already edited its schedule is not replanned.
@@ -532,5 +535,150 @@ func TestReplyEffectsReplanThroughTheInvoker(t *testing.T) {
 	}
 	if intent := stringValue(decodeObject(invocations[0].Arguments)["intent"]); !strings.Contains(intent, "湖边") || !strings.Contains(intent, "提议新地点") {
 		t.Fatalf("intent = %q", intent)
+	}
+}
+
+// T-386: System One reads the exchange and Core computes the numbers.
+func TestTurnReadingPlanReadsFeelingRelationshipAndGoal(t *testing.T) {
+	invoker, fake := replyEffectsInvoker(t, map[string]string{
+		"move the character's own feelings": "much_better",
+		"affect the relationship":           "closer",
+		"about one of the character's goals": "goal_1",
+	}, nil)
+	goalRef := "goal_ref_1"
+	invoker.request.Projection.Goals = []map[string]any{
+		{"ref": "goal_ref_paused", "status": "paused", "description": "暂停的目标"},
+		{"ref": goalRef, "status": "active", "description": "学会做一道拿手菜"},
+	}
+	invoker.request.Projection.ReferenceIndex = ContextReferenceIndex{ByRef: map[string]ContextReference{
+		goalRef:           {Ref: goalRef, Kind: ContextReferenceGoal, EntityID: "goal-1", Revision: 1},
+		"goal_ref_paused": {Ref: "goal_ref_paused", Kind: ContextReferenceGoal, EntityID: "goal-2", Revision: 1},
+	}}
+	plan := invoker.planReplyEffects(context.Background(), []byte(replyEffectsPromiseFixture), nil)
+	if plan.Reading.Affect != "much_better" || plan.Reading.Relationship != "closer" || len(plan.Reading.GoalRefs) != 1 || plan.Reading.GoalRefs[0] != goalRef {
+		t.Fatalf("reading = %#v", plan.Reading)
+	}
+	if !plan.empty() {
+		t.Fatalf("a reading runs no tool: %#v", plan)
+	}
+	if len(fake.requests) != 1 || strings.Contains(jsonString(fake.requests), "暂停的目标") || !strings.Contains(jsonString(fake.requests), "拿手菜") {
+		t.Fatalf("only active goals are offered, in the same request: %v", fake.requests)
+	}
+	// No active goal: the goal question is not asked.
+	invoker, fake = replyEffectsInvoker(t, nil, nil)
+	if plan := invoker.planReplyEffects(context.Background(), []byte(replyEffectsPromiseFixture), nil); !plan.Reading.empty() || strings.Contains(jsonString(fake.requests), "character's goals") {
+		t.Fatalf("plan=%#v requests=%v", plan.Reading, fake.requests)
+	}
+}
+
+func TestTurnReadingAppraisalIsCoreComputedAndValid(t *testing.T) {
+	if turnReadingAppraisal(turnReading{Affect: "none", Relationship: "closer"}) != nil {
+		t.Fatal("no change of feeling must not fabricate an appraisal")
+	}
+	for affect := range replyAffectCriteria {
+		if affect == turnReadingNone {
+			continue
+		}
+		decisionValue := map[string]any{"appraisal": map[string]any{"relevance": 0.1}, "cognitive_state_transition": "not_proposed"}
+		applyTurnReadingToDecision(decisionValue, turnReading{Affect: affect, Relationship: "distant", GoalRefs: []string{"g"}})
+		appraisal, err := normalizeAppraisal(decisionValue["appraisal"])
+		if err != nil || decisionValue["cognitive_state_transition"] != nil {
+			t.Fatalf("%s: %v %v", affect, err, decisionValue)
+		}
+		pleasure := numberOrZero(appraisal["reward"]) - 0.5 - numberOrZero(appraisal["loss"])
+		positive := affect == "better" || affect == "much_better"
+		if (pleasure > 0) != positive || numberOrZero(appraisal["relationship_significance"]) <= 0 {
+			t.Fatalf("%s: pleasure %.2f appraisal %v", affect, pleasure, appraisal)
+		}
+		if refs := arrayValue(decisionValue["goal_event_candidates"]); len(refs) != 1 || stringValue(mapValue(refs[0])["goal_ref"]) != "g" {
+			t.Fatalf("%s goal candidates = %v", affect, refs)
+		}
+	}
+	metrics, filled := withRelationshipBaseline(map[string]any{"trust": 0.9}, "npc")
+	if !filled || metrics["trust"] != 0.9 || metrics["familiarity"] != 0.1 || metrics["affection"] != 0.4 {
+		t.Fatalf("baseline = %v", metrics)
+	}
+}
+
+// A full direct turn: System One reads a warm exchange about an active goal.
+// The appraisal is stored, the inner state moves off its default, the
+// relationship with empty metrics gets the baseline plus the step, and the
+// goal is queued for evaluation (T-386).
+func TestTurnReadingDirectTurnSettlesFeelingRelationshipAndGoal(t *testing.T) {
+	router := newFakeProviderRouter().
+		on(directMediaDeliveryCheckSchema, func(map[string]any) fakeProviderResult {
+			return fakeProviderResult{Structured: map[string]any{"claims": []any{}}}
+		}).
+		otherwise(func(payload map[string]any) fakeProviderResult {
+			call := nativePersonaToolCall("turn-reading-reply", conversationReplyCapabilityName, map[string]any{
+				"parts":    []any{map[string]any{"type": "speech", "text": "真的吗？你也觉得我做的汤好喝？太开心了！"}},
+				"decision": map[string]any{"response_intent": "开心"},
+			})
+			return fakeProviderResult{ToolCalls: []map[string]any{call}}
+		})
+	ctx, repo, app, owner, fid, conversation := setupMixedMediaReplyTurnWithTransport(t, "turn-reading", router)
+	for _, statement := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO public.fluctlight_personality_runtime(fluctlight_id,active_profile_id,revision) VALUES($1,'default',0) ON CONFLICT(fluctlight_id) DO NOTHING`, []any{fid}},
+		{`INSERT INTO public.fluctlight_direct_conversations(owner_actor_id,fluctlight_actor_id,conversation_id) VALUES($1,$2,$3)`, []any{owner, fid, conversation}},
+		{`INSERT INTO public.fluctlight_goals(id,fluctlight_id,profile_id,source,scope,description,desired_outcome,success_criteria,motivation,needs_reflection,importance,urgency,progress,status,evidence_refs,revision,idempotency_key,request_digest) VALUES('turn-reading-goal-'||$1,$1,NULL,'reflection','general','学会做一道拿手菜','做出一道拿手的汤','["做出来"]','想让他吃到',false,'0.8','0.6','0','active','[]',1,'turn-reading-goal-'||$1,'0123456789abcdef0123456789abcdef')`, []any{fid}},
+		{`DELETE FROM public.relationships WHERE owner_fluctlight_id=$1 AND target_actor_id=$2`, []any{fid, owner}},
+		{`INSERT INTO public.relationships(id,owner_fluctlight_id,profile_id,target_actor_id,role,metrics,trend,summary,emotional_association,provenance,revision) VALUES('turn-reading-rel-'||$1,$1,NULL,$2,'{"label":"朋友"}','{}','stable',NULL,'{}','{}',0)`, []any{fid, owner}},
+	} {
+		if _, err := repo.Pool().Exec(ctx, statement.sql, statement.args...); err != nil {
+			t.Fatalf("%s: %v", statement.sql, err)
+		}
+	}
+	persistConversationReplyMode(t, ctx, repo, "direct")
+	var stateRevision int
+	if err := repo.Pool().QueryRow(ctx, `SELECT revision FROM public.fluctlight_inner_states WHERE fluctlight_id=$1`, fid).Scan(&stateRevision); err != nil {
+		t.Fatal(err)
+	}
+	systemOne, fake := replyEffectsInvoker(t, map[string]string{
+		"move the character's own feelings":  "much_better",
+		"affect the relationship":            "closer",
+		"about one of the character's goals": "goal_1",
+	}, nil)
+	app.SystemOne = systemOne.app.SystemOne
+	result, err := app.HandleTurn(ctx, owner, conversation, map[string]any{
+		"fluctlight_id": fid, "text": "你做的汤太好喝了，比饭店的还好！", "idempotency_key": "turn-reading-1", "attachment_refs": []any{},
+	})
+	if err != nil || !strings.Contains(stringValue(result.Assistant["text"]), "太开心了") {
+		t.Fatalf("turn: err=%v assistant=%v", err, result.Assistant)
+	}
+	dump := func() {
+		rows, _ := repo.Pool().Query(ctx, `SELECT event_type,payload::text FROM public.diagnostic_events WHERE event_type LIKE 'reply.%' OR event_type LIKE 'cognition.%' ORDER BY created_at`)
+		for rows.Next() {
+			var kind, payload string
+			_ = rows.Scan(&kind, &payload)
+			t.Logf("%s %s", kind, truncateRunes(payload, 600))
+		}
+		rows.Close()
+		t.Logf("System One questions: %v", fake.questions)
+	}
+	var appraisals, revision int
+	var moodSource string
+	var pleasure float64
+	if err := repo.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM public.cognition_appraisals WHERE fluctlight_id=$1),revision,COALESCE(mood->>'source',''),COALESCE((pad->>'pleasure')::float8,0) FROM public.fluctlight_inner_states WHERE fluctlight_id=$1`, fid).Scan(&appraisals, &revision, &moodSource, &pleasure); err != nil || appraisals != 1 || revision != stateRevision+1 || moodSource == "server_default" || pleasure <= 0 {
+		dump()
+		t.Fatalf("appraisals=%d revision %d→%d mood source=%q pleasure=%.3f err=%v", appraisals, stateRevision, revision, moodSource, pleasure, err)
+	}
+	var metricsRaw []byte
+	var relRevision, revisions int
+	var trend string
+	if err := repo.Pool().QueryRow(ctx, `SELECT metrics,revision,trend,(SELECT count(*) FROM public.relationship_revisions v WHERE v.relationship_id=r.id) FROM public.relationships r WHERE id='turn-reading-rel-'||$1`, fid).Scan(&metricsRaw, &relRevision, &trend, &revisions); err != nil {
+		t.Fatal(err)
+	}
+	metrics := decodeObject(metricsRaw)
+	if relRevision != 1 || revisions != 1 || trend != "improving" || numberOrZero(metrics["affection"]) <= 0.5 || numberOrZero(metrics["familiarity"]) <= 0.3 {
+		dump()
+		t.Fatalf("relationship revision=%d revisions=%d trend=%s metrics=%v", relRevision, revisions, trend, metrics)
+	}
+	var queued int
+	if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.goal_evaluation_requests WHERE fluctlight_id=$1 AND reason='conversation_candidate'`, fid).Scan(&queued); err != nil || queued != 1 {
+		dump()
+		t.Fatalf("goal evaluation queued=%d err=%v", queued, err)
 	}
 }

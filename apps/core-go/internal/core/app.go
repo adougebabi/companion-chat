@@ -2417,6 +2417,7 @@ func (a *App) insertRelationshipSeeds(ctx context.Context, tx pgx.Tx, fluctlight
 		if err != nil {
 			metrics = map[string]any{}
 		}
+		metrics, _ = withRelationshipBaseline(metrics, actorType)
 		trend := firstString(item["trend"], "stable")
 		if trend != "improving" && trend != "stable" && trend != "declining" {
 			trend = "stable"

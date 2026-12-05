@@ -30,6 +30,9 @@ type privateReplyRun struct {
 	ExpressionSuggestions       []expressionSuggestionBinding
 	ExpressionSuggestionsFrozen bool
 	GenerationOwner             string
+	// TurnReadings holds what System One read from each direct reply call
+	// (T-386), applied when that reply is prepared and settled.
+	TurnReadings map[string]turnReading
 }
 
 func replyRunFromContext(ctx context.Context) *privateReplyRun {

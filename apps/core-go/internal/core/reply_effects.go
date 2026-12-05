@@ -63,6 +63,9 @@ type replyEffectPlan struct {
 	Speech       string
 	Action       string
 	CurrentInput string
+	// Reading is System One's reading of the exchange (turn_reading.go); it
+	// runs no tool and is settled with the reply.
+	Reading turnReading
 }
 
 func (p replyEffectPlan) empty() bool {
@@ -157,9 +160,14 @@ func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, argument
 	if i.replyEffectToolAvailable(ctx, "schedule.replan") && !replyEffectsCalled(i.trace, scheduleEditCapabilityName) && !replyEffectsCalled(i.trace, scheduleActivityCapabilityName) && enabled(replyPlanClaimPoint) {
 		candidates = append(candidates, decision.Candidate{Point: replyPlanClaimPoint, ID: "reply_plan", Question: decision.Choice(replyPlanClaimInstructions)})
 	}
+	readingCandidates, goalLabels := turnReadingCandidates(projection, enabled)
+	candidates = append(candidates, readingCandidates...)
 	if len(candidates) == 0 {
 		return plan
 	}
+	// The inner voice is never sent: a private "should I send a photo?" must
+	// not read as a picture sent, and feelings are read from what was said
+	// and done.
 	state := jsonString(map[string]any{"current_input": plan.CurrentInput, "speech": speech, "action": action})
 	scope := i.app.systemOneScope(ctx, projection, "reply_effects")
 	results, err := service.DecideWithBatchState(ctx, candidates[0].Point, scope, candidates, func([]decision.Candidate) string { return state })
@@ -168,12 +176,14 @@ func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, argument
 		return plan
 	}
 	subject := ""
+	outcomes := make([]decision.Outcome, len(results))
 	for index := range results {
 		result := &results[index]
 		outcome, admitErr := result.Admit(ctx)
 		if admitErr != nil {
 			outcome = decision.Original
 		}
+		outcomes[index] = outcome
 		switch result.Record.CandidateID {
 		case "reply_image":
 			plan.Image = outcome == decision.Yes
@@ -194,6 +204,10 @@ func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, argument
 	}
 	for index := range results {
 		result := &results[index]
+		if handled, status, reason := plan.Reading.readTurnResult(result.Record.CandidateID, outcomes[index], goalLabels); handled {
+			_ = result.Finish(ctx, status, reason, "")
+			continue
+		}
 		status, reason := "original_used", ""
 		switch result.Record.CandidateID {
 		case "reply_image":
@@ -310,6 +324,10 @@ func (i *appADKCapabilityInvoker) applyReplyEffects(ctx context.Context, capabil
 
 func (i *appADKCapabilityInvoker) applyReplyEffectsWith(ctx context.Context, replyCallID string, identity aiagent.ADKToolCallModelIdentity, arguments []byte, wardrobe replyEffectWardrobe) {
 	plan := i.planReplyEffects(ctx, arguments, wardrobe)
+	if !plan.Reading.empty() {
+		replyRunFromContext(ctx).storeTurnReading(replyCallID, plan.Reading)
+		i.recordReplyEffectDiagnostic(ctx, "reply.turn_reading", map[string]any{"call_id": replyCallID, "affect": plan.Reading.Affect, "relationship": plan.Reading.Relationship, "goal_refs": plan.Reading.GoalRefs})
+	}
 	if plan.empty() {
 		return
 	}

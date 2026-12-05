@@ -251,6 +251,21 @@ func TestNPCIndependentToolOutcomesRecoverWithoutRepeatingResponseModel(t *testi
 			if encounters != wantEnc || relationships != wantRel || memories != wantEnc {
 				t.Fatal("outcomes collapsed or duplicated", outcome, encounters, relationships, memories)
 			}
+			if wantRel == 1 {
+				// T-386: a new NPC relationship starts from the baseline numbers.
+				var metrics, revisionMetrics []byte
+				if err := f.repository.Pool().QueryRow(f.ctx, `SELECT r.metrics,v.metrics FROM public.relationships r JOIN public.relationship_revisions v ON v.relationship_id=r.id WHERE r.owner_fluctlight_id=$1`, f.fluctlightID).Scan(&metrics, &revisionMetrics); err != nil {
+					t.Fatal(err)
+				}
+				for _, key := range relationshipMetricKeys {
+					if _, ok := numberFloat(decodeObject(metrics)[key]); !ok {
+						t.Fatalf("NPC relationship metrics lack %s: %s", key, metrics)
+					}
+				}
+				if string(metrics) != string(revisionMetrics) {
+					t.Fatalf("revision metrics %s differ from row %s", revisionMetrics, metrics)
+				}
+			}
 			if wantEnc == 1 {
 				var source string
 				var refs []byte
