@@ -90,9 +90,9 @@ management HTTP → [API](fluctlight-api-contract.md).
   reflection wait while the same Fluctlight has active cognition. Creation-stage
   readiness is applied in the same query (`creation_order.go`).
 - Before dispatching `cognition.processing` the dispatcher preempts that
-  Fluctlight's lifecycle work (`CancelLifecycleForCognition`, degraded
-  cancellation only logs) and skips facts with a live (< 10 min) synchronous
-  claim.
+  Fluctlight's WakeUp (`CancelLifecycleForCognition`, degraded cancellation
+  only logs) and skips facts with a live (< 10 min) synchronous claim. A
+  running Reflection is not preempted; it finishes its snapshot window.
 - `WorkflowExecutionAlreadyStarted` is a replay guard, not an error. Unknown
   intent types stay pending with a bounded warning. A transient start failure
   leaves the intent eligible.

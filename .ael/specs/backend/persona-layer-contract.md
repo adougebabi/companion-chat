@@ -201,7 +201,12 @@ POST /api/fluctlights/{id}/developing-self/{claimId}/forget     {expectedRevisio
   `self_model_candidates` are automatic-read-only; a legacy key makes the
   structured result invalid.
 - Accepted slow-evolution candidates pass evidence, confidence, max-delta and
-  cooldown policy, then write separate revisioned overlays; ContextProjection
+  cooldown policy, then write separate revisioned overlays. The evidence bar is
+  a count of distinct live evidence (numeric ≥ 3, categorical ≥ 4): the
+  candidate's own refs plus those of earlier reflections that pushed the same
+  field in the same direction. The proposed wording of a categorical value
+  need not repeat; repeating the same facts in more windows adds nothing
+  (`persona-evolution.policy.v2`); ContextProjection
   composes a bounded `effective_persona` without rewriting the baseline.
   Rollback appends a compensating revision.
 - Every Developing Self mutation records an outcome (`accepted`, `rejected`,
@@ -219,7 +224,7 @@ POST /api/fluctlights/{id}/developing-self/{claimId}/forget     {expectedRevisio
 | Missing/foreign/duplicate evidence, confidence outside `0..1` | Reject or `insufficient_evidence` |
 | Stale reflection window or claim revision | Conflict; newer state kept |
 | Owner rollback/forget with stale revision | Conflict; claim and ledger unchanged |
-| One-window / low-confidence / forbidden overlay | Deferred/rejected; baseline and effective persona unchanged |
+| Too little distinct evidence / low-confidence / forbidden overlay | Deferred (`insufficient_evidence`) / rejected; baseline and effective persona unchanged |
 | Current State missing in a read model | Bounded empty snapshot; never a synthesized change |
 
 Bad: three aliases of one fact satisfy an evidence count, or one positive user

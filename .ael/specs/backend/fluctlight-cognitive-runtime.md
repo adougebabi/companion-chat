@@ -32,6 +32,8 @@ paths:
     - apps/core-go/internal/core/reflection_v2.go
     - apps/core-go/internal/core/reflection_v2_test.go
     - apps/core-go/internal/core/reflection_window_v2.go
+    - apps/core-go/internal/core/reflection_isolation.go
+    - apps/core-go/internal/core/reflection_continuous_chat_test.go
     - apps/core-go/internal/core/affect_capability.go
     - apps/core-go/internal/core/affect_capability_test.go
     - apps/core-go/internal/core/affect_profile.go
@@ -183,11 +185,17 @@ observations, goals/intentions, emotional summary/recalibration, drives,
 preferences/triggers, Developing Self and personality/behaviour-policy
 candidates. Reflection's tool set is empty; it still uses the formal runtime.
 
-- Validate the whole closed proposal before alias normalisation. Empty, scalar,
-  wrong-container, unknown-field and foreign-ref candidates fail; they never
-  become a successful no-change. Core owns the protocol header: it overwrites
-  `schema_version` with `fluctlight.reflection-proposal.v2` and fills a blank
-  `summary` with `no_change` before strict decoding.
+- The proposal stays closed: an unknown top-level key, a wrong container or a
+  bad header fails the run. Candidates are judged one by one
+  (`reflection_isolation.go`): an item that fails its item schema or whose
+  refs do not decode is dropped at the final-output gate
+  (`dropInvalidCandidateItems`, Reflection only — other contracts stay
+  all-or-nothing); a malformed, foreign-ref, foreign-evidence or overlapping
+  candidate is `rejected` with its own reason code. If every candidate item is
+  invalid the run fails; it never becomes a successful no-change. Core owns the
+  protocol header: it overwrites `schema_version` with
+  `fluctlight.reflection-proposal.v2` and fills a blank `summary` with
+  `no_change` before strict decoding.
 - Evidence may be original observations, authoritative appraisal, allowlisted
   ActionOutcome facts and authorized Memory refs. Assistant prose, rejected
   candidate text and raw runtime payloads are not learning evidence. Fact IDs
@@ -201,6 +209,16 @@ candidates. Reflection's tool set is empty; it still uses the formal runtime.
   watermark is updated by CAS exactly once. Zero affected rows rolls back the
   whole reflection including candidate mutations; never insert a fallback
   watermark.
+- Inside that transaction each accepted candidate applies in its own
+  savepoint. A target that moved on (stale revision, closed goal) rejects that
+  candidate only; the affect profile applies as one group, persona overlays
+  and their compiled working persona as another. Only a broken
+  transaction/savepoint or cancellation fails the whole reflection.
+- The evidence window is a snapshot of processed facts. Turns settled while
+  the model thinks (new facts, inner-state revisions) belong to the next window
+  and do not invalidate this one; facts the snapshot used must still be live
+  (facts added since are ignored). A relationship observation is a bounded
+  relative step and rebases onto the live relationship row.
 - A rejected unexecuted candidate creates no fact. A committed Tool result is a
   fact even if the Agent later rejects a different proposal.
 - Final conversation projection keeps speaker/reply attribution, claims,
@@ -210,7 +228,10 @@ candidates. Reflection's tool set is empty; it still uses the formal runtime.
 ### Reflection scheduling
 
 - Reflection is one pending task per instance, due 30 minutes
-  (`reflectionQuietPeriod`) after the latest actual chat publication. Distinct
+  (`reflectionQuietPeriod`) after the latest actual chat publication, or at
+  once when `reflectionTurnThreshold` (12) `conversation.turn` facts sit past
+  the watermark and no Reflection is running (`trigger:
+  conversation_turn_count`), so continuous chat still reflects. Distinct
   chat epochs get distinct intent/workflow/cancellation IDs; replaying a
   completed epoch never reopens it. The due time is the persisted last-chat
   time + 30 min, not model completion time; genuine external results may
@@ -219,10 +240,13 @@ candidates. Reflection's tool set is empty; it still uses the formal runtime.
   unreflected evidence (bounded at 20 real items). Noise-only windows advance
   the claimed watermark by CAS without a model call (cancellation still guards
   it). A silent WakeUp creates no Reflection task.
-- New cognition enqueue atomically supersedes queued/running WakeUp/Reflection
-  of the same instance (`supersedeLifecycleForCognitionTx`); Provider markers
-  and Temporal cancellation stop execution and final settlement rejects
-  superseded identities. Lifecycle-before-Life is the shared lock order for
+- New cognition enqueue atomically supersedes queued/running WakeUp of the
+  same instance (`supersedeLifecycleForCognitionTx`); Provider markers and
+  Temporal cancellation stop execution and final settlement rejects superseded
+  identities. Reflection is not preempted by cognition: it does not start
+  while cognition is active (dispatcher gate), and once running it finishes
+  its window. An explicit Reflection cancellation marker still stops it.
+  Lifecycle-before-Life is the shared lock order for
   mutating Tools, native enqueue, user publication and background settlement.
 - WakeUp clocks, Redis due hints and intervals are owned by
   [Autonomy](fluctlight-autonomy-contract.md). Goal evidence judgment is owned by
@@ -239,9 +263,11 @@ candidates. Reflection's tool set is empty; it still uses the formal runtime.
 | User reports their own location | Attributed to `actor_user`; no Fluctlight `scene_event` |
 | Completed affect/reply outcome already reflected | Omitted from model view; Core audit row kept |
 | Body field `unknown` / `cleared` | Omit / keep explicit cleared marker |
-| Malformed proposal, stale target, foreign evidence, watermark CAS miss | Reflection rolled back; watermark unchanged |
+| Malformed proposal header/container, all candidates invalid, watermark CAS miss | Reflection rolled back; watermark unchanged |
+| One malformed / foreign / stale candidate | That candidate `rejected` with a reason code; the rest and the watermark commit |
 | Only periodic/inspection history | No model call; watermark advanced |
-| New cognition during a Reflection Provider request | Cancel, release lease, reject late commit |
+| New cognition during a Reflection Provider request | Reflection continues and commits its snapshot window; the new fact is next window's |
+| 12 unreflected turns without a 30-minute pause | Reflection due now |
 | Later reflection/projection failure | Never rewrites an earlier independent Tool receipt |
 
 Wrong: `if strings.Contains(text, "抱歉") { trust += 0.1 }`, a default appraisal on
