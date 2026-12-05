@@ -79,8 +79,12 @@ Agent ID may own several explicit task variants.
   之前聊过) and persona as labelled text. Interpretation metadata
   (`*_semantics`, provenance, lineage, source_kind) is not rendered; inference
   is marked "（推测）"; empty/false/unknown render as "无"/"否"/"未知"; opaque
-  business values (`promptOpaqueDataField`, world_environment) stay inline JSON.
-  Guarded by `chat_prompt_markdown_test.go`.
+  business values (`promptOpaqueDataField`) stay inline JSON. world_environment
+  is rendered as readable lines (world, current place, nearby people by name,
+  public role, current activity and whether the character knows them with the
+  relationship summary, opportunities, known people, world events); internal
+  ids other than an opportunity's id/revision are not rendered. Guarded by
+  `chat_prompt_markdown_test.go` and `chat_world_environment_test.go`.
 - Other structured model data is deterministic JSON. No second YAML/TOON
   renderer and no syntax chosen by size or table shape. Stable task facts may
   precede volatile runtime facts for prefix caching; a fact has one owner and

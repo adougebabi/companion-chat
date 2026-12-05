@@ -54,7 +54,11 @@ Fluctlights, the Owner and acquaintances are distinct things.
   autonomy budgets. Joining or browsing a world never creates acquaintance.
 - Current environment context carries only relevant, bounded public
   presence/opportunity facts, never the whole NPC catalogue or private NPC
-  definitions.
+  definitions. A nearby NPC appears only while the character has presence at
+  that place (a bare schedule estimate brings none) and carries its public
+  name, public role, current presence activity, and from the character's own
+  relationships whether it is known with that relationship's label and
+  summary. Opportunities carry the NPC's public name.
 
 ## Encounters
 
