@@ -37,6 +37,7 @@ paths:
     - apps/core-go/internal/core/affect_profile.go
     - apps/core-go/internal/core/affect_reducer.go
     - apps/core-go/internal/core/affect_reducer_test.go
+    - apps/core-go/internal/core/turn_reading.go
     - apps/core-go/internal/core/provider_context.go
     - apps/core-go/internal/personality
 ---
@@ -94,6 +95,21 @@ inventory in `formal_agent_e2e_test.go` together.
   checks, time expiry/decay, ownership and CAS remain server work.
 - No appraisal → no fabricated state revision. A present but malformed
   appraisal is an error. A Tool-only run performs no invented transition.
+- Direct private replies (T-386): the appraisal comes from System One's turn
+  reading of the reply (feeling direction and strength, relationship impact,
+  related active Goal — [System One](system-one-decision-contract.md)
+  `reply.*`), mapped by a fixed Core table; the model is not asked for the
+  nine numbers. A judged `closer` / `distant` exchange revises the
+  relationship with the speaker in the reply transaction: fixed step 0.03 on
+  familiarity/trust/affection (`distant`: trust/affection down), trend
+  `improving` / `declining`, a `relationship_revisions` row with the turn's
+  source fact as evidence. A missing row is created; missing metric keys are
+  filled first from the baseline.
+- Relationship baseline (`relationshipBaselineMetrics`): Human/Fluctlight
+  familiarity 0.3, trust 0.5, affection 0.5; NPC 0.1 / 0.4 / 0.4. New NPC rows
+  from world encounters and initialization rows without numbers start from
+  it, and an idempotent migration fills rows stored with empty metrics as an
+  audited revision. Reflection and Owner edits keep their own rules.
 - Numeric transitions: PAD, numeric momentum/trend and momentum components are
   in `-1..1`; mood, regulation, drive and conflict pressure in `0..1`. Lazy
   decay plus one validated assessment form one audited revision with

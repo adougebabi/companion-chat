@@ -14,6 +14,7 @@ paths:
     - apps/core-go/internal/core/system_one_wakeup_integration_test.go
     - apps/core-go/internal/core/tool_preselect.go
     - apps/core-go/internal/core/reply_effects.go
+    - apps/core-go/internal/core/turn_reading.go
     - apps/core-go/internal/core/reply_effects_test.go
     - apps/core-go/internal/httpapi/system_one.go
     - apps/core-go/cmd/system-one-config
@@ -62,7 +63,9 @@ identities and provider model IDs retain compatibility.
 `goal.completion_check`, `goal.replenish_plan`, `tools.select`,
 `persona.switch`, `context.select`, `media.subject_route`,
 `media.capture_plan`, `media.view_plan`, `world.event.admit`,
-`reply.media_claim`.
+`reply.media_claim`, `reply.outfit_claim`, `reply.promise_claim`,
+`reply.plan_claim`, `reply.affect`, `reply.relationship`,
+`reply.goal_relevance`.
 
 `Config.Allows(point)` = global `enabled` AND the point flag; `media.*` points
 additionally require `media_enabled`. Missing media point keys and missing
@@ -244,9 +247,17 @@ trace, System One reads it and Core runs what it says happened:
      character's own plans — leaving now to go somewhere, or moving,
      cancelling or adding a schedule item? Not asked when the model already
      called `schedule.edit` or `intention.schedule` this turn.
-   A question is asked only when its point is enabled, the tool is enabled,
-   installed for the run and not already called this turn (by the model or
-   by Core).
+   - Turn reading (T-386, `turn_reading.go`; no tool, settled with the
+     reply): `reply_affect` (point `reply.affect`, choice `much_better` /
+     `better` / `none` / `tense` / `worse` / `much_worse`): how the exchange
+     moved the character's feelings; `reply_relationship` (point
+     `reply.relationship`, choice `closer` / `none` / `distant`);
+     `reply_goal` (point `reply.goal_relevance`, asked only when the
+     projection offers active Goals: up to four under `goal_N` labels with
+     their description as criteria, plus `none`).
+   A claim question is asked only when its point is enabled, the tool is
+   enabled, installed for the run and not already called this turn (by the
+   model or by Core); a reading question only when its point is enabled.
 2. Only after an admitted outfit `yes`: one question per slot that has other
    owned, available, not-worn items (point `reply.outfit_claim`). Choices are
    `keep` (names the current wearing) and the slot's items under short labels
@@ -270,6 +281,19 @@ trace, System One reads it and Core runs what it says happened:
    appended, settlement chains their authority receipts ahead of the reply's.
    A reply about to be sent back for a same-batch schedule/wardrobe refresh
    runs nothing.
+
+The turn reading is stored on the private reply run under the reply's call
+ID and applied when that reply is prepared: Core writes the appraisal into the
+frozen decision from a fixed policy table (direction → reward, loss,
+social_threat, controllability, expected_effect, relevance;
+`relationship_significance` 0.6 when the relationship moved; evidence
+`current_message`), replacing any model-written numbers, and `none` writes no
+appraisal (no state revision). A chosen goal label becomes a
+`goal_event_candidates` entry for that Goal ref, so the unified settlement
+links the message and queues `goal.evaluate`. `closer` / `distant` revises
+the relationship with the speaker in the reply transaction (see
+[Cognitive runtime](fluctlight-cognitive-runtime.md)). Each reading is
+recorded as `reply.turn_reading`.
 
 Nothing is invented: a failed or handled receipt stays the turn's outcome
 (the next turn reads the real wearing and recent outcomes); a confirmed outfit
@@ -303,6 +327,7 @@ unclear, `no` or failure never admits (no original-path fallback). See
 | A `reply.*` point not `yes`, or its tool already called this turn | Nothing run; reply proceeds |
 | Promise extraction fails or is invalid | No promise; `reply.effects.unavailable`; reply proceeds |
 | Reply-effect tool fails | Receipt kept as the outcome; reply proceeds |
+| Turn reading unclear, `none`, disabled or System One fails | No appraisal, relationship or goal change from the reading; reply proceeds |
 
 ## Tests
 
