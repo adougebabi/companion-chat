@@ -56,13 +56,28 @@ fulfillment is only ever judged from Commitment evidence.
 
 ## Chat promises (`promise.propose`)
 
-- Conversation-surface Tool only. Arguments: `starts_at`, `due_at` (explicit
-  future RFC3339 with offset), `reason`, optional `activity` and `place`
-  (<= 80 chars each). Calling it **is** the character's acceptance.
-- The title is copied verbatim from the actual current Owner user message bound
-  to the source fact (the author must be an active participant); the model
-  never supplies the title or an accepted/scheduled/fulfilled state. A source
-  message over 2000 runes is a handled `promise_source_too_long`.
+- Conversation-surface Tool only. Arguments: `reason`, optional `title`
+  (<= 120 chars), optional `starts_at` + `due_at` (explicit future RFC3339
+  with offset, both or neither), optional `activity` and `place` (<= 80 chars
+  each). Calling it **is** the character's acceptance. In the direct chat it is
+  normally run by Core as a reply effect (T-385, System One
+  `reply.promise_claim` plus the `reply_effect_promise_v1` extraction); see
+  [System One](system-one-decision-contract.md).
+- The title is the given `title`, else the actual current Owner user message
+  bound to the source fact (the author must be an active participant); that
+  message is always linked as `originating_message_id`. No caller supplies an
+  accepted/scheduled/fulfilled state. A source message over 2000 runes is a
+  handled `promise_source_too_long`.
+- **Promise without a time** ("下次给你做饭"): with neither `starts_at` nor
+  `due_at`, the link is stored with `window_start` and `window_end` both NULL
+  (`ck_owner_promise_links_open_window`; migration is idempotent on every
+  start). Only the chat Tool can create it (`withOpenPromiseWindow`); Owner API
+  proposals still need a future `dueAt`. Its Commitment has no window, its
+  Intention has no preferred time and expires after `openPromiseWindowDays`
+  (30) days, it is never scheduled automatically, and its lifecycle is never
+  `missed` by time. The browser shows the window as `未定时间`.
+- A promise is recorded only here: chat rules no longer send promises to
+  `memory_event`, whose description excludes them.
 - In one transaction Core ensures the standing relationship Goal
   (`守住和对方的约定`) for the active profile, inserts the Owner-surface promise
   request, records `originating_message_id`, activity and place, and accepts it
@@ -98,11 +113,13 @@ inside the window stays eligible even when ingested late.
 | Reschedule of fulfilled/cancelled/in-progress execution | Rejected; facts kept |
 | Cancel races an old cognition/Planner response | Life lock; terminal root wins; old inbox settled |
 | Chat promise without a bound Owner source message | Handled `promise_source_required` |
+| Chat promise with only one of `starts_at`/`due_at` or an invalid time | Handled `invalid_arguments` |
+| Owner API proposal without `dueAt` | 400 (an open window is chat-only) |
 | Response outcome unknown | Replay the original input/key; no new proposal |
 
 ## Tests
 
-`promise_lifecycle_test.go`, `r9_chat_promise_test.go`. Browser command
+`promise_lifecycle_test.go`, `r9_chat_promise_test.go`, `reply_effects_test.go` (timed and untimed promises from a reply; no memory written). Browser command
 recovery follows [Command receipts](../frontend/command-receipt-draft-recovery.md).
 
 ## Related

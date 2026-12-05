@@ -66,7 +66,7 @@ identities and provider model IDs retain compatibility.
 
 `Config.Allows(point)` = global `enabled` AND the point flag; `media.*` points
 additionally require `media_enabled`. Missing media point keys and missing
-`reply.media_claim` / `reply.outfit_claim` keys default to on. The
+`reply.*` keys default to on. The
 `kev_decisions` decision-point check is rebuilt idempotently on every migration
 run when it lacks any point in `systemOneDecisionPointNames`
 (`systemOneReplyMediaClaimPointSQL`); a new point is added to that list.
@@ -220,7 +220,7 @@ second batch may carry per-question points, each rechecked at Admit). Off
 switches mean no media HTTP. Details in
 [Media capture plan](media-capture-plan-contract.md).
 
-### `reply.media_claim` / `reply.outfit_claim` — reply effects
+### `reply.*` — reply effects
 
 Direct private reply only (`reply_effects.go`, T-384). The character model
 expresses and decides; it does not have to remember to call side-effect tools.
@@ -237,6 +237,13 @@ trace, System One reads it and Core runs what it says happened:
      `others` / `nobody`): who is in the picture.
    - `reply_outfit` (point `reply.outfit_claim`, yes/no): does the reply say
      the character changes into, puts on or takes off clothing now?
+   - `reply_promise` (point `reply.promise_claim`, yes/no): does the reply make
+     or accept a promise with the other person to do something later, with or
+     without a set time?
+   - `reply_plan` (point `reply.plan_claim`, yes/no): does the reply change the
+     character's own plans — leaving now to go somewhere, or moving,
+     cancelling or adding a schedule item? Not asked when the model already
+     called `schedule.edit` or `intention.schedule` this turn.
    A question is asked only when its point is enabled, the tool is enabled,
    installed for the run and not already called this turn (by the model or
    by Core).
@@ -245,7 +252,15 @@ trace, System One reads it and Core runs what it says happened:
    `keep` (names the current wearing) and the slot's items under short labels
    (`item_N`, description as criteria); the label maps back to the item ID in
    Core, so only owned available IDs can be chosen.
-3. Core runs `wardrobe.wear` (`mode: partial`, chosen IDs) first, then
+3. Core runs, in order: `wardrobe.wear` (`mode: partial`, chosen IDs);
+   `schedule.replan` with an `intent` quoting the current input, speech and
+   action and asking to change only what the character stated (going
+   somewhere now starts now; a place missing from the world is proposed through
+   the planner's `new_places`); `promise.propose` with arguments from one
+   structured call (`reply_action_check` / `reply_effect_promise_v1`, routed to
+   the chat text model unless configured otherwise: title, `has_time`,
+   RFC3339 window, activity, place — a missing, invalid or past time records
+   the promise without a time); then
    `media.image.generate` (`intent` from the current input, speech and action;
    `capture.in_frame` from the subject answer, `me` when it abstains). Both go
    through the invoker's ordinary `ExecuteWithID` path under call IDs
@@ -285,14 +300,15 @@ unclear, `no` or failure never admits (no original-path fallback). See
 | Torn journal tail | Quarantine tail, keep complete rows |
 | Automatic gate `no` | Defer up to `max_deferrals`, then original |
 | `world.event.admit` not `yes` | Not admitted |
-| `reply.media_claim` / `reply.outfit_claim` not `yes`, or tool already called this turn | Nothing run; reply proceeds |
+| A `reply.*` point not `yes`, or its tool already called this turn | Nothing run; reply proceeds |
+| Promise extraction fails or is invalid | No promise; `reply.effects.unavailable`; reply proceeds |
 | Reply-effect tool fails | Receipt kept as the outcome; reply proceeds |
 
 ## Tests
 
 `ai/decision/decision_test.go`, `system_one_test.go`, `system_one_context_test.go`,
 `system_one_diagnostics_test.go`, `system_one_wakeup_gate_test.go`,
-`reply_effects_test.go` (unit and DB turns: narrated picture, narrated outfit, outfit then picture),
+`reply_effects_test.go` (unit and DB turns: narrated picture, narrated outfit, outfit then picture, timed and untimed promise; replan intent),
 `system_one_wakeup_integration_test.go`, `tool_preselect_test.go`,
 `tool_preselect_budget_test.go`, `migrations/system_one_timeout_test.go`. Temporal
 tests cover durable deferral and manual override. Live System One probes
