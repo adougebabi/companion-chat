@@ -19,6 +19,7 @@ const dayLabel=date=>{const v=Object.fromEntries(dayFormat.formatToParts(date).m
 export function promiseWindowLabel(start,end){
  const valid=value=>{if(!value)return null;const date=new Date(value);return Number.isFinite(date.getTime())?date:null;};
  const from=valid(start),to=valid(end);
+ if(!start&&!end)return '未定时间';
  if(!to)return from?`${dayLabel(from)} ${timeFormat.format(from)} 起`:'';
  if(!from)return `最迟 ${dayLabel(to)} ${timeFormat.format(to)}`;
  if(dayKey.format(from)===dayKey.format(to))return `${dayLabel(from)} ${timeFormat.format(from)}–${timeFormat.format(to)}`;

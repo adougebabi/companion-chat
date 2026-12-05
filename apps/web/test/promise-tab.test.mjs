@@ -142,3 +142,9 @@ test('promise windows read as Beijing days and only Chinese history reasons are 
  assert.equal(readableReason('owner_requested_cancel'),'');
  assert.equal(readableReason(' 那天临时有事 '),'那天临时有事');
 });
+
+test('a promise agreed without a time reads as 未定时间 (T-385)',async()=>{
+ const {promiseWindowLabel,promiseWindow}=await import('../src/approved-ui/promise-presentation.mjs');
+ assert.equal(promiseWindowLabel(null,null),'未定时间');
+ assert.equal(promiseWindow({window_start:null,window_end:null,request:{payload:{}}}),'未定时间');
+});

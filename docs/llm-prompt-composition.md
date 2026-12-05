@@ -358,7 +358,11 @@ direct 回复说此刻拍了照/发了图或换了衣服、本轮却没有对应
 确认后由 Core 经同一调用路径先执行 `wardrobe.wear`（每个部位从自有可穿的衣物中选择），再执行
 `media.image.generate`；回复按原样发布，执行回执照常进入结算。direct 协议第 5 条改为“换衣服、拍照发图
 直接在回复里做出来，系统会照着执行”，不再要求模型自己调用这两个工具。T-351 暂停的 action 段已恢复：
-动作里写的发图或换装同样会被执行。direct 模式的 `capability_catalog` 描述改为“已有的工具（如
+动作里写的发图或换装同样会被执行。同一请求里 System One 还判断回复是否答应了约定（`reply.promise_claim`）、是否改了自己的安排或现在出门
+（`reply.plan_claim`，T-385）：改安排由 Core 以回复原话为 `intent` 调用 `schedule.replan`（世界里没有的地点由
+日程规划按 `new_places` 提议）；约定由一次结构化提取（`reply_effect_promise_v1`）得到标题与可选时间后调用
+`promise.propose`，没说定时间就记为无时间约定。direct 协议第 3 条不再把约定交给 `memory_event`，第 4 条改为
+“改日程、现在出门、答应对方的事直接在回复里说清楚，系统会照着调整日程、记下约定”；购物仍用 `intention.schedule`。direct 模式的 `capability_catalog` 描述改为“已有的工具（如
 `media_image_generate`）直接调用，只有「其他能力」里的才需加载”，去掉了“拍照前先查目录”的多余一步。
 主动消息与 fact-only Writer 仍提交纯文本，展示时同样解析括号。
 注册表和原有执行回执使用能力标识 `conversation.reply`。

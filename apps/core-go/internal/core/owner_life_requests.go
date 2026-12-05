@@ -291,6 +291,13 @@ func (a *App) validateOwnerLifeRequestTx(ctx context.Context, tx pgx.Tx, owner, 
 			}
 		}
 	case "promise":
+		if openPromiseWindow(ctx) && stringValue(body["due_at"]) == "" && stringValue(body["starts_at"]) == "" {
+			// A chat promise without a time; createPromiseLinkTx records it open.
+			if strings.TrimSpace(stringValue(body["title"])) == "" {
+				return invalid("promise title required")
+			}
+			return nil
+		}
 		end, err := time.Parse(time.RFC3339Nano, stringValue(body["due_at"]))
 		if strings.TrimSpace(stringValue(body["title"])) == "" || err != nil || !end.After(a.now()) {
 			return invalid("promise title and future dueAt with explicit offset required")

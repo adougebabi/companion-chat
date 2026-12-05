@@ -144,7 +144,7 @@ func formalAgentForSchema(schemaName string) (FormalAgentID, bool) {
 		return FormalAgentConversationReply, true
 	case expressionLearningSchema:
 		return FormalAgentExpressionLearning, true
-	case directMediaDeliveryCheckSchema, chatToolPreselectSchema:
+	case directMediaDeliveryCheckSchema, chatToolPreselectSchema, replyEffectPromiseSchema:
 		return FormalAgentReplyActionCheck, true
 	case "conversation_turn_response":
 		return FormalAgentConversationCognition, true

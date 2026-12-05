@@ -550,6 +550,9 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, systemOneReplyMediaClaimPointSQL); err != nil {
 		return fmt.Errorf("widen System One decision points: %w", err)
 	}
+	if _, err := tx.Exec(ctx, ownerPromiseOpenWindowSQL); err != nil {
+		return fmt.Errorf("allow promises without a time window: %w", err)
+	}
 	if len(revisions) == 1 && strings.TrimSpace(revisions[0]) != Head {
 		if _, err := tx.Exec(ctx, `DELETE FROM public.alembic_version`); err != nil {
 			return err
@@ -2740,7 +2743,7 @@ END $$;
 var systemOneDecisionPointNames = []string{"runtime.wakeup", "runtime.reflection", "goal.completion_check",
 	"goal.replenish_plan", "tools.select", "persona.switch", "context.select",
 	"media.subject_route", "media.capture_plan", "media.view_plan", "world.event.admit",
-	"reply.media_claim", "reply.outfit_claim"}
+	"reply.media_claim", "reply.outfit_claim", "reply.promise_claim", "reply.plan_claim"}
 
 var systemOneReplyMediaClaimPointSQL = func() string {
 	missing := make([]string, 0, len(systemOneDecisionPointNames))
@@ -2766,6 +2769,18 @@ DO $$ BEGIN
 END $$;
 `
 }()
+
+// Idempotent on every start (T-385): a chat promise may have no time ("下次给你
+// 做饭"). Its window is then both NULL; a timed window keeps end > start.
+const ownerPromiseOpenWindowSQL = `
+ALTER TABLE public.owner_promise_links ALTER COLUMN window_start DROP NOT NULL;
+ALTER TABLE public.owner_promise_links ALTER COLUMN window_end DROP NOT NULL;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.owner_promise_links'::regclass AND conname='ck_owner_promise_links_open_window') THEN
+  ALTER TABLE public.owner_promise_links ADD CONSTRAINT ck_owner_promise_links_open_window CHECK((window_start IS NULL)=(window_end IS NULL));
+ END IF;
+END $$;
+`
 
 const dropModelRolesPromptBudgetSQL = `
 ALTER TABLE public.model_roles DROP CONSTRAINT IF EXISTS ck_model_roles_prompt_budget;

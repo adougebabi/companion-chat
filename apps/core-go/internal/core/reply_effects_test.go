@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	aiagent "github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/agent"
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/decision"
@@ -105,7 +106,7 @@ func TestReplyEffectsPlanSendsThePictureTheReplyClaims(t *testing.T) {
 		t.Fatalf("plan = %#v", plan)
 	}
 	// One request carries all first-round questions; the thought is not read.
-	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 3 || strings.Contains(fake.requests[0].State, "生疏") {
+	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 5 || strings.Contains(fake.requests[0].State, "生疏") {
 		t.Fatalf("requests = %#v", fake.requests)
 	}
 	intent := replyEffectImageIntent(plan)
@@ -157,17 +158,18 @@ func TestReplyEffectsPlanRunsNothingWithoutAConfirmedClaim(t *testing.T) {
 	}
 	// Disabled points make no request.
 	invoker, fake = replyEffectsInvoker(t, map[string]string{"takes a photo, sends a picture": "yes"}, func(c *decision.Config) {
-		c.Points[replyMediaClaimPoint] = false
-		c.Points[replyOutfitClaimPoint] = false
+		for _, point := range []string{replyMediaClaimPoint, replyOutfitClaimPoint, replyPromiseClaimPoint, replyPlanClaimPoint} {
+			c.Points[point] = false
+		}
 	})
 	if plan := invoker.planReplyEffects(context.Background(), []byte(replyEffectsPhotoFixture), replyEffectsWardrobe); !plan.empty() || len(fake.requests) != 0 {
 		t.Fatalf("disabled: plan=%#v requests=%d", plan, len(fake.requests))
 	}
-	// The model already called the image tool and there is no wardrobe: nothing to ask.
+	// The model already called the image tool: the picture is not asked again.
 	invoker, fake = replyEffectsInvoker(t, map[string]string{"takes a photo, sends a picture": "yes"}, nil)
 	invoker.trace.AppendInvocation(CapabilityInvocation{CallID: "img", CapabilityName: "media.image.generate"})
-	if plan := invoker.planReplyEffects(context.Background(), []byte(replyEffectsPhotoFixture), nil); !plan.empty() || len(fake.requests) != 0 {
-		t.Fatalf("after image call: plan=%#v requests=%d", plan, len(fake.requests))
+	if plan := invoker.planReplyEffects(context.Background(), []byte(replyEffectsPhotoFixture), nil); plan.Image || strings.Contains(jsonString(fake.requests), "takes a photo") {
+		t.Fatalf("after image call: plan=%#v requests=%v", plan, fake.requests)
 	}
 	// A reply with only an inner voice is not read.
 	invoker, fake = replyEffectsInvoker(t, map[string]string{"takes a photo, sends a picture": "yes"}, nil)
@@ -381,5 +383,154 @@ func testReplyEffectsDirectTurnWears(t *testing.T, picture bool) {
 	var images int
 	if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.media_intents WHERE conversation_id=$1`, conversation).Scan(&images); err != nil || (images == 1) != picture {
 		t.Fatalf("picture=%v media intents=%d err=%v", picture, images, err)
+	}
+}
+
+const replyEffectsPromiseFixture = `{"parts":[{"type":"speech","text":"好呀，下次我给你做饭，说定了。"}]}`
+
+func TestReplyEffectsPlanAsksAboutPromisesAndPlansInTheSameRequest(t *testing.T) {
+	invoker, fake := replyEffectsInvoker(t, map[string]string{
+		"make or accept a promise":       "yes",
+		"changes their own plans":        "no",
+		"takes a photo, sends a picture": "no",
+		"changes into, puts on":          "no",
+	}, nil)
+	plan := invoker.planReplyEffects(context.Background(), []byte(replyEffectsPromiseFixture), replyEffectsWardrobe)
+	if !plan.Promise || plan.Replan || plan.Image || plan.Outfit || plan.empty() {
+		t.Fatalf("plan = %#v", plan)
+	}
+	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 5 {
+		t.Fatalf("all first-round questions belong to one request: %#v", fake.requests)
+	}
+	// A turn in which the model already edited its schedule is not replanned.
+	invoker, fake = replyEffectsInvoker(t, map[string]string{"changes their own plans": "yes"}, nil)
+	invoker.trace.AppendInvocation(CapabilityInvocation{CallID: "edit", CapabilityName: scheduleEditCapabilityName})
+	plan = invoker.planReplyEffects(context.Background(), []byte(replyEffectsPromiseFixture), nil)
+	if plan.Replan || strings.Contains(jsonString(fake.requests), "changes their own plans") {
+		t.Fatalf("replan asked after a schedule edit: %#v", plan)
+	}
+}
+
+func TestReplyEffectPromiseArgumentsKeepOnlyARealFutureTime(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	plan := replyEffectPlan{Speech: "好呀，说定了。"}
+	timed := replyEffectPromiseArgumentsFrom(map[string]any{"title": "周六一起看电影", "has_time": true, "starts_at": "2026-12-05T14:00:00+08:00", "due_at": "2026-12-05T17:00:00+08:00", "activity": "看电影", "place": "影院"}, plan, now)
+	if timed["starts_at"] != "2026-12-05T14:00:00+08:00" || timed["due_at"] != "2026-12-05T17:00:00+08:00" || timed["title"] != "周六一起看电影" || timed["place"] != "影院" || timed["reason"] != "好呀，说定了。" {
+		t.Fatalf("timed = %#v", timed)
+	}
+	for name, extracted := range map[string]map[string]any{
+		"no time":  {"title": "下次给你做饭", "has_time": false, "starts_at": nil, "due_at": nil, "activity": "", "place": ""},
+		"past":     {"title": "x", "has_time": true, "starts_at": "2026-12-01T14:00:00+08:00", "due_at": "2026-12-01T15:00:00+08:00", "activity": "", "place": ""},
+		"reversed": {"title": "x", "has_time": true, "starts_at": "2026-12-06T14:00:00+08:00", "due_at": "2026-12-06T13:00:00+08:00", "activity": "", "place": ""},
+		"invalid":  {"title": "x", "has_time": true, "starts_at": "周六下午", "due_at": nil, "activity": "", "place": ""},
+	} {
+		args := replyEffectPromiseArgumentsFrom(extracted, plan, now)
+		if _, has := args["starts_at"]; has {
+			t.Fatalf("%s: an untrustworthy time was kept: %#v", name, args)
+		}
+		if _, has := args["due_at"]; has {
+			t.Fatalf("%s: an untrustworthy time was kept: %#v", name, args)
+		}
+	}
+}
+
+func TestReplyEffectReplanIntentCarriesTheStatedChange(t *testing.T) {
+	intent := replyEffectReplanIntent(replyEffectPlan{CurrentInput: "来湖边找我吧", Speech: "好，我现在就过去。", Action: "拿起外套出门。"})
+	for _, want := range []string{"来湖边找我吧", "我现在就过去", "拿起外套出门", "提议新地点", "其余安排不变"} {
+		if !strings.Contains(intent, want) {
+			t.Fatalf("intent lacks %q: %s", want, intent)
+		}
+	}
+}
+
+// Full direct turns: the reply agrees to something; Core records a real
+// promise (with or without a time) and never writes it as a memory (T-385).
+func TestReplyEffectsDirectTurnRecordsThePromise(t *testing.T) {
+	t.Run("no time", func(t *testing.T) { testReplyEffectsDirectTurnPromise(t, false) })
+	t.Run("timed", func(t *testing.T) { testReplyEffectsDirectTurnPromise(t, true) })
+}
+
+func testReplyEffectsDirectTurnPromise(t *testing.T, timed bool) {
+	var start, end string
+	extracted := map[string]any{"title": "下次给他做饭", "has_time": false, "starts_at": nil, "due_at": nil, "activity": "做饭", "place": ""}
+	if timed {
+		start, end = time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339), time.Now().Add(50*time.Hour).UTC().Format(time.RFC3339)
+		extracted = map[string]any{"title": "后天一起看电影", "has_time": true, "starts_at": start, "due_at": end, "activity": "看电影", "place": ""}
+	}
+	router := newFakeProviderRouter().
+		on(directMediaDeliveryCheckSchema, func(map[string]any) fakeProviderResult {
+			return fakeProviderResult{Structured: map[string]any{"claims": []any{}}}
+		}).
+		on(replyEffectPromiseSchema, func(map[string]any) fakeProviderResult {
+			return fakeProviderResult{Structured: extracted}
+		}).
+		otherwise(func(payload map[string]any) fakeProviderResult {
+			call := nativePersonaToolCall("effects-promise-reply", conversationReplyCapabilityName, map[string]any{
+				"parts":    []any{map[string]any{"type": "speech", "text": "好呀，说定了。"}},
+				"decision": map[string]any{"response_intent": "答应"},
+			})
+			return fakeProviderResult{ToolCalls: []map[string]any{call}}
+		})
+	ctx, repo, app, owner, fid, conversation := setupMixedMediaReplyTurnWithTransport(t, fmt.Sprintf("reply-effects-promise-%v", timed), router)
+	if _, err := repo.Pool().Exec(ctx, `INSERT INTO public.fluctlight_personality_runtime(fluctlight_id,active_profile_id,revision) VALUES($1,'default',0) ON CONFLICT(fluctlight_id) DO NOTHING`, fid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Pool().Exec(ctx, `INSERT INTO public.fluctlight_direct_conversations(owner_actor_id,fluctlight_actor_id,conversation_id) VALUES($1,$2,$3)`, owner, fid, conversation); err != nil {
+		t.Fatal(err)
+	}
+	persistConversationReplyMode(t, ctx, repo, "direct")
+	systemOne, _ := replyEffectsInvoker(t, map[string]string{"make or accept a promise": "yes"}, nil)
+	app.SystemOne = systemOne.app.SystemOne
+	result, err := app.HandleTurn(ctx, owner, conversation, map[string]any{
+		"fluctlight_id": fid, "text": "那你下次给我做饭？", "idempotency_key": fmt.Sprintf("reply-effects-promise-%v", timed), "attachment_refs": []any{},
+	})
+	if err != nil || !strings.Contains(stringValue(result.Assistant["text"]), "说定了") {
+		t.Fatalf("turn: err=%v assistant=%v", err, result.Assistant)
+	}
+	var title string
+	var windowStart, windowEnd *time.Time
+	var accepted bool
+	var intention string
+	if err := repo.Pool().QueryRow(ctx, `SELECT title,window_start,window_end,accepted_at IS NOT NULL,COALESCE(intention_id,'') FROM public.owner_promise_links WHERE fluctlight_id=$1`, fid).Scan(&title, &windowStart, &windowEnd, &accepted, &intention); err != nil {
+		rows, _ := repo.Pool().Query(ctx, `SELECT event_type,payload::text FROM public.diagnostic_events WHERE event_type LIKE 'reply.effects%' OR event_type='adk.tool.result' ORDER BY created_at`)
+		for rows.Next() {
+			var kind, payload string
+			_ = rows.Scan(&kind, &payload)
+			t.Logf("%s %s", kind, truncateRunes(payload, 600))
+		}
+		rows.Close()
+		t.Fatalf("no promise recorded: %v", err)
+	}
+	if title != stringValue(extracted["title"]) || !accepted || intention == "" || (windowStart == nil) == timed || (windowEnd == nil) == timed {
+		t.Fatalf("promise title=%q accepted=%v intention=%q window=%v..%v", title, accepted, intention, windowStart, windowEnd)
+	}
+	var memories int
+	if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.memories WHERE owner_fluctlight_id=$1 AND content LIKE '%做饭%'`, fid).Scan(&memories); err != nil || memories != 0 {
+		t.Fatalf("the promise was also written as a memory: %d %v", memories, err)
+	}
+	page, err := app.OwnerPromises(ctx, owner, fid, nil)
+	if err != nil || len(arrayValue(page["items"])) != 1 || stringValue(mapValue(arrayValue(page["items"])[0])["lifecycle"]) != "accepted" {
+		t.Fatalf("promise list = %v err=%v", page, err)
+	}
+}
+
+// "我现在就过去" runs schedule.replan with the stated change; the existing
+// planner binds the world place or proposes a new one.
+func TestReplyEffectsReplanThroughTheInvoker(t *testing.T) {
+	registry, err := NewCapabilityRegistry(builtinCapabilities(&App{})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoker, _ := replyEffectsInvoker(t, map[string]string{"changes their own plans": "yes"}, nil)
+	invoker.scopeRegistry = registry
+	invoker.request.OperationID = "turn-op"
+	reply := []byte(`{"parts":[{"type":"action","text":"拿起外套出门。"},{"type":"speech","text":"好，我现在就去湖边找你。"}]}`)
+	executeReplyEffectsForTest(invoker, "reply-call", aiagent.ADKToolCallModelIdentity{ProviderRequestID: "req-1", ModelCallSequence: 1}, reply, nil)
+	invocations, results := invoker.trace.Snapshot()
+	if len(invocations) != 1 || invocations[0].CapabilityName != "schedule.replan" || len(results) != 1 {
+		t.Fatalf("invocations = %#v", invocations)
+	}
+	if intent := stringValue(decodeObject(invocations[0].Arguments)["intent"]); !strings.Contains(intent, "湖边") || !strings.Contains(intent, "提议新地点") {
+		t.Fatalf("intent = %q", intent)
 	}
 }

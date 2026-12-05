@@ -329,7 +329,7 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 		full.InputSchema["properties"] = properties
 		full.Description = "Go shopping/haircut/dye now (start_now=true) or later (preferred_start_at); it goes on your schedule. Clothes: action_plan {kind:\"virtual_shopping\", items:[{category, slot, description}]} free text, no catalogue needed; bought items enter your wardrobe."
 	case "memory_event":
-		full.Description = "Keep what's worth remembering: what they told you, a promise, a fact about you; or fix a memory. Not small talk or a retelling. Revise via a context/recall ref."
+		full.Description = "Keep what's worth remembering: what they told you, a fact about you; or fix a memory. Not promises, small talk or a retelling. Revise via a context/recall ref."
 	case wardrobeInspectCapabilityName:
 		full.Description = "See your wardrobe: inventory, outfits or what you wear (detail needs item_id, outfit_detail outfit_id). catalogue: optional shop listings."
 	}

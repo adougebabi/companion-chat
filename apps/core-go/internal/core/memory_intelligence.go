@@ -20,7 +20,7 @@ var validMemoryVisibility = map[string]struct{}{"private": {}, "owner": {}, "par
 func memoryCapabilityDefinition() CapabilityDefinition {
 	return CapabilityDefinition{
 		Name: "memory_event", Version: "v2", Type: CapabilityTypeAction,
-		Description:     "Record/correct a sourced memory worth keeping: what someone told you, promises, or facts about yourself. Not for small talk or retelling conversation; conversations are summarized separately. Run before conversation.reply, never promise to record later. Revise needs context/recall opaque ref; recall if absent, never invent.",
+		Description:     "Record/correct a sourced memory worth keeping: what someone told you or facts about yourself; promises are recorded as promises, not memories. Not for small talk or retelling conversation; conversations are summarized separately. Run before conversation.reply, never promise to record later. Revise needs context/recall opaque ref; recall if absent, never invent.",
 		Surfaces:        []CapabilitySurface{CapabilitySurfaceConversation, CapabilitySurfaceWakeUp, CapabilitySurfaceAutonomy, CapabilitySurfaceNativeCognition},
 		FailurePolicy:   FailurePolicyRequiredForVisibleClaim,
 		RequiredContext: []ContextSlot{SlotCorePersona, SlotMemoryScope},
