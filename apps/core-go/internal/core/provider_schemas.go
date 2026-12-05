@@ -19,7 +19,12 @@ func conversationSegmentProviderSchema() map[string]any {
 		"ending_state":   map[string]any{"type": "string", "minLength": 1, "maxLength": 1000},
 		"open_threads":   arraySchema(map[string]any{"type": "string", "minLength": 1, "maxLength": 500}),
 		"core_events":    arraySchema(map[string]any{"type": "string", "minLength": 1, "maxLength": 500}),
-	}, []string{"schema_version", "summary", "ending_state", "open_threads", "core_events"}, false)
+		"memories": map[string]any{"type": "array", "maxItems": conversationSegmentMaxMemories, "items": objectSchema(map[string]any{
+			"type":       enumStringSchema("episodic", "semantic", "relationship", "autobiographical"),
+			"content":    map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
+			"importance": unitNumberSchema(),
+		}, []string{"type", "content", "importance"}, false)},
+	}, []string{"schema_version", "summary", "ending_state", "open_threads", "core_events", "memories"}, false)
 }
 
 func conversationDailyEpisodeProviderSchema() map[string]any {

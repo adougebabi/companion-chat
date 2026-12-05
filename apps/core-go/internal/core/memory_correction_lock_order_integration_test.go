@@ -35,7 +35,7 @@ func TestOwnerMemoryCorrectionAndSegmentReplacementDoNotDeadlock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(base, 15*time.Second)
 	defer cancel()
 	app.Provider = &ProviderClient{DB: repo, HTTP: &http.Client{Transport: newFakeProviderRouter().otherwise(func(map[string]any) fakeProviderResult {
-		return fakeProviderResult{Structured: map[string]any{"schema_version": conversationSegmentSchemaVersion, "summary": "旧摘要结论", "ending_state": "稍后继续", "open_threads": []any{}, "core_events": []any{}}}
+		return fakeProviderResult{Structured: map[string]any{"schema_version": conversationSegmentSchemaVersion, "memories": []any{}, "summary": "旧摘要结论", "ending_state": "稍后继续", "open_threads": []any{}, "core_events": []any{}}}
 	})}}
 	first, err := app.ProcessConversationSegmentIntent(ctx, intentID)
 	if err != nil || first["status"] != "active" {

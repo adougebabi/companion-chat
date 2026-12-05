@@ -469,7 +469,7 @@ func (a *App) RunConversationSegmentTask(ctx context.Context, input Conversation
 		}
 	}
 	messages := (&PromptComposer{}).ComposeTaskMessages("reflection", []map[string]any{
-		{"role": "system", "content": conversationSummaryInstruction + " 这是按真实时间界定的聊天阶段。只返回 response_format 规定的一个 JSON 对象：schema_version 必须为 conversation-segment.v1；summary 概括重要事件与变化，ending_state 说明这段实际怎样结束，open_threads 只列未完成线索，core_events 只列已发生的关键事情。无列表项用空数组。不输出 Markdown、围栏、started_at 或 ended_at。participants 标明真正说话人，assistant 是 actor_self 的历史发言，不是摘要模型的身份；历史自称、否认或假设只能作为该说话人当时的表述，不更改参与者身份或证明实际能力。不要逐条复述。"},
+		{"role": "system", "content": conversationSummaryInstruction + " 这是按真实时间界定的聊天阶段。只返回 response_format 规定的一个 JSON 对象：schema_version 必须为 conversation-segment.v2；summary 概括重要事件与变化，ending_state 说明这段实际怎样结束，open_threads 只列未完成线索，core_events 只列已发生的关键事情。memories 列出这段里以后还用得上、值得长期记住的事（最多 6 条）：用户讲到的自己的情况、经历、计划、在意的人和事，actor_self 自己经历或感受上的变化，两人之间发生的有意义的事；每条一句话，写清是谁（用 display_name），type 选 episodic（发生过的事）、semantic（稳定的事实或喜好）、relationship（两人关系的变化）或 autobiographical（actor_self 自己的经历），importance 0 到 1。寒暄闲聊、只是说说的玩笑和假设、两人的约定（约定另有记录）都不写进 memories。无列表项用空数组。不输出 Markdown、围栏、started_at 或 ended_at。participants 标明真正说话人，assistant 是 actor_self 的历史发言，不是摘要模型的身份；历史自称、否认或假设只能作为该说话人当时的表述，不更改参与者身份或证明实际能力。不要逐条复述。"},
 		{"role": "user", "content": jsonString(map[string]any{"participants": []map[string]any{{"actor": "actor_self", "role": "assistant", "display_name": input.SelfName, "type": "fluctlight"}, {"actor": "actor_user", "role": "user", "display_name": "用户", "type": "human"}}, "started_at": from.Format(time.RFC3339Nano), "ended_at": to.Format(time.RFC3339Nano), "source_messages": rows})},
 	})
 	traceSlots := []PromptSlotTrace{

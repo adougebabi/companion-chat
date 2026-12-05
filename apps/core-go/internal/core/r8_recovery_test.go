@@ -230,7 +230,7 @@ func TestR8SegmentParticipantsAndNativeSchema(t *testing.T) {
 		if len(arrayValue(body["tools"])) != 0 {
 			t.Fatal("summary repair received tools")
 		}
-		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "summary": "苏晚与用户谈论尚未完成的购物。", "ending_state": "购物尚未完成", "open_threads": []any{"等待结果"}, "core_events": []any{"用户提出购物"}}
+		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "memories": []any{}, "summary": "苏晚与用户谈论尚未完成的购物。", "ending_state": "购物尚未完成", "open_threads": []any{"等待结果"}, "core_events": []any{"用户提出购物"}}
 		return embeddingHTTPResponse(req, 200, jsonString(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": jsonString(value)}}}})), nil
 	}))
 	source := []ConversationSummarySourceMessage{{ID: "segment-source-user", AuthorActorID: f.ownerID, Kind: "user", Text: "试试这件开衫", CreatedAt: time.Now()}, {ID: "segment-source-assistant", AuthorActorID: f.fluctlightID, Kind: "assistant", Text: "我还没买到", CreatedAt: time.Now()}}

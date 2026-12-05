@@ -72,6 +72,7 @@ type MemoryRetrievalTrace struct {
 	AuthorizedViewerCount    int               `json:"authorized_viewer_count"`
 	AuthorizedCandidateCount int               `json:"authorized_candidate_count"`
 	VectorCandidateCount     int               `json:"vector_candidate_count"`
+	VectorRecallCount        int               `json:"vector_recall_count"`
 	EmbeddingDisposition     string            `json:"embedding_disposition"`
 	FallbackReason           string            `json:"fallback_reason,omitempty"`
 	ResultLimit              int               `json:"result_limit"`
@@ -335,125 +336,58 @@ func (a *App) retrieveMemoryWithPlan(ctx context.Context, authorizationActorID, 
 	for _, cue := range plan.Cues {
 		trace.CueKinds = append(trace.CueKinds, cue.Kind)
 	}
-	rows, err := a.DB.Pool().Query(ctx, `
-		SELECT id,type,content,actor_refs,conversation_id,event_refs,evidence_refs,personality_perspectives,
-		       confidence,importance,emotional_significance,visibility,status,revision,
-		       CASE WHEN source_support.live_count=source_support.total_count THEN 'verified'
-		            ELSE 'partial' END,epistemic_kind,request_digest,source_support.live_refs,occurred_at,created_at,
-		       CASE WHEN query_terms.query IS NULL THEN 0 ELSE COALESCE(ts_rank_cd(search_document,query_terms.query),0) END
-		FROM public.memories
-		CROSS JOIN LATERAL (
-		  SELECT CASE WHEN cardinality(tsvector_to_array(to_tsvector('simple',public.cjk_search_text($2::text))))=0 THEN NULL::tsquery
-		              ELSE to_tsquery('simple',array_to_string(tsvector_to_array(to_tsvector('simple',public.cjk_search_text($2::text))),' | ')) END AS query
-		) query_terms
-		CROSS JOIN LATERAL (
-		  SELECT count(*) FILTER (WHERE link.live) AS live_count,
-		         count(*) AS total_count,
-		         COALESCE(jsonb_agg(link.source_ref ORDER BY link.source_ref) FILTER (WHERE link.live),'[]'::jsonb) AS live_refs
-		  FROM (
-		    SELECT source_ref,status='valid' AND public.memory_source_is_live(source_kind,source_id,source_revision,source_fingerprint) AS live
-		    FROM public.memory_source_links WHERE memory_id=memories.id AND memory_revision=memories.revision
-		  ) link
-		) source_support
-		WHERE owner_fluctlight_id=$1
-		  AND status='active'
-		  AND provenance_status NOT IN ('pending','invalid')
-		  AND NOT public.memory_has_corrected_summary_source(owner_fluctlight_id,id,revision)
-		  AND source_support.live_count>0
-		  AND (NOT EXISTS (SELECT 1 FROM public.conversation_daily_memories d WHERE d.memory_id=memories.id)
-		       OR source_support.live_count=source_support.total_count)
-		  AND type=ANY($3::text[])
-		  AND (
-		    (visibility IN ('private','owner') AND $4)
-		    OR (visibility='participants' AND actor_refs ?| $5::text[])
-		  )
-		  AND (
-		    ($6='global_only' AND conversation_id IS NULL)
-		    OR ($6='exact' AND (conversation_id IS NULL OR conversation_id=$7))
-		    OR ($6='allowed_set' AND (conversation_id IS NULL OR conversation_id=ANY($8::text[])))
-		  )
-		ORDER BY CASE WHEN query_terms.query IS NOT NULL AND search_document @@ query_terms.query THEN 1 ELSE 0 END DESC,
-		         CASE WHEN query_terms.query IS NULL THEN 0 ELSE COALESCE(ts_rank_cd(search_document,query_terms.query),0) END DESC,
-		         importance DESC,created_at DESC,id DESC
-		LIMIT $9`, fluctlight.ID, plan.Query, plan.AllowedTypes, ownerVisible, plan.ViewerActorIDs, string(plan.ConversationMode), nullableString(plan.ConversationID), plan.AllowedConversationIDs, plan.CandidateLimit)
+	queryTokens := uniqueMemoryQueryTokens(memorySearchTokens(plan.Query))
+	// Two candidate paths share one authorized query: the lexical/salience
+	// path, and the nearest stored vectors (memories that say the same thing in
+	// other words). Both pass the same visibility/conversation filters.
+	var vectorQuery *memoryQueryVector
+	if plan.Mode == "semantic_hybrid" && strings.TrimSpace(plan.EmbeddingQuery) != "" {
+		trace.EmbeddingDisposition = "fallback"
+		vectorQuery = a.memoryQueryVectorFor(ctx, fluctlight.ID, plan.EmbeddingQuery, &trace)
+	}
+	scored, err := a.queryAuthorizedMemoryCandidates(ctx, fluctlight.ID, plan, ownerVisible, queryTokens, nil)
 	if err != nil {
 		return MemoryRetrievalResult{}, err
 	}
-	defer rows.Close()
-	queryTokens := uniqueMemoryQueryTokens(memorySearchTokens(plan.Query))
-	type scoredMemory struct {
-		value      map[string]any
-		score      float64
-		components map[string]float64
-		created    time.Time
-	}
-	scored := make([]scoredMemory, 0)
-	for rows.Next() {
-		var id, typ, content, visibility, status, provenanceStatus, epistemicKind, requestDigest string
-		var actorRefs, eventRefs, evidenceRefs, perspectives, liveSourceRefs []byte
-		var conversationRef *string
-		var confidence, importance, emotional float64
-		var revision int
-		var created time.Time
-		var occurred *time.Time
-		var searchRank float64
-		if err := rows.Scan(&id, &typ, &content, &actorRefs, &conversationRef, &eventRefs, &evidenceRefs, &perspectives, &confidence, &importance, &emotional, &visibility, &status, &revision, &provenanceStatus, &epistemicKind, &requestDigest, &liveSourceRefs, &occurred, &created, &searchRank); err != nil {
-			return MemoryRetrievalResult{}, err
+	if vectorQuery != nil {
+		seen := make(map[string]struct{}, len(scored))
+		for _, candidate := range scored {
+			seen[stringValue(candidate.value["id"])] = struct{}{}
 		}
-		components := map[string]float64{"importance": importance, "emotional_significance": emotional * 0.5, "confidence": confidence * 0.25, "fts_rank": searchRank}
-		score := importance + emotional*0.5 + confidence*0.25 + searchRank
-		ageHours := math.Max(0, time.Since(created).Hours())
-		components["recency"] = 0.25 / (1 + ageHours/(7*24))
-		score += components["recency"]
-		if provenanceStatus == "partial" {
-			components["partial_source_penalty"] = -0.25
-			score -= 0.25
-		}
-		lowerContent := strings.ToLower(content)
-		for _, token := range queryTokens {
-			if strings.Contains(lowerContent, token) {
-				components["lexical_overlap"]++
+		missing := make([]string, 0)
+		for _, id := range a.memoryNearestVectorIDs(ctx, fluctlight.ID, vectorQuery, memoryVectorRecallLimit, &trace) {
+			if _, ok := seen[id]; !ok {
+				missing = append(missing, id)
 			}
 		}
-		score += components["lexical_overlap"]
-		value := map[string]any{
-			"id": id, "type": typ, "content": content, "confidence": confidence,
-			"importance": importance, "emotional_significance": emotional,
-			"visibility": visibility, "status": status, "revision": revision,
-			"provenance_status": provenanceStatus,
-			"epistemic_kind":    epistemicKind,
-			"request_digest":    requestDigest,
-			"conversation_id":   conversationRef, "event_refs": decodeArray(eventRefs),
-			"evidence_refs": decodeArray(evidenceRefs), "source": "memory:" + id,
-			"created_at": created.Format(time.RFC3339Nano), "actor_refs": decodeArray(actorRefs),
+		if len(missing) > 0 {
+			recalled, err := a.queryAuthorizedMemoryCandidates(ctx, fluctlight.ID, plan, ownerVisible, queryTokens, missing)
+			if err != nil {
+				return MemoryRetrievalResult{}, err
+			}
+			for index := range recalled {
+				recalled[index].components["vector_recall"] = 1
+			}
+			trace.VectorRecallCount = len(recalled)
+			scored = append(scored, recalled...)
 		}
-		value["effective_source_refs"] = decodeArray(liveSourceRefs)
-		if occurred != nil {
-			value["occurred_at"] = occurred.UTC().Format(time.RFC3339Nano)
-		}
-		if values := decodeArray(perspectives); len(values) > 0 {
-			value["personality_perspectives"] = values
-		}
-		scored = append(scored, scoredMemory{value: value, score: score, components: components, created: created})
-	}
-	if err := rows.Err(); err != nil {
-		return MemoryRetrievalResult{}, err
 	}
 	trace.AuthorizedCandidateCount = len(scored)
-	if plan.Mode == "semantic_hybrid" && strings.TrimSpace(plan.EmbeddingQuery) != "" {
-		trace.EmbeddingDisposition = "fallback"
+	if vectorQuery != nil {
 		candidateIDs := make([]string, 0, len(scored))
 		for _, candidate := range scored {
 			candidateIDs = append(candidateIDs, stringValue(candidate.value["id"]))
 		}
-		similarities := a.memoryVectorSimilarities(ctx, plan.EmbeddingQuery, candidateIDs, &trace)
+		similarities := a.memoryVectorSimilaritiesFor(ctx, vectorQuery, candidateIDs, &trace)
 		trace.VectorCandidateCount = len(similarities)
 		if len(similarities) > 0 {
 			trace.EmbeddingDisposition = "applied"
 			for index := range scored {
 				if similarity, exists := similarities[stringValue(scored[index].value["id"])]; exists {
 					scored[index].components["vector_similarity"] = similarity
-					scored[index].score += similarity
+					weighted := math.Max(0, similarity) * memoryVectorWeight
+					scored[index].components["vector_score"] = weighted
+					scored[index].score += weighted
 				}
 			}
 		}
@@ -488,22 +422,26 @@ func (a *App) retrieveMemoryWithPlan(ctx context.Context, authorizationActorID, 
 	return MemoryRetrievalResult{Items: items, Trace: trace}, nil
 }
 
-// memoryVectorSimilarities scores authorized candidates against the
-// user-visible embedding query using the persisted pgvector column. Every
-// failure leaves the lexical/FTS ranking in place and records why. The external
-// embedding call is skipped when no candidate has a ready vector, so an
-// unconfigured or not-yet-backfilled embedding pipeline adds no per-turn cost.
-func (a *App) memoryVectorSimilarities(ctx context.Context, embeddingQuery string, candidateIDs []string, trace *MemoryRetrievalTrace) map[string]float64 {
+// memoryQueryVector is the embedded retrieval query, comparable only with
+// stored vectors of the same model and dimensions.
+type memoryQueryVector struct {
+	ModelID    string
+	Dimensions int
+	Literal    string
+}
+
+// memoryQueryVectorFor embeds the user-visible embedding query. Every failure
+// leaves the lexical/FTS ranking in place and records why. The external
+// embedding call is skipped when the character has no ready vector at all, so
+// an unconfigured or not-yet-backfilled embedding pipeline adds no per-turn
+// cost.
+func (a *App) memoryQueryVectorFor(ctx context.Context, fluctlightID, embeddingQuery string, trace *MemoryRetrievalTrace) *memoryQueryVector {
 	if a.Provider == nil {
 		trace.FallbackReason = "embedding_provider_unavailable"
 		return nil
 	}
-	if len(candidateIDs) == 0 {
-		trace.FallbackReason = "no_authorized_candidates"
-		return nil
-	}
 	readyModels := map[string]struct{}{}
-	modelRows, err := a.DB.Pool().Query(ctx, `SELECT DISTINCT e.model_id FROM public.memory_embeddings e JOIN public.memories m ON m.id=e.memory_id AND e.memory_revision=m.revision WHERE e.memory_id=ANY($1::text[]) AND e.status='ready' AND e.embedding_vector IS NOT NULL AND m.status='active'`, candidateIDs)
+	modelRows, err := a.DB.Pool().Query(ctx, `SELECT DISTINCT e.model_id FROM public.memory_embeddings e JOIN public.memories m ON m.id=e.memory_id AND e.memory_revision=m.revision WHERE m.owner_fluctlight_id=$1 AND e.status='ready' AND e.embedding_vector IS NOT NULL AND m.status='active'`, fluctlightID)
 	if err != nil {
 		trace.FallbackReason = "vector_query_failed"
 		return nil
@@ -538,6 +476,47 @@ func (a *App) memoryVectorSimilarities(ctx context.Context, embeddingQuery strin
 		trace.FallbackReason = "vector_model_mismatch"
 		return nil
 	}
+	return &memoryQueryVector{ModelID: modelID, Dimensions: len(queryVector), Literal: literal}
+}
+
+// memoryNearestVectorIDs returns the character's memories whose current
+// ready vector is nearest the query. They are only candidates: the caller
+// reads them through the authorized memory query.
+func (a *App) memoryNearestVectorIDs(ctx context.Context, fluctlightID string, query *memoryQueryVector, limit int, trace *MemoryRetrievalTrace) []string {
+	rows, err := a.DB.Pool().Query(ctx, `
+		SELECT e.memory_id
+		FROM public.memory_embeddings e
+		JOIN public.memories m ON m.id=e.memory_id AND e.memory_revision=m.revision
+		WHERE m.owner_fluctlight_id=$1 AND m.status='active' AND e.status='ready' AND e.model_id=$2
+		  AND e.embedding_vector IS NOT NULL AND vector_dims(e.embedding_vector)=$3
+		ORDER BY e.embedding_vector <=> $4::vector, e.memory_id
+		LIMIT $5`, fluctlightID, query.ModelID, query.Dimensions, query.Literal, limit)
+	if err != nil {
+		trace.FallbackReason = "vector_recall_failed"
+		return nil
+	}
+	defer rows.Close()
+	ids := make([]string, 0, limit)
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	if rows.Err() != nil {
+		trace.FallbackReason = "vector_recall_failed"
+		return nil
+	}
+	return ids
+}
+
+// memoryVectorSimilaritiesFor scores candidates against the query vector
+// using the persisted pgvector column.
+func (a *App) memoryVectorSimilaritiesFor(ctx context.Context, query *memoryQueryVector, candidateIDs []string, trace *MemoryRetrievalTrace) map[string]float64 {
+	if len(candidateIDs) == 0 {
+		trace.FallbackReason = "no_authorized_candidates"
+		return nil
+	}
 	// Only the current revision's ready vector from the same model and with the
 	// query's dimensions is comparable; <=> is pgvector cosine distance.
 	vectorRows, err := a.DB.Pool().Query(ctx, `
@@ -546,7 +525,7 @@ func (a *App) memoryVectorSimilarities(ctx context.Context, embeddingQuery strin
 		FROM public.memory_embeddings e
 		JOIN public.memories m ON m.id=e.memory_id AND e.memory_revision=m.revision
 		WHERE e.memory_id=ANY($1::text[]) AND e.status='ready' AND e.model_id=$2 AND m.status='active' AND e.embedding_vector IS NOT NULL
-		ORDER BY e.memory_id,e.created_at DESC`, candidateIDs, modelID, len(queryVector), literal)
+		ORDER BY e.memory_id,e.created_at DESC`, candidateIDs, query.ModelID, query.Dimensions, query.Literal)
 	if err != nil {
 		trace.FallbackReason = "vector_query_failed"
 		return nil
@@ -658,4 +637,136 @@ func uniqueMemoryQueryTokens(tokens []string) []string {
 		result = append(result, token)
 	}
 	return result
+}
+
+// Retrieval weights. Literal overlap (FTS rank plus matched query tokens) is a
+// bounded signal: however many words a memory shares with the query, it adds
+// at most memoryLexicalScoreCap, so a memory that means the same thing in
+// other words (vector similarity, weighted by memoryVectorWeight) can outrank
+// one that merely repeats the words.
+const (
+	memoryLexicalScoreCap          = 1.0
+	memoryLexicalOverlapFullTokens = 3
+	memoryVectorWeight             = 2.0
+	memoryVectorRecallLimit        = 20
+)
+
+type memoryRetrievalCandidate struct {
+	value      map[string]any
+	score      float64
+	components map[string]float64
+	created    time.Time
+}
+
+func memoryLexicalScore(searchRank float64, matchedTokens int) float64 {
+	tokens := math.Min(float64(matchedTokens), memoryLexicalOverlapFullTokens) / memoryLexicalOverlapFullTokens
+	return math.Min(memoryLexicalScoreCap, math.Max(0, searchRank)+tokens*memoryLexicalScoreCap)
+}
+
+// queryAuthorizedMemoryCandidates runs the authorized memory query. onlyIDs
+// nil selects by lexical relevance; otherwise only those memories are read,
+// still through every authorization filter.
+func (a *App) queryAuthorizedMemoryCandidates(ctx context.Context, fluctlightID string, plan MemoryQueryPlan, ownerVisible bool, queryTokens []string, onlyIDs []string) ([]memoryRetrievalCandidate, error) {
+	rows, err := a.DB.Pool().Query(ctx, `
+		SELECT id,type,content,actor_refs,conversation_id,event_refs,evidence_refs,personality_perspectives,
+		       confidence,importance,emotional_significance,visibility,status,revision,
+		       CASE WHEN source_support.live_count=source_support.total_count THEN 'verified'
+		            ELSE 'partial' END,epistemic_kind,request_digest,source_support.live_refs,occurred_at,created_at,
+		       CASE WHEN query_terms.query IS NULL THEN 0 ELSE COALESCE(ts_rank_cd(search_document,query_terms.query),0) END
+		FROM public.memories
+		CROSS JOIN LATERAL (
+		  SELECT CASE WHEN cardinality(tsvector_to_array(to_tsvector('simple',public.cjk_search_text($2::text))))=0 THEN NULL::tsquery
+		              ELSE to_tsquery('simple',array_to_string(tsvector_to_array(to_tsvector('simple',public.cjk_search_text($2::text))),' | ')) END AS query
+		) query_terms
+		CROSS JOIN LATERAL (
+		  SELECT count(*) FILTER (WHERE link.live) AS live_count,
+		         count(*) AS total_count,
+		         COALESCE(jsonb_agg(link.source_ref ORDER BY link.source_ref) FILTER (WHERE link.live),'[]'::jsonb) AS live_refs
+		  FROM (
+		    SELECT source_ref,status='valid' AND public.memory_source_is_live(source_kind,source_id,source_revision,source_fingerprint) AS live
+		    FROM public.memory_source_links WHERE memory_id=memories.id AND memory_revision=memories.revision
+		  ) link
+		) source_support
+		WHERE owner_fluctlight_id=$1
+		  AND status='active'
+		  AND provenance_status NOT IN ('pending','invalid')
+		  AND NOT public.memory_has_corrected_summary_source(owner_fluctlight_id,id,revision)
+		  AND source_support.live_count>0
+		  AND (NOT EXISTS (SELECT 1 FROM public.conversation_daily_memories d WHERE d.memory_id=memories.id)
+		       OR source_support.live_count=source_support.total_count)
+		  AND type=ANY($3::text[])
+		  AND (
+		    (visibility IN ('private','owner') AND $4)
+		    OR (visibility='participants' AND actor_refs ?| $5::text[])
+		  )
+		  AND (
+		    ($6='global_only' AND conversation_id IS NULL)
+		    OR ($6='exact' AND (conversation_id IS NULL OR conversation_id=$7))
+		    OR ($6='allowed_set' AND (conversation_id IS NULL OR conversation_id=ANY($8::text[])))
+		  )
+		  AND ($10::text[] IS NULL OR id=ANY($10::text[]))
+		ORDER BY CASE WHEN query_terms.query IS NOT NULL AND search_document @@ query_terms.query THEN 1 ELSE 0 END DESC,
+		         CASE WHEN query_terms.query IS NULL THEN 0 ELSE COALESCE(ts_rank_cd(search_document,query_terms.query),0) END DESC,
+		         importance DESC,created_at DESC,id DESC
+		LIMIT $9`, fluctlightID, plan.Query, plan.AllowedTypes, ownerVisible, plan.ViewerActorIDs, string(plan.ConversationMode), nullableString(plan.ConversationID), plan.AllowedConversationIDs, plan.CandidateLimit, onlyIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	scored := make([]memoryRetrievalCandidate, 0)
+	for rows.Next() {
+		var id, typ, content, visibility, status, provenanceStatus, epistemicKind, requestDigest string
+		var actorRefs, eventRefs, evidenceRefs, perspectives, liveSourceRefs []byte
+		var conversationRef *string
+		var confidence, importance, emotional float64
+		var revision int
+		var created time.Time
+		var occurred *time.Time
+		var searchRank float64
+		if err := rows.Scan(&id, &typ, &content, &actorRefs, &conversationRef, &eventRefs, &evidenceRefs, &perspectives, &confidence, &importance, &emotional, &visibility, &status, &revision, &provenanceStatus, &epistemicKind, &requestDigest, &liveSourceRefs, &occurred, &created, &searchRank); err != nil {
+			return nil, err
+		}
+		components := map[string]float64{"importance": importance, "emotional_significance": emotional * 0.5, "confidence": confidence * 0.25, "fts_rank": searchRank}
+		score := importance + emotional*0.5 + confidence*0.25
+		ageHours := math.Max(0, time.Since(created).Hours())
+		components["recency"] = 0.25 / (1 + ageHours/(7*24))
+		score += components["recency"]
+		if provenanceStatus == "partial" {
+			components["partial_source_penalty"] = -0.25
+			score -= 0.25
+		}
+		lowerContent := strings.ToLower(content)
+		matched := 0
+		for _, token := range queryTokens {
+			if strings.Contains(lowerContent, token) {
+				matched++
+			}
+		}
+		components["lexical_overlap"] = float64(matched)
+		components["lexical_score"] = memoryLexicalScore(searchRank, matched)
+		score += components["lexical_score"]
+		value := map[string]any{
+			"id": id, "type": typ, "content": content, "confidence": confidence,
+			"importance": importance, "emotional_significance": emotional,
+			"visibility": visibility, "status": status, "revision": revision,
+			"provenance_status": provenanceStatus,
+			"epistemic_kind":    epistemicKind,
+			"request_digest":    requestDigest,
+			"conversation_id":   conversationRef, "event_refs": decodeArray(eventRefs),
+			"evidence_refs": decodeArray(evidenceRefs), "source": "memory:" + id,
+			"created_at": created.Format(time.RFC3339Nano), "actor_refs": decodeArray(actorRefs),
+		}
+		value["effective_source_refs"] = decodeArray(liveSourceRefs)
+		if occurred != nil {
+			value["occurred_at"] = occurred.UTC().Format(time.RFC3339Nano)
+		}
+		if values := decodeArray(perspectives); len(values) > 0 {
+			value["personality_perspectives"] = values
+		}
+		scored = append(scored, memoryRetrievalCandidate{value: value, score: score, components: components, created: created})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return scored, nil
 }

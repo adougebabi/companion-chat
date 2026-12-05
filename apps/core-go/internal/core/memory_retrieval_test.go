@@ -85,7 +85,7 @@ func TestMemoryQueryVectorLiteralRejectsUnusableVectors(t *testing.T) {
 
 func TestMemoryRetrievalFallsBackToLexicalWithoutEmbeddingProvider(t *testing.T) {
 	trace := MemoryRetrievalTrace{}
-	if got := (&App{}).memoryVectorSimilarities(context.Background(), "猫", []string{"memory-1"}, &trace); got != nil || trace.FallbackReason != "embedding_provider_unavailable" {
+	if got := (&App{}).memoryQueryVectorFor(context.Background(), "fluctlight-1", "猫", &trace); got != nil || trace.FallbackReason != "embedding_provider_unavailable" {
 		t.Fatalf("similarities=%#v trace=%#v", got, trace)
 	}
 }
