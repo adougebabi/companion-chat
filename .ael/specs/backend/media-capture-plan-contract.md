@@ -111,8 +111,9 @@ Image RequiredContext is empty; the plan decides what is read:
   Visual Identity is read.
 - Self in frame with known scope: current Life + Appearance projected to the
   visible scope (`projectMediaAppearance`): hands/feet/back exclude full-face
-  identity; face excludes unrelated body and footwear; `full` + `half_body`
-  projects as upper body.
+  identity; `body_fields` exclude unrelated body fields by scope (`full` +
+  `half_body` projects as upper body); `worn_items` are retained in full without
+  slot filtering.
 - Self identity (`full`/`face`): Visual Identity with an `active` canonical;
   otherwise `identity_pending`.
 - No CurrentState/CorePersona/history/Goal slot is imported.
