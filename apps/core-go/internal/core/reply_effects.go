@@ -74,10 +74,10 @@ type replyEffectPlan struct {
 	// DeferReplan holds the change of plans until the direct reply is
 	// committed: changing the current life first would make the reply's own
 	// context stale and send it back to be rewritten.
-	DeferReplan bool
-	Speech           string
-	Action           string
-	CurrentInput     string
+	DeferReplan  bool
+	Speech       string
+	Action       string
+	CurrentInput string
 	// Reading is System One's reading of the exchange (turn_reading.go); it
 	// runs no tool and is settled with the reply.
 	Reading turnReading
