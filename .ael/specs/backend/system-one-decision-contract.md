@@ -225,7 +225,7 @@ switches mean no media HTTP. Details in
 
 ### `reply.*` — reply effects
 
-Direct private reply only (`reply_effects.go`, T-384). The character model
+Direct private reply (`reply_effects.go`, T-384) and, after publication, every other character message (T-397). The character model
 expresses and decides; it does not have to remember to call side-effect tools.
 When the model submits the direct reply, before that reply enters the turn
 trace, System One reads it and Core runs what it says happened:
@@ -268,8 +268,8 @@ trace, System One reads it and Core runs what it says happened:
    action and asking to change only what the character stated (going
    somewhere now starts now; a place missing from the world is proposed through
    the planner's `new_places`); `promise.propose` with arguments from one
-   structured call (`reply_action_check` / `reply_effect_promise_v1`, routed to
-   the chat text model unless configured otherwise: title, `has_time`,
+   structured call (`reply_action_check` / `reply_effect_promise_v2`, routed to
+   the chat text model unless configured otherwise: `is_promise`, title, `has_time`,
    RFC3339 window, activity, place — a missing, invalid or past time records
    the promise without a time); then
    `media.image.generate` (`intent` from the current input, speech and action;
@@ -281,6 +281,43 @@ trace, System One reads it and Core runs what it says happened:
    appended, settlement chains their authority receipts ahead of the reply's.
    A reply about to be sent back for a same-batch schedule/wardrobe refresh
    runs nothing.
+
+Admission by question (T-396, `reply_reading_policy.go`). The small System
+One model spreads probability over neighbouring options, so the global guard
+alone dropped nearly every reading. Each answer still records the global
+policy outcome; Core then judges it with `Result.AdmitAnswer` (the audited
+answer while its configuration is still in force):
+
+- Readings — `reply_affect` sums options by direction (better =
+  much_better+better, worse = worse+much_worse, tense, none); `reply_relationship`
+  and `reply_goal` take each option as a direction. The leading direction is
+  taken when its share is ≥ 0.45 and ≥ 0.10 ahead of the next; within
+  better/worse the stronger option wins ties. Otherwise nothing is read.
+- Actions — `reply_image`, `reply_outfit`, `reply_plan` — are taken when
+  `yes` is the single most likely answer and holds ≥ 0.35 (observed: a reply
+  saying it sent the picture scored yes 0.41 / no 0.36 / unclear 0.22; a
+  refusal scored yes 0.37 / no 0.42). `reply_image_subject` and the outfit
+  slot questions take the leading option under the reading rule; an
+  unresolved subject still defaults to `me`, an unresolved slot is kept.
+- `reply_promise` — a guarded `yes` records the promise. A guarded-out answer
+  with p(yes) ≥ 0.35 and above p(no) is tentative: the extraction's
+  `is_promise` must be true, otherwise nothing is recorded
+  (`reply.effects.skipped`, `tentative_promise_not_confirmed`).
+
+Every reply's questions are recorded as `reply.effects.read` (question,
+choice, probabilities, global outcome, rule, outcome); a reply for which no
+question is asked records `reply.effects.skipped` with the reason.
+
+Every path that sends a character message to the person is covered (T-397).
+The direct main reply is read before it commits (above). The fact-only Writer,
+WakeUp proactive messages and resumed drafts only have text once published:
+after `conversation_reply` completes, System One reads the committed message
+(canonical text split into speech and action; the inner voice is dropped) and
+Core runs the same claim questions and effects under call IDs derived from the
+message ID. A replayed or duplicate-suppressed publication runs nothing; a
+picture is not generated when the message already carries media. Turn-reading
+questions are asked only on the direct path, where they settle inside the
+reply transaction.
 
 The turn reading is stored on the private reply run under the reply's call
 ID and applied when that reply is prepared: Core writes the appraisal into the
@@ -324,7 +361,7 @@ unclear, `no` or failure never admits (no original-path fallback). See
 | Torn journal tail | Quarantine tail, keep complete rows |
 | Automatic gate `no` | Defer up to `max_deferrals`, then original |
 | `world.event.admit` not `yes` | Not admitted |
-| A `reply.*` point not `yes`, or its tool already called this turn | Nothing run; reply proceeds |
+| A `reply.*` claim not admitted under its rule, or its tool already called this turn | Nothing run; reply proceeds |
 | Promise extraction fails or is invalid | No promise; `reply.effects.unavailable`; reply proceeds |
 | Reply-effect tool fails | Receipt kept as the outcome; reply proceeds |
 | Turn reading unclear, `none`, disabled or System One fails | No appraisal, relationship or goal change from the reading; reply proceeds |

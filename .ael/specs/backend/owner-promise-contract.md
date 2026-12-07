@@ -61,7 +61,7 @@ fulfillment is only ever judged from Commitment evidence.
   with offset, both or neither), optional `activity` and `place` (<= 80 chars
   each). Calling it **is** the character's acceptance. In the direct chat it is
   normally run by Core as a reply effect (T-385, System One
-  `reply.promise_claim` plus the `reply_effect_promise_v1` extraction); see
+  `reply.promise_claim` plus the `reply_effect_promise_v2` extraction); see
   [System One](system-one-decision-contract.md).
 - The title is the given `title`, else the actual current Owner user message
   bound to the source fact (the author must be an active participant); that
