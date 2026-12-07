@@ -70,18 +70,25 @@ type providerSchedulePlanner struct {
 }
 
 func (planner providerSchedulePlanner) Plan(ctx context.Context, input SchedulePlanInput) (map[string]any, error) {
+	var planned map[string]any
+	var err error
 	if planner.runner != nil {
-		return planner.runner.RunScheduleReplanTask(ctx, input)
-	}
-	if planner.provider == nil {
+		planned, err = planner.runner.RunScheduleReplanTask(ctx, input)
+	} else if planner.provider == nil {
 		return nil, errors.New("schedule_replan_planner_failed: provider unavailable")
+	} else {
+		instruction := scheduleReplanPlannerInstruction(input)
+		messages := []map[string]any{
+			{"role": "system", "content": instruction},
+			{"role": "user", "content": jsonString(scheduleReplanModelInput(input))},
+		}
+		planned, err = planner.provider.StructuredWithSchema(WithProviderScenario(ctx, "schedule_replan_planner"), "cognitive_assessment", messages, "schedule_replan_plan", schedulePlannerOutputSchemaForInput(input), false)
 	}
-	instruction := scheduleReplanPlannerInstruction(input)
-	messages := []map[string]any{
-		{"role": "system", "content": instruction},
-		{"role": "user", "content": jsonString(scheduleReplanModelInput(input))},
+	if err != nil {
+		return planned, err
 	}
-	return planner.provider.StructuredWithSchema(WithProviderScenario(ctx, "schedule_replan_planner"), "cognitive_assessment", messages, "schedule_replan_plan", schedulePlannerOutputSchemaForInput(input), false)
+	adoptCompletedScheduleHistory(input, planned)
+	return planned, nil
 }
 
 func compactSchedulePlannerAgency(agency map[string]any) map[string]any {
@@ -118,13 +125,40 @@ func compactSchedulePlannerAgency(agency map[string]any) map[string]any {
 
 func scheduleReplanModelInput(input SchedulePlanInput) map[string]any {
 	schedule := compactStateMap(input.Schedule, []string{"local_date", "timezone", "completed_before", "reschedule_policy"})
+	// Times are shown in the character's zone with their offset: shown in UTC,
+	// the planner rewrote "09:00Z" as "09:00+08:00". Finished items are not
+	// shown at all; Core keeps them (adoptCompletedScheduleHistory).
+	zone, zoneErr := time.LoadLocation(canonicalTimezone(firstString(stringValue(input.Schedule["timezone"]), input.Timezone)))
+	if zoneErr != nil {
+		zone = nil
+	}
+	localTime := func(value any) any {
+		parsed, err := parseScheduleTime(stringValue(value))
+		if err != nil || zone == nil {
+			return value
+		}
+		return formatLocalInstant(parsed, zone)
+	}
+	boundary, boundaryErr := time.Parse(time.RFC3339Nano, stringValue(input.Schedule["completed_before"]))
+	hideFinished := boundaryErr == nil && intValue(input.Schedule["revision"]) > 0
+	if _, present := schedule["completed_before"]; present {
+		schedule["completed_before"] = localTime(schedule["completed_before"])
+	}
 	items := make([]map[string]any, 0)
 	for _, raw := range arrayValue(input.Schedule["items"]) {
+		if end, err := parseScheduleTime(stringValue(mapValue(raw)["end_at"])); hideFinished && err == nil && !end.After(boundary) {
+			continue
+		}
 		fields := []string{"start_at", "end_at", "activity", "scene", "location", "place_id", "item_type", "status", "action_status", "priority", "flexibility", "interruption_cost", "intention_id", "promise_request_id", "promise_schedule_valid", "promise_state"}
 		if len(input.TargetEdit) > 0 {
 			fields = append(fields, "id")
 		}
 		item := compactStateMap(raw, fields)
+		for _, key := range []string{"start_at", "end_at"} {
+			if _, present := item[key]; present {
+				item[key] = localTime(item[key])
+			}
+		}
 		if len(item) > 0 {
 			items = append(items, item)
 		}
@@ -197,7 +231,7 @@ func schedulePlannerOutputSchemaForInput(input SchedulePlanInput) map[string]any
 }
 
 func scheduleReplanPlannerInstruction(input SchedulePlanInput) string {
-	instruction := "Return only replacement items and reschedule_policy. Preserve completed history and use the supplied timezone; Core binds schedule identity and revisions. If an existing future item has intention_id, preserve that exact intention_id on one corresponding item in the replacement; do not invent or drop executable intention links."
+	instruction := "schedule.items lists only what is not finished yet. Return the items from schedule.completed_before to the end of the local day, and reschedule_policy; Core keeps everything before completed_before unchanged and ends the item running at that instant there, so to keep doing it, return its remainder starting at completed_before. Items must follow each other without gaps or overlaps. Write times in the supplied timezone with its offset, as the input shows them; Core binds schedule identity and revisions. If an existing future item has intention_id, preserve that exact intention_id on one corresponding item in the replacement; do not invent or drop executable intention links."
 	if intValue(input.Schedule["revision"]) == 0 {
 		instruction = "Return a complete current-local-day Schedule covering midnight to next midnight, with explicit free time. No accepted schedule exists yet."
 	}
