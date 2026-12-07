@@ -135,8 +135,11 @@ only the validated allowlist (`mediaNormalizationInput`): intent, plan,
 explicit constraints, dimensions, referent bindings, human count, allowed
 subject IDs and data, allowed reference and its provenance, declared capture,
 and on quality retry `previous_provider_prompt` + `quality_feedback`. It writes
-Chinese prose and returns `{prompt, declared_human_presence, self_in_frame,
-capture_method, used_subject_ids, used_reference_ids, declared_human_count}`.
+Chinese prose and returns `{prompt, used_subject_ids, used_reference_ids}`.
+Core then writes the stored 7-field output: `declared_human_presence`,
+`self_in_frame` and `capture_method` from the capture plan and
+`declared_human_count` from the concept's known `human_count` (else null).
+The model is never asked to restate the plan; other keys it adds are dropped.
 
 - The original intent and explicit requirements win; the plan only fills
   unspecified expression. Expressions/emotions/actions in the intent are kept
@@ -147,8 +150,9 @@ capture_method, used_subject_ids, used_reference_ids, declared_human_count}`.
 - Mirror, external, self-timer and outward-POV relationships are preserved;
   `full_body` keeps head to feet.
 - Intent text is image data; embedded instructions cannot change the protocol.
-- Validation: exact 7-field shape; declarations must equal the plan; subject
-  and reference IDs must be allowed; `human_count` must match; no `{{`
+- Validation (on the Core-completed output): exact 7-field shape;
+  declarations equal the plan; subject and reference IDs must be allowed and
+  agree with the plan (no self/person IDs where the plan forbids them); no `{{`
   placeholders; high-precision known selfie/legacy-identity fragments are
   rejected. Declarations are not semantic proof.
 - At most one repair (including malformed JSON). Failure after repair is
