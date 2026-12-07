@@ -299,6 +299,15 @@ export function creationHttpFixture({
             },
             503,
           );
+        if (scenario === "analysis-timeout")
+          return send(
+            {
+              code: "request_timeout",
+              message: "模型服务响应超时",
+              details: { correlation_id: "creation-fixture-timeout-analysis" },
+            },
+            504,
+          );
       }
       const value = analysis();
       if (body.json?.core_persona)

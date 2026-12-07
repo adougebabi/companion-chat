@@ -9,10 +9,36 @@ export function diagnosticJourneyFixture({owner,fid,date,scenario='normal'}){
   const snapshot={intent:{intent_id:id,workflow_id:wf,intent_type:'platform.control',status:status==='running'?'started':status,revision:3,task_queue:'fixture-control',payload:{fluctlight_id:fid,correlation_id:correlation}},runtime:{workflow_id:wf,run_id:'run-'+id,status,control_state:'running',control_actions:['pause','resume'],history_length:4,start_time:date},runtime_state:'available',recovery:{mode:'generic_control',href:'',label:'',reason:'原输入与失败记录保留'},commands:[],commands_has_more:false,control_semantics:'命令受理与执行结果分别读取'};workflows.set(wf,snapshot);return snapshot;
  }
  register(originalId,workflowId,scenario==='running'?'running':'failed');
+ if(scenario==='accept'||scenario==='rich'){
+  register('persona-compile-failed','workflow-persona-compile-failed','failed');
+  const compileTask=tasks.get('persona-compile-failed');
+  compileTask.kind='persona.compile';
+  compileTask.source={last_error:'模型返回的人格编译结果缺少有效结构',error_code:'persona_compile_failed'};
+  compileTask.steps=[{id:'compile-start',name:'读取人格草稿',status:'completed',at:date},{id:'compile-run',name:'编译运行人格',status:'failed',reason_code:'persona_compile_failed',at:date}];
+ }
  const wrapper=(kind,id,data)=>({id,ref:id,kind,occurred_at:date,data});
  sources.set('events',Array.from({length:3},(_,index)=>wrapper('events','journey-event-'+index,{id:'journey-event-'+index,event_type:'journey.control.observed',severity:'info',fluctlight_id:fid,correlation_id:correlation,intent_id:originalId,workflow_id:workflowId,run_id:'run-'+originalId,created_at:date,payload:{status:'recorded',safe_cause:'隔离运行记录：已记录步骤'}})));
  sources.set('model-runs',Array.from({length:2},(_,index)=>wrapper('model-runs','journey-model-'+index,{id:'journey-model-'+index,fluctlight_id:fid,correlation_id:correlation,logical_run_id:'journey-logical-run',role:'generic_llm',binding_role:'generic_llm',scenario:'wake_up',sequence:index+1,stage:index?'completed':'failed',model_id:'fixture-model',latency_ms:20,status:index?'completed':'failed',prompt:[{role:'user',content:'隔离保存的请求内容'}],response:index?'隔离保存的第二次返回':null,error_code:index?null:'provider_request_failed',created_at:date})));
  for(const kind of ['agent-runs','turns','links','media-prompts','media-recoveries','system_one','audit','harm','lifecycle'])sources.set(kind,[]);
+ if(scenario==='accept'||scenario==='rich'){
+  sources.get('events').push(
+   wrapper('events','accept-event-switch',{id:'accept-event-switch',event_type:'persona.schedule_switch',severity:'info',fluctlight_id:fid,correlation_id:correlation,intent_id:originalId,created_at:date,payload:{status:'completed',from_profile_id:'sunny',to_profile_id:'quiet',reason:'夜间时段自动切换'}}),
+   wrapper('events','accept-event-select',{id:'accept-event-select',event_type:'context.select',severity:'info',fluctlight_id:fid,correlation_id:correlation,intent_id:originalId,created_at:date,payload:{status:'completed',selected_count:2,fallback_used:false}}),
+   wrapper('events','accept-event-compile',{id:'accept-event-compile',event_type:'persona.compile.failed',severity:'error',fluctlight_id:fid,correlation_id:correlation,intent_id:'persona-compile-failed',created_at:date,payload:{status:'failed',error_code:'persona_compile_failed'}})
+  );
+  sources.set('model-runs',[
+   wrapper('model-runs','accept-model-fallback-0',{id:'accept-model-fallback-0',fluctlight_id:fid,correlation_id:correlation,logical_run_id:'accept-turn-run',role:'conversation_reply',binding_role:'conversation_reply',scenario:'conversation',sequence:1,stage:'failed',model_id:'primary-model',latency_ms:420,status:'failed',prompt:{messages:[{role:'system',content:'第一行规则\n第二行规则'},{role:'user',content:'你好\n能发张照片吗'}],model:'primary-model'},response:null,error_code:'provider_request_failed',error:{message:'主模型超时，准备切换备用模型'},created_at:date,started_at:date,completed_at:date}),
+   wrapper('model-runs','accept-model-fallback-1',{id:'accept-model-fallback-1',fluctlight_id:fid,correlation_id:correlation,logical_run_id:'accept-turn-run',role:'conversation_reply',binding_role:'conversation_reply',scenario:'conversation',sequence:2,stage:'completed',model_id:'fallback-model',latency_ms:680,status:'completed',prompt:{messages:[{role:'system',content:'回退规则\n保持自然语气'},{role:'user',content:'你好\n能发张照片吗'}],model:'fallback-model',tools:[{type:'function',function:{name:'capability_catalog'}}]},response:{choices:[{message:{content:'好呀，我刚拍了一张。\n你看这束光怎么样？',tool_calls:[{id:'call_accept_1',type:'function',function:{name:'capability_catalog',arguments:'{"names":[]}'}}]}}]},created_at:date,started_at:date,completed_at:date})
+  ]);
+  sources.set('media-prompts',[
+   wrapper('media-prompts','accept-media-prompt-0',{id:'media-prompt-0',fluctlight_id:fid,correlation_id:correlation,status:'completed',model_id:'flux-fixture',provider_prompt:'柔和晨光，窗边微笑半身照\n自然色调，胶片质感',negative_prompt:'模糊, 畸变',parameters:{steps:20,width:768,height:1024,cfg:6.5},workflow_id:'portrait-workflow',result:{asset_id:'replica-forest'},execution:{intent_id:originalId},created_at:date})
+  ]);
+  sources.set('agent-runs',[
+   wrapper('agent-runs','accept-agent-switch',{id:'accept-agent-switch',fluctlight_id:fid,correlation_id:correlation,agent_id:'persona.schedule_switch',status:'completed',sequence:1,created_at:date,details:{from_profile_id:'sunny',to_profile_id:'quiet'}}),
+   wrapper('agent-runs','accept-agent-context',{id:'accept-agent-context',fluctlight_id:fid,correlation_id:correlation,agent_id:'context.select',status:'completed',sequence:2,created_at:date,details:{selected_refs:['memory-1','memory-2']}}),
+   wrapper('agent-runs','accept-agent-reply',{id:'accept-agent-reply',fluctlight_id:fid,correlation_id:correlation,agent_id:'conversation_reply',status:'completed',sequence:3,created_at:date,details:{tool_calls:['capability_catalog','media.image.generate'],fallback_model:'fallback-model'}})
+  ]);
+ }
  function rows(kind){return kind==='workflow-intents'?[...tasks.values()].map(task=>wrapper(kind,task.task_id,{...clone(task),intent_id:task.task_id,intent_type:task.kind,attempt_count:task.runs})):sources.get(kind);}
  function filters(url){return Object.fromEntries([...url.searchParams].filter(([key,value])=>!['cursor','snapshot','limit','dataset'].includes(key)&&value));}
  function matches(row,filter){const d=row.data;return Object.entries(filter).every(([key,value])=>{
@@ -32,6 +58,13 @@ export function diagnosticJourneyFixture({owner,fid,date,scenario='normal'}){
  function allowed(snapshot){const status=snapshot.runtime.status;if(['running','paused'].includes(status))return ['cancel',snapshot.runtime.control_state==='paused'?'resume':'pause','reset'];return ['completed','failed','cancelled','canceled'].includes(status)?['restart','reset']:[];}
  return {tasks,workflows,sources,receipts,snapshots,handler({path,method,body={},url,json,res}){
   const send=(value,status=200)=>{json(res,clone(value),status);return true;},error=(code,status=409)=>send({code,message:code},status);
+  if(scenario==='debug-disabled'&&(path.startsWith('/api/diagnostic-records/')||path==='/api/diagnostic-export'||path.startsWith('/api/diagnostics/turns/'))){
+   return send({code:'diagnostic_debug_read_disabled',message:'Diagnostic debug reading is disabled'},403);
+  }
+  if(path.startsWith('/api/diagnostics/turns/')&&method==='GET'){
+   const turnId=decodeURIComponent(path.split('/').at(-1));
+   return send({turnId,modelRuns:sources.get('model-runs')||[],agentRuns:sources.get('agent-runs')||[]});
+  }
   if(path==='/fixture/diagnostics/late-event'&&method==='POST'){const id='journey-late-'+ ++serial;const row=wrapper('events',id,{...clone(sources.get('events')[0]?.data||{}),id,event_type:'journey.control.observed',severity:'info',fluctlight_id:fid,correlation_id:correlation,created_at:date,payload:{status:'recorded',safe_cause:'隔离运行记录：快照建立后才写入的旧时间记录'}});sources.get('events').push(row);return send(row);}
   if(path==='/api/pending'&&method==='GET'){
    const failed=[...tasks.values()].filter(row=>row.status==='failed'&&!row.successor_intent_id);const kinds=['capability','persona_proposal','studio_apply','failed_task','owner_request'];return send({groups:kinds.filter(kind=>!url.searchParams.get('kind')||url.searchParams.get('kind')===kind).map(kind=>({kind,status:'ok',count:kind==='failed_task'?failed.length:0,items:kind==='failed_task'?failed.map(task=>({id:task.task_id,title:'运行控制检查',fluctlight_id:fid,status:task.status,href:'/diag/task/'+task.task_id,created_at:date,task_id:task.task_id,intent_type:task.kind})):[],next_cursor:''}))});

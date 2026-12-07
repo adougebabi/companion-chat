@@ -185,17 +185,73 @@ export function worldFixture({
                   next_check_at: now(),
                 },
               ],
-        // Opt-in formal-only states; the Demo has no failed-run recovery controls.
-        runs: expansion ? [{
-          id: fid + "-failed-run", fluctlight_id: fid, world_id: wid,
-          owner_actor_id: owner, template_id: fid + "-template",
-          template_revision: 6, definition: { category: "daily", description: "带一本最近喜欢的书，来聊聊它。", trigger: { schedule: "每周五19:30" } },
-          trigger_kind: "manual", status: "failed", source_key: "fixture-original-failed-run",
-          due_at: now(), expires_at: new Date(Date.now() + 1800000).toISOString(),
-          started_at: now(), end_at: now(), attempt_count: 1, revision: 4,
-          life_event_id: null, result: {}, error_code: "fixture_worker_failed",
-          recovery_status: "not_required", recovery_result: {}, created_at: now(), updated_at: now(),
-        }] : [],
+        runs:
+          expansion || scenario === "accept" || scenario === "rich"
+            ? [
+                {
+                  id: fid + "-failed-run",
+                  fluctlight_id: fid,
+                  world_id: wid,
+                  owner_actor_id: owner,
+                  template_id: fid + "-template",
+                  template_revision: 6,
+                  definition: {
+                    category: "daily",
+                    description: "带一本最近喜欢的书，来聊聊它。",
+                    trigger: { schedule: "每周五19:30" },
+                  },
+                  trigger_kind: "manual",
+                  status: "failed",
+                  source_key: "fixture-original-failed-run",
+                  due_at: now(),
+                  expires_at: new Date(Date.now() + 1800000).toISOString(),
+                  started_at: now(),
+                  end_at: now(),
+                  attempt_count: 1,
+                  revision: 4,
+                  life_event_id: null,
+                  result: {},
+                  error_code: "fixture_worker_failed",
+                  recovery_status: "not_required",
+                  recovery_result: {},
+                  created_at: now(),
+                  updated_at: now(),
+                },
+                ...(scenario === "accept" || scenario === "rich"
+                  ? [
+                      {
+                        id: fid + "-completed-run",
+                        fluctlight_id: fid,
+                        world_id: wid,
+                        owner_actor_id: owner,
+                        template_id: fid + "-template",
+                        template_revision: 6,
+                        definition: {
+                          category: "daily",
+                          description: "带一本最近喜欢的书，来聊聊它。",
+                          trigger: { schedule: "每周五19:30" },
+                        },
+                        trigger_kind: "schedule",
+                        status: "completed",
+                        source_key: "fixture-completed-run",
+                        due_at: now(),
+                        expires_at: new Date(Date.now() + 1800000).toISOString(),
+                        started_at: now(),
+                        end_at: now(),
+                        attempt_count: 1,
+                        revision: 2,
+                        life_event_id: fid + "-world-event-one",
+                        result: { summary: "完成了一次傍晚夜读讨论" },
+                        error_code: null,
+                        recovery_status: "not_required",
+                        recovery_result: {},
+                        created_at: now(),
+                        updated_at: now(),
+                      },
+                    ]
+                  : []),
+              ]
+            : [],
         // Published definition is intentionally distinct from current saved and recorded fields.
         definitions: expansion ? new Map([[places[1].id, {
           revision: 1, source_kind: "published_definition", source_resource_id: "place-resource",
@@ -759,6 +815,14 @@ export function worldFixture({
       }
       if (!t.enabled)
         return reply({ code: "invalid_request", message: "模板未启用" }, 400);
+      if (!retry && scenario === "template-check-failure")
+        return reply(
+          {
+            code: "template_check_failed",
+            message: "世界事件模板条件检查未通过：当前场景或时间窗不满足触发要求",
+          },
+          422,
+        );
       if (retry) {
         const row = s.runs.find((r) => r.id === rid && r.template_id === tid);
         if (!row) return missing();

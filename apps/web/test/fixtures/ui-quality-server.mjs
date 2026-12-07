@@ -34,12 +34,16 @@ import {fileURLToPath} from 'node:url';
 const root=process.env.FLUCTLIGHT_UI_FIXTURE_DIST?resolve(process.env.FLUCTLIGHT_UI_FIXTURE_DIST):resolve(fileURLToPath(new URL('../../',import.meta.url)),'dist');
 const diagnosticReplay=process.env.FLUCTLIGHT_UI_FIXTURE_DIAGNOSTIC_EVIDENCE?diagnosticTaskReplay(JSON.parse(await readFile(process.env.FLUCTLIGHT_UI_FIXTURE_DIAGNOSTIC_EVIDENCE,'utf8'))):null;
 const port=Number(process.env.FLUCTLIGHT_UI_FIXTURE_PORT ?? 4175);
+const acceptPack=process.env.FLUCTLIGHT_UI_FIXTURE_ACCEPT_PACK==='1';
+const journeys=process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'||acceptPack;
+const envOr=(name,fallback)=>process.env[name]??(acceptPack?fallback:'');
+const writeMode=process.env.FLUCTLIGHT_UI_FIXTURE_WRITE_MODE??'';
 const nasAdditions=process.env.FLUCTLIGHT_UI_FIXTURE_NAS_ADDITIONS==='1';
 const pendingChat=process.env.FLUCTLIGHT_UI_FIXTURE_PENDING_CHAT==='1';
-const scheduleScenario=process.env.FLUCTLIGHT_UI_FIXTURE_SCHEDULE ?? '';
-const lifeScenario=process.env.FLUCTLIGHT_UI_FIXTURE_LIFE ?? '';
+const scheduleScenario=envOr('FLUCTLIGHT_UI_FIXTURE_SCHEDULE','normal');
+const lifeScenario=envOr('FLUCTLIGHT_UI_FIXTURE_LIFE','normal');
 let lifeScheduleReads=0;
-const chatScenario=process.env.FLUCTLIGHT_UI_FIXTURE_CHAT ?? '';
+const chatScenario=envOr('FLUCTLIGHT_UI_FIXTURE_CHAT','accept');
 let conversationReads=0,historyReads=0;
 const libraryScenario=process.env.FLUCTLIGHT_UI_FIXTURE_LIBRARY ?? '';
 let libraryDetailReads=0;
@@ -48,14 +52,15 @@ let actorReads=0,diagnosticClears=0;
 const telemetryPath=process.env.FLUCTLIGHT_UI_FIXTURE_TELEMETRY || '/private/tmp/fluctlight-ui-fixture-telemetry.json';
 const owner='human-fixture-owner',instance='fluctlight-fixture-one';
 const date='2026-10-13T01:00:00.123Z';
-const journeyChat=process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'?chatJourneyFixture({owner,fid:instance,date,scenario:chatScenario}):null;
+const journeyChat=journeys?chatJourneyFixture({owner,fid:instance,date,scenario:chatScenario}):null;
 const parityReplay=process.env.FLUCTLIGHT_UI_FIXTURE_DEMO?demoParityFixture({scenario:process.env.FLUCTLIGHT_UI_FIXTURE_DEMO}):null;
-const managementReplay=process.env.FLUCTLIGHT_UI_FIXTURE_MANAGEMENT?managementFixture({owner,fid:instance,date,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_MANAGEMENT,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'}):null;
+const managementScenario=envOr('FLUCTLIGHT_UI_FIXTURE_MANAGEMENT','normal');
+const managementReplay=managementScenario?managementFixture({owner,fid:instance,date,scenario:managementScenario,journeys}):null;
 const r16=process.env.FLUCTLIGHT_UI_FIXTURE_R16==='1'?r16Fixture({owner,fid:instance,date}):null;
-const wardrobeWorld=process.env.FLUCTLIGHT_UI_FIXTURE_WARDROBE_WORLD==='1'?wardrobeWorldFixture({fid:instance,owner,date,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_WARDROBE,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'}):null;
+const wardrobeWorld=(process.env.FLUCTLIGHT_UI_FIXTURE_WARDROBE_WORLD==='1'||acceptPack)?wardrobeWorldFixture({fid:instance,owner,date,scenario:envOr('FLUCTLIGHT_UI_FIXTURE_WARDROBE','normal'),journeys}):null;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const instances=[{id:instance,status:'active',identity:{name:'林岚 · 验收样本',age:26,timezone:'Asia/Shanghai'},unread_count:2,last_conversation_at:date},{id:'fluctlight-fixture-two',status:'paused',identity:{name:'季川 · 验收样本',timezone:'Asia/Shanghai'},unread_count:0,last_conversation_at:date}];
-if(process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'){instances[0].tags=['阅读','绘画','安静','散步','咖啡','音乐','旅行','手作'];instances[0].identity.tags=[...instances[0].tags];}
+if(journeys){instances[0].tags=['阅读','绘画','安静','散步','咖啡','音乐','旅行','手作'];instances[0].identity.tags=[...instances[0].tags];}
 if(libraryScenario==='empty')instances.length=0;
 const groups=[{id:'group-fixture',name:'默认',actor_ids:instances.map(value=>value.id),owner_actor_id:owner}];
 let revision=1,factsRevision='facts-fixture-1',contextVersion='context-fixture-1';
@@ -66,15 +71,17 @@ let endpoints=[{id:'fixture-model',kind:'openai-compatible',base_url:'http://fix
 let bindings=[{role:'generic_llm',endpoint_id:'fixture-model',model_id:'fixture-model',token_budget:40960,timeout_seconds:300,endpoint_status:'available'},{role:'embedding',endpoint_id:'fixture-model',model_id:'fixture-embedding',token_budget:4096,timeout_seconds:60,endpoint_status:'available'}];
 let goals=[{id:'goal-fixture-one',desired_outcome:'完成一幅新的水彩作品',description:'完成一幅新的水彩作品',motivation:'把观察到的街景画下来。',status:'active',criteria_version:1,revision:1,scope:'general',success_criteria:['完成并保存画作'],criterion_ids:['criterion-fixture'],deadline_policy:'soft',execution:{next_step:'选择构图',wait_condition:'有一段安静的时间',blocker:'',evaluation_request:{status:'pending'}},stages:[],commitments:[],evaluations:[],evidence:[],reviews:[],resolutions:[]},{id:'goal-fixture-two',desired_outcome:'根据真实偏好推荐一本小说',description:'根据真实偏好推荐一本小说',motivation:'分享有趣的阅读体验。',status:'active',criteria_version:1,revision:1,scope:'general',success_criteria:['完成推荐'],criterion_ids:['criterion-fixture-two'],deadline_policy:'soft',execution:{},stages:[],commitments:[],evaluations:[],evidence:[],reviews:[],resolutions:[]}];
 let goalSet={revision:1,facts_revision:factsRevision,active_count:2,max_active_goals:5,auto_planning_enabled:true,ordering_mode:'automatic',capacity_violation:false,goals,dependencies:[],source_reviews:[]};
-const planningReplay=process.env.FLUCTLIGHT_UI_FIXTURE_GOAL_PLANNING?goalPlanningFixture({scenario:process.env.FLUCTLIGHT_UI_FIXTURE_GOAL_PLANNING,autoRuns:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'}):null;
-const goalScenario=process.env.FLUCTLIGHT_UI_FIXTURE_GOALS;
-const sharedPlanning=planningReplay&&process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1';
+const goalPlanningScenario=envOr('FLUCTLIGHT_UI_FIXTURE_GOAL_PLANNING','normal');
+const planningReplay=goalPlanningScenario?goalPlanningFixture({scenario:goalPlanningScenario,autoRuns:journeys}):null;
+const goalScenario=envOr('FLUCTLIGHT_UI_FIXTURE_GOALS','normal');
+const sharedPlanning=planningReplay&&journeys;
 const goalFixture=goalScenario?goalsFixture({goals,owner,scenario:goalScenario,date,externalGoals:sharedPlanning?(fid)=>planningReplay.state(fid).goals:undefined,externalHistory:sharedPlanning?planningReplay.history:undefined,onChanged:sharedPlanning?(fid)=>{planningReplay.state(fid).revision++;}:undefined}):null;
-const diaryScenario=process.env.FLUCTLIGHT_UI_FIXTURE_DIARY;
-const diaryReplay=diaryScenario?diaryFixture({owner,scenario:diaryScenario,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'}):null;
-const growthScenario=process.env.FLUCTLIGHT_UI_FIXTURE_GROWTH;
+const diaryScenario=envOr('FLUCTLIGHT_UI_FIXTURE_DIARY','normal');
+const diaryReplay=diaryScenario?diaryFixture({owner,scenario:diaryScenario,journeys}):null;
+const growthScenario=envOr('FLUCTLIGHT_UI_FIXTURE_GROWTH','normal');
 const growthReplay=growthScenario?growthFixture({owner,scenario:growthScenario}):null;
-const worldReplay=process.env.FLUCTLIGHT_UI_FIXTURE_WORLD?worldFixture({owner,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_WORLD,autoRuns:true}):null;
+const worldScenario=envOr('FLUCTLIGHT_UI_FIXTURE_WORLD','accept');
+const worldReplay=worldScenario?worldFixture({owner,scenario:worldScenario,autoRuns:true}):null;
 const conversationId='conversation-fixture';
 let messages=[{id:'message-fixture-one',conversationId,sequence:1,authorActorId:instance,kind:'assistant',text:'这是一条用于版式验收的示例消息。所有内容均为隔离样本。',attachmentRefs:[],createdAt:date,senderTimezone:'Asia/Shanghai',senderUtcOffsetMinutes:480,senderSentAt:date},{id:'message-fixture-two',conversationId,sequence:2,authorActorId:owner,kind:'user',text:'请查看回复失败时的反馈。',attachmentRefs:[],createdAt:date,senderTimezone:'Asia/Shanghai',senderUtcOffsetMinutes:480,senderSentAt:date,turnId:'turn-fixture-failed',idempotencyKey:'key-fixture-failed',turnStatus:'failed',turnErrorCode:'agent_run_failed',turnRetryable:true}];
 if(nasAdditions){messages.at(-1).turnErrorCode=pendingChat?undefined:'prompt_tool_result_budget_exceeded';messages.at(-1).turnStatus=pendingChat?'running':'failed';messages.at(-1).turnRetryable=!pendingChat;messages.at(-1).text='请画一张海边水彩。';}
@@ -97,16 +104,22 @@ const scheduleFixture=()=>{
  return {id:'schedule-nas-fixture',revision:1,local_date:day,timezone:'Asia/Shanghai',items:hours.slice(0,-1).map((hour,index)=>({id:'slot-'+index,start_at:stamp(hour),end_at:stamp(hours[index+1]),activity:index===11?'海边散步':index===12?'睡眠':'自由安排',scene:index===11?'海边':'日常',location:index===11?'家':'',status:'scheduled',action_status:null}))};
 };
 const scheduleReplay=scheduleReplayFixture({owner,nowSchedule:scheduleFixture,scenario:scheduleScenario,lifeScenario});
-const promiseReplay=process.env.FLUCTLIGHT_UI_FIXTURE_PROMISES?promiseJourneyFixture({owner,date,schedule:scheduleReplay,onGoal:goal=>goals.push(goal),scenario:process.env.FLUCTLIGHT_UI_FIXTURE_PROMISES}):null;
+const promiseScenario=envOr('FLUCTLIGHT_UI_FIXTURE_PROMISES','accept');
+const promiseReplay=promiseScenario?promiseJourneyFixture({owner,fid:instance,date,schedule:scheduleReplay,onGoal:goal=>goals.push(goal),scenario:promiseScenario}):null;
 const reactWorkspace=reactWorkspaceFixture({settings:()=>settings,endpoints:()=>endpoints,bindings:()=>bindings,schedule:()=>lifeScenario==='empty'?{...scheduleFixture(),items:[]}:scheduleFixture(),owner,date});
 const requests=[];let systemOneTests=0,goalCounter=2;
-function detail(id){const value={id,status:instances.find(value=>value.id===id)?.status ?? 'active',identity:{...instances.find(value=>value.id===id)?.identity,background_story:'这是用于资料分层验收的角色背景。',occupation:'书籍编辑',core_values:['诚实','尊重'],height:null,height_cm:null,custom_field:'扩展字段仍可查看'},personality:{openness:.82,conscientiousness:.72,agreeableness:.74,update_policy:{cooldown_seconds:86400}},behavioral_policy:{reply_style:'自然交谈',conflict_style:'direct',directness:.7},life_profile:{life_habits:'闲暇时阅读与绘画。',appearance:{description:'齐肩长发，穿着简单舒适。',physical_features:{hair_color:'black'},daily_outfit_preferences:['白衬衫','深色长裤'],wardrobe_items:wardrobe},preferences:{likes:['小说','水彩']}},core_persona:{identity:{name:'验收样本'},personality_system:{profiles:[{id:'sunny',name:'晴岚'}]}},developing_self:{claims:[]},current_state:{appearance:{worn_items:wardrobe}},inner_state:{mood:{label:'平静',intensity:.5},pad:{pleasure:.6,arousal:.4,dominance:.5},momentum:{value:.5,trend:'stable'},regulation:{stability:.7,stress:.2}},context:{scene:'书桌前',activity:'阅读',location:'家中',source:'event'},actor_user:{background:clone(background),facts:[]},current_facts_revision:factsRevision,life_context_revision:'life-fixture-1',editable_actor_ids:[owner],relationships:[{id:'relationship-fixture',target_actor_id:owner,target_actor_type:'human',is_current_user:true,role:{label:'朋友'},trend:'stable',summary:'样本关系',revision:1}],memories:[{id:'memory-fixture',content:'这是一条用于只读列表验收的样本记忆。',type:'episodic',status:'active',revision:1}],goals:clone(goals),intentions:[],events:[],wake_ups:[],cognition_history:[],foundation_revisions:[{id:'foundation-fixture',revision:0,source:'initialization',status:'accepted'}],visual_identity:{status:'missing',current_revision:0,timeline:[],renderer_constraints:{chest_cup:null}},schedule:lifeScenario==='empty'?null:scheduleFixture()};if(lifeScenario==='empty'){value.context={};value.inner_state={};}if(wardrobeWorld)value.world={id:'fixture-world',name:'温和魔法世界'};if(worldReplay){const runtime=worldReplay.state(id);value.world=runtime.worlds.find(row=>row.id===runtime.binding?.world_id)||null;value.context={...value.context,...runtime.context};}value.schedule=scheduleReplay.schedule(id);value.context.context_revision=scheduleReplay.context(id);value.life_context_revision=scheduleReplay.context(id);if(promiseReplay)value.intentions=promiseReplay.intentions(id);return value;}
-const diagnosticJourney=process.env.FLUCTLIGHT_UI_FIXTURE_DIAGNOSTICS?diagnosticJourneyFixture({owner,fid:instance,date,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_DIAGNOSTICS}):null;
+function detail(id){const value={id,status:instances.find(value=>value.id===id)?.status ?? 'active',identity:{...instances.find(value=>value.id===id)?.identity,background_story:'这是用于资料分层验收的角色背景。',occupation:'书籍编辑',core_values:['诚实','尊重'],height:null,height_cm:null,custom_field:'扩展字段仍可查看'},personality:{openness:.82,conscientiousness:.72,agreeableness:.74,update_policy:{cooldown_seconds:86400}},behavioral_policy:{reply_style:'自然交谈',conflict_style:'direct',directness:.7},life_profile:{life_habits:'闲暇时阅读与绘画。',appearance:{description:'齐肩长发，穿着简单舒适。',physical_features:{hair_color:'black'},daily_outfit_preferences:['白衬衫','深色长裤'],wardrobe_items:wardrobe},preferences:{likes:['小说','水彩']}},core_persona:{identity:{name:'验收样本'},personality_system:{...(acceptPack||profileScenario==='multi-persona'||profileScenario==='accept'?{mode:'multiple'}:{}),profiles:[{id:'sunny',name:'晴岚'},{id:'focused',name:'专注人格'}]}},developing_self:{claims:[]},current_state:{appearance:{worn_items:wardrobe}},inner_state:{mood:{label:'平静',intensity:.5},pad:{pleasure:.6,arousal:.4,dominance:.5},momentum:{value:.5,trend:'stable'},regulation:{stability:.7,stress:.2}},context:{scene:'书桌前',activity:'阅读',location:'家中',source:'event'},actor_user:{background:clone(background),facts:[]},current_facts_revision:factsRevision,life_context_revision:'life-fixture-1',editable_actor_ids:[owner],relationships:[{id:'relationship-fixture',target_actor_id:owner,target_actor_type:'human',is_current_user:true,role:{label:'朋友'},trend:'stable',summary:'样本关系',revision:1}],memories:[{id:'memory-fixture',content:'这是一条用于只读列表验收的样本记忆。',type:'episodic',status:'active',revision:1}],goals:clone(goals),intentions:[],events:[],wake_ups:[],cognition_history:[],foundation_revisions:[{id:'foundation-fixture',revision:0,source:'initialization',status:'accepted'}],visual_identity:{status:'missing',current_revision:0,timeline:[],renderer_constraints:{chest_cup:null}},schedule:lifeScenario==='empty'?null:scheduleFixture()};if(lifeScenario==='empty'){value.context={};value.inner_state={};}if(wardrobeWorld)value.world={id:'fixture-world',name:'温和魔法世界'};if(worldReplay){const runtime=worldReplay.state(id);value.world=runtime.worlds.find(row=>row.id===runtime.binding?.world_id)||null;value.context={...value.context,...runtime.context};}value.schedule=scheduleReplay.schedule(id);value.context.context_revision=scheduleReplay.context(id);value.life_context_revision=scheduleReplay.context(id);if(promiseReplay)value.intentions=promiseReplay.intentions(id);return value;}
+const diagnosticScenario=envOr('FLUCTLIGHT_UI_FIXTURE_DIAGNOSTICS','accept');
+const diagnosticJourney=diagnosticScenario?diagnosticJourneyFixture({owner,fid:instance,date,scenario:diagnosticScenario}):null;
 const expressionReplay=process.env.FLUCTLIGHT_UI_FIXTURE_EXPRESSION?expressionLearningFixture({owner,fid:instance,date,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_EXPRESSION}):null;
-const profileReplay=process.env.FLUCTLIGHT_UI_FIXTURE_PROFILE?profileFixture({owner,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_PROFILE,externalSelf:!!growthReplay,baseDetail:detail,onIdentity:(id,identity)=>{const row=instances.find(value=>value.id===id);if(row)row.identity=clone(identity);}}):null;
-const peopleReplay=process.env.FLUCTLIGHT_UI_FIXTURE_PEOPLE?peopleFixture({owner,foundationRevisions:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'&&profileReplay?fid=>profileReplay.state(fid).foundations:undefined,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1',scenario:process.env.FLUCTLIGHT_UI_FIXTURE_PEOPLE,baseDetail:id=>profileReplay?profileReplay.state(id).detail:detail(id),worldState:worldReplay?fid=>worldReplay.state(fid):undefined,externalMemories:!!growthReplay}):null;
-const mediaReplay=process.env.FLUCTLIGHT_UI_FIXTURE_MEDIA?mediaFixture({owner,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1',defaultFid:instance,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_MEDIA,externalWorld:!!worldReplay,externalInventory:!!wardrobeWorld,readPlace:worldReplay?(fid,id)=>worldReplay.state(fid).places.find(row=>row.id===id):undefined,readInventoryItem:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'&&wardrobeWorld?(fid,id)=>fid===instance?wardrobeWorld.state().items.find(row=>row.id===id):null:undefined,onAvatar:(fid,value)=>{const row=instances.find(c=>c.id===fid);if(row)row.avatar=value.avatar;if(profileReplay)profileReplay.state(fid).detail.avatar=value.avatar;}}):null;
-const creationReplay=process.env.FLUCTLIGHT_UI_FIXTURE_CREATION?creationHttpFixture({owner,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_CREATION,instances,groups,baseDetail:detail,worldById:id=>{if(worldReplay)for(const instance of instances){const world=worldReplay.state(instance.id).worlds.find(row=>row.id===id);if(world)return world;}return null;}}):null;
+const profileScenario=envOr('FLUCTLIGHT_UI_FIXTURE_PROFILE','accept');
+const profileReplay=profileScenario?profileFixture({owner,scenario:profileScenario,externalSelf:!!growthReplay,baseDetail:detail,onIdentity:(id,identity)=>{const row=instances.find(value=>value.id===id);if(row)row.identity=clone(identity);}}):null;
+const peopleScenario=envOr('FLUCTLIGHT_UI_FIXTURE_PEOPLE','normal');
+const peopleReplay=peopleScenario?peopleFixture({owner,foundationRevisions:journeys&&profileReplay?fid=>profileReplay.state(fid).foundations:undefined,journeys,scenario:peopleScenario,baseDetail:id=>profileReplay?profileReplay.state(id).detail:detail(id),worldState:worldReplay?fid=>worldReplay.state(fid):undefined,externalMemories:!!growthReplay}):null;
+const mediaScenario=envOr('FLUCTLIGHT_UI_FIXTURE_MEDIA','accept');
+const mediaReplay=mediaScenario?mediaFixture({owner,journeys,defaultFid:instance,scenario:mediaScenario,externalWorld:!!worldReplay,externalInventory:!!wardrobeWorld,readPlace:worldReplay?(fid,id)=>worldReplay.state(fid).places.find(row=>row.id===id):undefined,readInventoryItem:journeys&&wardrobeWorld?(fid,id)=>fid===instance?wardrobeWorld.state().items.find(row=>row.id===id):null:undefined,onAvatar:(fid,value)=>{const row=instances.find(c=>c.id===fid);if(row)row.avatar=value.avatar;if(profileReplay)profileReplay.state(fid).detail.avatar=value.avatar;}}):null;
+const creationScenario=envOr('FLUCTLIGHT_UI_FIXTURE_CREATION','normal');
+const creationReplay=creationScenario?creationHttpFixture({owner,scenario:creationScenario,instances,groups,baseDetail:detail,worldById:id=>{if(worldReplay)for(const instance of instances){const world=worldReplay.state(instance.id).worlds.find(row=>row.id===id);if(world)return world;}return null;}}):null;
 // Keep Owner worlds after a member is removed, and never initialize a World
 // replay scene for a character owned by the Initialization replay.
 const ownerWorldContexts=new Map(worldReplay?instances.map(row=>[row.id,worldReplay.state(row.id)]):[]);
@@ -146,12 +159,15 @@ async function ownerWorldRead({path,method,url,json,res}){
   }
   return true;
 }
-const feedReplay=process.env.FLUCTLIGHT_UI_FIXTURE_FEED?feedFixture({owner,fid:instance,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_FEED,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'}):null;
-const studioRuntime=process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'&&process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO_RUNTIME==='1'?studioJourneyRuntime({owner,date,world:worldReplay,people:peopleReplay,profile:profileReplay,media:mediaReplay,wardrobe:wardrobeWorld,readPublication:(id,version)=>studioReplay.publications.get(id+':'+version)}):null;
-const studioReplay=process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO?studioFixture({owner,journeys:process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1',fid:instance,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO,autoJobs:true,externalWorld:!!worldReplay,resourceRuntime:studioRuntime,onImageResult:mediaReplay?(job,id)=>{const source=mediaReplay.assets.get('replica-forest');if(source)mediaReplay.assets.set(id,{...source,id,title:'创作图片预览',version:'version-'+id,url:'/api/media/'+id,source_snapshot:{studio_job_id:job.id,resource_id:job.resource_id,factual:false}});}:undefined,worldRuntime:process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO_RUNTIME==='1'?worldReplay?.studioWorld:undefined}):null;
-const backupReplay=process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'?businessBackupJourneyFixture({owner,date,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_BACKUP||'normal',workspaceSnapshot:()=>({instances:clone(instances),groups:clone(groups),configuration:managementReplay?.configuration(),profiles:instances.map(row=>profileReplay?.state(row.id)),worlds:instances.map(row=>worldReplay?.state(row.id)),conversations:journeyChat?[...journeyChat.conversations]:[],media:mediaReplay?{assets:[...mediaReplay.assets],uploads:[...mediaReplay.uploadedBytes]}:{},studio:studioReplay?{resources:[...studioReplay.resources],publications:[...studioReplay.publications],jobs:[...studioReplay.jobs],materials:[...studioReplay.materials]}:{},wardrobe:wardrobeWorld?.state(),goals:clone(goals)})}):null;
-const operationsReplay=process.env.FLUCTLIGHT_UI_FIXTURE_OPERATIONS&&profileReplay&&diagnosticJourney?operationsJourneyFixture({owner,fid:instance,date,characters:instances,profile:fid=>profileReplay.state(fid),tasks:diagnosticJourney.tasks,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_OPERATIONS}):null;
-const packReplay=process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'?resourcePackJourneyFixture({owner,date,studio:()=>studioReplay,groups:()=>groups,configuration:()=>managementReplay?.configuration()}):null;
+const feedScenario=envOr('FLUCTLIGHT_UI_FIXTURE_FEED','normal');
+const feedReplay=feedScenario?feedFixture({owner,fid:instance,scenario:feedScenario,journeys}):null;
+const studioRuntime=journeys&&process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO_RUNTIME==='1'?studioJourneyRuntime({owner,date,world:worldReplay,people:peopleReplay,profile:profileReplay,media:mediaReplay,wardrobe:wardrobeWorld,readPublication:(id,version)=>studioReplay.publications.get(id+':'+version)}):null;
+const studioScenario=envOr('FLUCTLIGHT_UI_FIXTURE_STUDIO','normal');
+const studioReplay=studioScenario?studioFixture({owner,journeys,fid:instance,scenario:studioScenario,autoJobs:true,externalWorld:!!worldReplay,resourceRuntime:studioRuntime,onImageResult:mediaReplay?(job,id)=>{const source=mediaReplay.assets.get('replica-forest');if(source)mediaReplay.assets.set(id,{...source,id,title:'创作图片预览',version:'version-'+id,url:'/api/media/'+id,source_snapshot:{studio_job_id:job.id,resource_id:job.resource_id,factual:false}});}:undefined,worldRuntime:process.env.FLUCTLIGHT_UI_FIXTURE_STUDIO_RUNTIME==='1'?worldReplay?.studioWorld:undefined}):null;
+const backupReplay=journeys?businessBackupJourneyFixture({owner,date,scenario:process.env.FLUCTLIGHT_UI_FIXTURE_BACKUP||'normal',workspaceSnapshot:()=>({instances:clone(instances),groups:clone(groups),configuration:managementReplay?.configuration(),profiles:instances.map(row=>profileReplay?.state(row.id)),worlds:instances.map(row=>worldReplay?.state(row.id)),conversations:journeyChat?[...journeyChat.conversations]:[],media:mediaReplay?{assets:[...mediaReplay.assets],uploads:[...mediaReplay.uploadedBytes]}:{},studio:studioReplay?{resources:[...studioReplay.resources],publications:[...studioReplay.publications],jobs:[...studioReplay.jobs],materials:[...studioReplay.materials]}:{},wardrobe:wardrobeWorld?.state(),goals:clone(goals)})}):null;
+const operationsScenario=envOr('FLUCTLIGHT_UI_FIXTURE_OPERATIONS','normal');
+const operationsReplay=operationsScenario&&profileReplay&&diagnosticJourney?operationsJourneyFixture({owner,fid:instance,date,characters:instances,profile:fid=>profileReplay.state(fid),tasks:diagnosticJourney.tasks,scenario:operationsScenario}):null;
+const packReplay=journeys?resourcePackJourneyFixture({owner,date,studio:()=>studioReplay,groups:()=>groups,configuration:()=>managementReplay?.configuration()}):null;
 if(mediaReplay&&feedReplay&&mediaReplay.assets.has('replica-landscape'))mediaReplay.assets.set('feed-image',{...mediaReplay.assets.get('replica-landscape'),id:'feed-image',title:'动态中的窗边阅读',source_filename:'feed-image.png',url:'/api/media/feed-image',version:'version-feed-image'});
 function json(res,value,status=200){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(value));}
 async function telemetry(){await writeFile(telemetryPath,JSON.stringify({requests,settings,background,goalSet,messages},null,2));}
@@ -173,9 +189,15 @@ const server=http.createServer(async(req,res)=>{
     requests.push({method,path,query:Object.fromEntries(url.searchParams),body:{...body,...(body.secrets ? {secrets:'fixture-redacted'} : {})}});
   }
   else if(path.startsWith('/api/'))requests.push({method,path,query:Object.fromEntries(url.searchParams)});
+  if(writeMode&&!['GET','HEAD','OPTIONS'].includes(method)&&!['/auth/login','/api/auth/login','/api/telemetry'].includes(path)){
+    if(writeMode==='conflict')return json(res,{code:'revision_conflict',message:'资源版本已变更，请刷新后重试',details:{write_mode:'conflict'}},409);
+    if(writeMode==='save-failure')return json(res,{code:'fixture_write_failed',message:'写入保存失败，请稍后重试',details:{write_mode:'save-failure'}},500);
+    if(writeMode==='unknown')return json(res,{code:'upstream_timeout',message:'请求已发出但未确认回执，请刷新确认最新状态',details:{write_mode:'unknown'}},503);
+    if(writeMode==='hang'){await new Promise(r=>setTimeout(r,6000));if(!res.writableEnded)return json(res,{code:'gateway_timeout',message:'请求等待超时',details:{write_mode:'hang'}},504);return;}
+  }
   if(diagnosticReplay?.handler({path,method,body,url,json,res}))return;
   if(parityReplay&&await parityReplay.handler({path,method,body,url,json,res}))return;
-  if(process.env.FLUCTLIGHT_UI_FIXTURE_JOURNEYS==='1'&&worldReplay&&path==='/api/fluctlights'&&method==='GET')for(const row of instances)if(!creationReplay?.records.has(row.id))row.world_id=worldReplay.state(row.id).binding?.world_id||null;
+  if(journeys&&worldReplay&&path==='/api/fluctlights'&&method==='GET')for(const row of instances)if(!creationReplay?.records.has(row.id))row.world_id=worldReplay.state(row.id).binding?.world_id||null;
   if(promiseReplay&&promiseReplay.handler({path,method,body,url,json,res}))return;
   if(operationsReplay&&operationsReplay.handler({path,method,body,url,json,res}))return;
   if(diagnosticJourney&&diagnosticJourney.handler({path,method,body,url,json,res}))return;
