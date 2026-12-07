@@ -613,6 +613,9 @@ func (r *initializationArrayRecovery) recoverGoalsAndIntentions(value map[string
 				r.keep(fmt.Sprintf("initial_intentions[%d]", index), raw, "意图关联的目标不明确，意图原值已保留，暂不采用。")
 				continue
 			}
+		} else if len(validGoals) == 0 && intention["goal_index"] == nil {
+			// When no initial_goals exist, keep unlinked initial_intentions without
+			// a goal_index so they can still be previewed and persisted as candidates.
 		} else {
 			if goalsGrouped {
 				r.keep(fmt.Sprintf("initial_intentions[%d]", index), raw, "分组目标的位置引用不明确，意图原值已保留，暂不采用。")

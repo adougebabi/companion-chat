@@ -261,3 +261,42 @@ func TestEvolutionPersistenceS10(t *testing.T) {
 		t.Fatalf("authority counts goal=%d attempt=%d proposal=%d disposition=%d overlay=%d watermark=%d", goalRows, attemptRows, proposalRows, dispositionRows, overlayRows, watermark)
 	}
 }
+
+func TestInsertAgencyPersistsInitialIntentionsWithoutGoals(t *testing.T) {
+	ctx, repository := isolatedCoreTestRepository(t)
+	app := &App{DB: repository}
+	ownerID, fluctlightID := "intent-nog-owner", "intent-nog-fl"
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.actors(id,actor_type,status) VALUES($1,'human','active'),($2,'fluctlight','active')`, ownerID, fluctlightID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.fluctlights(id,created_by_actor_id,initialization_mode,status,core_persona,identity,personality,behavioral_policy,life_profile,provenance) VALUES($1,$2,'llm_defined','active','{}','{"timezone":"Asia/Shanghai"}','{}','{}','{}','{}')`, fluctlightID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := withTransaction(ctx, repository.Pool(), func(tx pgx.Tx) error {
+		return app.insertAgency(ctx, tx, fluctlightID, ownerID,
+			[]any{},
+			[]any{
+				map[string]any{"action": "每天早上问候用户", "confidence": 0.8},
+				map[string]any{"action": "睡前确认用户是否休息", "confidence": 0.6},
+			},
+			map[string]struct{}{"default": {}})
+	}); err != nil {
+		t.Fatalf("insertAgency failed without goals: %v", err)
+	}
+	goals, intentions, err := app.readAgency(ctx, fluctlightID)
+	if err != nil {
+		t.Fatalf("readAgency failed: %v", err)
+	}
+	if len(goals) != 0 {
+		t.Fatalf("expected 0 goals, got %d", len(goals))
+	}
+	if len(intentions) != 2 {
+		t.Fatalf("expected 2 persisted intentions, got %d: %#v", len(intentions), intentions)
+	}
+	if stringValue(intentions[0]["action"]) != "每天早上问候用户" || stringValue(intentions[1]["action"]) != "睡前确认用户是否休息" {
+		t.Fatalf("unexpected persisted intentions: %#v", intentions)
+	}
+	if _, hasGoalID := intentions[0]["goal_id"]; hasGoalID {
+		t.Fatalf("expected no goal_id on unlinked initial intention, got %#v", intentions[0])
+	}
+}

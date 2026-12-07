@@ -585,8 +585,13 @@ func intentionStatusTerminal(status IntentionLifecycleStatus) bool {
 
 func (intention IntentionAuthority) Validate() error {
 	// An empty ProfileID is the shared scope (SQL NULL), mirroring GoalAuthority.
-	if intention.SchemaVersion != intentionAuthoritySchemaVersion || !validAgencyReference(intention.Ref, ContextReferenceIntention) || !validAgencyReference(intention.GoalRef, ContextReferenceGoal) || strings.TrimSpace(intention.FluctlightID) == "" {
+	if intention.SchemaVersion != intentionAuthoritySchemaVersion || !validAgencyReference(intention.Ref, ContextReferenceIntention) || strings.TrimSpace(intention.FluctlightID) == "" {
 		return errors.New("intention_identity_invalid")
+	}
+	if intention.GoalEntityID != "" || intention.GoalRef != "" || intention.Status != IntentionCandidate {
+		if !validAgencyReference(intention.GoalRef, ContextReferenceGoal) {
+			return errors.New("intention_identity_invalid")
+		}
 	}
 	if text := strings.TrimSpace(intention.ActionIntent); text == "" || len([]rune(text)) > 2000 {
 		return errors.New("intention_action_intent_invalid")

@@ -450,37 +450,36 @@ func parseStandardPersonaJSON(description string) (map[string]any, bool) {
 	}
 	if _, hasIdentity := data["identity"]; hasIdentity {
 		if _, hasSys := data["personality_system"]; hasSys {
-			clean := cloneMap(data)
-			delete(clean, "analysis_id")
-			delete(clean, "correlation_id")
-			delete(clean, "id")
-			delete(clean, "provenance")
-			delete(clean, "status")
-			delete(clean, "current_revision")
-			delete(clean, "created_at")
-			delete(clean, "updated_at")
-			return map[string]any{
-				"schema_version": 2,
-				"core_persona":   clean,
-			}, true
+			return wrapStandalonePersonaJSON(data), true
 		}
 		if _, hasProfile := data["life_profile"]; hasProfile {
-			clean := cloneMap(data)
-			delete(clean, "analysis_id")
-			delete(clean, "correlation_id")
-			delete(clean, "id")
-			delete(clean, "provenance")
-			delete(clean, "status")
-			delete(clean, "current_revision")
-			delete(clean, "created_at")
-			delete(clean, "updated_at")
-			return map[string]any{
-				"schema_version": 2,
-				"core_persona":   clean,
-			}, true
+			return wrapStandalonePersonaJSON(data), true
 		}
 	}
 	return nil, false
+}
+
+func wrapStandalonePersonaJSON(data map[string]any) map[string]any {
+	clean := cloneMap(data)
+	delete(clean, "analysis_id")
+	delete(clean, "correlation_id")
+	delete(clean, "id")
+	delete(clean, "provenance")
+	delete(clean, "status")
+	delete(clean, "current_revision")
+	delete(clean, "created_at")
+	delete(clean, "updated_at")
+	wrapped := map[string]any{
+		"schema_version": 2,
+	}
+	for _, key := range []string{"schema_version", "developing_self", "initial_goals", "initial_intentions", "initial_relationships", "actor_user", "extensions"} {
+		if val, exists := clean[key]; exists {
+			wrapped[key] = val
+			delete(clean, key)
+		}
+	}
+	wrapped["core_persona"] = clean
+	return wrapped
 }
 
 func (a *App) ImportInitializationJSON(ctx context.Context, actorID string, rawJSON map[string]any) (map[string]any, error) {
@@ -1047,6 +1046,7 @@ func normalizeInitializationResponse(value map[string]any) map[string]any {
 	if _, ok := result["schema_version"]; !ok {
 		result["schema_version"] = 2
 	}
+	normalizeFoundationCollections(result)
 	normalizeInitializationAliases(result)
 	if rawPersona, exists := result["core_persona"]; !exists || rawPersona == nil {
 		result["core_persona"] = defaultCorePersona("", "")
@@ -1080,6 +1080,9 @@ func normalizeInitializationResponse(value map[string]any) map[string]any {
 	if result["initial_intentions"] == nil {
 		result["initial_intentions"] = []any{}
 	}
+	// Wrap grouped or flat-string goal/intention collections before alias
+	// normalization so string items are not discarded as non-objects.
+	normalizeFoundationCollections(result)
 	// Root compatibility aliases such as relationships are promoted above.
 	// Re-run the mechanical item mapping so newly promoted rows receive the
 	// canonical target/action/goal fields before semantic validation.
@@ -1204,14 +1207,22 @@ func normalizeInitializationAliases(result map[string]any) {
 			delete(intention, "text")
 			delete(intention, "action_intent")
 			goalIndex := -1
-			if rawGoal, exists := intention["goal_index"]; exists {
-				if parsed, valid := initializationArrayIndex(rawGoal); valid {
+			_, hasExplicitGoalIndex := intention["goal_index"]
+			_, hasExplicitLinkedGoal := intention["linked_goal_id"]
+			if hasExplicitGoalIndex {
+				if parsed, valid := initializationArrayIndex(intention["goal_index"]); valid {
 					goalIndex = parsed
 				}
 			} else if linked, found := goalIndexes[stringValue(intention["linked_goal_id"])]; found {
 				goalIndex = linked
 			} else if index < len(goals) {
 				goalIndex = index
+			}
+			if len(goals) == 0 && !hasExplicitGoalIndex && !hasExplicitLinkedGoal {
+				delete(intention, "goal_index")
+				intention["confidence"] = initializationUnitValue(intention["confidence"], 0.5, false)
+				normalized = append(normalized, intention)
+				continue
 			}
 			if goalIndex < 0 || goalIndex >= len(goals) {
 				continue
@@ -1573,6 +1584,10 @@ func normalizeInitializationTakeoverRules(system map[string]any, declaredProfile
 // the canonical arrays. Convert only the structural shape; every original
 // sentence is preserved and no new semantic item is invented.
 func normalizeFoundationCollections(foundation map[string]any) {
+	hasGoals := len(arrayValue(foundation["initial_goals"])) > 0
+	if groupedGoals, ok := foundation["initial_goals"].(map[string]any); ok && len(groupedGoals) > 0 {
+		hasGoals = true
+	}
 	for _, key := range []string{"initial_goals", "initial_intentions"} {
 		grouped, ok := foundation[key].(map[string]any)
 		if ok {
@@ -1590,7 +1605,7 @@ func normalizeFoundationCollections(foundation map[string]any) {
 					}
 					text := stringValue(raw)
 					if text != "" {
-						items = appendFoundationCollectionItem(items, key, text, group)
+						items = appendFoundationCollectionItem(items, key, text, group, hasGoals)
 					}
 				}
 			}
@@ -1610,14 +1625,14 @@ func normalizeFoundationCollections(foundation map[string]any) {
 			if object := mapValue(raw); len(object) > 0 {
 				items = append(items, object)
 			} else if text := stringValue(raw); text != "" {
-				items = appendFoundationCollectionItem(items, key, text, "")
+				items = appendFoundationCollectionItem(items, key, text, "", hasGoals)
 			}
 		}
 		foundation[key] = items
 	}
 }
 
-func appendFoundationCollectionItem(items []any, key, text, horizon string) []any {
+func appendFoundationCollectionItem(items []any, key, text, horizon string, hasGoals bool) []any {
 	if key == "initial_goals" {
 		item := map[string]any{"description": text, "importance": 0.5, "urgency": 0.5}
 		if horizon != "" {
@@ -1625,7 +1640,10 @@ func appendFoundationCollectionItem(items []any, key, text, horizon string) []an
 		}
 		return append(items, item)
 	}
-	item := map[string]any{"action": text, "confidence": 0.5, "goal_index": 0}
+	item := map[string]any{"action": text, "confidence": 0.5}
+	if hasGoals {
+		item["goal_index"] = 0
+	}
 	if horizon != "" {
 		item["horizon"] = horizon
 	}
@@ -2267,33 +2285,35 @@ func (a *App) insertAgency(ctx context.Context, tx pgx.Tx, fluctlightID, actorID
 	for index, raw := range intentions {
 		item := mapValue(raw)
 		profileID, _ := initializationScopeProfileID(item, "initial_intention_profile_invalid", profileIDs)
-		if len(goalIDs) == 0 {
-			continue
-		}
-		goalIndex := intValue(item["goal_index"])
-		if goalIndex < 0 || goalIndex >= len(goalIDs) {
-			goalIndex = 0
-		}
-		var goalProfileID string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(profile_id,'') FROM public.fluctlight_goals WHERE id=$1 AND fluctlight_id=$2`, goalIDs[goalIndex], fluctlightID).Scan(&goalProfileID); err != nil {
-			return err
-		}
-		if goalProfileID != profileID {
-			profileID = goalProfileID
-		}
-		if goalAuthorities[goalIndex].Status != GoalActive {
-			continue
-		}
 		action := strings.TrimSpace(stringValue(item["action"]))
 		if action == "" {
 			continue
 		}
+		var goalEntityID, goalRef string
+		if len(goalIDs) > 0 {
+			goalIndex := intValue(item["goal_index"])
+			if goalIndex < 0 || goalIndex >= len(goalIDs) {
+				goalIndex = 0
+			}
+			var goalProfileID string
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(profile_id,'') FROM public.fluctlight_goals WHERE id=$1 AND fluctlight_id=$2`, goalIDs[goalIndex], fluctlightID).Scan(&goalProfileID); err == nil {
+				if goalProfileID != profileID {
+					profileID = goalProfileID
+				}
+				if goalAuthorities[goalIndex].Status == GoalActive {
+					goalEntityID = goalIDs[goalIndex]
+					goalRef = goalAuthorities[goalIndex].Ref
+				}
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		intentionID := fmt.Sprintf("intention_initial_%s_%d", fluctlightID, index)
 		evidence := []string{"foundation:" + fluctlightID}
 		intention := IntentionAuthority{
-			EntityID: intentionID, GoalEntityID: goalIDs[goalIndex], SchemaVersion: intentionAuthoritySchemaVersion,
+			EntityID: intentionID, GoalEntityID: goalEntityID, SchemaVersion: intentionAuthoritySchemaVersion,
 			Ref: "intention:ctx_" + stableDigest(intentionID), FluctlightID: fluctlightID, ProfileID: profileID,
-			GoalRef: goalAuthorities[goalIndex].Ref, ActionIntent: action, ExpectedOutcome: firstString(item["expected_outcome"], action),
+			GoalRef: goalRef, ActionIntent: action, ExpectedOutcome: firstString(item["expected_outcome"], action),
 			CapabilityConstraints: decisionServiceRefValues(item["capability_constraints"]), Trigger: TypedIntentionTrigger{Type: IntentionTriggerSemantic},
 			Expiration: a.now().UTC().Add(24 * time.Hour), Confidence: boundedNumber(item["confidence"], 0.5),
 			Status: IntentionCandidate, Revision: 1, EvidenceRefs: evidence,

@@ -364,6 +364,27 @@ func TestInitializationModelArrayRecoveryRejectsAmbiguousProfileLinks(t *testing
 	}
 }
 
+func TestInitializationModelArrayRecoveryPreservesIntentionsWithoutGoals(t *testing.T) {
+	value := map[string]any{
+		"core_persona": map[string]any{
+			"identity": map[string]any{"name": "雨禾"},
+		},
+		"initial_goals":      []any{},
+		"initial_intentions": []any{"每天早上问候用户", map[string]any{"action": "记录用户的习惯"}},
+	}
+	prepared, err := prepareAnalyzedInitializationResponse("姓名：雨禾。", value)
+	if err != nil {
+		t.Fatalf("prepareAnalyzedInitializationResponse failed: %v", err)
+	}
+	intentions := arrayValue(prepared["initial_intentions"])
+	if len(intentions) != 2 {
+		t.Fatalf("expected 2 initial_intentions without goals, got %d: %#v", len(intentions), intentions)
+	}
+	if stringValue(mapValue(intentions[0])["action"]) != "每天早上问候用户" || stringValue(mapValue(intentions[1])["action"]) != "记录用户的习惯" {
+		t.Fatalf("unexpected intentions: %#v", intentions)
+	}
+}
+
 func TestInitializationModelArrayRecoveryCoversDeclaredArrayPaths(t *testing.T) {
 	guide := initializationArraySchemaGuide()
 	if len(guide) < 41 {

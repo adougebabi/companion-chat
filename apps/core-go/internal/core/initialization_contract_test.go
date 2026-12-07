@@ -868,3 +868,48 @@ func TestInitializationDefensiveNormalizationHandlesUnusualModelOutputs(t *testi
 		t.Fatalf("expected relationship target_actor_id to be populated, got %v", rels)
 	}
 }
+
+func TestPrepareInitializationResponsePreservesIntentionsWithoutInitialGoals(t *testing.T) {
+	value := map[string]any{
+		"schema_version": 2,
+		"core_persona":   defaultCorePersona("", "雨禾"),
+		"initial_goals":  []any{},
+		"initial_intentions": []any{
+			map[string]any{"action": "每天早上问候用户", "confidence": 0.8},
+			"睡前确认用户是否休息",
+		},
+	}
+	prepared, err := prepareInitializationResponse(value)
+	if err != nil {
+		t.Fatalf("expected intentions without goals to be preserved: %v", err)
+	}
+	intentions := arrayValue(prepared["initial_intentions"])
+	if len(intentions) != 2 {
+		t.Fatalf("expected 2 initial_intentions, got %d: %#v", len(intentions), intentions)
+	}
+	if stringValue(mapValue(intentions[0])["action"]) != "每天早上问候用户" {
+		t.Fatalf("unexpected first intention: %#v", intentions[0])
+	}
+	if _, hasGoalIndex := mapValue(intentions[0])["goal_index"]; hasGoalIndex {
+		t.Fatalf("expected no goal_index when initial_goals is empty: %#v", intentions[0])
+	}
+	if stringValue(mapValue(intentions[1])["action"]) != "睡前确认用户是否休息" {
+		t.Fatalf("unexpected second intention: %#v", intentions[1])
+	}
+}
+
+func TestParseStandardPersonaJSONPreservesTopLevelIntentions(t *testing.T) {
+	raw := `{"identity":{"name":"雨禾"},"life_profile":{},"initial_goals":[],"initial_intentions":[{"action":"保持日常问候"}]}`
+	parsed, ok := parseStandardPersonaJSON(raw)
+	if !ok {
+		t.Fatal("expected standalone persona JSON to be recognized")
+	}
+	prepared, err := prepareInitializationResponse(parsed)
+	if err != nil {
+		t.Fatalf("prepareInitializationResponse failed: %v", err)
+	}
+	intentions := arrayValue(prepared["initial_intentions"])
+	if len(intentions) != 1 || stringValue(mapValue(intentions[0])["action"]) != "保持日常问候" {
+		t.Fatalf("expected top-level initial_intentions to be preserved, got %#v", intentions)
+	}
+}

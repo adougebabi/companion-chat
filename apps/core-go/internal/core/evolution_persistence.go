@@ -140,7 +140,7 @@ func persistIntentionAuthorityTx(ctx context.Context, tx pgx.Tx, before *Intenti
 			return false, newCapabilityError("intention_operation_reconciliation_required", false, ErrConflict)
 		}
 	}
-	if after.Status == IntentionQualified || after.Status == IntentionDue || (after.Status == IntentionInProgress && record.Operation == IntentionStart) || before == nil {
+	if after.Status == IntentionQualified || after.Status == IntentionDue || (after.Status == IntentionInProgress && record.Operation == IntentionStart) || (before == nil && after.GoalEntityID != "") {
 		execution := after.Status == IntentionDue || after.Status == IntentionInProgress && record.Operation == IntentionStart
 		if err := requireIntentionGoalPolicyTx(ctx, tx, after, record.OccurredAt, execution); err != nil {
 			return false, err
