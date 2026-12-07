@@ -114,7 +114,13 @@ in [Shared world](shared-world-contract.md).
   `detail` by `item_id`); executable `action_plan` data is stripped.
 - `schedule.edit` — targeted `move | revise | cancel` of a future item with
   `expected_revision`; cancel also cancels linked Intentions.
-- `schedule.replan` — model replan of remaining segments.
+- `schedule.replan` — model replan of remaining segments. With `go_now`
+  (activity, duration, existing `place_id` or `new_place`) Core lays it out
+  without the planner: history kept, the activity from this minute, covered
+  items cut or moved after it, a new place proposed through `new_places`, and
+  the current scene aligned (arrival) in the same transaction. A chat reply
+  that says the character goes now uses it; in direct chat it runs after the
+  reply is committed.
 - `intention.schedule` — links a future virtual action to an item; see
   [Autonomy](fluctlight-autonomy-contract.md).
 
