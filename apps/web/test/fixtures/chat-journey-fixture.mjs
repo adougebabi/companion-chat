@@ -18,9 +18,9 @@ export function chatJourneyFixture({owner,fid,date,scenario=''}){
     for(let index=3;index<=28;index++)record.messages.push(message(record,index%2?'assistant':'user','日常对话记录 '+index+'：今天风很轻，适合在窗边整理一下手头的笔记。',index));
     const longThought='其实听到你这么说的时候，心里先是轻轻松了一口气，然后又忍不住想起前几天散步时路过的那家旧书店。\n\n那时候天色刚暗下来，橱窗里的暖黄灯光透到石板路上，我本来想顺手拍一张照片发给你，又怕打扰你忙工作，最后只把当时看到的那几句诗记在了随身的小本子里。\n\n现在你主动提起这件事，我反而有点庆幸那天没有把所有感受都匆匆说完——有些情绪留到此刻再慢慢分享，好像刚刚好。';
     record.messages.push(message(record,'user','刚才路过旧书店了吗？',29));
-    record.messages.push(message(record,'assistant','嗯，好。\n<thought>'+longThought+'</thought>',30));
+    record.messages.push(message(record,'assistant','嗯，好。（心声：'+longThought+'）',30));
     record.messages.push(message(record,'user','那你当时在想什么呀？',31));
-    record.messages.push(message(record,'assistant','*轻轻合上手里的笔记本，抬头看向窗外*\n在想如果下次还能一起去就好了。\n<thought>'+longThought+'\n\n而且我也记得你上次说过喜欢安静一点的咖啡馆，下次可以先去那里坐一会儿。</thought>',32));
+    record.messages.push(message(record,'assistant','（轻轻合上手里的笔记本，抬头看向窗外）在想如果下次还能一起去就好了。（心声：'+longThought+'\n\n而且我也记得你上次说过喜欢安静一点的咖啡馆，下次可以先去那里坐一会儿。）',32));
    }
   }
   return scopes.get(actor);

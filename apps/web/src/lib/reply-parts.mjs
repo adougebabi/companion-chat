@@ -12,11 +12,28 @@ const sentenceEnd = /[。！？!?…~～」』”"）)\n]\s*$/;
 /** @typedef {{kind:'speech'|'action', text:string}} BubblePiece */
 /** @typedef {{kind:'action', text:string} | {kind:'bubble', pieces:BubblePiece[]}} ReplyBlock */
 
+function formatThoughtPart(raw) {
+  let body = String(raw || '').replace(/[（）]/g, '').trim();
+  if (!body) return '';
+  const prefix = thoughtPrefixes.find(value => body.startsWith(value));
+  if (prefix) body = body.slice(prefix.length).trim();
+  return body ? '（心声：' + body + '）' : '';
+}
+
+function normalizeThoughtTags(text) {
+  const parts = String(text || '').split(/(```[\s\S]*?```)/g);
+  return parts.map((segment, index) => (
+    index % 2 === 1
+      ? segment
+      : segment.replace(/<thought\b[^>]*>([\s\S]*?)<\/thought>/gi, (_, inner) => formatThoughtPart(inner))
+  )).join('');
+}
+
 // Only role labels at the start of a reply line are structural. Leave
 // quoted examples, code blocks and text within existing parentheses intact.
 function canonicalReplyLines(text) {
   let depth=0, fenced=false;
-  return text.split('\n').map(line=>{
+  return normalizeThoughtTags(text).split('\n').map(line=>{
     if (/^\s*```/.test(line)) {fenced=!fenced;return line;}
     if (fenced) return line;
     const label=depth===0 && /^[ \t]*(speech|action|thought)[ \t]*[:：][ \t]*/i.exec(line);
@@ -24,12 +41,11 @@ function canonicalReplyLines(text) {
       const kind=label[1].toLowerCase();
       let body=line.slice(label[0].length).trim();
       if (kind!=='speech' && body) {
-        body=body.replace(/[（）]/g,'').trim();
-        if (kind==='thought') {
-          const prefix=thoughtPrefixes.find(value=>body.startsWith(value));
-          body='心声：'+(prefix?body.slice(prefix.length).trim():body);
+        if (kind==='thought') body=formatThoughtPart(body);
+        else {
+          body=body.replace(/[（）]/g,'').trim();
+          body=body?'（'+body+'）':'';
         }
-        body=body?'（'+body+'）':'';
       }
       line=body;
     }

@@ -12,14 +12,14 @@ FLUCTLIGHT_UI_FIXTURE_ACCEPT_PACK=1
 
 | 环境变量 | 默认值 (`ACCEPT_PACK=1`) | 覆盖的页面与验收点 |
 |---|---|---|
-| `FLUCTLIGHT_UI_FIXTURE_DIAGNOSTICS` | `accept` | 模型调用链（主模型失败 + 备用模型成功 + 多行消息 + `tool_calls`）、Turn 追踪 (`/api/diagnostics/turns/:turnId`)、生图 Prompt 快照、Agent 运行（`persona.schedule_switch` / `context.select` / `conversation_reply`）、人格编译失败任务 |
-| `FLUCTLIGHT_UI_FIXTURE_CHAT` | `accept` | 32 条消息历史（支持上滑查看历史与「回到最新消息」）、包含短回复+长 `<thought>` 心声、历史对话检索与「继续这段对话」 |
+| `FLUCTLIGHT_UI_FIXTURE_DIAGNOSTICS` | `accept` | 模型调用链（主模型失败 + 备用模型成功 + 多行消息 + `tool_calls`）、Turn 追踪 (`/api/diagnostics/turns/:turnId`)、生图 Prompt 快照、Agent 运行（`persona.schedule_switch` / `context.select` / `conversation_reply`）、人格编译失败任务、T-194 样本（`t194-zero-runs-task`：`runs=0` 但 `lifecycle` 含 3 次开始执行） |
+| `FLUCTLIGHT_UI_FIXTURE_CHAT` | `accept` | 32 条消息历史（支持上滑查看历史与「回到最新消息」）、包含短回复+长规范心声（`（心声：…）`）、历史对话检索与「继续这段对话」 |
 | `FLUCTLIGHT_UI_FIXTURE_PROMISES` | `accept` | 6 条承诺/约定（含 `accepted` + 目标/执行阶段/历史记录、`pending`、`rejected`、`fulfilled`），支持多页分页与重排 |
-| `FLUCTLIGHT_UI_FIXTURE_WORLD` | `accept` | 世界目录、地点、事件模板及已完成/已失败模板运行记录 |
+| `FLUCTLIGHT_UI_FIXTURE_WORLD` | `accept` | 世界目录、地点、实际世界事件列表（`world/events`）、事件模板及已完成/已失败模板运行记录 |
 | `FLUCTLIGHT_UI_FIXTURE_MEDIA` | `accept` | 规范参考图、三视图候选（`awaiting_review`）、头像审查、已生成/失败/运行中生图任务列表 |
 | `FLUCTLIGHT_UI_FIXTURE_PROFILE` | `accept` | 多人格配置（`mode: "multiple"`，`sunny` + `focused`）与持久化切换规则 |
 | `FLUCTLIGHT_UI_FIXTURE_MANAGEMENT` | `normal` | 完整配置目录（`quiet_hours`、`conversation.reply.failure_policy`、`system_one` 等）与保存/恢复回执 |
-| `FLUCTLIGHT_UI_FIXTURE_CREATION` | `normal` | 创建角色向导、自由/结构化初始化样本分析与确认创建 |
+| `FLUCTLIGHT_UI_FIXTURE_CREATION` | `normal` | 创建角色向导、自由/结构化初始化样本分析（含 `family_ties`、未知键与兜底编号）与确认创建 |
 | `FLUCTLIGHT_UI_FIXTURE_DIARY` | `normal` | 日记列表、详情与编辑保存 |
 | `FLUCTLIGHT_UI_FIXTURE_GROWTH` | `normal` | 成长与自我声明、记忆与关系时间线 |
 | `FLUCTLIGHT_UI_FIXTURE_SCHEDULE` | `normal` | 日程与作息时间表 |

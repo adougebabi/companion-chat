@@ -9,17 +9,30 @@ export function diagnosticJourneyFixture({owner,fid,date,scenario='normal'}){
   const snapshot={intent:{intent_id:id,workflow_id:wf,intent_type:'platform.control',status:status==='running'?'started':status,revision:3,task_queue:'fixture-control',payload:{fluctlight_id:fid,correlation_id:correlation}},runtime:{workflow_id:wf,run_id:'run-'+id,status,control_state:'running',control_actions:['pause','resume'],history_length:4,start_time:date},runtime_state:'available',recovery:{mode:'generic_control',href:'',label:'',reason:'原输入与失败记录保留'},commands:[],commands_has_more:false,control_semantics:'命令受理与执行结果分别读取'};workflows.set(wf,snapshot);return snapshot;
  }
  register(originalId,workflowId,scenario==='running'?'running':'failed');
- if(scenario==='accept'||scenario==='rich'){
+ if(scenario==='accept'||scenario==='rich'||scenario==='t194'){
   register('persona-compile-failed','workflow-persona-compile-failed','failed');
   const compileTask=tasks.get('persona-compile-failed');
   compileTask.kind='persona.compile';
   compileTask.source={last_error:'模型返回的人格编译结果缺少有效结构',error_code:'persona_compile_failed'};
   compileTask.steps=[{id:'compile-start',name:'读取人格草稿',status:'completed',at:date},{id:'compile-run',name:'编译运行人格',status:'failed',reason_code:'persona_compile_failed',at:date}];
+  register('t194-zero-runs-task','workflow-t194-zero-runs','failed');
+  const t194Task=tasks.get('t194-zero-runs-task');
+  t194Task.kind='cognition.processing';
+  t194Task.runs=0;
+  t194Task.correlation_id='t194-zero-runs-correlation';
+  t194Task.source={last_error:'生命周期已多次启动但尝试计数未更新',error_code:'adk_run_failed'};
  }
  const wrapper=(kind,id,data)=>({id,ref:id,kind,occurred_at:date,data});
  sources.set('events',Array.from({length:3},(_,index)=>wrapper('events','journey-event-'+index,{id:'journey-event-'+index,event_type:'journey.control.observed',severity:'info',fluctlight_id:fid,correlation_id:correlation,intent_id:originalId,workflow_id:workflowId,run_id:'run-'+originalId,created_at:date,payload:{status:'recorded',safe_cause:'隔离运行记录：已记录步骤'}})));
  sources.set('model-runs',Array.from({length:2},(_,index)=>wrapper('model-runs','journey-model-'+index,{id:'journey-model-'+index,fluctlight_id:fid,correlation_id:correlation,logical_run_id:'journey-logical-run',role:'generic_llm',binding_role:'generic_llm',scenario:'wake_up',sequence:index+1,stage:index?'completed':'failed',model_id:'fixture-model',latency_ms:20,status:index?'completed':'failed',prompt:[{role:'user',content:'隔离保存的请求内容'}],response:index?'隔离保存的第二次返回':null,error_code:index?null:'provider_request_failed',created_at:date})));
  for(const kind of ['agent-runs','turns','links','media-prompts','media-recoveries','system_one','audit','harm','lifecycle'])sources.set(kind,[]);
+ if(scenario==='accept'||scenario==='rich'||scenario==='t194'){
+  sources.set('lifecycle',[
+   wrapper('lifecycle','t194-lifecycle-1',{id:'t194-lifecycle-1',event_type:'execution.started',status:'running',fluctlight_id:fid,correlation_id:'t194-zero-runs-correlation',intent_id:'t194-zero-runs-task',workflow_id:'workflow-t194-zero-runs',created_at:date,payload:{attempt:1,status:'started'}}),
+   wrapper('lifecycle','t194-lifecycle-2',{id:'t194-lifecycle-2',event_type:'execution.started',status:'running',fluctlight_id:fid,correlation_id:'t194-zero-runs-correlation',intent_id:'t194-zero-runs-task',workflow_id:'workflow-t194-zero-runs',created_at:date,payload:{attempt:2,status:'started'}}),
+   wrapper('lifecycle','t194-lifecycle-3',{id:'t194-lifecycle-3',event_type:'execution.started',status:'running',fluctlight_id:fid,correlation_id:'t194-zero-runs-correlation',intent_id:'t194-zero-runs-task',workflow_id:'workflow-t194-zero-runs',created_at:date,payload:{attempt:3,status:'started'}}),
+  ]);
+ }
  if(scenario==='accept'||scenario==='rich'){
   sources.get('events').push(
    wrapper('events','accept-event-switch',{id:'accept-event-switch',event_type:'persona.schedule_switch',severity:'info',fluctlight_id:fid,correlation_id:correlation,intent_id:originalId,created_at:date,payload:{status:'completed',from_profile_id:'sunny',to_profile_id:'quiet',reason:'夜间时段自动切换'}}),

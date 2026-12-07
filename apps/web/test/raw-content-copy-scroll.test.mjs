@@ -111,3 +111,24 @@ test('RawContent renders a visible Chinese failure line near copy button on mobi
     Object.defineProperty(globalThis, 'isSecureContext', { value: originalSecure, configurable: true });
   }
 });
+
+test('RawContent header counts readable content length instead of raw JSON length (T-378)', async () => {
+  const vite = await createServer();
+  const { default: RawContent } = await vite.ssrLoadModule('/src/react-app/shared/RawContent.tsx');
+  const reply = '十九个字的回复正文内容在这里测试一下。';
+  const v = await mountReact(vite, RawContent, {
+    props: {
+      label: '返回内容',
+      value: { text: reply, finish_reason: 'stop', usage: { total_tokens: 100 } },
+      missing: '未记录',
+      rawToggle: true,
+      children: '可读视图',
+    },
+  });
+  try {
+    assert.equal(v.host.querySelector('.replica-raw-content-size').textContent, `${reply.length} 字`);
+  } finally {
+    await v.dispose();
+    await vite.close();
+  }
+});

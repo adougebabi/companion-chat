@@ -50,6 +50,21 @@ export async function copyTextWithFallback(text:string,host:HTMLElement|null=nul
  * the primary actions out of reach. With rawToggle, the readable children and
  * the exact stored JSON are two views of the same record.
  */
+function readableSizeLabel(value:unknown,text:string,lines:number,hasReadableView:boolean){
+ if(!hasReadableView)return lines>1?`${lines} 行`:`${text.length} 字`;
+ if(value&&typeof value==='object'){
+  const obj=value as Record<string,any>;
+  if(Array.isArray(obj.messages))return `${obj.messages.length} 条消息`;
+  const primary=[obj.text,obj.content,obj.summary,obj.message,obj.error?.message,typeof obj.error==='string'?obj.error:''].find(v=>typeof v==='string'&&v.trim());
+  if(typeof primary==='string')return `${primary.trim().length} 字`;
+  if(Array.isArray(obj.tool_calls)&&obj.tool_calls.length)return `${obj.tool_calls.length} 次工具调用`;
+  if(Array.isArray(value))return `${value.length} 项`;
+  const nonEmpty=Object.values(obj).filter(v=>v!==null&&v!==undefined&&v!=='').length;
+  return `${nonEmpty} 项`;
+ }
+ return lines>1?`${lines} 行`:`${text.length} 字`;
+}
+
 export default function RawContent({label,value,missing,children,rawToggle=false}:{label:string;value:unknown;missing:string;children?:ReactNode;rawToggle?:boolean}){
  const [copy,setCopy]=useState<'idle'|'done'|'failed'>('idle');
  const [copyReason,setCopyReason]=useState('');
@@ -59,13 +74,10 @@ export default function RawContent({label,value,missing,children,rawToggle=false
  const absent=value===undefined||value===null||value==='';
  if(absent)return <p className="replica-raw-content-missing">{label}：{missing}</p>;
  const text=asText(value),lines=text.split('\n').length;
- const sizeLabel=raw&&rawToggle
+ const showingRaw=raw&&rawToggle;
+ const sizeLabel=showingRaw
   ?(lines>1?`${lines} 行`:`${text.length} 字`)
-  :value&&typeof value==='object'&&Array.isArray((value as any).messages)
-  ?`${(value as any).messages.length} 条消息`
-  :typeof value==='object'&&value!==null
-  ?`${text.length} 字`
-  :(lines>1?`${lines} 行`:`${text.length} 字`);
+  :readableSizeLabel(value,text,lines,Boolean(rawToggle&&children));
  const manualCopyHint=!open
   ?'请展开后手动选择复制。'
   :rawToggle&&children&&!raw

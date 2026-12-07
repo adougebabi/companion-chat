@@ -7,7 +7,7 @@ import {useWorkspace} from '../page';
 import DiagnosticRecordView from '../shared/DiagnosticRecordView';
 import {operationIssues,operationIssueForSource,subscribeOperationIssues,dismissOperationIssue} from '@/approved-ui/operation-issue-store.mjs';
 import {notificationPath} from '@/approved-ui/presentation.mjs';
-import {userInstant} from '@/v3/presentation-time.mjs';
+import {formatChineseInstant as userInstant} from '@/lib/instant';
 const empty:readonly unknown[]=[];
 export default function OperationIssuesPage({route}:{route:any}){
  const w=useWorkspace(),owner=w.state.session?.actorId,records=useSyncExternalStore(subscribeOperationIssues,()=>operationIssues(owner),()=>empty);

@@ -109,3 +109,14 @@ test('task call round offers a raw JSON toggle with the exact stored value',asyn
   assert.ok(v.host.querySelector('[data-testid=call-input]'));
  }finally{await v.dispose();}
 });
+
+test('CallInputView renders request tools with Chinese labels and secondary internal name (T-405)',async()=>{
+ const {CallInputView}=await load('react-app/shared/CallRecordView.tsx');
+ const input=await mountReact(vite,CallInputView,{props:{value:{messages:[{role:'user',content:'你好'}],model:'fallback-model',tools:[{type:'function',function:{name:'capability_catalog',description:'查询当前可用能力',parameters:{type:'object',properties:{names:{type:'array'}}}}}]}}});
+ try{
+  const text=input.host.textContent;
+  assert.match(text,/可用工具/);
+  assert.match(text,/能力目录查询/);
+  assert.equal(input.host.querySelector('.call-record-key'),null);
+ }finally{await input.dispose();}
+});

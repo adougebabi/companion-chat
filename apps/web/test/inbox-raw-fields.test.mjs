@@ -82,16 +82,16 @@ test('通知摘要显示正文、发生时间和已读状态，并仅下载完�
     const card = view.host.querySelector('.replica-notice');
     assert.equal(card.querySelector('h3').textContent, '青岚 · 新回复');
     assert.equal(card.querySelector('.replica-notice-summary').textContent, publicBody);
-    assert.equal(card.querySelector('time').textContent, '2026-11-23 10:25 (北京时间)');
+    assert.equal(card.querySelector('time').textContent, '2026年11月23日 10:25（北京时间）');
     assertBusinessView(card);
 
     await view.click(card.querySelector('.replica-notice-main'));
     const dialog = document.querySelector('[role=dialog]');
     assert.equal(dialog.querySelector('.replica-inbox-body').textContent, publicBody);
-    assert.match(dialog.textContent, /发生时间：2026-11-23 10:25 \(北京时间\) · 未读/);
+    assert.match(dialog.textContent, /发生时间：2026年11月23日 10:25（北京时间） · 未读/);
     read.resolve({id: notice.id, read_at: receiptTime});
     await view.flush();
-    assert.match(dialog.textContent, /发生时间：2026-11-23 10:25 \(北京时间\) · 已读/);
+    assert.match(dialog.textContent, /发生时间：2026年11月23日 10:25（北京时间） · 已读/);
     assert.equal(card.querySelector('.replica-notice-actions').textContent, '已读');
 
     assertBusinessRecordMoved(dialog,notice);

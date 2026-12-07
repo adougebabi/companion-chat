@@ -39,3 +39,12 @@ test('legacy labelled reply lines preserve bubble boundaries and standalone narr
  assert.equal(replyLayout('他说 action: 点头').blocks[0].pieces[0].text,'他说 action: 点头');
  assert.deepEqual(parseReplyParts('（想起\naction:旧稿）'),[{type:'action',text:'想起\naction:旧稿'}]);
 });
+
+test('<thought> tags fold into thoughts outside code blocks without leaking tags', () => {
+  const layout = replyLayout('嗯，好。\n<thought>其实有点紧张。\n\n但还是想见你。</thought>');
+  assert.deepEqual(layout.blocks, [{kind: 'bubble', pieces: [{kind: 'speech', text: '嗯，好。'}]}]);
+  assert.deepEqual(layout.thoughts, ['其实有点紧张。\n\n但还是想见你。']);
+  const fenced = replyLayout('代码示例：\n```\n<thought>keep</thought>\n```');
+  assert.deepEqual(fenced.thoughts, []);
+  assert.ok(fenced.blocks.some(b => b.kind === 'bubble' && b.pieces.some(p => p.text.includes('<thought>keep</thought>'))));
+});

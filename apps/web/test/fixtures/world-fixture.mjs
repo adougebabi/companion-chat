@@ -262,7 +262,39 @@ export function worldFixture({
         }]]) : new Map(),
         npcs: [],
         runReads: new Map(),
-        events: [],
+        events:
+          scenario === "accept" || scenario === "rich"
+            ? [
+                {
+                  id: `${fid}-world-event-1`,
+                  world_id: world?.id || null,
+                  title: "旧书店午后阵雨",
+                  status: "completed",
+                  context_scope: "ambient",
+                  start_at: "2026-11-23T06:30:00Z",
+                  end_at: "2026-11-23T07:15:00Z",
+                  impacts: [
+                    {
+                      id: `${fid}-event-exec-1`,
+                      type: "world_event_execution",
+                      template_id: `${fid}-template`,
+                      status: "completed",
+                      title: "书店屋檐避雨",
+                    },
+                  ],
+                },
+                {
+                  id: `${fid}-world-event-2`,
+                  world_id: world?.id || null,
+                  title: "街角面包店新烤出炉",
+                  status: "active",
+                  context_scope: "life",
+                  start_at: "2026-11-23T08:00:00Z",
+                  end_at: "2026-11-23T09:00:00Z",
+                  impacts: [],
+                },
+              ]
+            : [],
         context: {
           location: "原有生活位置",
           activity: "阅读",

@@ -2,7 +2,7 @@ import { behavioralFields, identityFields } from "@/approved-ui/profile-fields.m
 import { profileEnumFields, profileEnumLabel } from "@/approved-ui/behavior-enum-labels.mjs";
 import { portraitPresentation, profileExpressionTextFields, workingPersonaPresentation } from "@/approved-ui/profile-presentation.mjs";
 import { stateLabel } from "@/v3/domain-presentation.mjs";
-import { userInstant } from "@/v3/presentation-time.mjs";
+import { formatChineseInstant as userInstant } from "@/lib/instant";
 import { narrativeFields, readingExtensions, readingFields, readingText, selectReadingFields } from "@/approved-ui/reading-fields.mjs";
 import { readingFieldLabel } from "@/v3/proto/components/reading-fields.js";
 import { creationScaleHints } from "./CreationScaleHint";

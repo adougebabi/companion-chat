@@ -76,7 +76,7 @@ test('FLUCTLIGHT_UI_FIXTURE_ACCEPT_PACK=1 seeds rich data across all T-393 domai
     assert.equal(convRes.status, 200);
     const conv = await convRes.json();
     assert.ok(conv.messages.length >= 30);
-    assert.ok(conv.messages.some((m) => String(m.text).includes('<thought>')));
+    assert.ok(conv.messages.some((m) => String(m.text).includes('（心声：')));
 
     const allPromises = [];
     let cursor = '';
@@ -115,6 +115,33 @@ test('FLUCTLIGHT_UI_FIXTURE_ACCEPT_PACK=1 seeds rich data across all T-393 domai
     const detail = await detailRes.json();
     assert.equal(detail.core_persona?.personality_system?.mode, 'multiple');
     assert.ok((detail.core_persona?.personality_system?.profiles?.length ?? 0) >= 2);
+
+    const worldEventsRes = await fetch(`${srv.baseUrl}/api/fluctlights/${fid}/world/events`);
+    assert.equal(worldEventsRes.status, 200);
+    const worldEvents = await worldEventsRes.json();
+    assert.ok(Array.isArray(worldEvents.items) && worldEvents.items.length >= 2);
+
+    const t194TaskRes = await fetch(`${srv.baseUrl}/api/diagnostics/tasks/t194-zero-runs-task`);
+    assert.equal(t194TaskRes.status, 200);
+    const t194Task = await t194TaskRes.json();
+    assert.equal(t194Task.runs, 0);
+    const lifecycleRes = await fetch(
+      `${srv.baseUrl}/api/diagnostic-records/lifecycle?intentId=t194-zero-runs-task`,
+    );
+    assert.equal(lifecycleRes.status, 200);
+    const lifecycle = await lifecycleRes.json();
+    assert.ok(lifecycle.items.length >= 2);
+
+    const analysisRes = await fetch(`${srv.baseUrl}/api/fluctlight-creations/analysis`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input: '测试初始化资料' }),
+    });
+    assert.equal(analysisRes.status, 200);
+    const analysis = await analysisRes.json();
+    assert.ok(analysis.core_persona?.identity?.family_ties);
+    assert.ok(analysis.core_persona?.identity?.reading_ritual_note);
+    assert.ok(analysis.core_persona?.identity?.secret_bookmark_code);
   } finally {
     await srv.close();
   }

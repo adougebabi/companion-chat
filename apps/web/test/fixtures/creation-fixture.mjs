@@ -33,7 +33,10 @@ export function creationHttpFixture({
         occupation: "图书编辑",
         timezone: "Asia/Shanghai",
         background_story: "在河畔书店工作，喜欢记录沿途见闻。",
+        family_ties: "与姐姐林汐住在同城，周末常一起去旧书店。",
         core_values: ["真诚", "尊重边界"],
+        reading_ritual_note: "睡前习惯翻十页诗集。",
+        secret_bookmark_code: "LN-042",
       },
       personality: {
         openness: 0.78,
