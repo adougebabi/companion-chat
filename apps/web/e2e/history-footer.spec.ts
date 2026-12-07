@@ -67,7 +67,7 @@ test('prefixed character speech and action render in the chat and saved history'
  }
 });
 
-test('toggling a thought holds the reading position and the width of its reply bubbles',{tag:['@history-footer','@chat-turn']},async({page,app},info)=>{
+async function checkThought(page:Page,app:JourneyApp,info:import('@playwright/test').TestInfo){
  let total=30;
  const thought='其实我有很多想说的话，慢慢说就好。'.repeat(10);
  await page.route(/\/api\/conversations\/conversation-fixture\/messages(?:\?|$)/,async route=>{
@@ -91,6 +91,9 @@ test('toggling a thought holds the reading position and the width of its reply b
  });
  const before=await dimensions();expect(before.scroll).toBeGreaterThan(0);
  expect(before.short).toBeLessThan(before.right-before.left);
+ // Collapsed, the disclosure follows the widest bubble of this short reply.
+ expect(Math.abs(before.cardRight-before.right),'collapsed card follows bubbles').toBeLessThanOrEqual(1);
+ expect(before.right-before.left,'evidence reply is narrower than a readable measure').toBeLessThan(272);
  await expect(toggle).toBeInViewport({ratio:1});
  for(const open of [true,false]){
   await press(page,toggle);await expect(toggle).toHaveAttribute('aria-expanded',String(open));await frame();
@@ -98,11 +101,15 @@ test('toggling a thought holds the reading position and the width of its reply b
   expect(Math.abs(current.scroll-before.scroll),'scroll position').toBeLessThanOrEqual(1);
   expect(Math.abs(current.top-before.top),'first bubble position').toBeLessThanOrEqual(1);
   expect(Math.abs(current.cardLeft-before.left),'left bubble edge').toBeLessThanOrEqual(1);
-  expect(Math.abs(current.cardRight-before.right),'right bubble edge').toBeLessThanOrEqual(1);
-  expect(Math.abs(current.cardRight-before.cardRight),'stable thought width').toBeLessThanOrEqual(1);
   if(open){
+   // T-332: a short reply never squeezes its open inner voice into a narrow column.
+   const room=await reply.evaluate(el=>el.closest('.companion-message')!.getBoundingClientRect().width);
+   expect(current.cardRight-current.cardLeft,'open thought keeps a readable width').toBeGreaterThanOrEqual(Math.min(272,room)-1);
+   expect(await reply.locator('.companion-reply-thought-trigger > span').evaluate(el=>el.getBoundingClientRect().height),'心声 label stays on one line').toBeLessThan(24);
    await expect(reply.locator('.companion-reply-thought-content')).toHaveText(thought);
    await page.screenshot({path:info.outputPath('thought-expanded.png'),animations:'disabled'});
+  }else{
+   expect(Math.abs(current.cardRight-before.cardRight),'collapsed width restored').toBeLessThanOrEqual(1);
   }
  }
  // A real polling read appends the next message. Readers at the end keep following;
@@ -117,5 +124,75 @@ test('toggling a thought holds the reading position and the width of its reply b
  total++;
  await expect(view.getByText('之前聊到的日常 31',{exact:true})).toHaveCount(1,{timeout:18000});
  await frame();expect(Math.abs(await view.evaluate(el=>el.scrollTop)-readingTop)).toBeLessThanOrEqual(1);
+ // Last, so the polling checks above keep their original timing and collapsed state.
+ // Polling appended plain replies, so address the thought reply itself rather than the last one.
+ const thoughtReply=view.locator('[data-chat-reply]').filter({has:page.locator('.companion-reply-thought')});
+ await expect(thoughtReply).toHaveCount(1);
+ await checkScrollButton(page,thoughtReply,thoughtReply.getByRole('button',{name:'心声',exact:true}),frame);
+}
 
+// T-332 / T-369: "回到最新消息" sits in the composer action row. It never covers any message
+// text (including an open inner voice) at any reading position, and never adds an empty row.
+async function checkScrollButton(page:Page,reply:import('@playwright/test').Locator,toggle:import('@playwright/test').Locator,frame:()=>Promise<void>){
+ const view=page.locator('.companion-message-list'),button=page.getByRole('button',{name:'回到最新消息',exact:true});
+ if(await toggle.getAttribute('aria-expanded')!=='true'){await press(page,toggle);await expect(toggle).toHaveAttribute('aria-expanded','true');}
+ await view.evaluate(el=>{el.scrollTop=el.scrollHeight;});await frame();
+ await expect(button).toBeHidden();
+ const rowAt=(active:boolean)=>page.evaluate(active=>{
+  const list=document.querySelector('.companion-message-list')!.getBoundingClientRect(),composer=document.querySelector('.companion-composer')!.getBoundingClientRect();
+  return {active,listHeight:list.height,composerHeight:composer.height};
+ },active);
+ const idle=await rowAt(false);
+ const overlaps=()=>page.evaluate(()=>{
+  const b=document.querySelector('[data-slot="message-scroller-button"]')!.getBoundingClientRect();
+  if(!b.width||!b.height)return {visible:false,hits:0,box:{width:0,height:0}};
+  const list=document.querySelector('.companion-message-list')!,clip=list.getBoundingClientRect();
+  const walker=document.createTreeWalker(list,NodeFilter.SHOW_TEXT);let hits=0;
+  for(let n=walker.nextNode();n;n=walker.nextNode()){
+   if(!n.textContent!.trim())continue;const range=document.createRange();range.selectNodeContents(n);
+   for(const raw of range.getClientRects()){
+    // Only text the reader can see: clip to the scroll viewport.
+    const r={left:Math.max(raw.left,clip.left),right:Math.min(raw.right,clip.right),top:Math.max(raw.top,clip.top),bottom:Math.min(raw.bottom,clip.bottom)};
+    if(r.right>r.left&&r.bottom>r.top&&r.right>b.left&&r.left<b.right&&r.bottom>b.top&&r.top<b.bottom)hits++;
+   }
+  }
+  return {visible:true,hits,box:{width:b.width,height:b.height}};
+ });
+ // Step back through the open inner voice, then above it.
+ let seen=0;
+ for(let step=0;step<14;step++){
+  await view.evaluate(el=>{el.scrollTop=Math.max(0,el.scrollTop-Math.round(el.clientHeight/4));});await frame();
+  const result=await overlaps();
+  if(result.visible){seen++;expect(result.hits,'scroll button over message text at step '+step).toBe(0);}
+ }
+ expect(seen,'scroll button appears once reading back').toBeGreaterThan(0);
+ await expect(button).toBeVisible();
+ const box=(await overlaps()).box;
+ const placement=await page.evaluate(()=>{
+  const b=document.querySelector('[data-slot="message-scroller-button"]')!.getBoundingClientRect(),row=document.querySelector('.companion-composer-bottom')!.getBoundingClientRect(),input=document.querySelector('.companion-composer textarea')!.getBoundingClientRect();
+  const inside=b.left>=row.left-1&&b.right<=row.right+1&&b.top>=row.top-1&&b.bottom<=row.bottom+1;
+  const overInput=b.right>input.left&&b.left<input.right&&b.bottom>input.top&&b.top<input.bottom;
+  return {inside,overInput};
+ });
+ expect(placement,'button sits in the composer action row, clear of the input').toEqual({inside:true,overInput:false});
+ expect(box.width,'small round button, not a row').toBeLessThanOrEqual(48);
+ const active=await rowAt(true);
+ expect(Math.abs(active.listHeight-idle.listHeight),'no empty row inserted above the composer').toBeLessThanOrEqual(1);
+ expect(Math.abs(active.composerHeight-idle.composerHeight),'composer height unchanged').toBeLessThanOrEqual(1);
+ await press(page,button);
+ await expect.poll(()=>view.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThanOrEqual(2);
+ await expect(button).toBeHidden();
+ await expect(reply.locator('.companion-reply-thought-content')).toBeVisible();
+}
+
+test('toggling a thought holds the reading position and keeps a readable width',{tag:['@history-footer','@chat-turn']},async({page,app},info)=>{
+ // Two idle polling reads (10s apart) plus the scroll-button sweep exceed the 30s default.
+ test.setTimeout(90_000);
+ await checkThought(page,app,info);
+});
+test('desktop 1280 by 800 keeps a readable thought and an unobstructed scroll button',{tag:['@history-footer','@chat-turn']},async({page,app},info)=>{
+ test.skip(info.project.name!=='desktop-1440','additional desktop size');
+ test.setTimeout(90_000);
+ await page.setViewportSize({width:1280,height:800});
+ await checkThought(page,app,info);
 });

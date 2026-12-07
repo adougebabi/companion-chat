@@ -792,8 +792,9 @@
 .companion-reply-thought{width:100%;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--secondary);overflow:hidden}
 /* Size the disclosure from the visible reply, independently of its hidden prose. */
 .companion-reply:has(> .companion-reply-thought){width:fit-content}
-.companion-message-body:has([data-short-reply] > .companion-reply-thought[data-state="open"]){min-width:min(17rem,100%)}
-.companion-reply[data-short-reply]:has(> .companion-reply-thought[data-state="open"]){min-width:min(17rem,100%)}
+/* An open inner voice keeps a readable measure however short the spoken reply is; wider replies are unaffected. */
+.companion-message-body:has(> .companion-reply > .companion-reply-thought[data-state="open"]){min-width:min(17rem,100%)}
+.companion-reply:has(> .companion-reply-thought[data-state="open"]){min-width:min(17rem,100%)}
 .companion-reply-thought{container-type:inline-size}
 .companion-reply:has(> .companion-reply-thought):has(> [data-slot="bubble"]) > .companion-reply-action{contain:inline-size;width:100%}
 .companion-reply:has(> .companion-reply-thought):not(:has(> [data-slot="bubble"])){min-width:min(12rem,100%)}
@@ -807,8 +808,10 @@
 .companion-reply-thought-content p{margin:0;font-size:12px;line-height:1.9;color:var(--foreground);overflow-wrap:anywhere;white-space:pre-wrap}
 .companion-reply-thought-content p+p{margin-top:6px}
 .companion-reply-thought-overflow-hint{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin-right:10px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--background);color:var(--primary);font-size:11px;line-height:1.4;cursor:pointer;white-space:nowrap}
-.replica-chat .companion-message-list{padding-bottom:48px}
-.companion-scroll-bottom-button[data-slot="message-scroller-button"]{position:absolute;inset-inline-start:auto;right:16px;bottom:12px;transform:none;width:36px;height:36px;border-radius:9999px;z-index:5;box-shadow:0 2px 8px rgba(0,0,0,0.08)}
+/* "回到最新消息" lives in the composer action row: never over message text, never an empty row. */
+.companion-composer-bottom .companion-scroll-bottom-button[data-slot="message-scroller-button"]{position:static;inset:auto;translate:none;flex:none;margin-left:auto;width:33px;height:33px;padding:0;border-radius:9999px}
+.companion-composer-bottom .companion-scroll-bottom-button[data-slot="message-scroller-button"][data-active="false"]{display:none}
+@media (width < 640px){.replica-chat .companion-composer-bottom .companion-scroll-bottom-button[data-slot="message-scroller-button"]{width:44px;height:44px;margin-left:0}}
 .replica-chat .companion-reply .replica-message-bubble{max-width:100%}
 
 @container (width < 96px) {

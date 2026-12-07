@@ -549,9 +549,7 @@ export default function ChatPage({
           )}
               </MessageScrollerContent>
             </MessageScrollerViewport>
-            <MessageScrollerButton aria-label="回到最新消息" className="companion-scroll-bottom-button"/>
           </MessageScroller>
-        </MessageScrollerProvider>
         <div className="companion-composer">
           {snapshot.recoveryStorageError&&<Feedback kind="action-required" actions={<Button type="button" variant="outline" onClick={()=>store.rereadLocalRecovery()}>重新读取本机原请求记录</Button>}>{snapshot.recoveryStorageError}</Feedback>}
           {promptOffer&&<div className="companion-prefill-note"><span>已保留你的草稿，还有一条来自其他页面的请求。</span><Button variant="link" onClick={()=>{editDraft(current=>current.trim()?current+'\n\n'+promptOffer:promptOffer);setPromptOffer('');}}>加入草稿</Button><Button variant="ghost" size="icon" aria-label="放下这条请求" onClick={()=>setPromptOffer('')}><XIcon size={12}/></Button></div>}
@@ -581,6 +579,8 @@ export default function ChatPage({
           />
           <div className="companion-composer-bottom">
             <span>{archived?"角色已归档，不能发送新消息":conversationUnavailable?"对话恢复后才可发送，草稿已保留":mobile?"回车键换行，点按按钮发送":<>回车键发送 <i/> 换行：同时按住上档键和回车键</>}</span>
+            {/* Docked beside send so it never covers message text (T-332) and never forms an empty row (T-369). */}
+            <MessageScrollerButton aria-label="回到最新消息" className="companion-scroll-bottom-button"/>
             {!archived&&store.canCancel&&<Button type="button" variant="ghost" size={mobile?"icon":"default"} aria-label="停止本次生成" title="停止本次生成" onClick={()=>void store.cancel()}>{mobile?<SquareIcon aria-hidden="true"/>:"停止本次生成"}</Button>}
             <Button
               className="touch-target"
@@ -593,6 +593,7 @@ export default function ChatPage({
             </Button>
           </div>
         </div>
+        </MessageScrollerProvider>
       </Surface>
       {preview&&!mobile&&<aside className="companion-moment-preview"><SidebarProvider keyboardShortcut={false} open={preview} onOpenChange={onPreviewChange} className="contents min-h-0"><Sidebar side="right" data-side="right" collapsible="none" className="replica-chat-preview"><SidebarContent className="replica-chat-preview-content">{previewContent}</SidebarContent></Sidebar></SidebarProvider></aside>}
       </div>
