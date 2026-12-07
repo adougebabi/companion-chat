@@ -21,7 +21,7 @@ paths:
 
 ## Character reply rendering
 
-An inner-voice disclosure opens downward without moving the visible messages. Its width follows the widest speech bubble in the same reply and stays stable when content is revealed. New or streaming chat messages follow the bottom only while the reader is following the latest messages.
+An inner-voice disclosure opens downward without moving the visible messages or the reply's left edge. Collapsed, its width follows the widest speech bubble in the same reply; open, it keeps a readable measure of at least `min(17rem, 100%)` of the message row however short the spoken reply is (no character-count thresholds), and returns to the bubble width when collapsed. New or streaming chat messages follow the bottom only while the reader is following the latest messages.
 
 Previously stored assistant text with line-leading `speech:`, `action:` or
 `thought:` is read through the same expression renderer in the timeline and
@@ -53,6 +53,11 @@ menu positions the character list within the sheet body, below its fixed header.
   format of `senderSentAt`, falling back to `createdAt`; sender fields stay
   provenance (see [state management](state-management.md)). The composer stays mounted (stream updates
   never remount it) and reachable in the first viewport, including 390px.
+- "回到最新消息" (`MessageScrollerButton`) sits in the composer action row beside
+  send, rendered only while the reader is away from the end. It never floats over
+  the message viewport (it must not cover message or inner-voice text) and never
+  adds an empty row above the composer; `MessageScrollerProvider` therefore wraps
+  both the scroller and the composer.
 - Composer: desktop Enter sends, Shift+Enter newlines; on mobile Enter newlines
   and the button sends. IME composition / keyCode 229 never submits.
 - No image picker or copy action; existing historical attachments stay readable.
