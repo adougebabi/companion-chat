@@ -71,6 +71,8 @@ type replyEffectPlan struct {
 	Reading turnReading
 	// Questions records, per question, the answer, the rule and the outcome.
 	Questions []map[string]any
+	// SkipReason says why no question was asked.
+	SkipReason string
 }
 
 func (p replyEffectPlan) empty() bool {
@@ -133,6 +135,27 @@ func (i *appADKCapabilityInvoker) replyEffectToolAvailable(ctx context.Context, 
 // change of clothes is confirmed, which owned item each slot changes to.
 func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, arguments []byte, wardrobe replyEffectWardrobe) replyEffectPlan {
 	speech, action := replyEffectReplyText(arguments)
+	return i.planReplyEffectsFor(ctx, speech, action, wardrobe, true)
+}
+
+// replyEffectPublishedText splits a committed canonical reply into what was
+// said and what was visibly done; the inner voice is never read.
+func replyEffectPublishedText(text string) (speech, action string) {
+	var spoken, done []string
+	for _, part := range parseReplyText(text) {
+		switch part.Type {
+		case replyPartSpeech:
+			spoken = append(spoken, part.Text)
+		case replyPartAction:
+			done = append(done, part.Text)
+		}
+	}
+	return strings.Join(spoken, "\n"), strings.Join(done, "\n")
+}
+
+// withReading asks the turn-reading questions too. They are settled inside
+// the reply's own transaction, so only the pre-commit direct path asks them.
+func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speech, action string, wardrobe replyEffectWardrobe, withReading bool) replyEffectPlan {
 	projection := i.request.Projection
 	if adkContext, ok := adkCapabilityContext(ctx); ok {
 		if fresh := adkContext.Refresh.latestProjection(); fresh != nil {
@@ -141,6 +164,7 @@ func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, argument
 	}
 	plan := replyEffectPlan{Speech: speech, Action: action, CurrentInput: projection.CurrentUserText}
 	if strings.TrimSpace(speech+action) == "" {
+		plan.SkipReason = "reply_has_no_speech_or_action"
 		return plan
 	}
 	service := i.app.systemOneService()
@@ -165,9 +189,16 @@ func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, argument
 	if i.replyEffectToolAvailable(ctx, "schedule.replan") && !replyEffectsCalled(i.trace, scheduleEditCapabilityName) && !replyEffectsCalled(i.trace, scheduleActivityCapabilityName) && enabled(replyPlanClaimPoint) {
 		candidates = append(candidates, decision.Candidate{Point: replyPlanClaimPoint, ID: "reply_plan", Question: decision.Choice(replyPlanClaimInstructions)})
 	}
-	readingCandidates, goalLabels := turnReadingCandidates(projection, enabled)
-	candidates = append(candidates, readingCandidates...)
+	var goalLabels map[string]string
+	if withReading {
+		var readingCandidates []decision.Candidate
+		readingCandidates, goalLabels = turnReadingCandidates(projection, enabled)
+		candidates = append(candidates, readingCandidates...)
+	}
 	if len(candidates) == 0 {
+		// System One off, every point off, or every effect tool unavailable
+		// or already called this turn.
+		plan.SkipReason = "no_question_enabled"
 		return plan
 	}
 	// The inner voice is never sent: a private "should I send a photo?" must
@@ -178,6 +209,7 @@ func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, argument
 	results, err := service.DecideWithBatchState(ctx, candidates[0].Point, scope, candidates, func([]decision.Candidate) string { return state })
 	if err != nil {
 		i.recordReplyEffectDiagnostic(ctx, "reply.effects.unavailable", map[string]any{"error": err.Error()})
+		plan.SkipReason = "system_one_unavailable"
 		return plan
 	}
 	subject := ""
@@ -319,6 +351,15 @@ func (i *appADKCapabilityInvoker) planReplyOutfit(ctx context.Context, scope dec
 	for index := range results {
 		result := &results[index]
 		outcome, admitErr := result.Admit(ctx)
+		if admitErr == nil && outcome == decision.Original {
+			// The change itself is confirmed; the slot takes its leading
+			// option when clearly ahead (same rule as the readings, T-396).
+			if answer, _ := result.AdmitAnswer(ctx); answer != nil {
+				if reading := replyOptionReading(answer.Probabilities); reading != "" {
+					outcome = decision.Outcome(reading)
+				}
+			}
+		}
 		slot := strings.TrimPrefix(result.Record.CandidateID, "reply_outfit_slot:")
 		id := labels[slot][string(outcome)]
 		if admitErr != nil || id == "" {
@@ -343,10 +384,58 @@ func (i *appADKCapabilityInvoker) applyReplyEffects(ctx context.Context, capabil
 	i.applyReplyEffectsWith(ctx, replyCallID, identity, arguments, i.replyEffectWardrobe())
 }
 
+// applyPublishedReplyEffects covers every other way a character message
+// reaches the person (T-397): the fact-only Writer, WakeUp proactive messages
+// and resumed drafts. Their text only exists once the reply is published, so
+// System One reads the committed message and Core runs what it says happened,
+// once per message: the effect call IDs derive from the message ID, and a
+// replayed or suppressed duplicate runs nothing. A picture is not generated
+// again when the message already carries one (the Writer's own image route).
+// The direct main reply keeps its pre-commit path (applyReplyEffects).
+func (i *appADKCapabilityInvoker) applyPublishedReplyEffects(ctx context.Context, capability any, identity aiagent.ADKToolCallModelIdentity, result CapabilityResult) {
+	if _, direct := capability.(directMainReplyCapability); direct || i.app == nil || i.trace == nil {
+		return
+	}
+	output := mapValue(result.Output)
+	messageID := stringValue(output["target_ref"])
+	skip := ""
+	switch {
+	case i.request.Surface != CapabilitySurfaceConversation && i.request.Surface != CapabilitySurfaceWakeUp:
+		return
+	case result.Status != "completed" || stringValue(output["target_kind"]) != "conversation_message" || messageID == "":
+		return
+	case output["replayed"] == true:
+		skip = "reply_replayed"
+	case stringValue(output["delivery_status"]) == "duplicate_suppressed":
+		skip = "reply_duplicate_suppressed"
+	}
+	if skip != "" {
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.skipped", map[string]any{"message_id": messageID, "reason": skip})
+		return
+	}
+	speech, action := replyEffectPublishedText(stringValue(output["text"]))
+	plan := i.planReplyEffectsFor(ctx, speech, action, i.replyEffectWardrobe(), false)
+	if plan.Image && i.app.DB != nil {
+		var attached int
+		if err := i.app.DB.Pool().QueryRow(ctx, `SELECT COALESCE(jsonb_array_length(attachment_refs),0) FROM public.conversation_messages WHERE id=$1`, messageID).Scan(&attached); err != nil || attached > 0 {
+			plan.Image = false
+			i.recordReplyEffectDiagnostic(ctx, "reply.effects.skipped", map[string]any{"message_id": messageID, "capability": "media.image.generate", "reason": "message_already_has_media"})
+		}
+	}
+	i.runReplyEffectPlan(ctx, "message:"+messageID, identity, plan)
+}
+
 func (i *appADKCapabilityInvoker) applyReplyEffectsWith(ctx context.Context, replyCallID string, identity aiagent.ADKToolCallModelIdentity, arguments []byte, wardrobe replyEffectWardrobe) {
-	plan := i.planReplyEffects(ctx, arguments, wardrobe)
+	i.runReplyEffectPlan(ctx, replyCallID, identity, i.planReplyEffects(ctx, arguments, wardrobe))
+}
+
+// runReplyEffectPlan records the reading and runs the confirmed effects under
+// call IDs derived from key (the reply call, or the published message).
+func (i *appADKCapabilityInvoker) runReplyEffectPlan(ctx context.Context, replyCallID string, identity aiagent.ADKToolCallModelIdentity, plan replyEffectPlan) {
 	if len(plan.Questions) > 0 {
 		i.recordReplyEffectDiagnostic(ctx, "reply.effects.read", map[string]any{"call_id": replyCallID, "questions": plan.Questions})
+	} else if plan.SkipReason != "" && plan.SkipReason != "system_one_unavailable" {
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.skipped", map[string]any{"call_id": replyCallID, "reason": plan.SkipReason})
 	}
 	if !plan.Reading.empty() {
 		replyRunFromContext(ctx).storeTurnReading(replyCallID, plan.Reading)

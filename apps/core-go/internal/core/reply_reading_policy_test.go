@@ -25,9 +25,14 @@ func TestReplyReadingPolicyByQuestion(t *testing.T) {
 		{"closer too close to none", "reply_relationship", decision.Original, map[string]float64{"closer": 0.45, "none": 0.43, "distant": 0.12}, decision.Original, replyRuleDirection},
 		{"goal", "reply_goal", decision.Original, map[string]float64{"goal_1": 0.54, "none": 0.46}, decision.Original, replyRuleDirection},
 		{"goal clear", "reply_goal", decision.Original, map[string]float64{"goal_1": 0.60, "none": 0.40}, "goal_1", replyRuleDirection},
-		// Actions with side effects keep the global guard.
-		{"picture leans yes", "reply_image", decision.Original, map[string]float64{"yes": 0.45, "no": 0.40, "unclear": 0.15}, decision.Original, replyRuleGuarded},
-		{"outfit guarded yes", "reply_outfit", decision.Yes, map[string]float64{"yes": 0.8, "no": 0.1, "unclear": 0.1}, decision.Yes, replyRuleGuarded},
+		// Actions: yes must be the most likely answer (observed 12-07).
+		{"picture sent 07:03", "reply_image", decision.Original, map[string]float64{"yes": 0.41331, "no": 0.36295, "unclear": 0.22374}, decision.Yes, replyRuleArgmax},
+		{"picture refused 05:45", "reply_image", decision.Original, map[string]float64{"yes": 0.37403, "no": 0.41756, "unclear": 0.20841}, decision.Original, replyRuleArgmax},
+		{"camera spin 05:46", "reply_image", decision.Original, map[string]float64{"yes": 0.23199, "no": 0.36084, "unclear": 0.40717}, decision.Original, replyRuleArgmax},
+		{"picture yes too thin", "reply_image", decision.Original, map[string]float64{"yes": 0.34, "no": 0.33, "unclear": 0.33}, decision.Original, replyRuleArgmax},
+		{"outfit guarded yes", "reply_outfit", decision.Yes, map[string]float64{"yes": 0.8, "no": 0.1, "unclear": 0.1}, decision.Yes, replyRuleArgmax},
+		{"outfit kept 05:46", "reply_outfit", decision.No, map[string]float64{"yes": 0.12, "no": 0.70, "unclear": 0.18}, decision.No, replyRuleArgmax},
+		{"subject me 05:45", "reply_image_subject", decision.Original, map[string]float64{"me": 0.6376, "nobody": 0.1521, "others": 0.1403, "me_with_others": 0.0700}, "me", replyRuleDirection},
 		{"promise tentative", "reply_promise", decision.Original, map[string]float64{"yes": 0.44, "no": 0.38, "unclear": 0.18}, decision.Yes, replyRuleTentative},
 		{"promise leans no", "reply_promise", decision.Original, map[string]float64{"yes": 0.36, "no": 0.45, "unclear": 0.19}, decision.Original, replyRuleGuarded},
 		{"promise guarded yes", "reply_promise", decision.Yes, map[string]float64{"yes": 0.8, "no": 0.1, "unclear": 0.1}, decision.Yes, replyRuleGuarded},
@@ -44,13 +49,13 @@ func TestReplyReadingPolicyByQuestion(t *testing.T) {
 }
 
 // Through the real System One request: the spread answers of 12-07 now move
-// the feeling and relationship and leave the picture alone.
+// the feeling and relationship; a picture that is not the top answer stays.
 func TestReplyEffectsReadSpreadAnswersByQuestion(t *testing.T) {
 	invoker, fake := replyEffectsInvoker(t, nil, nil)
 	fake.probabilities = map[string]map[string]float64{
 		"move the character's own feelings": {"much_better": 0.39, "better": 0.26, "none": 0.16, "tense": 0.12, "worse": 0.04, "much_worse": 0.03},
 		"affect the relationship":           {"closer": 0.56, "none": 0.37, "distant": 0.07},
-		"takes a photo, sends a picture":    {"yes": 0.45, "no": 0.40, "unclear": 0.15},
+		"takes a photo, sends a picture":    {"yes": 0.36, "no": 0.42, "unclear": 0.22},
 		"make or accept a promise":          {"yes": 0.44, "no": 0.38, "unclear": 0.18},
 	}
 	plan := invoker.planReplyEffects(context.Background(), []byte(replyEffectsPhotoFixture), replyEffectsWardrobe)
@@ -67,7 +72,7 @@ func TestReplyEffectsReadSpreadAnswersByQuestion(t *testing.T) {
 			t.Fatalf("question recorded without probabilities: %v", question)
 		}
 	}
-	if rules["reply_affect"] != "direction" || rules["reply_image"] != "guarded" || rules["reply_promise"] != "tentative" {
+	if rules["reply_affect"] != "direction" || rules["reply_image"] != "argmax" || rules["reply_promise"] != "tentative" {
 		t.Fatalf("rules = %v", rules)
 	}
 }

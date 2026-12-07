@@ -490,6 +490,11 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		}
 	}
 	i.recordADKToolDiagnostic(ctx, "adk.tool.result", callID, capabilityName, result.Status, result.ErrorCode, argumentsJSON)
+	if capabilityName == conversationReplyCapabilityName && execErr == nil {
+		// The Writer, WakeUp and resumed drafts only have their text once
+		// published; what the message says happened is run now (T-397).
+		i.applyPublishedReplyEffects(ctx, capability, modelIdentity, result)
+	}
 	if run := replyRunFromContext(ctx); run != nil && capabilityName == conversationReplyCapabilityName {
 		run.mu.Lock()
 		draftRef := run.DraftRef

@@ -15,14 +15,20 @@ import (
 //   - readings (feeling, relationship, goal) sum the options of one direction
 //     and take the leading direction when it is clearly ahead. A wrong reading
 //     costs one bounded step (a relationship moves 0.03).
-//   - actions with side effects (picture, clothes, plan change) keep the
-//     global guarded outcome.
+//   - actions (picture, clothes, plan change) are taken when "yes" is the
+//     most likely answer and holds at least 0.35. Observed 12-07: a reply
+//     saying "这张可以了吗？" scored yes 0.41 / no 0.36 / unclear 0.22 and
+//     sent nothing under the global guard, while a refusal ("不太方便单独
+//     拍照", yes 0.37 / no 0.42) and a camera spin (unclear 0.41 / no 0.36 /
+//     yes 0.23) stay no. The person asked for what the reply says to happen;
+//     a wrong yes produces one picture or outfit that the receipt records.
 //   - a promise that leans yes without passing the guard is "tentative": the
 //     promise extraction must then confirm that the reply really makes one.
 const (
 	replyReadingMinShare = 0.45
 	replyReadingMinLead  = 0.10
 	replyPromiseLeanMin  = 0.35
+	replyActionMinYes    = 0.35
 )
 
 type replyRule string
@@ -31,7 +37,22 @@ const (
 	replyRuleGuarded   replyRule = "guarded"
 	replyRuleDirection replyRule = "direction"
 	replyRuleTentative replyRule = "tentative"
+	replyRuleArgmax    replyRule = "argmax"
 )
+
+// replyActionYes: "yes" is the single most likely answer with a real share.
+func replyActionYes(probabilities map[string]float64) bool {
+	yes := probabilities["yes"]
+	if yes < replyActionMinYes {
+		return false
+	}
+	for option, value := range probabilities {
+		if option != "yes" && value >= yes {
+			return false
+		}
+	}
+	return true
+}
 
 // replyAffectDirections groups the feeling options by direction.
 var replyAffectDirections = map[string][]string{
@@ -132,6 +153,19 @@ func judgeReplyQuestion(candidateID string, guarded decision.Outcome, answer *de
 			return replyQuestionOutcome{decision.Outcome(reading), replyRuleDirection}
 		}
 		return replyQuestionOutcome{decision.Original, replyRuleDirection}
+	case "reply_image", "reply_outfit", "reply_plan":
+		if guarded == decision.Yes || (guarded == decision.Original && replyActionYes(probabilities)) {
+			return replyQuestionOutcome{decision.Yes, replyRuleArgmax}
+		}
+		if guarded == decision.Original {
+			return replyQuestionOutcome{decision.Original, replyRuleArgmax}
+		}
+		return replyQuestionOutcome{guarded, replyRuleArgmax}
+	case "reply_image_subject":
+		if reading := replyOptionReading(probabilities); reading != "" {
+			return replyQuestionOutcome{decision.Outcome(reading), replyRuleDirection}
+		}
+		return replyQuestionOutcome{guarded, replyRuleDirection}
 	case "reply_relationship", "reply_goal":
 		if reading := replyOptionReading(probabilities); reading != "" {
 			return replyQuestionOutcome{decision.Outcome(reading), replyRuleDirection}
