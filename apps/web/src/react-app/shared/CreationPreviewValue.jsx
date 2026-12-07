@@ -65,6 +65,14 @@ export function creationPreviewLabel(key, index = 0) {
   if (/[\u3400-\u9fff]/u.test(key)) return String(key);
   return `其他设定 · 补充扩展项 ${index + 1}`;
 }
+export function creationPreviewLabeler() {
+  let unknownIndex = 0;
+  return (key) => {
+    const resolved = creationPreviewLabel(key, unknownIndex);
+    if (resolved.startsWith('其他设定 · 补充扩展项 ')) unknownIndex += 1;
+    return resolved;
+  };
+}
 export const hasCreationPreviewValue = value => value != null && value !== '' &&
   (Array.isArray(value) ? value.some(hasCreationPreviewValue) :
     typeof value !== 'object' || Object.values(value).some(hasCreationPreviewValue));
@@ -94,8 +102,9 @@ export default function CreationPreviewValue({value, field = '', parentField = '
       const rank = key => priority.includes(key) ? priority.indexOf(key) : priority.length;
       return rank(a) - rank(b);
     });
-    return entries.length ? <dl className="creation-preview-facts">{entries.map(([key, item], index) => <div key={key}>
-      <dt>{field === 'role' && key === 'label' ? '关系称呼' : metrics.get(key)?.label || creationPreviewLabel(key, index)}</dt>
+    const labelFor = creationPreviewLabeler();
+    return entries.length ? <dl className="creation-preview-facts">{entries.map(([key, item]) => <div key={key}>
+      <dt>{field === 'role' && key === 'label' ? '关系称呼' : metrics.get(key)?.label || labelFor(key)}</dt>
       <dd>{key === 'target_actor_id' && (['owner', 'actor_user'].includes(item) || /^human[-_]/i.test(String(item))) ? '你' : metrics.has(key)
         ? new Intl.NumberFormat('zh-CN', {style:'percent', maximumFractionDigits:2}).format(item)
         : <CreationPreviewValue value={item} field={key} parentField={field} compact={compact}/>}</dd>

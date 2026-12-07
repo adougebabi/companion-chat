@@ -46,7 +46,7 @@ test('关系修正与 NPC 历史显示无说明文案，保留有效时间和完
   await new Promise(resolve => setImmediate(resolve));
 
   const noDescription = '这次修订没有说明';
-  const time = '2026-11-22 09:30 (北京时间)';
+  const time = '2026年11月22日 09:30（北京时间）';
   const restores = [...edit.querySelectorAll('[data-restore-relation]')];
   assert.deepEqual(restores.map(button => button.previousElementSibling.textContent), [
     noDescription, `${noDescription} · ${time}`, '补充结识经过', '在书店初识',

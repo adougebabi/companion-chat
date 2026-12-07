@@ -355,7 +355,7 @@ export function ManagementPageView({ view: view }) {
                     </ChoiceSelect>
                   </label>
                 </div>
-                {!view.quiet.value.enabled&&<p className="text-sm text-muted-foreground">开启后可设置每天暂停主动联系的时段。现有时间仍保留。</p>}
+                {!view.quiet.value.enabled&&<p className="muted">开启后可设置每天暂停主动联系的时段。现有时间仍保留。</p>}
                 <fieldset disabled={!view.quiet.value.enabled}>
                   <div className="form-grid">
                     <label>
@@ -412,7 +412,7 @@ export function ManagementPageView({ view: view }) {
                       </ChoiceSelect>
                     </label>
                   </div>
-                  <p>{"生效日期（北京时间，支持跨夜）"}</p>
+                  <span className="replica-quiet-days-label">{"生效日期（北京时间，支持跨夜）"}</span>
                   <ToggleGroup type="multiple" variant="outline" disabled={!view.quiet.value.enabled} aria-label="安静时段生效星期" value={view.quiet.value.days} onValueChange={values=>view.quiet.value.days=values} className="max-w-full flex-wrap justify-start">{readValue(Yi).map(day=><ToggleGroupItem key={day} value={day}>{day}</ToggleGroupItem>)}</ToggleGroup>
                 </fieldset>
               </Surface>

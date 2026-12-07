@@ -9,17 +9,25 @@ export function timezoneLabel(zone){
  if(typeof zone!=='string'||!zone.trim())return '时区未确认';
  if(zone==='Asia/Shanghai')return '北京时间';
  if(['UTC','Etc/UTC','GMT','Etc/GMT'].includes(zone))return '协调世界时';
- try{return new Intl.DateTimeFormat('zh-CN',{timeZone:zone,timeZoneName:'longGeneric'}).formatToParts(new Date()).find(part=>part.type==='timeZoneName')?.value||'时区未确认';}
- catch{return '时区未确认';}
+ try{
+  const raw=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,timeZoneName:'longGeneric'}).formatToParts(new Date()).find(part=>part.type==='timeZoneName')?.value||'时区未确认';
+  if(!/[A-Za-z]/.test(raw))return raw;
+  const city=cityLabel(zone),enCity=englishCity(zone);
+  let cleaned=raw;
+  if(enCity&&cleaned.toLowerCase().includes(enCity.toLowerCase())){
+   cleaned=cleaned.replace(new RegExp(enCity.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),city);
+  }
+  return /[A-Za-z]/.test(cleaned)?`${city}时间`:cleaned;
+ }catch{return '时区未确认';}
 }
 const cityChineseNames={
- 'Asia/Shanghai':'上海 北京 中国','Asia/Hong_Kong':'香港','Asia/Taipei':'台北','Asia/Macau':'澳门',
- 'Asia/Tokyo':'东京 日本','Asia/Seoul':'首尔 韩国','Asia/Pyongyang':'平壤 朝鲜',
+ 'Asia/Shanghai':'上海 北京 中国 Beijing','Asia/Hong_Kong':'香港','Asia/Taipei':'台北','Asia/Macau':'澳门',
+ 'Asia/Tokyo':'东京 日本','Asia/Seoul':'首尔 韩国 汉城','Asia/Pyongyang':'平壤 朝鲜',
  'Asia/Singapore':'新加坡','Asia/Bangkok':'曼谷 泰国','Asia/Phnom_Penh':'金边 柬埔寨',
- 'Asia/Saigon':'胡志明市 越南','Asia/Ho_Chi_Minh':'胡志明市 越南','Asia/Vientiane':'万象 老挝',
+ 'Asia/Saigon':'胡志明市 越南 西贡 Ho Chi Minh','Asia/Ho_Chi_Minh':'胡志明市 越南 西贡 Saigon','Asia/Vientiane':'万象 老挝',
  'Asia/Jakarta':'雅加达 印尼','Asia/Pontianak':'坤甸 印尼',
  'Asia/Manila':'马尼拉 菲律宾','Asia/Kuala_Lumpur':'吉隆坡 马来西亚','Asia/Kuching':'古晋 马来西亚',
- 'Asia/Kolkata':'加尔各答 新德里 印度','Asia/Calcutta':'加尔各答 印度','Asia/Colombo':'科伦坡 斯里兰卡',
+ 'Asia/Kolkata':'加尔各答 印度 新德里 孟买 Calcutta Delhi New Delhi Mumbai','Asia/Calcutta':'加尔各答 印度 新德里 孟买 Kolkata Delhi New Delhi Mumbai','Asia/Colombo':'科伦坡 斯里兰卡',
  'Asia/Dubai':'迪拜 阿联酋','Asia/Muscat':'马斯喀特 阿曼','Asia/Riyadh':'利雅得 沙特',
  'Asia/Aden':'亚丁 也门','Asia/Baghdad':'巴格达 伊拉克','Asia/Bahrain':'巴林','Asia/Kuwait':'科威特','Asia/Qatar':'卡塔尔',
  'Asia/Tehran':'德黑兰 伊朗','Asia/Jerusalem':'耶路撒冷 以色列','Asia/Beirut':'贝鲁特 黎巴嫩',
@@ -30,7 +38,7 @@ const cityChineseNames={
  'Europe/Budapest':'布达佩斯 匈牙利','Europe/Copenhagen':'哥本哈根 丹麦','Europe/Oslo':'奥斯陆 挪威',
  'Europe/Zurich':'苏黎世 瑞士','Europe/Moscow':'莫斯科 俄罗斯','Europe/Minsk':'明斯克 白俄罗斯',
  'Europe/Istanbul':'伊斯坦布尔 土耳其','Europe/Athens':'雅典 希腊','Europe/Bucharest':'布加勒斯特 罗马尼亚',
- 'Europe/Sofia':'索非亚 保加利亚','Europe/Helsinki':'赫尔辛基 芬兰','Europe/Kiev':'基辅 乌克兰',
+ 'Europe/Sofia':'索非亚 保加利亚','Europe/Helsinki':'赫尔辛基 芬兰','Europe/Kiev':'基辅 乌克兰 Kyiv',
  'Europe/Stockholm':'斯德哥尔摩 瑞典','Europe/Warsaw':'华沙 波兰','Europe/Lisbon':'里斯本 葡萄牙',
  'Europe/Belgrade':'贝尔格莱德 塞尔维亚','Europe/Bratislava':'布拉迪斯拉发 斯洛伐克','Europe/Luxembourg':'卢森堡',
  'Europe/Monaco':'摩纳哥','Europe/Dublin':'都柏林 爱尔兰','Atlantic/Reykjavik':'雷克雅未克 冰岛',
@@ -96,7 +104,7 @@ const cityChineseNames={
  'America/Cuiaba':'库亚巴 巴西','America/Curacao':'库拉索','America/Dawson':'道森 加拿大',
  'America/Dawson_Creek':'道森克里克 加拿大','America/Dominica':'多米尼克','America/El_Salvador':'圣萨尔瓦多 萨尔瓦多',
  'America/Fort_Nelson':'纳尔逊堡 加拿大','America/Fortaleza':'福塔莱萨 巴西','America/Glace_Bay':'格莱斯湾 加拿大',
- 'America/Godthab':'努克 格陵兰','America/Nuuk':'努克 格陵兰','America/Goose_Bay':'鹅湾 加拿大',
+ 'America/Godthab':'努克 格陵兰 Nuuk','America/Nuuk':'努克 格陵兰 Godthab','America/Goose_Bay':'鹅湾 加拿大',
  'America/Grand_Turk':'大特克岛','America/Grenada':'格林纳达','America/Guadeloupe':'瓜德罗普',
  'America/Guyana':'圭亚那','America/Hermosillo':'埃莫西约 墨西哥','America/Indiana/Knox':'诺克斯 美国印第安纳',
  'America/Indiana/Marengo':'马伦戈 美国印第安纳','America/Indiana/Petersburg':'彼得斯堡 美国印第安纳',
@@ -129,22 +137,22 @@ const cityChineseNames={
  'Asia/Brunei':'斯里巴加湾市 文莱','Asia/Chita':'赤塔 俄罗斯','Asia/Damascus':'大马士革 叙利亚',
  'Asia/Dhaka':'达卡 孟加拉国','Asia/Dili':'帝力 东帝汶','Asia/Dushanbe':'杜尚别 塔吉克斯坦',
  'Asia/Famagusta':'法马古斯塔 塞浦路斯','Asia/Hovd':'科布多 蒙古','Asia/Jayapura':'查亚普拉 印尼',
- 'Asia/Kabul':'喀布尔 阿富汗','Asia/Karachi':'卡拉奇 巴基斯坦','Asia/Katmandu':'加德满都 尼泊尔',
- 'Asia/Kathmandu':'加德满都 尼泊尔','Asia/Khandyga':'汉德加 俄罗斯','Asia/Makassar':'望加锡 印尼',
+ 'Asia/Kabul':'喀布尔 阿富汗','Asia/Karachi':'卡拉奇 巴基斯坦','Asia/Katmandu':'加德满都 尼泊尔 Kathmandu',
+ 'Asia/Kathmandu':'加德满都 尼泊尔 Katmandu','Asia/Khandyga':'汉德加 俄罗斯','Asia/Makassar':'望加锡 印尼',
  'Asia/Novokuznetsk':'新库兹涅茨克 俄罗斯','Asia/Omsk':'鄂木斯克 俄罗斯','Asia/Oral':'乌拉尔 哈萨克斯坦',
- 'Asia/Qostanay':'科斯塔奈 哈萨克斯坦','Asia/Qyzylorda':'克孜勒奥尔达 哈萨克斯坦','Asia/Rangoon':'仰光 缅甸',
- 'Asia/Yangon':'仰光 缅甸','Asia/Samarkand':'撒马尔罕 乌兹别克斯坦','Asia/Tashkent':'塔什干 乌兹别克斯坦',
+ 'Asia/Qostanay':'科斯塔奈 哈萨克斯坦','Asia/Qyzylorda':'克孜勒奥尔达 哈萨克斯坦','Asia/Rangoon':'仰光 缅甸 Yangon',
+ 'Asia/Yangon':'仰光 缅甸 Rangoon','Asia/Samarkand':'撒马尔罕 乌兹别克斯坦','Asia/Tashkent':'塔什干 乌兹别克斯坦',
  'Asia/Tbilisi':'第比利斯 格鲁吉亚','Asia/Thimphu':'廷布 不丹','Asia/Tomsk':'托木斯克 俄罗斯',
- 'Asia/Ulaanbaatar':'乌兰巴托 蒙古','Asia/Urumqi':'乌鲁木齐 中国','Asia/Yerevan':'埃里温 亚美尼亚',
+ 'Asia/Ulaanbaatar':'乌兰巴托 蒙古','Asia/Urumqi':'乌鲁木齐 新疆 中国 Urumqi','Asia/Yerevan':'埃里温 亚美尼亚',
  'Atlantic/Azores':'亚速尔群岛 葡萄牙','Atlantic/Bermuda':'百慕大','Atlantic/Cape_Verde':'佛得角',
- 'Atlantic/Faeroe':'法罗群岛','Atlantic/Faroe':'法罗群岛','Atlantic/South_Georgia':'南乔治亚岛',
+ 'Atlantic/Faeroe':'法罗群岛 Faroe','Atlantic/Faroe':'法罗群岛 Faeroe','Atlantic/South_Georgia':'南乔治亚岛',
  'Atlantic/Stanley':'斯坦利 福克兰群岛',
  'Australia/Broken_Hill':'布罗肯希尔 澳大利亚','Australia/Darwin':'达尔文 澳大利亚','Australia/Eucla':'尤克拉 澳大利亚',
  'Australia/Lindeman':'林德曼 澳大利亚','Australia/Lord_Howe':'豪勋爵岛 澳大利亚',
  'Europe/Andorra':'安道尔','Europe/Astrakhan':'阿斯特拉罕 俄罗斯','Europe/Busingen':'布辛根 德国',
  'Europe/Chisinau':'基希讷乌 摩尔多瓦','Europe/Gibraltar':'直布罗陀','Europe/Guernsey':'根西岛',
  'Europe/Isle_of_Man':'马恩岛','Europe/Jersey':'泽西岛','Europe/Kaliningrad':'加里宁格勒 俄罗斯',
- 'Europe/Kirov':'基洛夫 俄罗斯','Europe/Kyiv':'基辅 乌克兰','Europe/Ljubljana':'卢布尔雅那 斯洛文尼亚',
+ 'Europe/Kirov':'基洛夫 俄罗斯','Europe/Kyiv':'基辅 乌克兰 Kiev','Europe/Ljubljana':'卢布尔雅那 斯洛文尼亚',
  'Europe/Malta':'马耳他','Europe/Mariehamn':'玛丽港 芬兰','Europe/Podgorica':'波德戈里察 黑山',
  'Europe/Riga':'里加 拉脱维亚','Europe/Samara':'萨马拉 俄罗斯','Europe/San_Marino':'圣马力诺',
  'Europe/Sarajevo':'萨拉热窝 波黑','Europe/Saratov':'萨拉托夫 俄罗斯','Europe/Simferopol':'辛菲罗波尔',

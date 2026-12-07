@@ -75,7 +75,7 @@ test('关系修订用中文描述当前记录和历史，完整诊断保留版�
 
   const restoreButtons = [...host.querySelectorAll('[data-restore-relation]')];
   assert.deepEqual(restoreButtons.map(button => button.previousElementSibling.textContent), [
-    '初次在书店认识 · 2026-11-22 09:30 (北京时间)',
+    '初次在书店认识 · 2026年11月22日 09:30（北京时间）',
     '偶尔在书店聊天',
   ]);
   assert.ok(restoreButtons.every(button => button.getAttribute('data-restore-relation') === ''));

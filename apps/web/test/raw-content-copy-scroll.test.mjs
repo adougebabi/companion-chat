@@ -87,16 +87,23 @@ test('RawContent renders a visible Chinese failure line near copy button on mobi
   Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
   document.execCommand = () => false;
   const v = await mountReact(vite, RawContent, {
-    props: { label: '请求内容', value: { messages: [{ role: 'user', content: '测试' }] }, missing: '未记录' },
+    props: { label: '请求内容', value: { messages: [{ role: 'user', content: '测试\n换行' }] }, missing: '未记录', rawToggle: true, children: '可读视图' },
   });
   try {
+    assert.match(v.host.querySelector('.replica-raw-content-size').textContent, /1 条消息/);
     const copyButton = [...v.host.querySelectorAll('button')].find((n) => n.textContent.trim() === '复制');
     assert.ok(copyButton);
     await v.click(copyButton);
     const err = v.host.querySelector('.replica-raw-content-copy-error');
     assert.ok(err, 'failure reason must be rendered visibly, not only in title or sr-only');
     assert.equal(err.classList.contains('sr-only'), false);
-    assert.match(err.textContent, /手动选择复制/);
+    assert.match(err.textContent, /请展开后手动选择复制/);
+
+    const rawToggleBtn = [...v.host.querySelectorAll('button')].find((n) => n.textContent.trim() === '查看原始 JSON');
+    await v.click(rawToggleBtn);
+    await v.click(copyButton);
+    assert.match(v.host.querySelector('.replica-raw-content-copy-error').textContent, /请直接在下方手动选择复制/);
+    assert.doesNotMatch(v.host.querySelector('.replica-raw-content-copy-error').textContent, /请展开后/);
   } finally {
     await v.dispose();
     document.execCommand = originalExec;

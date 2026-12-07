@@ -21,7 +21,7 @@ test.after(async () => {
 const { formatChineseInstant } = await load('lib/instant.ts');
 const { promiseWindowLabel } = await load('approved-ui/promise-presentation.mjs');
 const { timezoneOptions } = await load('v3/presentation-time.mjs');
-const { creationPreviewLabel } = await load('react-app/shared/CreationPreviewValue.jsx');
+const { creationPreviewLabel, creationPreviewLabeler } = await load('react-app/shared/CreationPreviewValue.jsx');
 
 test('T-361 & T-363: formatChineseInstant and promiseWindowLabel include year and full-width Beijing label', () => {
   assert.equal(formatChineseInstant('2026-10-13T01:00:00Z'), '2026年10月13日 09:00（北京时间）');
@@ -69,4 +69,18 @@ test('T-359 & T-360: TimeField scrolls selected option into view and ManagementP
   );
   assert.match(timeField, /scrollIntoView\(\{\s*block:\s*"center",\s*inline:\s*"nearest"\s*\}\)/);
   assert.match(mgmtView, /nextDay=\{Boolean\(\s*view\.quiet\.value\.start\s*&&/);
+});
+
+test('T-371, T-377 & T-381: timezone labels have no ASCII letters, support modern city aliases, and fallback numbering starts at 1', () => {
+  const opts = timezoneOptions();
+  assert.equal(opts.filter((o) => /[A-Za-z]/.test(o.label)).length, 0);
+  for (const query of ['Kolkata', 'Beijing', 'Delhi', 'Kyiv', 'Ho Chi Minh', 'Yangon', 'Kathmandu', 'Mumbai', 'Nuuk', '乌鲁木齐']) {
+    const hit = opts.find((o) => (o.label + ' ' + o.keywords).toLowerCase().includes(query.toLowerCase()));
+    assert.ok(hit, `expected timezone search hit for ${query}`);
+    assert.doesNotMatch(hit.label, /[A-Za-z]/);
+  }
+  const labelFor = creationPreviewLabeler();
+  assert.equal(labelFor('style'), '风格');
+  assert.equal(labelFor('fit'), '版型');
+  assert.equal(labelFor('completely_unknown_field_xyz'), '其他设定 · 补充扩展项 1');
 });

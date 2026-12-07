@@ -1,6 +1,6 @@
 import {esc,badge} from './controls.js';
 
-import {userInstant} from '../../presentation-time.mjs';
+import {formatChineseInstant as userInstant} from '../../../lib/instant.ts';
 import {stateLabel,domainName} from '../../domain-presentation.mjs';
 import {taskEventReason,taskEventTitle} from '../../../approved-ui/task-presentation.mjs';
 import {callStageLabel} from '../../../approved-ui/task-model-call-presentation.mjs';

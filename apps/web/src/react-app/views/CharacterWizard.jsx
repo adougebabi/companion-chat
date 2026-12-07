@@ -55,7 +55,7 @@ import ProfileField from "../shared/ProfileField";
 import PreparationSteps from "../shared/PreparationSteps";
 import SemanticTree from "../shared/SemanticTree";
 
-import CreationPreviewValue, {creationPreviewLabel, hasCreationPreviewValue} from "../shared/CreationPreviewValue";
+import CreationPreviewValue, {creationPreviewLabeler, hasCreationPreviewValue} from "../shared/CreationPreviewValue";
 import CreationStructureEditor from "../shared/CreationStructureEditor";
 import CreationScaleHint, { CreationScaleEnds } from "../shared/CreationScaleHint";
 import InitializationRecoveryNotice from "../shared/InitializationRecoveryNotice";
@@ -618,16 +618,18 @@ export default function CharacterWizardView({ model: m }) {
                       const value = appearanceWardrobe ? life?.appearance?.[key] : life?.[key];
                       return renderStructure(label, path, value);
                     })}
-                    {definition?.core_persona?.life_profile &&
-                      Object.keys(definition.core_persona.life_profile)
+                    {definition?.core_persona?.life_profile && (() => {
+                      const labelFor = creationPreviewLabeler();
+                      return Object.keys(definition.core_persona.life_profile)
                         .filter((k) => !Object.hasOwn(lifeFields, k))
-                        .map((k, index) =>
+                        .map((k) =>
                           renderStructure(
-                            creationPreviewLabel(k, index),
+                            labelFor(k),
                             ["core_persona", "life_profile", k],
                             definition.core_persona.life_profile[k],
                           ),
-                        )}
+                        );
+                    })()}
                   </div>
                 )}
                 {reviewTab === "relationships" && (

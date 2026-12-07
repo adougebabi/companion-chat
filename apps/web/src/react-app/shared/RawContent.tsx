@@ -59,22 +59,34 @@ export default function RawContent({label,value,missing,children,rawToggle=false
  const absent=value===undefined||value===null||value==='';
  if(absent)return <p className="replica-raw-content-missing">{label}：{missing}</p>;
  const text=asText(value),lines=text.split('\n').length;
+ const sizeLabel=raw&&rawToggle
+  ?(lines>1?`${lines} 行`:`${text.length} 字`)
+  :value&&typeof value==='object'&&Array.isArray((value as any).messages)
+  ?`${(value as any).messages.length} 条消息`
+  :typeof value==='object'&&value!==null
+  ?`${text.length} 字`
+  :(lines>1?`${lines} 行`:`${text.length} 字`);
+ const manualCopyHint=!open
+  ?'请展开后手动选择复制。'
+  :rawToggle&&children&&!raw
+  ?'请点击「查看原始 JSON」后手动选择复制。'
+  :'请直接在下方手动选择复制。';
  async function copyValue(){
   if(timerRef.current)clearTimeout(timerRef.current);
   const result=await copyTextWithFallback(text,headRef.current);
   setCopy(result.ok?'done':'failed');
-  setCopyReason(result.reason);
+  setCopyReason(result.ok?'':result.reason.replace(/请展开后手动选择复制。?$/,manualCopyHint));
   timerRef.current=setTimeout(()=>{setCopy('idle');setCopyReason('');},result.ok?2500:5000);
  }
  const wire=<pre className="replica-model-call-wire">{text}</pre>;
  return <Collapsible className="replica-raw-content" open={open} onOpenChange={setOpen}>
   <div className="replica-raw-content-head" ref={headRef}>
-   <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm" className="replica-raw-content-trigger"><ChevronDown aria-hidden="true"/>{label}<span className="replica-raw-content-size">{lines>1?`${lines} 行`:`${text.length} 字`}</span></Button></CollapsibleTrigger>
+   <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm" className="replica-raw-content-trigger"><ChevronDown aria-hidden="true"/>{label}<span className="replica-raw-content-size">{sizeLabel}</span></Button></CollapsibleTrigger>
    <span className="replica-raw-content-actions">
     {rawToggle&&children&&<Button type="button" variant="ghost" size="sm" aria-pressed={raw} onClick={()=>{setRaw(!raw);setOpen(true);}}><Braces aria-hidden="true"/>{raw?'查看可读视图':'查看原始 JSON'}</Button>}
     <Button type="button" variant="ghost" size="sm" onClick={()=>void copyValue()} aria-label={'复制'+label}>{copy==='done'?<Check aria-hidden="true"/>:<Copy aria-hidden="true"/>}{copy==='done'?'已复制':copy==='failed'?'复制失败':'复制'}</Button>
    </span>
-   {copy==='failed'&&<p className="replica-raw-content-copy-error" role="status">{copyReason||'无法自动复制，请展开后手动选择复制。'}</p>}
+   {copy==='failed'&&<p className="replica-raw-content-copy-error" role="status">{copyReason||`无法自动复制，${manualCopyHint}`}</p>}
    <span className="sr-only" role="status">{copy==='done'?label+'已复制':''}</span>
   </div>
   <CollapsibleContent className="replica-raw-content-body">{children&&!(rawToggle&&raw)?children:wire}</CollapsibleContent>
