@@ -286,7 +286,7 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 		full.InputSchema = map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"intent", "capture"},
 			"properties": map[string]any{
-				"intent":          map[string]any{"type": "string", "minLength": 1, "maxLength": 4000, "description": "Plain words: who, where, outfit, action, facial expression, mood."},
+				"intent":          map[string]any{"type": "string", "minLength": 1, "maxLength": 4000, "description": "Who, where, outfit, action, muscle-action expression (no emotion labels)."},
 				"delivery_target": map[string]any{"type": "string", "enum": []any{"current_moment"}, "description": "Only for a Moment posted this turn."},
 				"capture": map[string]any{
 					"type": "object", "additionalProperties": false, "required": []any{"in_frame"},

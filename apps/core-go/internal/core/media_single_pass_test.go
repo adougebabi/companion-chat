@@ -66,7 +66,7 @@ func TestChatPhotoToolAsksWhoIsInFrameAndForExpression(t *testing.T) {
 }
 
 func TestMediaPromptPassKeepsTheExpression(t *testing.T) {
-	for _, phrase := range []string{"表情", "不要写成中性", "不能压过表情"} {
+	for _, phrase := range []string{"表情", "不要写成中性", "不能压过表情", "肌肉动作", "情绪标签"} {
 		if !strings.Contains(mediaNormalizationInstruction, phrase) {
 			t.Fatalf("normalizer instruction lost %q", phrase)
 		}
