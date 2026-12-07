@@ -582,11 +582,9 @@ func projectMediaAppearance(appearance map[string]any, scope string) map[string]
 		}
 	}
 	result["body_fields"] = fields
-	worn := []any{}
+	worn := make([]any, 0, len(arrayValue(appearance["worn_items"])))
 	for _, raw := range arrayValue(appearance["worn_items"]) {
-		item := mapValue(raw)
-		slot := stringValue(item["slot"])
-		if scope == "back" || (scope == "face" || scope == "upper_body") && (slot == "top" || slot == "outerwear" || slot == "head") || scope == "feet" && (slot == "shoes" || slot == "footwear" || slot == "bottom" || slot == "legs") || scope == "hands" && (slot == "hands" || slot == "gloves") {
+		if item := mapValue(raw); len(item) > 0 {
 			worn = append(worn, cloneMap(item))
 		}
 	}

@@ -102,14 +102,8 @@ func TestMediaBranchSceneMatrixM01ToM29(t *testing.T) {
 						}
 					}
 				}
-				if plan["visible_scope"] == "feet" && (!strings.Contains(wire, "CURRENT_BOOTS") || strings.Contains(wire, "CURRENT_SHIRT")) {
-					t.Fatalf("feet projection: %s", wire)
-				}
-				if plan["visible_scope"] == "hands" && strings.Contains(wire, "CURRENT_BOOTS") {
-					t.Fatalf("hands projection: %s", wire)
-				}
-				if fixture.ID == "M13" && strings.Contains(wire, "CURRENT_BOOTS") {
-					t.Fatal("half-body request retained shoes")
+				if mediaPlanNeedsAppearance(plan) && (!strings.Contains(wire, "CURRENT_SHIRT") || !strings.Contains(wire, "CURRENT_BOOTS")) {
+					t.Fatalf("worn_items lost: %s", wire)
 				}
 				if strings.Contains(wire, "CURRENT_PERSONA") {
 					t.Fatal("inner state leaked")
@@ -573,8 +567,9 @@ func TestMediaBranchM35CurrentAppearanceAndScopedRenderer(t *testing.T) {
 	if len(mediaRendererConstraints(face)) != 0 {
 		t.Fatal("face branch retained body weight")
 	}
-	if strings.Contains(compactMediaConceptForProvider(jsonString(face)), "CURRENT_BOOTS") {
-		t.Fatal("face branch retained shoes")
+	faceWire := compactMediaConceptForProvider(jsonString(face))
+	if !strings.Contains(faceWire, "CURRENT_SHIRT") || !strings.Contains(faceWire, "CURRENT_BOOTS") {
+		t.Fatalf("face branch dropped worn_items: %s", faceWire)
 	}
 }
 
