@@ -30,23 +30,7 @@ func adoptCompletedScheduleHistory(input SchedulePlanInput, planned map[string]a
 	if err != nil {
 		return
 	}
-	history := make([]any, 0)
-	var running map[string]any
-	var runningEnd time.Time
-	for _, raw := range arrayValue(input.Schedule["items"]) {
-		old := mapValue(raw)
-		start, startErr := parseScheduleTime(stringValue(old["start_at"]))
-		end, endErr := parseScheduleTime(stringValue(old["end_at"]))
-		if startErr != nil || endErr != nil || !start.Before(boundary) {
-			continue
-		}
-		kept := scheduleHistoryItem(old)
-		if end.After(boundary) {
-			kept["end_at"] = formatInstant(boundary)
-			running, runningEnd = old, end
-		}
-		history = append(history, kept)
-	}
+	history, running, runningEnd := scheduleHistoryBefore(input.Schedule, boundary)
 
 	newPlaceKeys := map[string]bool{}
 	for _, raw := range arrayValue(planned["new_places"]) {
@@ -107,6 +91,29 @@ func adoptCompletedScheduleHistory(input SchedulePlanInput, planned map[string]a
 		items = append(items, entry.item)
 	}
 	planned["items"] = append(items, unparsed...)
+}
+
+// scheduleHistoryBefore copies the accepted items that started before the
+// boundary, the running one ending at it, and returns that running item.
+func scheduleHistoryBefore(schedule map[string]any, boundary time.Time) ([]any, map[string]any, time.Time) {
+	history := make([]any, 0)
+	var running map[string]any
+	var runningEnd time.Time
+	for _, raw := range arrayValue(schedule["items"]) {
+		old := mapValue(raw)
+		start, startErr := parseScheduleTime(stringValue(old["start_at"]))
+		end, endErr := parseScheduleTime(stringValue(old["end_at"]))
+		if startErr != nil || endErr != nil || !start.Before(boundary) {
+			continue
+		}
+		kept := scheduleHistoryItem(old)
+		if end.After(boundary) {
+			kept["end_at"] = formatInstant(boundary)
+			running, runningEnd = old, end
+		}
+		history = append(history, kept)
+	}
+	return history, running, runningEnd
 }
 
 // scheduleHistoryItem copies an accepted item as a replacement item: the

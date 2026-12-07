@@ -153,7 +153,7 @@ func judgeReplyQuestion(candidateID string, guarded decision.Outcome, answer *de
 			return replyQuestionOutcome{decision.Outcome(reading), replyRuleDirection}
 		}
 		return replyQuestionOutcome{decision.Original, replyRuleDirection}
-	case "reply_image", "reply_outfit", "reply_plan":
+	case "reply_image", "reply_outfit", "reply_plan", "reply_plan_now":
 		if guarded == decision.Yes || (guarded == decision.Original && replyActionYes(probabilities)) {
 			return replyQuestionOutcome{decision.Yes, replyRuleArgmax}
 		}

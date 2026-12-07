@@ -57,6 +57,9 @@ type appADKCapabilityInvoker struct {
 	runTools        map[string]bool
 	nativeMu        sync.Mutex
 	nativeArguments map[string]nativeCallArguments
+	// deferredReplyEffects holds, per direct reply call, the change of plans
+	// run once that reply is committed (reply_effects.go).
+	deferredReplyEffects map[string]deferredReplyEffect
 }
 
 type nativeCallArguments struct {
@@ -490,6 +493,9 @@ func (i *appADKCapabilityInvoker) ExecuteWithID(ctx context.Context, callID, cap
 		}
 	}
 	i.recordADKToolDiagnostic(ctx, "adk.tool.result", callID, capabilityName, result.Status, result.ErrorCode, argumentsJSON)
+	if capabilityName == conversationReplyCapabilityName {
+		i.runDeferredReplyEffects(ctx, callID, result)
+	}
 	if capabilityName == conversationReplyCapabilityName && execErr == nil {
 		// The Writer, WakeUp and resumed drafts only have their text once
 		// published; what the message says happened is run now (T-397).

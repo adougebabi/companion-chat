@@ -65,6 +65,7 @@ type sceneEventCapability struct{ service sceneCapabilityService }
 type presenceEventCapability struct{ service presenceCapabilityService }
 type scheduleReplanCapability struct {
 	planner SchedulePlanner
+	now     func() time.Time
 	apply   func(context.Context, CapabilityInvocation) (CapabilityResult, error)
 	applyTx func(context.Context, pgx.Tx, CapabilityInvocation, CapabilityContext) (CapabilityResult, error)
 }
@@ -84,6 +85,7 @@ func builtinCapabilities(app *App) []Capability {
 	if app != nil {
 		affect = app
 		schedule.planner = app.SchedulePlanner
+		schedule.now = app.now
 		if app.Schedule != nil {
 			schedule.apply = app.Schedule.ApplyScheduleReplanCapability
 			schedule.applyTx = app.Schedule.ApplyScheduleReplanCapabilityTx
@@ -705,7 +707,7 @@ func (c presenceEventCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invoc
 
 func (c scheduleReplanCapability) Definition() CapabilityDefinition {
 	d := scheduleReplanCapabilityDefinition()
-	d.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "required": []any{"intent"}, "properties": map[string]any{"intent": map[string]any{"type": "string", "minLength": 1, "maxLength": 4000}}}
+	d.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "required": []any{"intent"}, "properties": map[string]any{"intent": map[string]any{"type": "string", "minLength": 1, "maxLength": 4000}, "go_now": scheduleGoNowSchema()}}
 	d.RequiredContext = []ContextSlot{SlotSchedule, SlotCurrentLife, SlotAgency}
 	return d
 }
@@ -729,6 +731,9 @@ func (c scheduleReplanCapability) Prepare(ctx context.Context, invocation Capabi
 			return invocation, newCapabilityError("schedule_replan_planner_failed", true, err)
 		}
 		return invocation, nil
+	}
+	if goNow := mapValue(args["go_now"]); len(goNow) > 0 {
+		return c.prepareGoNow(invocation, resolved, args, goNow)
 	}
 	planner := c.planner
 	if planner == nil {
@@ -755,6 +760,37 @@ func (c scheduleReplanCapability) Prepare(ctx context.Context, invocation Capabi
 	planned["idempotency_key"] = "tool:" + capabilityOperationID(invocation)
 	if err := validatePreparedSchedulePlan(planned, args, resolved); err != nil {
 		code := "schedule_replan_planner_failed"
+		if errors.Is(err, ErrConflict) {
+			code = "schedule_replan_revision_conflict"
+		}
+		return invocation, newCapabilityError(code, true, err)
+	}
+	return withCapabilityPreparedData(invocation, "schedule_plan", planned)
+}
+
+// prepareGoNow lays out "going now" without the planner (T-408).
+func (c scheduleReplanCapability) prepareGoNow(invocation CapabilityInvocation, resolved CapabilityContext, args, goNow map[string]any) (CapabilityInvocation, error) {
+	now := time.Now
+	if c.now != nil {
+		now = c.now
+	}
+	planned, err := buildGoNowSchedulePlan(resolved.Schedule.Data, goNow, now())
+	if err != nil {
+		return invocation, newCapabilityError("schedule_go_now_invalid", false, err)
+	}
+	if err := preserveScheduledActionPlans(planned, resolved.Schedule.Data); err != nil {
+		return invocation, newCapabilityError("schedule_action_invalid", false, err)
+	}
+	planned["local_date"] = resolved.Schedule.Data["local_date"]
+	planned["timezone"] = resolved.Schedule.Data["timezone"]
+	planned["expected_revision"] = intValue(resolved.Schedule.Data["revision"])
+	planned["expected_life_context_revision"] = stringValue(resolved.Life.Data["context_revision"])
+	planned["intent"] = stringValue(args["intent"])
+	planned["go_now"] = true
+	planned["evidence_refs"] = []any{invocation.SourceFactID}
+	planned["idempotency_key"] = "tool:" + capabilityOperationID(invocation)
+	if err := validatePreparedSchedulePlan(planned, args, resolved); err != nil {
+		code := "schedule_go_now_invalid"
 		if errors.Is(err, ErrConflict) {
 			code = "schedule_replan_revision_conflict"
 		}

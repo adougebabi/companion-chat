@@ -358,10 +358,19 @@ func (a *App) applyScheduleReplanCapabilityWithTx(ctx context.Context, callerTx 
 	payload["conversation_id"] = conversationID
 	payload["trigger"] = "capability:" + invocation.CapabilityName
 
+	goNow := payload["go_now"] == true
+	delete(payload, "go_now")
 	var result map[string]any
 	result, err = a.replanScheduleTx(ctx, callerTx, ownerID, fluctlightID, payload)
 	if err != nil {
 		return failedCapabilityResultDetail(invocation, "schedule_replan_failed", errors.Is(err, ErrConflict), err.Error()), err
+	}
+	if goNow && callerTx != nil {
+		// Going now moves the character at once, as an edit of the current
+		// item does; the worker would otherwise arrive on its next round.
+		if err := a.alignCurrentSceneWithScheduleTx(ctx, callerTx, invocation); err != nil {
+			return failedCapabilityResultDetail(invocation, "schedule_go_now_arrival_failed", true, err.Error()), err
+		}
 	}
 	output := map[string]any{
 		"schedule_id":      result["id"],

@@ -123,7 +123,7 @@ func TestReplyEffectsPlanSendsThePictureTheReplyClaims(t *testing.T) {
 	}
 	// One request carries all first-round questions (five claims, feeling and
 	// relationship); the thought is not read.
-	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 7 || strings.Contains(fake.requests[0].State, "生疏") {
+	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 8 || strings.Contains(fake.requests[0].State, "生疏") {
 		t.Fatalf("requests = %#v", fake.requests)
 	}
 	intent := replyEffectImageIntent(plan)
@@ -416,7 +416,7 @@ func TestReplyEffectsPlanAsksAboutPromisesAndPlansInTheSameRequest(t *testing.T)
 	if !plan.Promise || plan.Replan || plan.Image || plan.Outfit || plan.empty() {
 		t.Fatalf("plan = %#v", plan)
 	}
-	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 7 {
+	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 8 {
 		t.Fatalf("all first-round questions belong to one request: %#v", fake.requests)
 	}
 	// A turn in which the model already edited its schedule is not replanned.
@@ -558,6 +558,16 @@ func TestReplyEffectsReplanThroughTheInvoker(t *testing.T) {
 	invoker.request.OperationID = "turn-op"
 	reply := []byte(`{"parts":[{"type":"action","text":"拿起外套出门。"},{"type":"speech","text":"好，我现在就去湖边找你。"}]}`)
 	executeReplyEffectsForTest(invoker, "reply-call", aiagent.ADKToolCallModelIdentity{ProviderRequestID: "req-1", ModelCallSequence: 1}, reply, nil)
+	// T-408: the change of plans waits for the direct reply to be committed.
+	if invocations, _ := invoker.trace.Snapshot(); len(invocations) != 0 {
+		t.Fatalf("replan ran before the reply was committed: %#v", invocations)
+	}
+	invoker.runDeferredReplyEffects(context.Background(), "reply-call", CapabilityResult{Status: "rejected"})
+	if invocations, _ := invoker.trace.Snapshot(); len(invocations) != 0 {
+		t.Fatalf("replan ran for a reply sent back: %#v", invocations)
+	}
+	executeReplyEffectsForTest(invoker, "reply-call-2", aiagent.ADKToolCallModelIdentity{ProviderRequestID: "req-1", ModelCallSequence: 2}, reply, nil)
+	invoker.runDeferredReplyEffects(context.Background(), "reply-call-2", CapabilityResult{Status: "completed"})
 	invocations, results := invoker.trace.Snapshot()
 	if len(invocations) != 1 || invocations[0].CapabilityName != "schedule.replan" || len(results) != 1 {
 		t.Fatalf("invocations = %#v", invocations)
@@ -709,5 +719,75 @@ func TestTurnReadingDirectTurnSettlesFeelingRelationshipAndGoal(t *testing.T) {
 	if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.goal_evaluation_requests WHERE fluctlight_id=$1 AND reason='conversation_candidate'`, fid).Scan(&queued); err != nil || queued != 1 {
 		dump()
 		t.Fatalf("goal evaluation queued=%d err=%v", queued, err)
+	}
+}
+
+// T-408 end to end: a direct reply saying the character goes to a place that
+// does not exist yet changes the schedule from this minute, registers the
+// place and moves the character there.
+func TestReplyEffectsGoingNowMovesTheCharacter(t *testing.T) {
+	router := newFakeProviderRouter().
+		on(directMediaDeliveryCheckSchema, func(map[string]any) fakeProviderResult {
+			return fakeProviderResult{Structured: map[string]any{"claims": []any{}}}
+		}).
+		on(replyEffectGoNowSchema, func(map[string]any) fakeProviderResult {
+			return fakeProviderResult{Structured: map[string]any{"activity": "去商场逛 Lolita 店", "duration_minutes": 120, "item_type": "leisure", "place": "new", "new_place_name": "嘉年华时尚广场", "new_place_description": "有很多服装店的商场"}}
+		}).
+		otherwise(func(payload map[string]any) fakeProviderResult {
+			call := nativePersonaToolCall("effects-go-now-reply", conversationReplyCapabilityName, map[string]any{
+				"parts":    []any{map[string]any{"type": "speech", "text": "那人家现在就去逛逛 Lolita 店～"}},
+				"decision": map[string]any{"response_intent": "出门"},
+			})
+			return fakeProviderResult{ToolCalls: []map[string]any{call}}
+		})
+	ctx, repo, app, owner, fid, conversation := setupMixedMediaReplyTurnWithTransport(t, "reply-effects-go-now", router)
+	for _, statement := range []string{
+		`INSERT INTO public.fluctlight_personality_runtime(fluctlight_id,active_profile_id,revision) VALUES($1,'default',0) ON CONFLICT(fluctlight_id) DO NOTHING`,
+	} {
+		if _, err := repo.Pool().Exec(ctx, statement, fid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repo.Pool().Exec(ctx, `INSERT INTO public.fluctlight_direct_conversations(owner_actor_id,fluctlight_actor_id,conversation_id) VALUES($1,$2,$3)`, owner, fid, conversation); err != nil {
+		t.Fatal(err)
+	}
+	persistConversationReplyMode(t, ctx, repo, "direct")
+	if _, err := app.DispatchWorldSurface(ctx, "PUT", "/internal/fluctlights/"+fid+"/world", nil, owner, map[string]any{"name": "日常世界", "creation_preset": "daily", "expected_revision": 0, "reason": "go now reply", "idempotency_key": "go-now-reply-world"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{`DELETE FROM public.life_schedule_items WHERE schedule_id IN (SELECT id FROM public.life_schedules WHERE fluctlight_id=$1)`, `DELETE FROM public.life_schedules WHERE fluctlight_id=$1`} {
+		if _, err := repo.Pool().Exec(ctx, statement, fid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := app.now()
+	life := currentLifeForTest(t, ctx, app, fid, now)
+	if _, err := app.AcceptSchedule(ctx, owner, fid, fullDaySchedulePayloadForTest(now, "go-now-reply-baseline", stringValue(life["context_revision"]))); err != nil {
+		t.Fatal(err)
+	}
+	systemOne, _ := replyEffectsInvoker(t, map[string]string{"changes their own plans": "yes", "starts doing something right now": "yes"}, nil)
+	app.SystemOne = systemOne.app.SystemOne
+	if _, err := app.HandleTurn(ctx, owner, conversation, map[string]any{
+		"fluctlight_id": fid, "text": "你决定吧，现在时间还早", "idempotency_key": "reply-effects-go-now", "attachment_refs": []any{},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var place string
+	if err := repo.Pool().QueryRow(ctx, `SELECT p.id FROM public.world_places p JOIN public.fluctlight_world_bindings b ON b.world_id=p.world_id WHERE b.fluctlight_id=$1 AND p.name='嘉年华时尚广场'`, fid).Scan(&place); err != nil {
+		rows, _ := repo.Pool().Query(ctx, `SELECT event_type,payload::text FROM public.diagnostic_events WHERE event_type LIKE 'reply.effects%' OR (event_type='adk.tool.result' AND payload->>'capability'='schedule.replan') ORDER BY created_at`)
+		for rows.Next() {
+			var kind, payload string
+			_ = rows.Scan(&kind, &payload)
+			t.Logf("%s %s", kind, truncateRunes(payload, 800))
+		}
+		rows.Close()
+		t.Fatalf("new place not registered: %v", err)
+	}
+	schedule, life, err := app.readLifeContextSnapshotAt(ctx, fid, app.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if intValue(schedule["revision"]) != 2 || life["place_id"] != place || life["activity"] != "去商场逛 Lolita 店" {
+		t.Fatalf("not at the mall now: revision=%v life=%v", schedule["revision"], life)
 	}
 }
