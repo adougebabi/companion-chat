@@ -585,10 +585,36 @@ func (r *Result) Admit(ctx context.Context) (Outcome, error) {
 	if r.service == nil || r.auditFailed || r.Record.Outcome == Original {
 		return Original, nil
 	}
+	if ok, err := r.stillAdmissible(ctx); !ok {
+		return Original, err
+	}
+	return r.Record.Outcome, nil
+}
+
+// AdmitAnswer returns the audited answer (choice and probabilities) when the
+// configuration that produced it is still in force, even if the point's
+// global strategy guarded the choice. It is for callers with their own
+// documented policy over the probabilities (e.g. summing a direction across
+// options); the record keeps the global policy outcome for audit.
+func (r *Result) AdmitAnswer(ctx context.Context) (*Answer, error) {
+	if e := ctx.Err(); e != nil {
+		r.Finish(ctx, "cancelled", "request_cancelled", "")
+		return nil, e
+	}
+	if r.service == nil || r.auditFailed || r.Record.Answer == nil || len(r.Record.Answer.Probabilities) == 0 {
+		return nil, nil
+	}
+	if ok, err := r.stillAdmissible(ctx); !ok {
+		return nil, err
+	}
+	return r.Record.Answer, nil
+}
+
+func (r *Result) stillAdmissible(ctx context.Context) (bool, error) {
 	c, v, _, e := r.service.Settings.Read(ctx)
 	if err := ctx.Err(); err != nil {
 		_ = r.Finish(ctx, "cancelled", "request_cancelled", "")
-		return Original, err
+		return false, err
 	}
 	if e != nil || v != r.Record.ConfigVersion || !c.Allows(r.Record.Point) {
 		reason := "config_changed"
@@ -598,9 +624,9 @@ func (r *Result) Admit(ctx context.Context) (Outcome, error) {
 			reason = "discarded_after_disable"
 		}
 		r.Finish(ctx, "original_used", reason, "")
-		return Original, nil
+		return false, nil
 	}
-	return r.Record.Outcome, nil
+	return true, nil
 }
 func (r *Result) Finish(ctx context.Context, status, reason, actionID string) error {
 	r.Record.ApplicationStatus = status

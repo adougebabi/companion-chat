@@ -22,10 +22,13 @@ const replyEffectsPhotoFixture = `{"parts":[{"type":"speech","text":"那……�
 const replyEffectsOutfitFixture = `{"parts":[{"type":"action","text":"换上那条白色连衣裙和凉鞋，转了个圈。"},{"type":"speech","text":"换好啦，好看吗？"}]}`
 
 type replyEffectsServer struct {
-	mu        sync.Mutex
-	answers   map[string]string // question id prefix → choice
-	requests  []decision.Request
-	questions []string
+	mu      sync.Mutex
+	answers map[string]string // question id prefix → choice
+	// probabilities, by instruction prefix, replaces the 0.9 answer with a
+	// spread like the real small model's; choice is its argmax.
+	probabilities map[string]map[string]float64
+	requests      []decision.Request
+	questions     []string
 }
 
 func (s *replyEffectsServer) handler(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +65,18 @@ func (s *replyEffectsServer) handler(w http.ResponseWriter, r *http.Request) {
 			p[key] = rest
 		}
 		p[choice] = 0.9
-		answers[id] = map[string]any{"type": "choice", "choice": choice, "confidence": 0.9, "probabilities": p}
+		for prefix, spread := range s.probabilities {
+			if strings.Contains(question.Instructions, prefix) {
+				p = spread
+				best := -1.0
+				for key, value := range spread {
+					if value > best {
+						choice, best = key, value
+					}
+				}
+			}
+		}
+		answers[id] = map[string]any{"type": "choice", "choice": choice, "confidence": p[choice], "probabilities": p}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 }
@@ -449,16 +463,20 @@ func TestReplyEffectReplanIntentCarriesTheStatedChange(t *testing.T) {
 // Full direct turns: the reply agrees to something; Core records a real
 // promise (with or without a time) and never writes it as a memory (T-385).
 func TestReplyEffectsDirectTurnRecordsThePromise(t *testing.T) {
-	t.Run("no time", func(t *testing.T) { testReplyEffectsDirectTurnPromise(t, false) })
-	t.Run("timed", func(t *testing.T) { testReplyEffectsDirectTurnPromise(t, true) })
+	t.Run("no time", func(t *testing.T) { testReplyEffectsDirectTurnPromise(t, false, false, true) })
+	t.Run("timed", func(t *testing.T) { testReplyEffectsDirectTurnPromise(t, true, false, true) })
+	// T-396: a promise answer that leans yes without passing the guard is
+	// recorded only when the extraction confirms the reply makes one.
+	t.Run("tentative confirmed", func(t *testing.T) { testReplyEffectsDirectTurnPromise(t, false, true, true) })
+	t.Run("tentative not confirmed", func(t *testing.T) { testReplyEffectsDirectTurnPromise(t, false, true, false) })
 }
 
-func testReplyEffectsDirectTurnPromise(t *testing.T, timed bool) {
+func testReplyEffectsDirectTurnPromise(t *testing.T, timed, tentative, confirmed bool) {
 	var start, end string
-	extracted := map[string]any{"title": "下次给他做饭", "has_time": false, "starts_at": nil, "due_at": nil, "activity": "做饭", "place": ""}
+	extracted := map[string]any{"is_promise": confirmed, "title": "下次给他做饭", "has_time": false, "starts_at": nil, "due_at": nil, "activity": "做饭", "place": ""}
 	if timed {
 		start, end = time.Now().Add(48*time.Hour).UTC().Format(time.RFC3339), time.Now().Add(50*time.Hour).UTC().Format(time.RFC3339)
-		extracted = map[string]any{"title": "后天一起看电影", "has_time": true, "starts_at": start, "due_at": end, "activity": "看电影", "place": ""}
+		extracted = map[string]any{"is_promise": confirmed, "title": "后天一起看电影", "has_time": true, "starts_at": start, "due_at": end, "activity": "看电影", "place": ""}
 	}
 	router := newFakeProviderRouter().
 		on(directMediaDeliveryCheckSchema, func(map[string]any) fakeProviderResult {
@@ -474,7 +492,8 @@ func testReplyEffectsDirectTurnPromise(t *testing.T, timed bool) {
 			})
 			return fakeProviderResult{ToolCalls: []map[string]any{call}}
 		})
-	ctx, repo, app, owner, fid, conversation := setupMixedMediaReplyTurnWithTransport(t, fmt.Sprintf("reply-effects-promise-%v", timed), router)
+	key := fmt.Sprintf("reply-effects-promise-%v-%v-%v", timed, tentative, confirmed)
+	ctx, repo, app, owner, fid, conversation := setupMixedMediaReplyTurnWithTransport(t, key, router)
 	if _, err := repo.Pool().Exec(ctx, `INSERT INTO public.fluctlight_personality_runtime(fluctlight_id,active_profile_id,revision) VALUES($1,'default',0) ON CONFLICT(fluctlight_id) DO NOTHING`, fid); err != nil {
 		t.Fatal(err)
 	}
@@ -482,13 +501,23 @@ func testReplyEffectsDirectTurnPromise(t *testing.T, timed bool) {
 		t.Fatal(err)
 	}
 	persistConversationReplyMode(t, ctx, repo, "direct")
-	systemOne, _ := replyEffectsInvoker(t, map[string]string{"make or accept a promise": "yes"}, nil)
+	systemOne, fake := replyEffectsInvoker(t, map[string]string{"make or accept a promise": "yes"}, nil)
+	if tentative {
+		fake.probabilities = map[string]map[string]float64{"make or accept a promise": {"yes": 0.44, "no": 0.38, "unclear": 0.18}}
+	}
 	app.SystemOne = systemOne.app.SystemOne
 	result, err := app.HandleTurn(ctx, owner, conversation, map[string]any{
-		"fluctlight_id": fid, "text": "那你下次给我做饭？", "idempotency_key": fmt.Sprintf("reply-effects-promise-%v", timed), "attachment_refs": []any{},
+		"fluctlight_id": fid, "text": "那你下次给我做饭？", "idempotency_key": key, "attachment_refs": []any{},
 	})
 	if err != nil || !strings.Contains(stringValue(result.Assistant["text"]), "说定了") {
 		t.Fatalf("turn: err=%v assistant=%v", err, result.Assistant)
+	}
+	if tentative && !confirmed {
+		var promises, skipped int
+		if err := repo.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM public.owner_promise_links WHERE fluctlight_id=$1),(SELECT count(*) FROM public.diagnostic_events WHERE event_type='reply.effects.skipped' AND payload->>'reason'='tentative_promise_not_confirmed')`, fid).Scan(&promises, &skipped); err != nil || promises != 0 || skipped != 1 {
+			t.Fatalf("unconfirmed tentative promise: promises=%d skipped=%d err=%v", promises, skipped, err)
+		}
+		return
 	}
 	var title string
 	var windowStart, windowEnd *time.Time
