@@ -207,6 +207,12 @@ func TestCurrentCaptureFinalMediaWorkerSubmitsOnlyFrozenFactsAndRejectsOverrides
 					if scenario == "enum-repaired" && (parseCalls != 2 || normalizationCalls != 1 || modelCalls != 3) {
 						t.Fatalf("valid schema correction did not enter normalization once: parse=%d normalization=%d physical=%d", parseCalls, normalizationCalls, modelCalls)
 					}
+				} else if scenario == "model-clothing" {
+					// The extra clothing key is dropped; only the prompt and
+					// frozen facts reach the renderer.
+					if wire := jsonString(final); strings.Contains(wire, "nonexistent boots") || strings.Contains(wire, "短靴") {
+						t.Fatal("override reached renderer", final)
+					}
 				} else if submitted != 0 {
 					t.Fatal("override reached renderer", final)
 				}

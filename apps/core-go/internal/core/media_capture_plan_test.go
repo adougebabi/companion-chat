@@ -815,18 +815,17 @@ func TestMediaNormalizedPromptUsesProviderSchema(t *testing.T) {
 	jsonSchema := mapValue(responseFormat["json_schema"])
 	schema := mapValue(jsonSchema["schema"])
 	properties := mapValue(schema["properties"])
-	if responseFormat["type"] != "json_schema" || jsonSchema["strict"] != true || jsonSchema["name"] != "media_prompt_normalized" || properties["declared_human_count"] == nil {
+	if responseFormat["type"] != "json_schema" || jsonSchema["strict"] != true || jsonSchema["name"] != "media_prompt_normalized" || properties["prompt"] == nil || properties["declared_human_count"] != nil || properties["self_in_frame"] != nil {
 		t.Fatalf("physical request omitted the normalizer's strict response schema: %#v", responseFormat)
 	}
-	countRequired := false
+	// The count is Core's (concept human_count), not a model field.
 	for _, raw := range arrayValue(schema["required"]) {
 		if raw == "declared_human_count" {
-			countRequired = true
-			break
+			t.Fatalf("model is asked to restate the human count: %#v", schema)
 		}
 	}
-	if !countRequired || structuredRequest["max_tokens"] != nil || structuredRequest["max_completion_tokens"] != nil {
-		t.Fatalf("physical request did not require the count or set an output cap: %#v", structuredRequest)
+	if structuredRequest["max_tokens"] != nil || structuredRequest["max_completion_tokens"] != nil {
+		t.Fatalf("physical request set an output cap: %#v", structuredRequest)
 	}
 	if definition, ok := FormalAgentDefinitionByID(FormalAgentMediaPrompt); !ok || definition.OutputKind != FormalAgentOutputText {
 		t.Fatalf("legacy media prompt output contract changed: %#v", definition)

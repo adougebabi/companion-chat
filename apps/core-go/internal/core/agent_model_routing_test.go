@@ -127,7 +127,7 @@ func TestMediaNormalizationCorrectionKeepsFrozenAssignment(t *testing.T) {
 	concept["human_count"] = 1
 	valid := mediaTestOutput(concept)
 	invalid := cloneMap(valid)
-	invalid["declared_human_count"] = 0
+	invalid["prompt"] = "本人在卧室里的自拍 {{placeholder}}"
 	var models []string
 	router := newFakeProviderRouter().otherwise(func(payload map[string]any) fakeProviderResult {
 		models = append(models, stringValue(payload["model"]))
@@ -163,7 +163,7 @@ func TestMediaNormalizationQualityRetryCarriesRealFeedback(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			valid := mediaTestOutput(concept)
 			invalid := cloneMap(valid)
-			invalid["declared_human_count"] = 0
+			invalid["prompt"] = "本人在卧室里的自拍 {{placeholder}}"
 			var packets []map[string]any
 			var models []string
 			var systems []string
@@ -241,7 +241,7 @@ func TestMediaNormalizationCorrectionDoesNotRebindAfterConfigurationChange(t *te
 	concept["human_count"] = 1
 	valid := mediaTestOutput(concept)
 	invalid := cloneMap(valid)
-	invalid["declared_human_count"] = 0
+	invalid["prompt"] = "本人在卧室里的自拍 {{placeholder}}"
 	var models []string
 	router := newFakeProviderRouter().otherwise(func(payload map[string]any) fakeProviderResult {
 		models = append(models, stringValue(payload["model"]))
