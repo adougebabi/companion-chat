@@ -413,6 +413,7 @@ func (a *App) AnalyzeDescription(ctx context.Context, actorID, description strin
 		}
 	}
 
+	reviewInitialWornSlots(prepared)
 	analysisID, err := a.persistInitializationAnalysisSource(ctx, actorID, description, correlationID, analysisStartedAt, prepared)
 	if err != nil {
 		failure := &initializationAnalysisError{Code: "initialization_source_persistence_failed", CorrelationID: correlationID, ValidationType: "persistence", Path: "initialization_source", Retryable: true}
@@ -1868,6 +1869,12 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 		provenance["initialization_timezone_source"] = "device_at_activation"
 	}
 	normalizeVisualIdentityFoundation(corePersona)
+	// Analyses reviewed before the worn-slot rule reached analysis may still
+	// list two worn items on one body slot; apply the same rule here so the
+	// reviewed character is created instead of failing every replay.
+	if changes := resolveInitialWornSlotConflicts(initialWardrobeItems(corePersona)); len(changes) > 0 {
+		provenance["initial_wardrobe_worn_slot_resolutions"] = changes
+	}
 	recordInitializationDefaultFieldSources(provenance, id, personality, policy, declaredPersonality, declaredPolicy, goals, intentions)
 	var compiledWorkingPersonas []CompiledWorkingPersona
 	var alreadyCreated bool
@@ -1951,7 +1958,7 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 		}
 
 		if err := initializeEffectiveLifeTx(ctx, tx, id, corePersona); err != nil {
-			return err
+			return initialWardrobeAdmissionError(err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_foundation_revisions (id,fluctlight_id,revision,base_revision,source,status,actor_id,initialization_mode,foundation_status,foundation_created_at,confidence,changes,core_persona,identity,personality,behavioral_policy,life_profile,provenance,evidence_refs,reason,idempotency_key,created_at,accepted_at) VALUES ($1,$2,0,0,'initialization','accepted',$3,$4,'active',$5,$6,'{}',$7,$8,$9,$10,$11,$12,'[]',NULL,$13,$5,$5)`, foundationRevisionID, id, actorID, mode, now, jsonBytes(1.0), jsonBytes(corePersona), jsonBytes(identity), jsonBytes(personality), jsonBytes(policy), jsonBytes(lifeProfile), jsonBytes(provenance), "fluctlight-create:"+id); err != nil {
 			return err

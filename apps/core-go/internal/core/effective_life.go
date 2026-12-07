@@ -37,6 +37,76 @@ func initialAppearanceState(corePersona map[string]any) map[string]any {
 	return fields
 }
 
+// resolveInitialWornSlotConflicts applies the wardrobe's one-worn-item-per-body-slot
+// rule (putWornItemTx and the wardrobe_single_body_slot index) to an initial
+// wardrobe. A card describing a shirt and a jacket both on upper_body keeps the
+// first listed item worn; the later ones stay held in the wardrobe, not worn.
+// Items are changed in place; the returned entries describe each change.
+func resolveInitialWornSlotConflicts(items []any) []map[string]any {
+	worn := map[string]int{}
+	changes := []map[string]any{}
+	for index, raw := range items {
+		item, ok := raw.(map[string]any)
+		if !ok || item["currently_worn"] != true || item["available"] == false || firstString(item["item_kind"], "wearable") != "wearable" {
+			continue
+		}
+		slot := strings.TrimSpace(stringValue(item["slot"]))
+		if slot == "" {
+			continue
+		}
+		key := wardrobeSlotKey(slot, fmt.Sprint(index))
+		if kept, duplicate := worn[key]; duplicate {
+			item["currently_worn"] = false
+			changes = append(changes, map[string]any{"index": index, "slot": slot, "kept_worn_index": kept})
+			continue
+		}
+		worn[key] = index
+	}
+	return changes
+}
+
+// reviewInitialWornSlots applies the worn-slot rule to a prepared analysis and
+// reports each changed flag for review, keeping the original value.
+func reviewInitialWornSlots(analysis map[string]any) {
+	changes := resolveInitialWornSlotConflicts(initialWardrobeItems(mapValue(analysis["core_persona"])))
+	if len(changes) == 0 {
+		return
+	}
+	extensions, ok := analysis["extensions"].(map[string]any)
+	if !ok || extensions == nil {
+		extensions = map[string]any{}
+		analysis["extensions"] = extensions
+	}
+	recovered, ok := extensions["recovered_fields"].(map[string]any)
+	if !ok || recovered == nil {
+		recovered = map[string]any{}
+	}
+	warnings := arrayValue(extensions["initialization_warnings"])
+	for _, change := range changes {
+		path := fmt.Sprintf("core_persona.life_profile.appearance.wardrobe_items[%d].currently_worn", intValue(change["index"]))
+		recovered[path] = true
+		warnings = append(warnings, map[string]any{"path": path, "message": fmt.Sprintf("同一部位（%s）只能穿着一件：清单中较早的那件保持穿着，这件保留在衣柜中、暂未穿着。", stringValue(change["slot"]))})
+	}
+	extensions["recovered_fields"] = recovered
+	extensions["initialization_warnings"] = warnings
+}
+
+// initialWardrobeAdmissionError turns an invalid initial wardrobe into a
+// deterministic rejection. The same reviewed body always fails the same way,
+// so the browser must not keep it as an unconfirmed outcome to replay forever.
+func initialWardrobeAdmissionError(err error) error {
+	if err == nil || !strings.HasPrefix(err.Error(), "initial_wardrobe_") {
+		return err
+	}
+	return &SurfaceError{Status: 422, Code: "initialization_wardrobe_invalid", Message: "初始衣物资料不完整或互相冲突，角色尚未创建。请在资料预览中核对衣物后重新创建。", Details: map[string]any{"retryable": false, "cause": err.Error(), "path": "core_persona.life_profile.appearance.wardrobe_items"}}
+}
+
+// initialWardrobeItems returns the canonical initial wardrobe list, if any.
+func initialWardrobeItems(corePersona map[string]any) []any {
+	items, _ := mapValue(mapValue(corePersona["life_profile"])["appearance"])["wardrobe_items"].([]any)
+	return items
+}
+
 func initializeEffectiveLifeTx(ctx context.Context, tx pgx.Tx, fluctlightID string, corePersona map[string]any) error {
 	if tx == nil || strings.TrimSpace(fluctlightID) == "" {
 		return errors.New("effective_life_initialization_scope_invalid")

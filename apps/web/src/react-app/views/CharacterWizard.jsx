@@ -1609,7 +1609,7 @@ export default function CharacterWizardView({ model: m }) {
                 {Object.keys(d.preparationDeferrals || {}).length > 0 && <WorkspaceInfo>
                   已跳过本次等待。原任务、未完成状态和恢复入口均已保留，可以随时回来继续准备。
                 </WorkspaceInfo>}
-                {d.worldSource && !worldBindingConfirmed && (
+                {d.activatedId && d.worldSource && !worldBindingConfirmed && (
                   <WorkspaceInfo>
                     <p>
                       角色已建立。世界配置复用仍需核对，原角色与原请求保留。

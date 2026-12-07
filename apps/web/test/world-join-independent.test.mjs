@@ -112,3 +112,89 @@ test("world progress reports the actual blocker instead of a fixed persona messa
     f.c.dispose();
   }
 });
+
+// T-392: the server answered a reused-world creation with a 503 whose cause was
+// an initial wardrobe conflict. The page must show that cause instead of a
+// fixed "unconfirmed" text, keep the original identity, and finish creation and
+// world binding when the original request is replayed.
+const persistenceFailure = () => Object.assign(new Error("Fluctlight activation service is unavailable"), {
+  status: 503,
+  code: "activation_persistence_failed",
+  details: { cause: "initial_wardrobe_slot_upper_body_duplicate" },
+});
+
+test("an unconfirmed reused-world creation shows the actual cause and the replay completes creation and binding", async () => {
+  const f = joiningFixture();
+  const create = f.directory.activate;
+  let failing = true;
+  f.directory.activate = async (body) => { if (failing) { f.calls.push(body); throw persistenceFailure(); } return create(body); };
+  try {
+    await f.c.analyze();
+    await f.c.activate();
+    const original = f.c.pending.value;
+    assert.ok(original, "an unknown outcome keeps the original command");
+    assert.equal(f.c.draft.activatedId, null);
+    assert.match(f.c.error.value, /创建请求结果尚未确认/);
+    assert.match(f.c.error.value, /initial_wardrobe_slot_upper_body_duplicate/);
+
+    // Before creation there is nothing to review; the button says so instead of failing silently.
+    await f.c.reviewWorldSource();
+    assert.match(f.c.error.value, /角色尚未建立，请先查询或重试原激活/);
+    assert.equal(f.c.worldSourceReview.value, null);
+
+    failing = false;
+    await f.c.activate(true);
+    assert.equal(f.calls.length, 2);
+    assert.deepEqual(f.calls[1], f.calls[0], "the replay sends the exact original body");
+    assert.equal(f.calls[1].requestId, original.value.body.requestId);
+    assert.equal(f.calls[1].worldId, "kept-world");
+    assert.equal(f.c.pending.value, null);
+    assert.equal(f.c.draft.activatedId, "created");
+    assert.equal(f.c.draft.worldSelectionConfirmed, true);
+    assert.equal(f.c.draft.worldRuntimeId, "kept-world");
+  } finally {
+    f.c.dispose();
+  }
+});
+
+test("a definitive wardrobe rejection releases the original creation so the reused-world draft can be fixed", async () => {
+  const f = joiningFixture();
+  f.directory.activate = async (body) => {
+    f.calls.push(body);
+    throw Object.assign(new Error("人物激活尚未完成"), { status: 422, code: "initialization_wardrobe_invalid", details: { retryable: false, cause: "initial_wardrobe_item_0_fields_invalid" } });
+  };
+  try {
+    await f.c.analyze();
+    await f.c.activate();
+    assert.equal(f.c.pending.value, null, "a deterministic rejection is never left as an unconfirmed replay");
+    assert.equal(f.c.draft.activatedId, null);
+    assert.equal(f.c.draft.worldSource.worldId, "kept-world", "the world choice survives the rejection");
+    assert.notEqual(f.c.step.value, "progress");
+  } finally {
+    f.c.dispose();
+  }
+});
+
+test("checking the reused world after creation re-reads the binding instead of demanding a missing review", async () => {
+  const f = joiningFixture();
+  let joined = false;
+  const create = f.directory.activate;
+  f.directory.activate = async (body) => { const result = await create({ ...body, worldId: undefined }); return result; };
+  f.client.selectWorld = async (fid, body) => { joined = true; f.selects.push({ fid, ...body }); return { id: body.worldId }; };
+  const catalog = f.client.worldCatalog, world = f.client.world;
+  f.client.worldCatalog = async () => (joined ? { items: [], active_binding: { world_id: "kept-world", revision: 1 } } : catalog());
+  f.client.world = async () => (joined ? { world: { id: "kept-world", name: "保留的城市" } } : world());
+  try {
+    await f.c.analyze();
+    await f.c.activate();
+    assert.equal(f.c.draft.activatedId, "created");
+    assert.equal(f.c.draft.worldSelectionConfirmed, true, "the first world step binds the kept world");
+    // A later explicit check with nothing rejected re-runs the idempotent readback.
+    delete f.c.draft.worldSelectionConfirmed;
+    await f.c.reviewWorldSource();
+    assert.equal(f.c.worldSourceReview.value, null);
+    assert.doesNotMatch(f.c.error.value, /尚未确认无效果/);
+  } finally {
+    f.c.dispose();
+  }
+});
