@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -219,6 +220,29 @@ func (run *privateReplyRun) storeTurnReading(callID string, reading turnReading)
 	run.TurnReadings[callID] = reading
 }
 
+// publishedTurnReading is the reading of the last committed reply in
+// results that the published-message path read (T-398); it travels on the
+// reply's result as "turn_reading".
+func publishedTurnReading(results []CapabilityResult) (turnReading, string, bool) {
+	var found turnReading
+	var messageID string
+	ok := false
+	for _, reply := range committedConversationReplyResults(results) {
+		raw, present := mapValue(reply.Output)["turn_reading"]
+		if !present {
+			continue
+		}
+		var reading turnReading
+		if err := json.Unmarshal(jsonBytes(raw), &reading); err != nil || reading.empty() {
+			continue
+		}
+		found, messageID, ok = reading, stringValue(mapValue(reply.Output)["target_ref"]), true
+	}
+	return found, messageID, ok
+}
+
+func publishedReplyEffectKey(messageID string) string { return "message:" + messageID }
+
 func (run *privateReplyRun) turnReading(callID string) (turnReading, bool) {
 	if run == nil {
 		return turnReading{}, false
@@ -325,4 +349,28 @@ func applyTurnRelationshipTx(ctx context.Context, tx pgx.Tx, fluctlightID, targe
 	_, err = tx.Exec(ctx, `INSERT INTO public.relationship_revisions(id,relationship_id,revision,base_revision,role,metrics,trend,summary,emotional_association,evidence_refs,actor_id,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING`,
 		"relationship_revision_"+stableDigest("turn:"+evidenceID+":"+id), id, next, revision, roleRaw, jsonBytes(metrics), trend, summary, emotionalRaw, jsonBytes([]any{evidenceID}), fluctlightID, "turn-reading:"+evidenceID+":"+id)
 	return err
+}
+
+// settleWakeUpTurnReadingTx applies the reading of a proactive message with
+// its WakeUp fact: the Core appraisal (source: the fact) and one relationship
+// step with the conversation's owner. A goal reading is not linked here; goal
+// evidence binds to conversation turns.
+func (a *App) settleWakeUpTurnReadingTx(ctx context.Context, tx pgx.Tx, fluctlightID, factID, actionType, actionID string, stateRevision int, conversationID string, projection ContextProjection, reading turnReading) error {
+	stages := map[string]any{}
+	applyTurnReadingToDecision(stages, turnReading{Affect: reading.Affect, Relationship: reading.Relationship})
+	if len(mapValue(stages["appraisal"])) > 0 {
+		if _, err := freezeDecisionInfluences(stages, projection, false); err != nil {
+			return err
+		}
+		if err := a.applyFrozenCognitiveStagesTx(ctx, tx, fluctlightID, factID, stages, actionType, actionID, stateRevision); err != nil {
+			return err
+		}
+	}
+	owner := ""
+	if conversationID != "" {
+		if err := tx.QueryRow(ctx, `SELECT owner_actor_id FROM public.fluctlight_direct_conversations WHERE fluctlight_actor_id=$1 AND conversation_id=$2`, fluctlightID, conversationID).Scan(&owner); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	}
+	return applyTurnRelationshipTx(ctx, tx, fluctlightID, owner, projection.ReferenceIndex.ActiveProfileID, reading.Relationship, factID)
 }

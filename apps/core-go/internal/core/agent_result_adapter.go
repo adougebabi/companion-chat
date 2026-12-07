@@ -682,7 +682,19 @@ func (a *App) settleAgentConversationTurnTx(ctx context.Context, tx pgx.Tx, inbo
 		actionType = "no_op"
 	}
 	actionID := "agent_turn_" + stableDigest(inboxID)
+	// A Writer reply was read after publication (T-398): its reading supplies
+	// the appraisal and goal candidates as the direct reply's does.
+	publishedReading := turnReading{}
+	if !atomicDirect {
+		if reading, _, read := publishedTurnReading(outcome.Results); read {
+			publishedReading = reading
+			applyTurnReadingToDecision(decision, reading)
+		}
+	}
 	if err := a.applyFrozenCognitiveStagesTx(ctx, tx, fluctlightID, inboxID, decision, actionType, actionID, expectedState); err != nil {
+		return err
+	}
+	if err := applyTurnRelationshipTx(ctx, tx, fluctlightID, actorID, projection.ReferenceIndex.ActiveProfileID, publishedReading.Relationship, inboxID); err != nil {
 		return err
 	}
 	if err := persistClaimsTx(ctx, tx, fluctlightID, inboxID, responsePlan, a.now()); err != nil {
@@ -1127,11 +1139,13 @@ func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID s
 			superseded = true
 			return nil
 		}
+		stateRevision := -1
 		if status != "failed" && status != "cancelled" {
 			foundation, currentState, lifeContext, currentFacts, err := a.agentSettlementAuthorityRevisionsTx(ctx, tx, fluctlightID, projection, outcome)
 			if err != nil {
 				return err
 			}
+			stateRevision = currentState
 			if err := a.requireCognitionAuthorityRevisionsTx(ctx, tx, fluctlightID, foundation, currentState, lifeContext, a.now().UTC()); err != nil {
 				return err
 			}
@@ -1165,6 +1179,23 @@ func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID s
 		}
 		if err := persistActionOutcomesTx(ctx, tx, outcomes); err != nil {
 			return err
+		}
+		// A proactive message was read after publication (T-398): the feeling
+		// and relationship it shows settle with the WakeUp fact.
+		if status != "failed" && status != "cancelled" {
+			if reading, messageID, read := publishedTurnReading(outcome.Results); read {
+				// A reading that cannot settle never loses the WakeUp record.
+				savepoint, err := tx.Begin(ctx)
+				if err != nil {
+					return err
+				}
+				if err := a.settleWakeUpTurnReadingTx(ctx, savepoint, fluctlightID, factID, actionType, actionID, stateRevision, conversationID, projection, reading); err != nil {
+					_ = savepoint.Rollback(ctx)
+					a.recordDiagnosticEvent(ctx, "reply.turn_reading.unsettled", "warning", fluctlightID, factID, correlationID, map[string]any{"message_id": messageID, "error": boundedLifecycleCause(err.Error())})
+				} else if err := savepoint.Commit(ctx); err != nil {
+					return err
+				}
+			}
 		}
 		if err := appendOutboxTx(ctx, tx, "cognition.fact.created", "fluctlight", fluctlightID, fluctlightID, wakeID, correlationID, "wake-fact:"+wakeID, payload); err != nil {
 			return err

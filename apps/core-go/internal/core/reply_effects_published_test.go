@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	aiagent "github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/agent"
+	"github.com/jackc/pgx/v5"
 )
 
 // T-397: a fact-only (Writer) reply only has its text once published; Core
@@ -35,10 +36,14 @@ func TestPublishedWriterReplyRecordsThePromiseItMakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	systemOne, fake := replyEffectsInvoker(t, map[string]string{"make or accept a promise": "yes"}, nil)
+	// T-398: the Writer reply's reading settles with the turn.
+	fake.probabilities = map[string]map[string]float64{
+		"move the character's own feelings": {"much_better": 0.39, "better": 0.26, "none": 0.16, "tense": 0.12, "worse": 0.04, "much_worse": 0.03},
+		"affect the relationship":           {"closer": 0.56, "none": 0.37, "distant": 0.07},
+	}
 	app.SystemOne = systemOne.app.SystemOne
-	result, err := app.HandleTurn(ctx, owner, conversation, map[string]any{
-		"fluctlight_id": fid, "text": "那你下次给我做饭？", "idempotency_key": "published-writer-promise", "attachment_refs": []any{},
-	})
+	turn := map[string]any{"fluctlight_id": fid, "text": "那你下次给我做饭？", "idempotency_key": "published-writer-promise", "attachment_refs": []any{}}
+	result, err := app.HandleTurn(ctx, owner, conversation, turn)
 	if err != nil || !strings.Contains(stringValue(result.Assistant["text"]), "说定了") {
 		t.Fatalf("turn: err=%v assistant=%v", err, result.Assistant)
 	}
@@ -53,8 +58,7 @@ func TestPublishedWriterReplyRecordsThePromiseItMakes(t *testing.T) {
 		rows.Close()
 		t.Fatalf("Writer reply promise not recorded: %q %v", title, err)
 	}
-	// The committed message was read, not the model's empty arguments, and
-	// the reading questions belong to the direct path only.
+	// The committed message was read, not the model's empty arguments.
 	effects := 0
 	for _, request := range fake.requests {
 		if !strings.Contains(request.State, "\"speech\"") {
@@ -64,11 +68,6 @@ func TestPublishedWriterReplyRecordsThePromiseItMakes(t *testing.T) {
 		if !strings.Contains(request.State, "下次给你做饭") {
 			t.Fatalf("effects did not read the committed message: %s", request.State)
 		}
-		for _, question := range request.Questions {
-			if strings.Contains(question.Instructions, "move the character's own feelings") {
-				t.Fatal("published path asked a turn-reading question")
-			}
-		}
 	}
 	if effects != 1 {
 		t.Fatalf("reply effects requests = %d", effects)
@@ -76,6 +75,18 @@ func TestPublishedWriterReplyRecordsThePromiseItMakes(t *testing.T) {
 	var read int
 	if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.diagnostic_events WHERE fluctlight_id=$1 AND event_type='reply.effects.read'`, fid).Scan(&read); err != nil || read != 1 {
 		t.Fatalf("reply.effects.read = %d %v", read, err)
+	}
+	var revisions, appraisals int
+	var direction string
+	if err := repo.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM public.relationship_revisions v JOIN public.relationships r ON r.id=v.relationship_id WHERE r.owner_fluctlight_id=$1 AND r.target_actor_id=$2 AND v.idempotency_key LIKE 'turn-reading:%'),(SELECT count(*) FROM public.cognition_appraisals a JOIN public.cognition_inbox i ON i.id=a.source_fact_id WHERE i.fluctlight_id=$1),(SELECT COALESCE(provenance->>'direction','') FROM public.relationships WHERE owner_fluctlight_id=$1 AND target_actor_id=$2)`, fid, owner).Scan(&revisions, &appraisals, &direction); err != nil || revisions != 1 || appraisals != 1 || direction != "closer" {
+		t.Fatalf("Writer reading not settled: relationship revisions=%d appraisals=%d direction=%q err=%v", revisions, appraisals, direction, err)
+	}
+	// The same turn again is a replay: nothing moves a second time.
+	if _, err := app.HandleTurn(ctx, owner, conversation, turn); err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.relationship_revisions v JOIN public.relationships r ON r.id=v.relationship_id WHERE r.owner_fluctlight_id=$1 AND v.idempotency_key LIKE 'turn-reading:%'`, fid).Scan(&revisions); err != nil || revisions != 1 {
+		t.Fatalf("replayed turn moved the relationship again: %d %v", revisions, err)
 	}
 }
 
@@ -106,5 +117,42 @@ func TestPublishedReplyTextSplitsSpeechAndAction(t *testing.T) {
 	speech, action := replyEffectPublishedText("我换好新裙子啦！\n（对着镜子拍了一张）\n（心声：希望他喜欢）")
 	if !strings.Contains(speech, "换好新裙子") || !strings.Contains(action, "对着镜子拍了一张") || strings.Contains(speech+action, "希望他喜欢") {
 		t.Fatalf("speech=%q action=%q", speech, action)
+	}
+}
+
+// A proactive message's reading settles with its WakeUp fact: one appraisal
+// sourced from the fact and one relationship step with the owner, once.
+func TestWakeUpProactiveReadingSettlesWithTheFact(t *testing.T) {
+	ctx, repo, app, owner, fid, conversation := setupMixedMediaReplyTurnWithTransport(t, "wake-reading", newFakeProviderRouter())
+	if _, err := repo.Pool().Exec(ctx, `INSERT INTO public.fluctlight_direct_conversations(owner_actor_id,fluctlight_actor_id,conversation_id) VALUES($1,$2,$3)`, owner, fid, conversation); err != nil {
+		t.Fatal(err)
+	}
+	factID := "wake_fact_reading"
+	if _, err := repo.Pool().Exec(ctx, `INSERT INTO public.cognition_inbox_heads(fluctlight_id,next_sequence,last_processed_sequence) VALUES($1,100,0) ON CONFLICT DO NOTHING`, fid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Pool().Exec(ctx, `INSERT INTO public.cognition_inbox(id,fluctlight_id,sequence,event_type,payload,causation_id,correlation_id,idempotency_key,occurred_at,status,processed_at) VALUES($1,$2,99,'internal.wake_up','{}','wake-reading','wake-reading','wake-reading',now(),'processed',now())`, factID, fid); err != nil {
+		t.Fatal(err)
+	}
+	results := []CapabilityResult{{CallID: "wake-reply", CapabilityName: conversationReplyCapabilityName, Status: "completed",
+		Output: map[string]any{"target_kind": "conversation_message", "target_ref": "message-wake", "turn_reading": turnReading{Affect: "much_better", Relationship: "closer"}}}}
+	reading, messageID, read := publishedTurnReading(results)
+	if !read || messageID != "message-wake" || reading.Relationship != "closer" {
+		t.Fatalf("reading not carried on the result: %#v %q %v", reading, messageID, read)
+	}
+	projection, err := app.BuildContextProjectionFor(ctx, ContextProjectionRequest{AuthorizationActorID: owner, SpeakerActorID: owner, FluctlightID: fid, ConversationID: conversation, MemoryOperation: MemoryForConversation, MemoryConversationMode: MemoryConversationExact})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := withTransaction(ctx, repo.Pool(), func(tx pgx.Tx) error {
+			return app.settleWakeUpTurnReadingTx(ctx, tx, fid, factID, "proactive_message", "agent_wake_reading", -1, conversation, projection, reading)
+		}); err != nil {
+			t.Fatalf("attempt %d: %v", attempt, err)
+		}
+	}
+	var appraisals, revisions int
+	if err := repo.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM public.cognition_appraisals WHERE source_fact_id=$1),(SELECT count(*) FROM public.relationship_revisions v JOIN public.relationships r ON r.id=v.relationship_id WHERE r.owner_fluctlight_id=$2 AND r.target_actor_id=$3 AND v.idempotency_key LIKE 'turn-reading:%')`, factID, fid, owner).Scan(&appraisals, &revisions); err != nil || appraisals != 1 || revisions != 1 {
+		t.Fatalf("appraisals=%d relationship revisions=%d err=%v", appraisals, revisions, err)
 	}
 }

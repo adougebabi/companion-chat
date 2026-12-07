@@ -153,8 +153,10 @@ func replyEffectPublishedText(text string) (speech, action string) {
 	return strings.Join(spoken, "\n"), strings.Join(done, "\n")
 }
 
-// withReading asks the turn-reading questions too. They are settled inside
-// the reply's own transaction, so only the pre-commit direct path asks them.
+// withReading asks the turn-reading questions too. The direct reply settles
+// them in its own transaction; a published message's reading is stored on the
+// run under its message key and settled by the turn or WakeUp settlement
+// (T-398).
 func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speech, action string, wardrobe replyEffectWardrobe, withReading bool) replyEffectPlan {
 	projection := i.request.Projection
 	if adkContext, ok := adkCapabilityContext(ctx); ok {
@@ -414,7 +416,7 @@ func (i *appADKCapabilityInvoker) applyPublishedReplyEffects(ctx context.Context
 		return
 	}
 	speech, action := replyEffectPublishedText(stringValue(output["text"]))
-	plan := i.planReplyEffectsFor(ctx, speech, action, i.replyEffectWardrobe(), false)
+	plan := i.planReplyEffectsFor(ctx, speech, action, i.replyEffectWardrobe(), true)
 	if plan.Image && i.app.DB != nil {
 		var attached int
 		if err := i.app.DB.Pool().QueryRow(ctx, `SELECT COALESCE(jsonb_array_length(attachment_refs),0) FROM public.conversation_messages WHERE id=$1`, messageID).Scan(&attached); err != nil || attached > 0 {
@@ -422,7 +424,12 @@ func (i *appADKCapabilityInvoker) applyPublishedReplyEffects(ctx context.Context
 			i.recordReplyEffectDiagnostic(ctx, "reply.effects.skipped", map[string]any{"message_id": messageID, "capability": "media.image.generate", "reason": "message_already_has_media"})
 		}
 	}
-	i.runReplyEffectPlan(ctx, "message:"+messageID, identity, plan)
+	i.runReplyEffectPlan(ctx, publishedReplyEffectKey(messageID), identity, plan)
+	if !plan.Reading.empty() {
+		// The turn or WakeUp settlement consumes the trace after the run;
+		// the reading travels on the reply's own result (T-398).
+		i.trace.AnnotateResult(result.CallID, "turn_reading", plan.Reading)
+	}
 }
 
 func (i *appADKCapabilityInvoker) applyReplyEffectsWith(ctx context.Context, replyCallID string, identity aiagent.ADKToolCallModelIdentity, arguments []byte, wardrobe replyEffectWardrobe) {

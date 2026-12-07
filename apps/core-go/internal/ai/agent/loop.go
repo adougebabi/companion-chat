@@ -169,6 +169,35 @@ func (trace *ADKCapabilityTrace) FindResult(callID string) (capability.Capabilit
 	return capability.CapabilityResult{}, false
 }
 
+// AnnotateResult adds one Core-owned key to a recorded result's output (for
+// example what System One read from a published reply), so the settlement that
+// consumes the trace sees it. It never changes status or existing keys.
+func (trace *ADKCapabilityTrace) AnnotateResult(callID, key string, value any) bool {
+	if trace == nil {
+		return false
+	}
+	trace.mu.Lock()
+	defer trace.mu.Unlock()
+	for index := range trace.Results {
+		if trace.Results[index].CallID != callID {
+			continue
+		}
+		output := map[string]any{}
+		if existing, ok := trace.Results[index].Output.(map[string]any); ok {
+			for k, v := range existing {
+				output[k] = v
+			}
+		}
+		if _, exists := output[key]; exists {
+			return false
+		}
+		output[key] = value
+		trace.Results[index].Output = output
+		return true
+	}
+	return false
+}
+
 // ResultFailure keeps run-terminating execution errors alongside their
 // request-scoped receipt. It is not part of the persisted tool result.
 func (trace *ADKCapabilityTrace) ResultFailure(callID string) error {
