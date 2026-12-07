@@ -20,8 +20,22 @@ func wardrobePreparationSchema() map[string]any {
 
 func ensureWardrobePreparationTx(ctx context.Context, tx pgx.Tx, fid, source string) (string, error) {
 	id := "wardrobe_preparation_" + stableDigest(fid)
-	_, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_wardrobe_preparations(id,fluctlight_id,owner_actor_id,profile_id,expected_revision,source_ref,intent_id,model_provenance)
- SELECT $2,f.id,f.created_by_actor_id,r.active_profile_id,w.revision,$3,$4,jsonb_build_object($5::text,$6::text) FROM public.fluctlights f JOIN public.fluctlight_personality_runtime r ON r.fluctlight_id=f.id JOIN public.fluctlight_wardrobe_states w ON w.fluctlight_id=f.id WHERE f.id=$1 ON CONFLICT(fluctlight_id) DO NOTHING`, fid, id, source, "wardrobe_initialize:"+fid, wardrobeModelSnapshotContractKey, workflowModelSnapshotVersion)
+	skipInitial := false
+	var itemCount int
+	if strings.HasPrefix(source, "initialization:") {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.fluctlight_wardrobe_items WHERE fluctlight_id=$1 AND archived_at IS NULL`, fid).Scan(&itemCount); err != nil {
+			return "", err
+		}
+		skipInitial = itemCount > 0
+	}
+	status := "queued"
+	result := map[string]any{}
+	if skipInitial {
+		status = "completed"
+		result = map[string]any{"skipped": true, "reason": "existing_initial_wardrobe", "inventory_committed": true, "item_count": itemCount}
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_wardrobe_preparations(id,fluctlight_id,owner_actor_id,profile_id,expected_revision,source_ref,intent_id,status,result,model_provenance)
+ SELECT $2,f.id,f.created_by_actor_id,r.active_profile_id,w.revision,$3,$4,$5,$6,jsonb_build_object($7::text,$8::text) FROM public.fluctlights f JOIN public.fluctlight_personality_runtime r ON r.fluctlight_id=f.id JOIN public.fluctlight_wardrobe_states w ON w.fluctlight_id=f.id WHERE f.id=$1 ON CONFLICT(fluctlight_id) DO NOTHING`, fid, id, source, "wardrobe_initialize:"+fid, status, jsonBytes(result), wardrobeModelSnapshotContractKey, workflowModelSnapshotVersion)
 	if err != nil {
 		return "", err
 	}
