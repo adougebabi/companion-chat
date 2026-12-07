@@ -315,9 +315,16 @@ after `conversation_reply` completes, System One reads the committed message
 (canonical text split into speech and action; the inner voice is dropped) and
 Core runs the same claim questions and effects under call IDs derived from the
 message ID. A replayed or duplicate-suppressed publication runs nothing; a
-picture is not generated when the message already carries media. Turn-reading
-questions are asked only on the direct path, where they settle inside the
-reply transaction.
+picture is not generated when the message already carries media. The same
+request asks the turn-reading questions (T-398); the reading travels on the
+reply's own trace result as `turn_reading` (`ADKCapabilityTrace.AnnotateResult`)
+and settles with the run that consumes the trace: a conversation turn applies
+it to the frozen decision exactly like the direct reply (appraisal, goal
+candidates, one relationship step with the speaker, evidence the turn's
+source fact); a WakeUp applies the appraisal (source: the WakeUp fact) and one
+relationship step with the conversation owner, inside a savepoint — a reading
+that cannot settle is recorded as `reply.turn_reading.unsettled` and never
+loses the WakeUp record. WakeUp readings link no goal.
 
 The turn reading is stored on the private reply run under the reply's call
 ID and applied when that reply is prepared: Core writes the appraisal into the
