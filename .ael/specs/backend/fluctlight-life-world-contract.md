@@ -82,6 +82,13 @@ invalid. Habits and commitments are Schedule inputs, never direct triggers.
   preserve each open link and its plan or fail acceptance; the planner gets the
   `completed_before` boundary and schemas whose link enums contain only
   existing future items of the frozen schedule.
+- Completed history is Core's: the planner sees only unfinished items, with
+  times in the character's zone and offset, and returns items from
+  `completed_before` on. Core copies the accepted items before the boundary,
+  ends the running one there, drops planner items that end by it, starts a
+  crossing one at it, and continues the running item until the planner's first
+  item. A proposed place key given as `place_id` becomes the `place_ref`;
+  `planned_action_slot` is dropped when there is no planned action.
 - A replacement is rejected while an executable activity from the current
   version is `in_progress`, or `deferred` with an `in_progress` Intention.
   Cancelling an accepted Schedule cancels its open linked Intentions and their
