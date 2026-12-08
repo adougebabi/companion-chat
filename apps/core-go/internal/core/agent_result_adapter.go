@@ -944,7 +944,12 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 	if err != nil {
 		return nil, err
 	}
-	if systemOneEnabled {
+	// T-412: a due routine runs whatever the WakeUp gate would say.
+	dueRoutineList, routineLocation, routineErr := a.dueRoutineActions(ctx, fluctlightID)
+	if routineErr != nil {
+		a.recordDiagnosticEvent(ctx, "routine.actions.unavailable", "warn", fluctlightID, wakeID, correlationID, map[string]any{"error": routineErr.Error()})
+	}
+	if systemOneEnabled && len(dueRoutineList) == 0 {
 		_, life, err := a.readLifeContextSnapshotAt(ctx, fluctlightID, a.now().UTC())
 		if err != nil {
 			return nil, err
@@ -967,6 +972,12 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 	conversationID, err := a.EnsureDirectConversation(ctx, ownerID, fluctlightID)
 	if err != nil {
 		return nil, err
+	}
+	var routineFacts []map[string]any
+	if len(dueRoutineList) > 0 {
+		if _, life, lifeErr := a.readLifeContextSnapshotAt(ctx, fluctlightID, a.now().UTC()); lifeErr == nil && stringValue(life["behavior_state"]) != "sleep" {
+			routineFacts = a.runDueRoutines(ctx, dueRoutineList, routineLocation, fluctlightID, ownerID, conversationID, wakeID)
+		}
 	}
 	projectionRequest := ContextProjectionRequest{
 		AuthorizationActorID: ownerID, TargetActorID: ownerID, TriggerSource: "periodic_check", FluctlightID: fluctlightID,
@@ -1018,7 +1029,12 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 	if replyRun := replyRunFromContext(ctx); replyRun != nil && replyRun.Settings.Mode == "fact_only" {
 		operationRules = append(operationRules, factOnlyConversationPolicy)
 	}
-	currentInput := jsonString(map[string]any{"cycle": cycle, "trigger_source": "periodic_check", "target_actor": "actor_user", "has_new_inbound_message": false, "schedule_status": wakeUpScheduleStatus(projection.Schedule), "goal_execution_obligations": publicGoalExecutionObligations(obligations)})
+	wakeInput := map[string]any{"cycle": cycle, "trigger_source": "periodic_check", "target_actor": "actor_user", "has_new_inbound_message": false, "schedule_status": wakeUpScheduleStatus(projection.Schedule), "goal_execution_obligations": publicGoalExecutionObligations(obligations)}
+	if len(routineFacts) > 0 {
+		wakeInput["routine_actions_done"] = routineFacts
+		operationRules = append(operationRules, routineActionsDoneRule)
+	}
+	currentInput := jsonString(wakeInput)
 	assembly, assembledProjection, err := a.assembleProjectionPromptForSurface(ctx, ProviderContextSurfaceWakeUp, projection, "cognitive_assessment", operationRules, currentInput, definitions, "wake_up_response", schema)
 	if err != nil {
 		return nil, err

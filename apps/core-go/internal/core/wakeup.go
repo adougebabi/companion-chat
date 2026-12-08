@@ -609,6 +609,12 @@ func updateWakeUpNextDueTx(ctx context.Context, tx pgx.Tx, fluctlightID string, 
 	} else if capped.Before(nextDue) {
 		nextDue, phase = capped, wakeUpPhaseBoundary
 	}
+	// T-412: a routine window is never slept through.
+	if capped, capErr := capWakeUpDueForRoutinesTx(ctx, tx, fluctlightID, now, nextDue); capErr != nil {
+		return time.Time{}, capErr
+	} else if capped.Before(nextDue) {
+		nextDue, phase = capped, wakeUpPhaseBoundary
+	}
 	if keepRequest.After(nextDue) {
 		payload[wakeUpRequestedAtPayload] = formatWakeUpInstant(keepRequest)
 	} else {

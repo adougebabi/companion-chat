@@ -77,6 +77,9 @@ func (a *App) withMomentWriterRun(ctx context.Context, scope ToolExecutionReques
 			return ctx, err
 		}
 	}
+	if topic := routineMomentTopic(ctx); topic != "" {
+		run.CurrentInput = topic
+	}
 	service := &factOnlyMomentService{app: a, run: run, candidates: map[string]momentWriterCandidate{}}
 	view, err := capabilityRegistryView(registry, factOnlyMomentCapability{service: service})
 	if err != nil {
@@ -154,6 +157,10 @@ func (s *factOnlyMomentService) prepareUnattachedMediaClaims(ctx context.Context
 				surface += ":" + kind
 			}
 		}
+	}
+	if routineMomentTopic(ctx) != "" {
+		// A routine Moment gets the picture taken for it right after (T-412).
+		surface, hasCurrentImage = "moment_with_attachment", true
 	}
 	text, err := momentPublicationText(draft.Text, hasCurrentImage)
 	if err != nil || !momentMediaMayNeedHistory(text, checkerInput) {
