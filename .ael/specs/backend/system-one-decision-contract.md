@@ -225,6 +225,11 @@ switches mean no media HTTP. Details in
 
 ### `reply.*` — reply effects
 
+The person's requests are acted on before the reply (turn actions, T-411,
+[Act Before Speech](turn-actions-contract.md)); the reading below covers what
+the character does on her own and skips any effect already executed this
+turn.
+
 Direct private reply (`reply_effects.go`, T-384) and, after publication, every other character message (T-397). The character model
 expresses and decides; it does not have to remember to call side-effect tools.
 When the model submits the direct reply, before that reply enters the turn
@@ -269,7 +274,8 @@ trace, System One reads it and Core runs what it says happened:
    `keep` (names the current wearing) and the slot's items under short labels
    (`item_N`, description as criteria); the label maps back to the item ID in
    Core, so only owned available IDs can be chosen.
-3. Core runs, in order: `wardrobe.wear` (`mode: partial`, chosen IDs);
+3. Core runs, in order: `wardrobe.wear` (`mode: outfit`, chosen IDs as the
+   garments of a whole outfit, T-410; see [Act Before Speech](turn-actions-contract.md));
    `schedule.replan` with an `intent` quoting the current input, speech and
    action and asking to change only what the character stated (going
    somewhere now starts now; a place missing from the world is proposed through

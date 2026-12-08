@@ -83,7 +83,7 @@ Tables: `fluctlight_appearance_states`/`_revisions`,
 | Tool | Contract |
 | --- | --- |
 | `wardrobe.inspect` | Bounded; reports scope and page completeness. Also exposes the current-world catalogue (`catalogue`, `catalogue_detail`) whose IDs are `world_item_id`, not inventory IDs |
-| `wardrobe.wear` | Recorded available item IDs only. `partial` replaces selected slots and keeps others; `remove_slots` only removes slots with no selected replacement; `full` replaces the whole outfit and is never a conflict fallback |
+| `wardrobe.wear` | Recorded available item IDs only. `partial` replaces selected slots and keeps others, and takes off worn items a new one-piece/top/bottom conflicts with; `remove_slots` only removes slots with no selected replacement; `full` replaces the whole outfit and is never a conflict fallback; `outfit` wears a whole resolved outfit (saved, or a saved trial composition) — see [Act Before Speech](turn-actions-contract.md) |
 | `wardrobe.outfit.save` | Saves a profile-scoped combination of actual item IDs; saving neither acquires nor dresses |
 | `wardrobe.borrow` / `wardrobe.return` | Shop loans, below |
 | `habit.inspect` / `habit.decide` | Explicit habit decision; never changes current wear |
