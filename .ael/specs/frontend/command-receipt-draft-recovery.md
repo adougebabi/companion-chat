@@ -1,189 +1,164 @@
 ---
 paths:
-    - apps/web
-    - packages/browser-client
+    - apps/web/src/v3/providers/persistent-command.mjs
+    - apps/web/src/state/domain-command.mjs
+    - apps/web/src/state/workspace.mjs
+    - apps/web/src/approved-ui/staged-command.mjs
+    - apps/web/src/approved-ui/configuration-ack.mjs
+    - apps/web/src/approved-ui/configuration-draft.mjs
+    - apps/web/src/v3/providers/life.ts
+    - apps/web/src/v3/providers/world.ts
+    - apps/web/src/v3-domain/goal-planning.js
+    - apps/web/src/react-app/shared/WorldRuntimePanels.jsx
+    - apps/web/src/react-app/shared/CommandSyncAction.tsx
+    - apps/web/src/react-app/shared/DomainPrimitives.tsx
 ---
 
-# Command receipts, editable drafts and native events
+# Command receipts, frozen requests and draft recovery
 
-## 1. Scope / Trigger
+Single owner of the browser-side mutation recovery rules. It records how the
+frontend uses existing Core/BrowserClient protocols; it adds no backend API,
+status or model rule. Chat turns follow the same principles with their own
+identity model in [State management](state-management.md).
 
-Use these contracts in the retained Goal Planning renderer, World event recovery,
-MemoryPage self governance and DomainPrimitives. This records existing Core/BrowserClient protocols and
-frontend recovery behavior; it does not add backend APIs, statuses or model rules.
-A controlled fixture must mirror the actual receipt before certifying UI behavior.
+## Mechanisms
 
-## 2. Signatures
-
-- `lifeClient.updateGoalSet(fid, base, changes, reason, idempotencyKey?)` sends
-  `expectedVersion`, `expectedFactsRevision`, `reason`, `idempotencyKey` plus the
-  selected changes to `PUT /api/fluctlights/{fid}/goal-set`. Omitted optional key
-  preserves the prior helper behavior of generating an identity.
-- `lifeClient.plan(fid, idempotencyKey?)` sends the original identity to
-  `POST /api/fluctlights/{fid}/goal-planning`.
-- World retry posts to
-  `/api/fluctlights/{fid}/world/templates/{templateId}/runs/{runId}/retry` with
-  `expectedRevision`, `expectedRunRevision`, reason and the original key.
-- Self governance uses the existing `growthClient` review/forget/restore commands
-  and `selfClaim`, revision and Owner-review readers for the selected fid/claim.
-  Command revision/status acknowledgement and secondary ledgers are separate.
-- `FieldPort.commit` forwards input and immediate change for checkbox, radio,
-  select, date and datetime-local. `FieldPort.blur` forwards focusout and only
-  submits change for text-like/number controls whose change is deferred to blur.
-  File selection keeps its dedicated existing branch.
-
-## 3. Contracts
-
-### Goal planning
-
-Manual `order` contains every current **active** goal exactly once; candidate,
-paused and closed IDs do not belong in that payload. Dependency editing and
-candidate/source review remain separate controls with their full actual records.
-
-The Goal set write is atomic. Its result contains `commit_succeeded: true`, the
-committed revision and full acknowledged projection. Persist the original key,
-body, CAS/facts baseline, reason, acknowledgement and receipt revision separately
-from the editable policy/review draft. After acknowledgement, recovery performs
-GET only. Latest revision must be at least the receipt revision; at the same
-revision, the selected fields must agree with the acknowledged projection.
-
-One mounted editor owns draft fields for each Owner/fid slot. An older editor may
-merge an acknowledgement only into a pending record with the same key. It cannot
-persist its whole stale draft over the reopened editor. Import that durable
-acknowledgement before deciding whether recovery needs another write.
-
-Candidate/source commands must not silently rebase an independent policy draft.
-Show the changed baseline and require explicit reviewed adoption. Unknown results
-keep the original body/key; accepted results use labels such as
-`只读恢复已保存提交结果` or `只读恢复规划任务历史`. A requested planning receipt is
-not evidence that the planner completed or a goal was achieved.
-
-### World commands and baselines
-
-Retry returns only `{id, status: "queued", revision}`. Validate original run ID
-and exact `expectedRunRevision + 1`; do not demand missing full-run fields from
-that receipt. Then GET the original run and validate fid, world, template, run ID
-and minimum revision. Trigger's full-run projection checks remain intact.
-
-Current saved fields, exact applied definition and recorded recovery baseline
-are independent. Preview/capture does not change current place fields. Explicit
-restore may do so. A verified applied definition can be the effective recorded
-source at default revision `0`; preserve that zero in commands. Missing exact
-publication is unreadable, not an invented default. Keep source/version and
-nested extensions during capture/restore.
-
-### Self governance and history
-
-An explicitly checked latest baseline must update both the pending command's
-revision and the opened current detail. Refresh list, revisions and Owner reviews;
-otherwise cancelling returns to stale UI. Manual self detail refresh must also
-refresh those mounted secondary readers. Do not broaden memory/reflection refresh
-behavior without a separate requirement.
-
-An accepted forget/restore followed by the **same** revision is consistent only
-when status matches the receipt. Preserve GET-only recovery on mismatch. A newer
-authoritative revision may supersede that result. Review acknowledges an Owner
-read independently of semantic status; it must not require the forget/restore
-status condition, append a semantic revision, or raise confidence/evidence.
-
-Fixtures must expose complete immutable snapshots for every seeded and appended
-revision. Preserve original evidence/provenance/value and explicit expiry or
-supersession fields across forget and restore. A restored accepted snapshot
-appends a new revision; it does not rewrite history or erase the independent
-review ledger. These controlled checks do not implement Core's source-dependency
-or expiry authority engine.
-
-### Native change/blur
-
-An immediate-change control may synchronously redraw its owner in onchange.
-Removing its focused visible port causes blur. Emitting a second change from
-that blur can reenter `innerHTML` replacement and throw in a real browser. Keep
-focusout/relatedTarget and selection forwarding, but do not replay the immediate
-change. Text/number/textarea still retain their draft and blur submission.
-
-## 4. Validation & Error Matrix
-
-| Condition | Required frontend behavior |
+| Mechanism | Use |
 | --- | --- |
-| Goal write accepted, GET fails or is older than receipt | Keep accepted checkpoint; recover with GET, no second PUT |
-| Same acknowledged revision has inconsistent submitted projection | Keep original receipt and report incomplete readback |
-| Response lost before acknowledgement | Preserve frozen original body/key, independent newer inputs |
-| Receipt arrives after same Owner/fid editor reopened | Merge same-key acknowledgement only; keep current draft fields |
-| Candidate/source review changes policy revision | Require explicit policy baseline review before policy/source write |
-| World retry returns minimal valid receipt | Read original run; do not reject for absent full projection fields |
-| World run GET belongs to another scope | Reject readback and retain recovery; do not adopt foreign fields |
-| Publication missing or expired/paused retry authority | Keep honest unreadable/disabled state; no fake source or execution |
-| Checkable onchange moves focus/redraws | One change, no recursion; focusout and FormData remain valid |
-| Self latest baseline explicitly adopted then edit cancelled | Display checked current detail and refresh its secondary readers |
-| Self forget/restore receipt, same revision but inconsistent status | Retain accepted checkpoint; recover via GET only |
-| Owner review or newer authoritative self revision | Preserve independent review semantics; allow newer authority |
+| `persistentCommand` (`v3/providers/persistent-command.mjs`) | Stores `{version:1, idempotencyKey, attempts, value}` for one command slot |
+| `createDomainCommand` (`state/domain-command.mjs`) | Draft + pending command + acknowledged outcome per Owner/scope; clears all records on Owner change |
+| `workspace.command(label, operation, value, run, opts)` | Workspace-level commands in `sessionStorage` under `fluctlight:approved-command:[owner,fid,operation]`, with request checkpoints |
+| `stagedCommand` (`approved-ui/staged-command.mjs`) | Multi-stage requests; each stage's immutable request is stored, results always come from the server |
 
-## 5. Good / Base / Bad Cases
+## Core rules
 
-Good: save policy, edit a new reason while readback is pending, reopen, receive
-the old receipt, then recover via GET while retaining the new reason.
+1. **Freeze on submit.** The first submission freezes the exact body and
+   idempotency key (plus CAS baseline and reason). The editable draft is a
+   separate object; edits made during submission or post-receipt reads stay in
+   the draft. Reread the current draft after an awaited `onSaved` before
+   closing.
+2. **Unknown outcome = same request.** Network/5xx/timeout keeps the frozen
+   record; retry replays the identical body and key. A different new draft is
+   refused ("原提议的受理结果尚未确认") while it waits; the draft is kept.
+   Refresh, navigation and remount restore the pending record.
+3. **Release only on proof of no effect.** The record is released when:
+   attempt 1 returned 400/422 (not in `retainedValidationCodes`; the draft stays
+   editable); a deterministic 4xx (`retryable:false` or a listed terminal code,
+   never 401/403/408/425/429); a first-attempt pre-admission CAS 409 (recorded
+   as rejection, released explicitly); a status read returns
+   `failed` + `no_effect:true`; or an explicit stop gets a server-confirmed
+   `cancelled`. A 404 lookup alone never erases a pending record; a late stop
+   response cannot clear another identity.
+4. **CAS-only endpoints** (no idempotency support) never invent replay keys
+   (`casOnly`); an unknown admission requires explicit review of the current
+   object.
+5. **Receipt then GET-only readback.** Once acknowledged, keep the receipt
+   (revision and acknowledged projection) and recover only with GETs; never
+   send a second mutation. Latest revision must be `>=` the receipt revision;
+   at the same revision the selected fields must match the acknowledged
+   projection, otherwise report incomplete readback and keep the receipt. A
+   newer authoritative revision may supersede it.
+6. **Owner/scope/epoch fence.** Records are keyed by Owner and scope
+   (fid/world/object). A late response for another Owner, character or view
+   generation never publishes; logout or Owner switch clears session records.
+   One mounted editor owns the draft of an Owner/fid slot; an older editor may
+   merge only a same-key acknowledgement into the pending record and never
+   persists its stale draft over the reopened editor.
+7. **No silent rebase.** When the baseline changed (409, candidate/source
+   review, newer revision), keep the draft, show the changed baseline and
+   require explicit adoption; an explicit latest-baseline read preserves the
+   current input. While an original command is unresolved, every new save
+   admission (including form submit) is disabled.
+8. **Accepted is not completed.** A receipt or `queued` status means accepted;
+   show progress until authoritative revision/run state advances. Never report
+   activation/completion when only saved or requested.
+9. **Corrupt records** stop new submission with an explicit message; the
+   original bytes are kept for review.
 
-Base: original World run retries from v4, returns queued receipt v5, and its own
-full GET confirms scope and later result. Capturing a definition changes the
-baseline; only explicit restore changes the place.
+## Domain specifics
 
-Bad: retry with a new key after an accepted write, silently adopt a candidate's
-new policy baseline, require `world_id` from a receipt that has no such field,
-or emit checkable change both on click and blur.
+### Goals and planning
 
-## 6. Tests Required
+- `lifeClient.updateGoalSet(fid, base, changes, reason, key?)` sends
+  `expectedVersion`, `expectedFactsRevision`, `reason`, `idempotencyKey` to
+  `PUT /api/fluctlights/{fid}/goal-set`; the result carries
+  `commit_succeeded: true`, the committed revision and the full projection.
+- `lifeClient.plan(fid, key?)` sends the original key to
+  `POST /api/fluctlights/{fid}/goal-planning`. A planning receipt is not
+  evidence that planning finished or a goal was achieved.
+- Manual `order` contains every current **active** goal exactly once
+  (no candidate/paused/closed IDs). Order and dependencies are real backend
+  writes; source provenance is separate from prerequisites. Turning automatic
+  planning off does not stop running execution.
+- Readback labels: `只读恢复已保存提交结果`, `只读恢复规划任务历史`.
 
-- `goal-planning-recovery.test.mjs`: active-only order, advanced policy fields,
-  dependencies, exact original replay, accepted GET-only recovery, older or
-  inconsistent readback, same-slot late policy/plan receipt after reopen and newer
-  drafts, explicit reviewed baseline, stable planning identity/history recovery.
-- `demo-replica-world.test.mjs`: minimal retry receipt red/green, invalid ID/status/
-  revision, foreign scope, unknown and readback failure, exact definition capture,
-  effective v0 baseline, explicit restore and authority-disabled conditions.
-- `r11-domain-primitives.test.mjs`: checkbox/radio synchronous focus movement,
-  exactly one change with callback depth one, checked/FormData, focusout target;
-  untouched date blur; text/number/textarea timing and selection.
-- `demo-replica-memory.test.mjs` / `self-history-fixture.test.mjs`: latest adoption
-  then cancel, manual secondary refresh, accepted mismatched status, independent
-  review, newer authoritative revision, original unknown replay and full append-only
-  restore history with evidence/provenance retained.
-- Production dist, desktop1348x925 and narrow390x844: retain browser exception,
-  bounds, draft, request identity and readback assertions. DOM tests do not replace
-  the actual browser reentrant-removal regression. Controlled HTTP does not prove
-  real Core/PG/worker/model completion.
+### Actor context
 
-The 2026-10-29 task's actual production-browser reports record World 14, advanced
-Goal Planning 8, linked Studio runtime 2 and Self history 10 passing cases. Self
-normal cases use pass106; other Self cases use pass104. The consolidated index
-retains each source report and earlier failed runs. Full Web pass106: 694 tests,
-0 failed/0 skipped. These counts describe checks, never fullsite completion.
+`updateActorContext` sends `expectedContextVersion`, `idempotencyKey`,
+`operation` (`correct`|`change`) and `reason`. The Owner background command
+uses its own `expectedCurrentFactsRevision`; neither CAS substitutes for the
+other. Private/cross-instance Actors are rejected by the backend.
 
-## 7. Wrong / Correct
+### World events
 
-Required startup failure must be presented before the shell infers a missing
-session or missing role. A failed directory read does not establish logged-out
-state. Keep the retry surface, and clear only `errors.bootstrap` after a successful
-bootstrap (including an authoritative unauthenticated session). Preserve other
-same-Owner read errors. The bootstrap error card must align to its own content,
-not stretch to the SidebarProvider's full viewport height. Browser entry-state
-coverage includes the initial failure and actual retry on both viewports.
+Retry posts to `.../world/templates/{templateId}/runs/{runId}/retry` with
+`expectedRevision`, `expectedRunRevision`, reason and the original key. The
+receipt is only `{id, status:"queued", revision}`: validate the original run
+ID and `revision == expectedRunRevision + 1`, then GET the run and validate
+fid, world, template, run ID and minimum revision. A foreign-scope run is
+rejected and recovery retained. Saved fields, the exact applied definition and
+the recorded baseline are independent: preview/capture never changes place
+fields, explicit restore may. A verified applied definition can be the
+effective source at revision `0`; keep that zero. Missing publication is
+unreadable, never an invented default.
 
-Studio JSON parser errors have a local owner. Explicit adoption of corrected
-JSON, or withdrawal of that JSON draft, clears the old parser error only if it
-still owns the displayed error. Do not erase a later independent request/readback
-failure. Retain the working body, extensions and pending original commands.
-`r11-studio` verifies adoption, withdrawal and an independent subsequent failure;
-seven resource kinds exercise real structured fields and saved refresh on both
-viewports. This adds no publication or runtime authority.
+### Self governance
 
-Wrong: mark an accepted boolean, accept any revision greater than the pre-write
-baseline, and persist an old editor's whole draft when its request returns.
-Correct: retain the receipt revision/projection and merge only same-key
-acknowledgement into the currently owned draft before GET-only recovery.
+Adopting a checked latest baseline updates both the pending command revision
+and the open detail, and refreshes list, revisions and Owner reviews. A
+forget/restore receipt followed by the same revision is consistent only when
+status matches; otherwise keep GET-only recovery. Owner review is an
+independent acknowledgement: it does not require the forget/restore status,
+append a semantic revision or raise confidence. Restore appends a revision;
+history and evidence/provenance are never rewritten.
 
-Wrong: validate a retry receipt as a full run or convert fixture reads into fake
-backend success. Correct: validate the declared small receipt, then read the real
-run projection; label controlled execution as controlled evidence.
+### Configuration
 
-Wrong: every blur emits change. Correct: the same immediate-change classification
-is used by commit and blur; focusout and deferred text submission remain intact.
+First-attempt 422 keeps the editable draft and releases the record;
+network/5xx keeps the frozen body. Stop calls
+`cancelUnacceptedConfigurationCommand`: only a confirmed `cancelled` identity
+is discarded, a committed one recovers its receipt, an unknown response keeps
+it. Structured fields validate atomically before the write and focus the
+failing field.
+
+### Native change/blur (`FieldPort`)
+
+`FieldPort.commit` forwards input and an immediate `change` for checkbox,
+radio, select, date and datetime-local. `FieldPort.blur` forwards `focusout`
+and submits `change` only for text-like/number controls. Never replay an
+immediate change on blur: a synchronous redraw in `onchange` removes the
+focused port and a second change re-enters `innerHTML` replacement. File
+inputs keep their dedicated branch.
+
+## Error matrix
+
+| Condition | Required behaviour |
+| --- | --- |
+| Write accepted, GET fails or is older than receipt | Keep receipt; GET-only recovery, no second write |
+| Same revision, projection differs from acknowledgement | Keep receipt, report incomplete readback |
+| Response lost before acknowledgement | Keep frozen body/key; new input stays in the draft |
+| Receipt arrives after the same slot reopened | Merge same-key acknowledgement only |
+| 409 / baseline changed | Keep draft, reload authority, explicit adoption |
+| World retry returns minimal receipt | Validate it, then read the run |
+| Record storage unreadable or corrupt | Block new admission; offer reread/export |
+| Checkable onchange redraws | Exactly one change; focusout and FormData valid |
+
+Tests: `goal-planning-recovery`, `demo-replica-world`, `r11-domain-primitives`,
+`demo-replica-memory`, `self-history-fixture`, `v3-persistent-command`,
+`workspace-command-readback`, `provider-atomic-save`.
+
+## Related
+
+- [Feedback UX](feedback-ux-contract.md)
+- [State management](state-management.md)
+- [Quality guidelines](quality-guidelines.md)

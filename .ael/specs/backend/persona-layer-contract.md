@@ -1,419 +1,301 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/internal/core/developing_self.go
+    - apps/core-go/internal/core/evolution_overlay.go
+    - apps/core-go/internal/core/evolution_overlay_test.go
+    - apps/core-go/internal/core/evolution_persistence.go
+    - apps/core-go/internal/core/evolution_persistence_test.go
+    - apps/core-go/internal/core/personality_runtime.go
+    - apps/core-go/internal/core/persona_action_capabilities.go
+    - apps/core-go/internal/core/persona_action_service.go
+    - apps/core-go/internal/core/persona_compilation.go
+    - apps/core-go/internal/core/persona_detail_capability.go
+    - apps/core-go/internal/core/persona_governance.go
+    - apps/core-go/internal/core/persona_switch_rules.go
+    - apps/core-go/internal/core/persistent_switch_assessment.go
+    - apps/core-go/internal/core/persistent_switch_assessment_test.go
+    - apps/core-go/internal/core/persistent_switch_gate.go
+    - apps/core-go/internal/core/persistent_switch_gate_test.go
+    - apps/core-go/internal/core/system_one_persona.go
+    - apps/core-go/internal/core/owner_persona.go
+    - apps/core-go/internal/core/owner_persona_detail.go
+    - apps/core-go/internal/core/owner_persona_execution.go
+    - apps/core-go/internal/core/owner_persona_execution_test.go
+    - apps/core-go/internal/core/owner_persona_test.go
+    - apps/core-go/internal/core/takeover_scope.go
+    - apps/core-go/internal/core/tool_profile_scope.go
+    - apps/core-go/internal/core/working_persona.go
+    - apps/core-go/internal/core/working_persona_backfill.go
+    - apps/core-go/internal/core/working_persona_chain_test.go
+    - apps/core-go/internal/core/working_persona_fixture_test.go
+    - apps/core-go/internal/core/working_persona_persistence.go
+    - apps/core-go/internal/core/working_persona_test.go
+    - apps/core-go/cmd/persona-backfill
 ---
 
 # Persona Layer Contract
 
-## Scenario: Core Persona, Developing Self, And Current State Without Drift
+The three persona layers (Core Persona, Developing Self, Current State), the
+multi-profile personality system and how profiles switch, slow evolution via
+Reflection, the compiled Working Persona and the `persona.detail` query.
+How a Foundation is first produced and normalised from the Owner description is
+in [Initialization preparation](initialization-preparation-contract.md).
 
-### 1. Scope / Trigger
+## 1. Layers and authority
 
-- Trigger: a new Fluctlight is initialized, a Reflection proposal is applied, or cognition/realization needs Persona context.
-- This contract applies to the clean-start Go Core, Go browser boundary, browser client, and the existing Persona detail/governance surfaces.
-- Old instances and legacy `provenance.self_model` / `personality_candidates` data are not migrated or replayed by the new flow.
+- **Core Persona** — `fluctlights.core_persona`, Owner-governed and read-only to
+  automatic processes. Groups: `identity`, `personality`, `behavioral_policy`,
+  `life_profile`, plus `personality_system`. The legacy page-shaped columns
+  are synchronized projections of the same instance, not separate evolution
+  targets.
+- **Personality system** — `core_persona.personality_system` declares profiles
+  with stable semantic `id`s, `switching` rules, `takeover_rules` and
+  cooldowns. `fluctlight_personality_runtime.active_profile_id` is the
+  persistent dominant profile; `default` is a valid virtual not-yet-selected
+  shared scope even when named profiles exist. Goals, intentions and directed
+  relationships may carry `profile_id`; a missing scope is shared fallback.
+  ContextProjection selects the active profile before compaction. Persona
+  action Tools are only installed for multi-profile projections.
+- **Developing Self** — one row per claim in `fluctlight_developing_self_claims`
+  (`category`, `claim`, `value`, `confidence`, `evidence_refs`, `provenance`,
+  `status`, `revision`, optional expiry/supersession); append-only history in
+  `fluctlight_developing_self_revisions`. Sourced soft context; it can never
+  mutate Core Persona.
+- **Current State** — `fluctlight_inner_states` (`pad`, `mood`, `momentum`,
+  `regulation`, `drives`, `conflicts`, `revision`, `last_updated_at`) plus the
+  resolved current context. Server-initialised neutral; never produced by the
+  initialization model. Numeric rules: [Cognitive runtime](fluctlight-cognitive-runtime.md).
 
-### 2. Signatures
+Authority is domain-scoped, not a blanket ordering. Core Persona constrains
+stable identity and behaviour. Actual body, wearing, inventory, scene and
+activity come from their effective domain state and committed Tool results even
+when persona prose or summaries disagree. Historical dialogue is evidence of
+what was said, not proof that a state change happened.
+
+## 2. Provider projection
+
+- ContextProjection exposes canonical `core_persona`, `developing_self` and
+  `current_state` plus the identity/personality/policy compatibility view.
+  Frozen actions keep the projection captured at assessment; realization never
+  re-reads mutable persona state.
+- Main conversation and WakeUp send the compiled Working Persona (§5) as one
+  `working_persona.portrait_text` field in the system persona section. It omits
+  persistence IDs, revisions, timestamps and foreign keys but keeps semantic
+  profile IDs so cognition can name the active profile. Developing Self, Current
+  State, memories, goals, intentions, recent messages and
+  `life_context.current_time/timezone` stay dynamic context sections — see
+  [Prompt composition](prompt-composition-contract.md).
+
+## 3. Persona switching
+
+Three triggers exist by design: a clock window (scheduled switch, Core), a
+scene or conversation atmosphere (semantic switch, System One), and a
+per-turn forced takeover (planned, see (2)). Profiles are stages of one
+integrating self, not independent characters.
+
+**(1) The character decides — current.** Native Tools executed through
+`App.ExecuteTool`, inside the shared Eino loop or as direct commands:
+
+- `persona.switch` — persistent. Validates declared rules, source/target
+  profiles, cooldown (`switching.cooldown_seconds` persisted as runtime
+  cooldown) and authorization; commits the `active_profile_id` transition once
+  with one audited operation; the next run uses it too.
+- `persona.takeover` — this run only. Commits/audits a per-run decision and
+  returns `working_persona` (the target's saved portrait) without touching
+  `active_profile_id`; the next run restores the persistent profile.
+- **Scheduled switch** (`persona_switch_schedule.go`): a switching rule with
+  `kind: persistent_deterministic` and `schedule: {start, end}` (24-hour
+  `HH:MM` in the character timezone; windows may wrap midnight, start ≠ end)
+  is evaluated by Core before the first model call of a run that has
+  `persona.switch` installed. Inside the window, if the source profile matches
+  and the target differs, Core prepares and executes `persona.switch` with
+  operation `schedule_switch:<rule_id>:<window_start>`, then refreshes the
+  context. The receipt makes it apply at most once per window (a later switch
+  in the same window stands); a failed precondition (cooldown, revision)
+  writes no receipt and is retried next run. A run that switched on schedule
+  skips the System One gate. A deterministic rule without a valid schedule is
+  disabled with `switch_schedule_invalid`. Clock windows are never sent to
+  System One or a model, and are never inferred from condition text.
+  The Owner declares and edits switching rules in the creation preview and on
+  the profile page; an Owner foundation revision that changes
+  `personality_system.switching` is rejected (422 `switch_rules_invalid`)
+  unless every rule has a unique id, a declared target, a declared source
+  different from the target (if any), kind empty/`persistent_semantic`/
+  `persistent_deterministic`, a boolean `enabled` (if any), a valid window
+  for a clock rule and a condition for a scene rule.
+- **System One gate** (`system_one_persona.go`): before the first native response batch
+  is released to the Tool node, System One evaluates the declared
+  `persistent_semantic` switching rules (entering a place or scene, an
+  atmosphere of the conversation) that apply to the current profile. Its state
+  is the situation only: the current user input, the proposed reply, the
+  actions (arguments only for scene-changing `scene_event`, `presence_event`,
+  `life.activity.advance`; others by name) and the life-context scene
+  (scene, activity, location, current time). Denied rules are
+  recorded and the batch continues. If exactly one highest-priority rule is
+  admitted and the persona runtime revision is unchanged, Core executes
+  `persona.switch` for that rule, discards the original batch and refreshes the
+  projection; equal-priority ties keep the original batch (`ambiguous_rules`);
+  a changed revision records `persona_revision_changed` and refreshes. See
+  [System One decision](system-one-decision-contract.md).
+- A turn's `personality_decision` field in the final cognition/direct decision
+  is a proposal, not an applied switch. Unauthorized proposals are removed and
+  recorded (`persistent_switch_gate.go`); no keyword or server-side mood
+  heuristic switches profiles.
+
+**(2) Pre-publication forced takeover — planned (T-291).** After the reply
+candidate is generated and before it is published, System One (falling back to
+the LLM) checks the declared `takeover_rules`. On a hit, the target persona is
+activated and this turn's reply is regenerated; the original candidate is never
+published. The regenerated turn performs no further switch check and triggers
+no switch (loop guard). Not implemented: the `takeover_judge`/`takeover_reply`
+Agents exist but have no production caller, so do not rely on this path as
+live.
+
+**Owner-requested switch.** An Owner request enqueues an intent;
+`ProcessOwnerPersonaSwitchIntent` runs the tool-free `persistent_switch`
+assessment against only the requested target's declared conditions (Owner
+confirmation is evidence of the request, never proof that another condition is
+true), then commits under the original dual CAS. Provider I/O stays outside
+transactions; failures settle bounded public codes only. This is the only
+remaining use of the persistent-switch assessment.
+
+### Scope after a switch
+
+- `ToolExecutionRequest.WorkingProfileID` / `InvocationMetadata.WorkingProfileID`
+  scope subsequent reads and mutations to the committed working profile.
+  Relationships prefer owned rows over shared and exclude foreign-profile rows;
+  shared memories keep only the current profile's perspective.
+- The working persona includes the target's accepted evolution overlays. A
+  missing overlay uses the declared baseline; a corrupt/unreadable overlay
+  fails and never silently reverts to baseline.
+- `CapabilityResult.ActingProfileID` attributes the actual reply;
+  `replyProfileFromOutcome` gives Relationship settlement the profile that
+  actually published, even if a later Tool changed the working profile.
+- A failed final model response does not roll back a committed switch or reply.
+  No outer second CAS or hidden judge/second-generation ceiling.
+
+| Condition | Result |
+| --- | --- |
+| Unknown/disabled rule, wrong source/target, cooldown active | Explicit rejection; no scope escalation |
+| Target overlay corrupt/unavailable | Error; no successful persona receipt |
+| Takeover writes `active_profile_id` | Contract failure |
+| Same operation, different payload/profile | Conflict |
+| Final model fails after switch | Switch kept; run recorded failed |
+
+## 4. Developing Self and evolution
 
 ```text
-analyze_description({description})
-  -> {analysis_id, correlation_id, schema_version, core_persona, developing_self,
-      initial_relationships, initial_goals, initial_intentions, extensions}
-activate_creation({request_id, initialization_mode, analysis_id,
-                   schema_version, core_persona, developing_self, extensions,
-                   initial_relationships, initial_goals, initial_intentions})
-  -> Fluctlight
-prepareInitializationResponse(provider_result)
-  -> normalized Foundation | initialization_persona_invalid
-structuredResultForRole("initialization", completion)
-  -> parsed/fallback Foundation for normalization
 reflect({developing_self_candidates, memory_candidates, relationship_observations,
          drive_candidates, preference_candidates, trigger_candidates,
          personality_evolution_candidates, behavior_policy_evolution_candidates})
-  -> ReflectionOutcome
-BuildContextProjection(...) -> ContextProjection
-GET  /api/fluctlights/{id}/detail
 GET  /api/fluctlights/{id}/developing-self
-POST /api/fluctlights/{id}/developing-self/{claimId}/rollback
-POST /api/fluctlights/{id}/developing-self/{claimId}/forget
+POST /api/fluctlights/{id}/developing-self/{claimId}/rollback   {expectedRevision, reason}
+POST /api/fluctlights/{id}/developing-self/{claimId}/forget     {expectedRevision, reason}
 ```
 
-### 3. Contracts
-
-- Core Persona is the owner-governed, automatic-read-only snapshot in `fluctlights.core_persona`. It contains the existing `identity`, `personality`, `behavioral_policy`, and `life_profile` page-shaped groups. Those legacy-shaped groups are synchronized projections for the same new instance, not separate automatic evolution targets.
-- `core_persona.personality_system` is the explicit multi-personality contract. Each profile has a stable semantic `id`; `fluctlight_personality_runtime.active_profile_id` is the current dominant profile. Goals, intentions, and directed Relationships may carry `profile_id`; a missing/legacy profile scope is shared fallback state, and ContextProjection selects the active profile before provider compaction.
-- Personality switching is a cognition decision (`keep|switch`) validated against declared profiles and switching triggers. When an authorized persistent switching entry exists, Core runs a bounded tool-free assessment after the Main reply candidate and applies the selected profile for the next turn; the assessment never replaces the current reply or executes a capability. A declared `switching.cooldown_seconds` is persisted as a runtime cooldown; no keyword or server-side mood heuristic may switch profiles.
-- Developing Self is a claim projection stored one row per claim in `fluctlight_developing_self_claims`, with `category`, `claim`, `value`, `confidence`, `evidence_refs`, `provenance`, `status`, `revision`, and optional expiry/supersession. Revisions are append-only in `fluctlight_developing_self_revisions`.
-- Current State remains the `fluctlight_inner_states` snapshot and resolved current context. It includes `pad`, `mood`, `momentum`, `regulation`, `drives`, `conflicts`, `revision`, and `last_updated_at`.
-- Authority is domain-scoped, never a blanket `Core Persona > Developing Self > Current State` ordering. Core Persona constrains stable identity and behavior; Developing Self is sourced soft context and cannot mutate Core Persona. Actual current body, wearing, inventory, scene and activity come from their effective domain state and committed Tool results, even when old persona prose or conversation summaries disagree. Historical dialogue is evidence of what was said, not proof that a state-changing action happened.
-- Initialization analysis returns a persisted `analysis_id`, diagnostic
-  `correlation_id`, `core_persona`, `developing_self.claims`, extensions,
-  relationships, goals, and intentions. Current State is server-initialized and
-  is not generated by the initialization model. Blank-slate creates safe Core
-  defaults, empty Developing Self, and neutral Current State.
-- Initialization performs safe structural normalization before envelope and
-  semantic validation. It may add a missing root schema version, empty
-  relationship/goal/intention arrays, `developing_self.claims`, extensions,
-  nullable unknown identity placeholders, empty Life Profile containers, and a
-  default single-profile-system scaffold when no profiles were proposed. It
-  fills missing analyzed identity, personality and Behavioral Policy fields
-  with null, and missing profile/container fields with typed empties. Optional
-  malformed representations retain their originals in `extensions.recovered_fields`
-  and expose `extensions.initialization_warnings`. Unknown takeover targets are
-  retained as original, non-executable rules instead of selecting an arbitrary
-  declared profile. Never invent relationship meaning or goal/intention facts.
-- `life_profile.relationship_seeds` remains in the canonical Life Profile even
-  when it is also used as the compatibility source for
-  `initial_relationships`; normalization never deletes a required Core field.
-- Flat/grouped goal and intention collections are normalized into typed arrays
-  before validation while preserving every source sentence. This compatibility
-  path is part of production initialization, not a test-only helper.
-- A partially populated Provider result may enter the same initialization
-  normalizer; truly absent fields receive documented default/null/empty
-  containers. A non-empty card with truncated/unparseable JSON, an empty
-  `StructuredFallback`, or zero source-supported semantic units is a typed,
-  correlated, retryable failure and can never become a neutral default Persona.
-  Invalid optional timezone becomes null with its original value and warning;
-  device timezone remains the explicit activation fallback. Unrecoverable
-  authority/source/reference violations remain failures. Every user-triggered
-  analysis gets a fresh `initialization-analysis:*` correlation/Provider
-  idempotency identity; retries within one attempt may reuse an identity, but
-  separate clicks never replay one cached invalid result.
-- Non-empty Provider content that cannot be parsed never enters empty
-  StructuredFallback normalization. Complete known wrappers may be removed,
-  after which the root object is validated normally; truncation or remaining
-  invalid JSON returns `initialization_response_invalid_json`. Parse diagnostics
-  retain only finish reason, framing, candidate lengths, delimiter balance and
-  syntax offset, never the source/response body.
-- Initialization uses `response_format.type=json_object`, not the large
-  `json_schema` constrained-decoding path. The prompt carries the complete
-  canonical vocabulary/skeleton, source-to-owner mapping, single/multiple
-  evidence rules, finite derivation policy, and no-invention constraints. Core
-  remains the normalization/validation authority. Other strict cognition/
-  reflection operations keep their JSON Schema response formats.
-- Initialization retains its existing ten-minute Provider timeout, with no
-  application output reserve or token headroom gate. Provider deadline and
-  cancellation remain typed failures; diagnostics retain bounded safe causes.
-- A successful analysis is persisted as an immutable Owner-scoped source with
-  original text/digest, Provider/model and prompt/schema versions,
-  classification/evidence, derivations, semantic coverage, and structured
-  projection. Activation submits its explicit `analysis_id`; Core serializes
-  analysis persistence and activation on the Owner row, accepts only the latest
-  successful unlinked source, and links it to the accepted initialization
-  Foundation revision. Missing/wrong-owner IDs are indistinguishable publicly.
-  Source ordering uses the Core request-admission timestamp captured before
-  Provider I/O, so a slow older response cannot supersede a newer request epoch.
-- Editing the typed preview is allowed, including Core Persona, Developing
-  Self, extensions, goals, intentions, and `actor_user` relationships. Source
-  authority is therefore validated by explicit ID and freshness, not by
-  requiring the edited projection digest to equal the model's original output.
-  A successful request replay must match the already linked source and frozen
-  activation payload identity.
-- Browser, browser boundary, and Core enforce one 60,000-byte UTF-8 description limit. HTML
-  character counts are not the security boundary and no layer truncates input.
-- The browser owns one typed Foundation preview. Raw JSON is only its editor;
-  valid edits replace the typed value, invalid JSON disables activation, any
-  edit rotates the activation request identity, and starting/failing/
-  superseding analysis invalidates the prior preview. Only the latest request
-  epoch may publish a preview.
-- The original source is available only in the collapsed Owner-authorized
-  Fluctlight detail panel. Ordinary prompts, logs, Lifecycle Diagnostics,
-  Model Runs, and exports omit source text and full structured response. Core
-  and browser boundary detail responses containing source data set a private no-store cache
-  policy; switching detail requests uses a Fluctlight-bound epoch so one
-  instance's source cannot render under another instance's heading.
-- Common model aliases are mapped mechanically before defaults:
-  `profession/location/values` to `occupation/residence/core_values`, intention
-  `description` to `action`, `linked_goal_id` to the returned goal index,
-  relationship `actor` to `target_actor_id`, and relationship `type/intimacy`
-  to an open role label. This mapping never classifies prose by keyword.
-- `active_profile_id=default` is a virtual, not-yet-selected profile and remains
-  a valid shared scope even when a multi-profile Foundation declares named
-  profiles. Preview validation, runtime initialization, and Goal/Intention/
-  Relationship seed persistence use the same profile set.
-- Browser/Core role token fields are legacy compatibility storage only; runtime
-  prompt/output caps are absent. See the Prompt Composition contract.
-- Reflection V2 returns `developing_self_candidates` plus allowlisted,
-  profile-scoped `personality_evolution_candidates` and
-  `behavior_policy_evolution_candidates`. Identity/Core Persona anchors,
-  `fluctlights.personality`/`behavioral_policy` baselines, Owner/security/
-  permission/provider/infrastructure fields and legacy
-  `personality_candidates`/`self_model_candidates` remain automatic-read-only.
-  Accepted slow-evolution candidates write separate revisioned overlays after
-  evidence/confidence/max-delta/cooldown policy; ContextProjection composes a
-  bounded `effective_persona` without rewriting the baseline.
-- Reflection protocol headers are Core-owned. Before strict proposal decoding,
-  Core overwrites Provider `schema_version` with
-  `fluctlight.reflection-proposal.v2` and fills an omitted/blank `summary` with
-  neutral `no_change`. A local-model alias such as `reflection.v2` therefore
-  cannot reject an otherwise complete closed-shape response; unknown candidate
-  fields, invalid evidence, and illegal mutations remain strict failures.
-- Every Developing Self mutation records an outcome (`accepted`, `rejected`, `conflict`, `rollback`, or `forgotten`) with a stable reason code, evidence references, confidence, provenance, source window, and revision/CAS information.
-- Evidence references are validated against the Fluctlight-owned Reflection window. Fact IDs and `sequence:N` aliases resolving to the same fact count once. Repeated claims without new evidence are deterministic no-ops.
-- ContextProjection exposes canonical `core_persona`, `developing_self`, and `current_state` fields plus the existing identity/personality/policy compatibility view. Frozen actions retain the projection captured at assessment; realization never re-reads mutable Persona state.
-- Provider-facing serialization lifts the semantic Core Persona groups (`identity`, `personality`, `behavioral_policy`, `life_profile`, and the active `personality_system` profile) into the fixed system `# 人格设定` section. It omits persistence IDs, revisions, timestamps, and foreign keys, but retains semantic profile identifiers so cognition can name the active profile and request a validated switch; Developing Self, Current State, memories, goals, intentions, recent messages, and `life_context.current_time/timezone` remain dynamic context sections.
-- Existing Persona fields keep their current Web presentation. New layer objects are displayed as bounded, read-only JSON; Developing Self governance uses explicit rollback/forget actions rather than arbitrary JSON replacement.
-
-### 4. Validation & Error Matrix
+- Reflection V2 returns `developing_self_candidates` and allowlisted,
+  profile-scoped `personality_evolution_candidates` /
+  `behavior_policy_evolution_candidates`. Identity anchors, the
+  `personality`/`behavioral_policy` baselines, Owner/security/permission/
+  provider/infrastructure fields and legacy `personality_candidates` /
+  `self_model_candidates` are automatic-read-only; a legacy key makes the
+  structured result invalid.
+- Accepted slow-evolution candidates pass evidence, confidence, max-delta and
+  cooldown policy, then write separate revisioned overlays. The evidence bar is
+  a count of distinct live evidence (numeric ≥ 3, categorical ≥ 4): the
+  candidate's own refs plus those of earlier reflections that pushed the same
+  field in the same direction. The proposed wording of a categorical value
+  need not repeat; repeating the same facts in more windows adds nothing
+  (`persona-evolution.policy.v2`); ContextProjection
+  composes a bounded `effective_persona` without rewriting the baseline.
+  Rollback appends a compensating revision.
+- Every Developing Self mutation records an outcome (`accepted`, `rejected`,
+  `conflict`, `rollback`, `forgotten`) with reason code, evidence refs,
+  confidence, provenance, source window and revision/CAS. Evidence must belong
+  to the Fluctlight's reflection window; aliases of one fact count once;
+  repeated claims without new evidence are no-ops.
+- Owner governance uses explicit rollback/forget with CAS, never arbitrary JSON
+  replacement. Reflection validation and watermark rules:
+  [Cognitive runtime](fluctlight-cognitive-runtime.md).
 
 | Condition | Result |
 | --- | --- |
-| Initialization omits only safe structural containers/placeholders | Normalize them first, then validate; do not reject solely because an empty root collection was omitted. |
-| Initialization omits a Core group, base personality/policy field, declared profile payload field, or Developing Self container | Fill unknown semantic fields with null and canonical containers with typed empties, then validate. |
-| Initialization returns a structured fallback with no source-supported semantics | Return typed retryable `initialization_response_semantic_empty`; do not create a preview or neutral Persona. |
-| Initialization returns non-empty unparseable or truncated content | Return `initialization_response_invalid_json`; if `finish_reason=length`, record `structured_response_truncated` and never repair/activate the partial object. |
-| Initialization wraps one complete JSON object in an explicit Markdown fence | Extract only the complete fenced body, then run ordinary normalization and semantic validation. |
-| Local Provider receives complex multi-personality initialization | Use `json_object` plus the canonical prompt skeleton; do not use the full initialization JSON Schema constrained decoder. |
-| Initialization uses a generic binding | Apply the existing ten-minute initialization timeout; ignore legacy token fields and omit output caps. |
-| Initialization Provider reaches the derived deadline | Return `initialization_provider_timeout` with correlation; persist `timeout/request_timeout` and keep the card out of logs. |
-| Model returns known mechanical aliases | Map them to canonical fields before defaults and reference validation. |
-| Normalized initialization still contains an explicit invalid value/reference/type | Return `initialization_persona_invalid` with safe `details.correlation_id` and `details.validation_error.{type,path}`; log only those fields, never the Persona payload. |
-| Optional Developing Self/Goal/Intention/Relationship candidate is incomplete or malformed | Drop an unusable claim or an Intention without a valid Goal reference, bind omitted Intention references by stable ID or source position when possible, default/clamp optional unit scores, and reset invalid relationship metrics/trend; never reject the complete Persona for one optional candidate. |
-| Activation fails after preview validation | Preserve typed Persona details as `activation_persona_invalid`; map conflicts to `activation_request_conflict` and all other transaction/persistence failures to `activation_persistence_failed`, always with an activation correlation ID. Operational logs may add only a bounded snake_case underlying error code; raw database/provider text and Persona content remain forbidden. |
-| Initialization has recoverable optional shape gaps, invalid timezone or unmatched takeover target | Preserve source and warn; timezone remains unknown and unmatched rules do not execute. Required authority/source/reference violations still reject with correlated details. |
-| Owner submits the same description as a new analysis attempt | Use a fresh correlation and Provider idempotency identity; do not reuse a prior invalid completion. |
-| LLM-defined activation omits/forges an analysis ID | Return `activation_analysis_required` or bounded `activation_analysis_invalid`; create no Fluctlight. |
-| A newer successful analysis exists | Return `activation_analysis_stale` with conflict status; the old preview cannot activate. |
-| User edits valid preview goals/intentions before activation | Persist exactly the edited typed collections while linking the current analysis source. |
-| Preview JSON becomes invalid or an analysis request fails/is superseded | Clear typed activation authority and disable activation. |
-| Description exceeds 60,000 UTF-8 bytes at any layer | Reject explicitly; do not truncate or call the Provider. |
-| Owner reads linked initialization source in detail | Return source/provenance/coverage through the collapsed Owner-only panel; ordinary Diagnostics remains metadata-only. |
-| Blank-slate request supplies non-empty layered foundation | Reject with `blank_slate_foundation_forbidden` |
-| Reflection candidate targets Core Persona or an unknown Developing Self category | Reject/record bounded diagnostic; never mutate Core |
-| Candidate has missing/foreign/duplicate evidence or confidence outside `0..1` | Reject or record `insufficient_evidence`; watermark does not apply the candidate |
-| Reflection window or claim revision is stale | Return conflict; do not overwrite newer state |
-| Owner rollback/forget uses stale claim revision | Return conflict; claim and ledger remain unchanged |
-| Provider emits legacy personality/self-model candidate keys | Structured result is invalid; no legacy automatic write path runs |
-| Reflection Provider omits or paraphrases protocol version/summary | Core owns the version and neutral no-change header; decode candidate arrays strictly |
-| One-window/low-confidence/forbidden overlay candidate | Record deferred/rejected disposition; baseline and effective persona remain unchanged |
-| Accepted overlay or compensating rollback | Append a profile-scoped revision; next projection exposes the new effective value without deleting history |
-| Current State is missing from a read model | Return bounded empty/current snapshot; never synthesize a personality change |
-| JSON value is object/array/null in Web detail | Render through bounded `JSON.stringify`; never rely on implicit object coercion |
+| Candidate targets Core Persona or unknown category | Reject with bounded diagnostic; Core untouched |
+| Missing/foreign/duplicate evidence, confidence outside `0..1` | Reject or `insufficient_evidence` |
+| Stale reflection window or claim revision | Conflict; newer state kept |
+| Owner rollback/forget with stale revision | Conflict; claim and ledger unchanged |
+| Too little distinct evidence / low-confidence / forbidden overlay | Deferred (`insufficient_evidence`) / rejected; baseline and effective persona unchanged |
+| Current State missing in a read model | Bounded empty snapshot; never a synthesized change |
 
-### 5. Good / Base / Bad Cases
+Bad: three aliases of one fact satisfy an evidence count, or one positive user
+reaction changes `personality.agreeableness`. Correct:
+`applyDevelopingSelfCandidateTx` writes an evidence-backed claim and Core
+Persona stays Owner-governed.
 
-- Good: a Reflection observes “我似乎喜欢安静” with two distinct inbox facts; Core stores one Developing Self claim with confidence/provenance and leaves `core_persona.personality` unchanged.
-- Good: a current mood of “开心” makes the next response warmer for that turn while Core Persona still enforces mature, independent, non-pleasing behavior.
-- Base: a new blank-slate Fluctlight has an empty claims list and neutral inner state until cognition produces evidence.
-- Base: an LLM-defined response contains complete Personality/Behavioral Policy
-  semantics but omits empty root arrays, nullable identity placeholders and the
-  no-profile personality-system scaffold; Core adds only that non-semantic
-  structure and accepts the result.
-- Base: an otherwise normal Provider response omits individual Personality,
-  Policy, Life Profile, or profile payload fields; the preview uses existing
-  null/typed empty values for those missing fields and preserves everything
-  the model did return.
-- Good: a real local model returns two distinct profiles with non-empty
-  personality, policy, voice, body language, fears, and desires within the
-  configured timeout; Core preserves them before filling omitted fields.
-- Good: the Owner edits analyzed goals and intentions in the JSON preview, then
-  activation persists those edits and binds the exact current analysis source.
-- Base: an old or blank-slate Fluctlight has no initialization source; detail
-  remains readable and the source panel is absent.
-- Bad: reject a recoverable missing `initial_goals: []` before normalization,
-  accept a semantic-empty fallback as a neutral Persona, overwrite an explicit
-  invalid timezone with a claimed factual default, reuse one Provider identity for manual re-analysis, or
-  select a source by best-effort projection digest.
-- Bad: three aliases of one inbox fact satisfy an evidence count, or a single positive user reaction changes `personality.agreeableness`.
-- Bad: realization re-reads a newer Persona after a frozen decision and combines an old response plan with a new voice.
-
-### 6. Tests Required
-
-- Migration tests for `core_persona`, Developing Self claim/revision tables, indexes, constraints, and the new migration head.
-- Initialization tests for layered provider schema, owner-defined seed
-  provenance, blank-slate defaults, safe-container normalization before
-  validation, preservation of relationship seeds, flat/grouped collection
-  normalization, missing personality/profile default completion, explicit
-  invalid-value rejection, semantic-empty/truncated fallback rejection, unique per-attempt
-  correlation, mechanical alias mapping, safe validation path/details, and
-  optional-candidate isolation/repair, and atomic claim creation.
-- Initialization parser tests distinguish complete embedded fences, malformed
-  JSON, output truncation and semantic-empty output; each failure keeps only
-  metadata-safe diagnostics.
-- Live initialization regression calls the configured LLM with a complex
-  two-profile description and asserts distinct non-empty raw profiles before
-  Core default completion. A local mock is not acceptance evidence.
-- The Live harness uses the same initialization timeout and no-cap contract as
-  production so a green canary cannot hide a different production request contract.
-- Reflection tests for candidate schema, category allowlist, evidence ownership/deduplication, repeated-claim no-op, Core conflict rejection, stale watermark/CAS, and transaction rollback.
-- Reflection boundary test covers missing and aliased Provider headers while
-  preserving strict unknown-field/evidence rejection; Live acceptance must
-  complete one actual Reflection and advance its watermark or record no-change.
-- Overlay tests for field allowlist, anchor rejection, cross-evidence threshold,
-  max delta, cooldown, profile isolation, next-projection effective persona and
-  append-only compensating rollback.
-- Context tests for authority/priority fields, complete Current State readback, separate layer revisions, and frozen projection reuse during realization retry.
-- API/browser boundary tests for detail/layer routes, owner authorization, stable errors, CAS conflicts, rollback/forget, and redaction.
-- Analysis/activation contract tests for `analysis_id` transport, exact Owner
-  binding, latest-source stale rejection, single-use linking, safe idempotent
-  replay, edited Foundation collections, and the 60,000-byte UTF-8 boundary.
-- Browser tests for request epochs, invalid-preview disablement, generated
-  contract drift, source-absent compatibility, and safe collapsed source text.
-- Activation error tests distinguish Persona validation, idempotency conflict,
-  and persistence failure, preserve wrapped typed details, bound the logged
-  error code, and cover multi-profile `default` seed scope plus orphan
-  Intention removal.
-- Web tests for existing field rendering, bounded JSON display, new layer sections, read-only Current State, and Developing Self governance controls on narrow and desktop layouts.
-
-### 7. Wrong vs Correct
-
-#### Wrong
-
-```go
-// A reflection observation is treated as a permanent personality mutation.
-personality["agreeableness"] = candidate["value"]
-UPDATE public.fluctlights SET personality = ...
-```
-
-#### Correct
-
-```go
-// Reflection writes only an evidence-backed Developing Self claim.
-applyDevelopingSelfCandidateTx(ctx, tx, fluctlightID, candidate, refs, allowed, sourceWindow)
-// Core Persona remains owner-governed and Current State remains transient.
-```
-
-#### Wrong: initialization
-
-```go
-if !hasInitializationEnvelope(rawProviderResult) {
-	return initializationPersonaInvalid // rejects safely recoverable [] / {} omissions
-}
-```
-
-#### Correct: initialization
-
-```go
-foundation, err := prepareInitializationResponse(rawProviderResult)
-// Preserves source values, fills unknowns with null or canonical containers,
-// warns on optional repairs, and retains required authority/reference checks.
-```
-
-## Scenario: Native persona Tool scope and reply attribution
-
-### 1. Scope / Trigger
-
-`persona.takeover` or `persona.switch` executes through `App.ExecuteTool`,
-independently or in the shared Eino loop. The caller no longer runs an
-A/Judge/B arbitration and settlement chain.
-
-### 2. Signatures
-
-- `ToolExecutionRequest.WorkingProfileID` and `InvocationMetadata.WorkingProfileID`
-  explicitly scope subsequent reads and mutations.
-- Committed persona results contain `working_persona`; successful takeover is
-  run-local, while `persona.switch` commits the persistent runtime transition.
-- `CapabilityResult.ActingProfileID` attributes actual reply results.
-- `replyProfileFromOutcome` supplies the actual speaker to Relationship settlement.
-
-### 3. Contracts
-
-- Persona Tools validate declared rules, source/target profiles, cooldown and
-  resource authorization. No model-generated profile grants access to an
-  undeclared identity. Mutations and audit/receipt share a short transaction.
-- Working persona includes the target profile's accepted Evolution overlays.
-  Missing overlay uses its declared baseline; corrupt or unreadable overlay
-  fails and cannot silently revert to that baseline.
-- Subsequent memory/relationship Tools use the committed working profile.
-  Relationships prefer owned rows over shared rows and exclude foreign-profile
-  rows; shared memories retain only the current profile perspective.
-- Relationship interaction facts use the profile that actually published the
-  reply, including when a later persona Tool changes the working profile.
-- Takeover leaves `fluctlight_personality_runtime.active_profile_id` untouched.
-  The next run restores its persistent profile. Persistent switching changes
-  the next run as well and records one audited operation.
-- A failed final model response does not roll back an already committed switch
-  or reply. Durable receipts prevent whole-run replay and duplicate effects.
-
-### 4. Validation & Error Matrix
-
-| Condition | Result |
-| --- | --- |
-| Unknown/disabled rule, wrong source/target | Explicit rejection; no scope escalation |
-| Target overlay corrupt/unavailable | Error; no successful persona receipt |
-| Takeover writes persistent active profile | Contract failure |
-| Same operation different payload/profile | Conflict |
-| Final model fails after switch | Preserve committed switch, record failed run |
-
-### 5. Good / Base / Bad Cases
-
-Good: native takeover → scoped recall/relationship query → reply attributed to
-the target → next run restores the persistent profile.
-Base: a profile without an owned relationship uses the existing shared row.
-Bad: silently use another profile's Memory interpretation or duplicate its rows.
-
-### 6. Tests Required
-
-`takeover_scope_matrix_test.go`, native persona chain/recovery tests and
-`persona_tool_overlay_test.go` use real PostgreSQL and controlled Provider
-requests. They assert read scope, actual reply attribution, next-run persistence,
-overlay composition/failure, audited replay and committed effects after errors.
-Real Provider evidence remains a separate serial acceptance requirement.
-
-### 7. Wrong vs Correct
-
-Wrong: choose the persistent runtime profile for every interaction write.
-Correct: use the committed reply result's `ActingProfileID`, then perform the
-existing owner/shared Relationship write without inventing a new row.
-
-## Scenario: compiled Working Persona and read-only persona detail
-
-### 1. Scope / Trigger
-
-- Creation, accepted Foundation revision/rollback, accepted stable Persona overlay, or a changed compilation rule/budget prepares a portrait for every declared speaking profile.
-- Ordinary conversation, affect, schedule, clothing, Memory, Developing Self and unrelated Reflection revisions never compile.
-- API and Worker call `VerifyWorkingPersonasReady` before serving. Migrate, preview/apply backfill, then start both processes; there is no full-persona runtime fallback.
-
-### 2. Signatures
+## 5. Compiled Working Persona
 
 ```text
 App.CompileWorkingPersona(ctx, PersonaCompilationInput) -> CompiledWorkingPersona
-App.BackfillWorkingPersonas(ctx, ownerID, fluctlightIDs, all, apply) -> []WorkingPersonaBackfillItem
-App.VerifyWorkingPersonasReady(ctx) -> error
-App.ExecuteTool(ctx, ToolExecutionRequest{CapabilityName:"persona.detail", Arguments:{operation:"list"|"read"|"history",section_id?,cursor?,revision?}})
-public.fluctlight_working_personas(fluctlight_id,profile_id,source_revision,source_hash,overlay_revision,rules_version,budget_runes,status,compiled_json)
-public.runtime_settings(key='working_persona_budget',value_json='{"max_runes":3600}')
+App.BackfillWorkingPersonas(ctx, ownerID, fluctlightIDs, all, apply)
+App.VerifyWorkingPersonasReady(ctx) -> error        // API and Worker startup
+public.fluctlight_working_personas(fluctlight_id, profile_id, source_revision, source_hash,
+    overlay_revision, rules_version, budget_runes*, status, compiled_json)
+// *budget_runes is a retired NOT NULL column filled with a fixed value; never read.
+go run ./cmd/persona-backfill --owner <id> (--fluctlights a,b | --all) [--apply]
 ```
 
-Migration head is `0036_effective_life` (after `0035_working_persona`). The CLI is `go run ./cmd/persona-backfill --owner <actor-id> --fluctlights <id,...>` or `--all`; it previews unless `--apply` is supplied. `--all --apply` is an explicit paid operation and must not be run against production implicitly.
+- Compilation triggers: creation, accepted Foundation revision/rollback,
+  accepted stable persona overlay, or a changed rule version — for every
+  declared speaking profile. Ordinary conversation, affect, schedule, clothing,
+  Memory, Developing Self and unrelated Reflection revisions never compile.
+  `portrait_overlay_revision` is the maximum effective persona overlay
+  revision, not `fluctlight_evolution_states.revision` (which also moves for
+  non-persona domains).
+- The `persona_compilation` Agent uses the `initialization` model role and
+  `json_object` transport. Its response has one field, `portrait_text`; Core
+  binds profile and source metadata. The text must be non-empty; one semantic
+  repair call is allowed. Portrait length is not capped: no rune target is sent
+  to the model, the response schema has no `maxLength`, and Core never rejects
+  or truncates a long portrait. A persisted `working_persona_budget` setting is
+  ignored (Owner decision: no app-level caps). The compiler sees shared
+  identity/life facts, the selected profile, accepted overlays and filtered
+  shared mechanisms — never sibling profile bodies, switching/takeover rules,
+  transient state or provenance bookkeeping. Blank-slate uses a deterministic
+  local portrait.
+- Compile outside the transaction, then publish source and portraits in one
+  short transaction with revision/overlay checks. A non-persona
+  Foundation change may carry a portrait forward when the filtered source hash
+  is unchanged. Older rows with `facts` stay readable.
+- Main and WakeUp load exactly one saved portrait matching source
+  revision/hash, overlay revision, rule version and budget; there is no
+  full-persona fallback. Startup fails until backfill has run.
+- `persona.detail` (read-only): `list` returns section IDs/descriptions; `read`
+  returns `profile_id`, source/overlay revisions, a 2048-rune segment and
+  `cursor`/`next_cursor`/`has_more`; `history` marks Foundation wording as
+  historical. Core binds owner/resource/speaking profile — model arguments
+  cannot choose an identity. Results are Tool data, never system instruction.
+- Backfill previews by default; `--all --apply` is an explicit paid operation.
 
-### 3. Contracts
-
-- The complete `fluctlights.core_persona` and accepted overlays remain authoritative. `source_hash` identifies the filtered compilation input, not the raw initialization text; the raw text and analysis projection retain their existing Owner-governed source link. Owner edits to the analyzed JSON remain allowed and are recorded by the existing activation digest.
-- The formal `persona_compilation` Agent uses the `initialization` model assignment and its compatible `json_object` transport. Its response schema has one field, `portrait_text`, containing the complete plain-text Working Persona. Core binds the selected `profile_id` and source/revision metadata; the model does not echo identifiers, source paths, categorized facts or omissions. Check that the text is nonempty and fits the configured rune budget; allow one semantic repair call. Do not reject usable text because the model invented a source path or omitted an itemized preference reference.
-- The compiler sees shared identity/life facts, selected profile fields, accepted stable overlays and filtered shared-system mechanisms. It excludes sibling profile bodies, switching/takeover machine rules, transient state and source/provenance bookkeeping. Store the text as `compiled_json.portrait_text` alongside Core-owned version metadata; render it as one `working_persona.portrait_text` field in the ordinary System persona. Blank-slate local compilation also produces a single text field. Existing `facts` rows remain readable for migration compatibility, without requiring them from new model responses.
-- Creation compiles outside the transaction, then publishes source and portraits in one short transaction. Foundation accept/rollback and stable-overlay Reflection do the same with revision/overlay/budget checks. A non-persona Foundation change may carry an unchanged portrait forward with an updated source revision when the filtered compilation hash matches.
-- `portrait_overlay_revision` is the maximum effective persona overlay revision. The existing `fluctlight_evolution_states.revision` also advances for non-persona Reflection domains, so using it as a portrait version would cause false invalidation and repeated paid compilation.
-- Main and WakeUp load exactly one saved portrait matching source revision/hash, effective overlay revision, rule version and budget. `persona.takeover` returns the target's saved portrait in its Tool result; subsequent native Tool reads bind to the actual speaking profile. Dynamic state continues through ContextProjection and Prompt Composer.
-- `persona.detail` is a read-only registered Capability. Its default detail uses current effective body and profile habits; `history` explicitly marks Foundation wording as historical. `list` returns section IDs/descriptions; `read` returns `profile_id`, source and overlay revisions, a 2048-rune segment, `cursor`, `next_cursor` and `has_more`. Core binds the owner/resource/speaking profile; model arguments cannot choose an identity. Missing or changed source, invalid section/cursor and unauthorized scope are explicit errors. Query data remains Tool-result data and never becomes System instruction.
-
-### 4. Validation & Error Matrix
-
-| Condition | Required result |
+| Condition | Result |
 | --- | --- |
-| Missing/stale portrait or changed rule/budget | `working_persona_missing` / `working_persona_version_mismatch`; no full source dump |
-| Empty or over-budget portrait text | Reject candidate; at most one semantic repair; no publication |
-| Foundation/overlay/budget changes during remote compilation | CAS conflict; preserve prior consistent source/portrait |
-| Backfill dry run or current row | `would_compile` or `skipped`; no model call or dynamic-state write |
-| Query from foreign Owner/profile or invalid section/cursor | Authorization/not-found/invalid-arguments error; no data returned |
-| Provider unavailable or Tool continuation fails | Preserve accurate failure and actual Tool trace; never report live acceptance from a controlled adapter |
+| Missing/stale portrait, changed rule version | `working_persona_missing` / `working_persona_version_mismatch`; no source dump |
+| Empty text | Reject; at most one repair; nothing published |
+| Foundation/overlay changes during compilation | CAS conflict; prior consistent portrait kept |
+| Backfill dry run or current row | `would_compile` / `skipped`; no model call |
+| Foreign Owner/profile, invalid section/cursor | Authorization / not-found / invalid-arguments; no data |
 
-### 5. Good / Base / Bad Cases
+## Tests
 
-- Good: the text says “喜欢咖啡但不喜欢甜咖啡”; the compact portrait retains the exception without topic matching. A specific past event stays in full detail, and `persona.detail` retrieves it when needed.
-- Base: blank-slate initial identity receives a deterministic plain-text portrait; later accepted stable edits use the formal compiler.
-- Bad: recompile on a Memory-only Reflection revision, pair new Core Persona with an old portrait, emit another profile's secret, or copy `extensions.source_text` to a Tool result.
+`takeover_scope_matrix_test.go`, `persona_switch_schedule_test.go`, `persona_tool_overlay_test.go`,
+`working_persona_chain_test.go` and the Developing Self / overlay suites run
+against real PostgreSQL with controlled Provider requests. Real Provider cases
+(`TestFormalAgentE2E/persona_compilation`, `conversation_persona_detail`) are
+separate serial evidence — see [Quality guidelines](quality-guidelines.md).
 
-### 6. Tests Required
+## Related
 
-- Controlled PostgreSQL tests cover text→Foundation JSON→saved `portrait_text`→formal request, existing `facts` row readability, all-profile compilation, source/update failure atomicity, idempotent backfill and budget invalidation, Main/takeover profile scope, direct list/read/pagination/authorization, native Tool-result continuation and trace after continuation failure.
-- Run the separate real Provider `TestFormalAgentE2E/persona_compilation` and `conversation_persona_detail` cases with credentials. Missing credentials are **BLOCKED**, even though ordinary `go test` reports SKIP.
-- Compare complete physical requests, including tools, response schema and later Tool-result rounds; label `EstimatePromptTokens` as a rune heuristic, not actual tokenizer usage.
-
-### 7. Wrong vs Correct
-
-Wrong: call `projectWorkingPersona` every turn and quietly fall back to full `core_persona` when the compiled row is absent.
-Correct: compile from the versioned complete source at authorized lifecycle boundaries, save once, validate the saved row at egress, and fail clearly when preparation is incomplete.
+- [Initialization preparation](initialization-preparation-contract.md) — Foundation analysis, normalization, activation
+- [Cognitive runtime](fluctlight-cognitive-runtime.md) — Reflection, numeric state
+- [System One decision](system-one-decision-contract.md) — persona gate
+- [Structured turn](structured-turn-contract.md) — Tool execution boundary
+- [Reply expression](reply-expression-contract.md) — how the Writer uses `portrait_text`

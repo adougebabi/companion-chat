@@ -1,95 +1,127 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/internal/core/promise_arrival.go
+    - apps/core-go/internal/core/promise_commands.go
+    - apps/core-go/internal/core/promise_deadline.go
+    - apps/core-go/internal/core/promise_lifecycle.go
+    - apps/core-go/internal/core/promise_lifecycle_test.go
+    - apps/core-go/internal/core/chat_promise_capability.go
+    - apps/core-go/internal/httpapi/browser/promise_validation.go
 ---
 
 # Owner Promise Lifecycle
 
-## 1. Scope / Trigger
+An agreement between the Owner and the character. Two entries create one:
+the Owner proposes through the API (the character later accepts, declines or
+defers), or the character agrees in chat through `promise.propose`. Either way
+fulfillment is only ever judged from Commitment evidence.
 
-An Owner proposes, reschedules, withdraws from, or retries an agreement. The
-character may accept, decline or defer. Schema bundle: `0075_promise_lifecycle`.
+## Signatures
 
-## 2. Signatures
+- `GET/POST /api/fluctlights/{fid}/promises`; `GET .../{requestId}` and
+  `.../{requestId}/history`; `POST .../{requestId}/{reschedule|cancel|retry}`.
+- Owner proposal: `title`, `dueAt`, optional `startsAt`, `reason`,
+  `idempotencyKey`; changes also need `expectedRevision`. Time strings carry an
+  explicit offset.
+- `owner_promise_links` link the original request to the actual Goal,
+  `goal_commitments` row and `fluctlight_intentions` row;
+  `owner_promise_history` records changes. No stored fulfilled flag.
+- Planner `promise_bindings[{request_id, goal_id, expected_revision}]` binds a
+  pending promise to an existing or newly created local Goal through the
+  GoalSet command ([Goal Planner](goal-planner-contract.md)).
 
-- `GET/POST /api/fluctlights/{fid}/promises`; GET individual `/{requestId}` and
-  `/{requestId}/history`; POST `/{requestId}/{reschedule|cancel|retry}`.
-- Proposal: `title`, `dueAt`, optional `startsAt`, `reason`, `idempotencyKey`.
-  Changes also require `expectedRevision`; time strings contain an explicit offset.
-- `owner_promise_links` links the original Owner request to actual Goal,
-  `goal_commitments`, and `fluctlight_intentions`. `owner_promise_history` records
-  changes. It does not store an independent fulfilled flag.
-- Private Planner `promise_bindings[{request_id,goal_id,expected_revision}]` can
-  resolve a newly created local Goal ID through the existing GoalSet command.
+## Owner-proposed promises
 
-## 3. Contracts
+- API acceptance does no Provider work; the existing Owner request /
+  NativeCognition / Tool path decides. The Tool binds the exact requested
+  action/title and window; it is accepted only with a real Commitment plus
+  Intention. With no suitable Goal the request emits a durable Owner Planner
+  event and stays `awaiting_goal` (neither accepted nor failed). Planner
+  binding, original-request result, execution links and the receipt commit
+  together.
+- A Goal keeps its single active tactical `step` Commitment; independently
+  scoped `promise` Commitments may coexist on the same Goal and do not belong
+  to a temporary Stage. Admission respects the limit of eight unfinished
+  Commitments per Goal (`goal_commitment_capacity_full`). The trusted
+  `OwnerPromiseID` is never serialized; generic model plans cannot claim it or
+  adjust/abandon a promise.
+- Rescheduling is a new character-assessed request: it updates the window,
+  Intention deadline/preferred time and, when needed, the typed trigger, and
+  emits a schedule-review fact. Withdrawal stops only the associated objects,
+  keeping the shared Goal, actual effects and history. Clock repair emits
+  elapsed-window facts.
+- The Owner-request wrapper advertises `CapabilityPreparer`; when the inner
+  Tool has no preparation stage it freezes an explicit non-empty
+  `not_required` payload (an empty invocation fails before the transaction).
 
-Use the existing Owner request/NativeCognition/Tool path. API acceptance performs
-no Provider work. The Tool binds the exact requested action/title and window;
-only a real Commitment plus Intention is accepted. Missing Goal emits a durable
-Owner Planner event and `awaiting_goal`, not accepted/failed. Planner binding,
-original-request result, execution links and its durable receipt commit together.
+## Chat promises (`promise.propose`)
 
-Keep the existing single active tactical `step` Commitment. Independently scoped
-`promise` Commitments may coexist on the same Goal; they do not belong to a
-temporary Stage. Admission respects the existing evaluator's capacity of eight
-unfinished Commitments per Goal. Trusted `OwnerPromiseID` is `json:"-"`; generic
-model plans cannot claim that identity or directly adjust/abandon a promise.
+- Conversation-surface Tool only. Arguments: `reason`, optional `title`
+  (<= 120 chars), optional `starts_at` + `due_at` (explicit future RFC3339
+  with offset, both or neither), optional `activity` and `place` (<= 80 chars
+  each). Calling it **is** the character's acceptance. In the direct chat it is
+  normally run by Core as a reply effect (T-385, System One
+  `reply.promise_claim` plus the `reply_effect_promise_v2` extraction); see
+  [System One](system-one-decision-contract.md).
+- The title is the given `title`, else the actual current Owner user message
+  bound to the source fact (the author must be an active participant); that
+  message is always linked as `originating_message_id`. No caller supplies an
+  accepted/scheduled/fulfilled state. A source message over 2000 runes is a
+  handled `promise_source_too_long`.
+- **Promise without a time** ("下次给你做饭"): with neither `starts_at` nor
+  `due_at`, the link is stored with `window_start` and `window_end` both NULL
+  (`ck_owner_promise_links_open_window`; migration is idempotent on every
+  start). Only the chat Tool can create it (`withOpenPromiseWindow`); Owner API
+  proposals still need a future `dueAt`. Its Commitment has no window, its
+  Intention has no preferred time and expires after `openPromiseWindowDays`
+  (30) days, it is never scheduled automatically, and its lifecycle is never
+  `missed` by time. The browser shows the window as `未定时间`.
+- A promise is recorded only here: chat rules no longer send promises to
+  `memory_event`, whose description excludes them.
+- In one transaction Core ensures the standing relationship Goal
+  (`守住和对方的约定`) for the active profile, inserts the Owner-surface promise
+  request, records `originating_message_id`, activity and place, and accepts it
+  with a Commitment and Intention. A full Goal set returns handled
+  `promise_goal_capacity_full` and records nothing. The receipt is idempotent per
+  source message, title and window.
+- `EnsureAcceptedChatPromiseSchedules` turns accepted, genuinely linked chat
+  promises into Owner schedule requests for their current window (see
+  [Owner schedules](owner-schedule-story-contract.md)): once per window, with up
+  to three failed/conflicting attempts per window and a 20-minute cooldown; a
+  reschedule starts a fresh round. An already open window is scheduled from
+  now + 5 minutes when at least 10 minutes remain; otherwise it is recorded but
+  not scheduled. A stale individual promise never blocks the others; missed
+  starts are not shifted or retroactively fulfilled. Candidate/qualified
+  registration does not wait for `window_start`; actual due/start execution
+  does.
 
-Rescheduling is a new character-assessed request. It updates the original window,
-Intention deadline/preferred time and, when necessary, its typed trigger; it emits
-a schedule-review fact. Withdrawal stops only its associated objects, preserving
-the shared Goal, actual effects and history. Clock repair emits elapsed-window
-facts. Fulfillment is projected from original Commitment evidence evaluation;
-Intention completion alone cannot prove it. Late ingestion of evidence that
-actually occurred inside the window remains eligible under the existing evaluator.
+## Fulfillment
 
-Browser submission recovery stores only immutable input/idempotency identity.
-After an unknown response or refresh, replay that original command before starting
-another proposal. Preserve edits made during submission. Existing unlinked legacy
-proposals remain visible as `legacy_unlinked` without fabricated completion history.
+Fulfillment is projected from the Commitment's evidence evaluation
+([Goal Evaluation](goal-evaluation-contract.md)); Intention completion or a
+schedule association alone never proves it. Evidence that actually occurred
+inside the window stays eligible even when ingested late.
 
-## 4. Validation & Error Matrix
+## Error matrix
 
-| Condition | Behavior |
+| Condition | Behaviour |
 | --- | --- |
-| Missing/ambiguous offset or nonfuture/invalid window | 400; no request or links |
-| Old link/Commitment/Intention version or changed profile | 409; keep draft |
-| Owner attempts Planner binding directly | Deny; no character acceptance |
-| Goal already has a tactical step or other promises | Keep each independently |
+| Missing/ambiguous offset, non-future or invalid window | 400; no request or links |
+| Old link/Commitment/Intention version or changed profile | 409; draft kept |
+| Owner attempts a Planner binding directly | Denied |
 | Commitment capacity exhausted | `goal_commitment_capacity_full`; no partial accept |
-| Fulfilled/cancelled/in-progress execution is rescheduled | Reject, preserve facts |
-| Cancel races an old cognition/Planner response | Life lock, terminal root wins; settle old inbox |
-| Response transport outcome unknown | Keep original input/key; do not generate a new proposal |
+| Reschedule of fulfilled/cancelled/in-progress execution | Rejected; facts kept |
+| Cancel races an old cognition/Planner response | Life lock; terminal root wins; old inbox settled |
+| Chat promise without a bound Owner source message | Handled `promise_source_required` |
+| Chat promise with only one of `starts_at`/`due_at` or an invalid time | Handled `invalid_arguments` |
+| Owner API proposal without `dueAt` | 400 (an open window is chat-only) |
+| Response outcome unknown | Replay the original input/key; no new proposal |
 
-## 5. Good / Base / Bad Cases
+## Tests
 
-Good: propose → real decision → explicit Planner binding when needed → original
-Commitment/Intention → actual evidence judgment. Base: honest rejection, deferral
-or capacity wait. Bad: accepted from a task ID, shared-Goal cancellation, or
-fulfilled from an executed Intention without Commitment proof.
+`promise_lifecycle_test.go`, `r9_chat_promise_test.go`, `reply_effects_test.go` (timed and untimed promises from a reply; no memory written). Browser command
+recovery follows [Command receipts](../frontend/command-receipt-draft-recovery.md).
 
-## 6. Tests Required
+## Related
 
-`promise_lifecycle_test.go` covers provisional planning, private Tool binding,
-replay/recovery, existing tactical step plus independent promises, reschedule CAS,
-cancellation isolation, and an inbox cancelled before assessment. Browser window
-validation and `v3-persistent-command.test.mjs` cover offsets and unknown response
-recovery. These cases are authored; execution status is in the task evidence.
-Real model cases are user-owned in `docs/v3-llm-acceptance.md` L12.
-
-The Owner request wrapper advertises `CapabilityPreparer`. If its inner Tool
-has no preparation stage, freeze an explicit nonempty `not_required` request
-payload. Returning the original empty invocation fails before the transaction
-and strands otherwise valid Promise, wardrobe and item-use requests. Preserve
-the inner preparer's own payload and errors when it does have a stage.
-
-## 7. Wrong vs Correct
-
-Wrong: `planning_requested => accepted`; retry edited input with a new key after
-losing the old response. Correct: persist the original proposal, expose pending
-planning, bind actual execution objects transactionally, and replay the frozen
-submission identity until its admission result is known.
+- [Owner schedules and story](owner-schedule-story-contract.md) · [Goal Planner](goal-planner-contract.md) · [Goal, Life consistency](goal-life-consistency-contract.md)

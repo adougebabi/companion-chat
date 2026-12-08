@@ -1,254 +1,298 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/internal/core/media.go
+    - apps/core-go/internal/core/media_service.go
+    - apps/core-go/internal/core/media_lifecycle.go
+    - apps/core-go/internal/core/media_quality.go
+    - apps/core-go/internal/core/media_submission_guard.go
+    - apps/core-go/internal/core/media_delivery_evidence.go
+    - apps/core-go/internal/core/moment_media_delivery_evidence.go
+    - apps/core-go/internal/core/media_publication_time.go
+    - apps/core-go/internal/core/media_reference_grants.go
+    - apps/core-go/internal/core/media_model_snapshot.go
+    - apps/core-go/internal/core/owner_media_upload.go
+    - apps/core-go/internal/core/owner_media_library.go
+    - apps/core-go/internal/core/owner_media_requests.go
+    - apps/core-go/internal/core/diagnostic_media_recovery.go
+    - apps/core-go/internal/workflow/media_delete.go
+    - apps/core-go/internal/httpapi/browser_media_upload.go
+    - apps/core-go/internal/httpapi/browser/media_upload.go
+    - apps/core-go/internal/httpapi/browser/media_validation.go
+    - apps/core-go/internal/migrations/media_lifecycle.go
+    - apps/core-go/internal/migrations/media_submission_guard.go
+    - apps/core-go/internal/migrations/media_reference_grants.go
+    - apps/core-go/internal/migrations/media_publication_time.go
+    - apps/core-go/internal/migrations/owner_media.go
+    - apps/core-go/internal/migrations/owner_media_requests.go
+    - infra/backup
+    - infra/minio
 ---
 
 # Fluctlight Media Contract
 
-## Scenario: Private S3-Compatible Media With Durable Lifecycle
+Asset lifecycle, renderer submission, quality review, delivery evidence and
+Owner reference grants for image (and deferred video/audio) media. How an
+image request is planned and its prompt written is owned by
+[Media Capture Plan](media-capture-plan-contract.md).
 
-### 1. Scope / Trigger
+## Ownership
 
-- Trigger: the clean-start system generates, uploads, attaches, reads, proxies, versions, tombstones, deletes, backs up, or restores image/video/audio media.
-- Go Core `media` owns business identity and authorization. Object storage owns
-  bytes. The Go browser boundary is an authorized transport proxy, not a media-state owner.
-- The deployment uses an S3-compatible interface; Docker Compose defaults to a pinned MinIO single-node persistent volume.
+- Go Core owns media identity, authorization and state (`media_intents`,
+  `media_assets`, `media_references`, deletions, grants). Object storage owns
+  bytes. The Go browser boundary is an authorized transport proxy, never a
+  media-state owner.
+- Storage is S3-compatible only; Docker Compose defaults to a single-node
+  persistent MinIO. MinIO-specific administration stays in deployment tooling.
+- `media_scope` is `fluctlight` or `studio`, mutually exclusive. Studio media
+  has null Fluctlight ownership and the real Owner actor/job
+  ([Studio](studio-contract.md)). Owner uploads have their own Owner producer.
 
-### 2. Signatures
+## Asset shape and storage
 
-```python
-request_generation(command: RequestMedia, tx: UnitOfWork) -> MediaIntent
-record_uploaded(command: RecordUploadedObject, tx: UnitOfWork) -> MediaAsset
-attach(command: AttachMedia, tx: UnitOfWork) -> MediaReference
-authorize_read(query: AuthorizeMediaRead) -> InternalMediaGrant
-tombstone(command: TombstoneMedia, tx: UnitOfWork) -> DeletionIntent
-record_deleted(command: RecordObjectDeleted, tx: UnitOfWork) -> MediaAsset
-```
+Asset fields: `id/version`, owner (`owner_fluctlight_id` or Studio owner),
+`kind/mime_type/byte_size/sha256`, `bucket/object_key/object_version/etag`,
+`provider_request_id/workflow_id`, `status` (`pending|uploading|ready|
+unavailable|tombstoned|deleted`) and lifecycle timestamps.
 
-Required asset fields:
+- Buckets are private; versioning is enabled with explicit lifecycle retention
+  for non-current versions.
+- Object keys are stable generated identities (`media/{asset_id}/v1`), never
+  user filenames or local absolute paths.
+- PostgreSQL records SHA-256 and byte size; ETag is not an integrity proof.
+- Generation/upload happens after a committed media intent. The final
+  transaction validates workflow ID, revision, checksum, size and references
+  before marking `ready`. Upload success followed by a DB failure reuses the
+  same key/request identity or is collected as an orphan; it never yields a
+  second user-visible asset.
+- PostgreSQL and object storage are backed up under one manifest (DB snapshot
+  identity, bucket/version scope, counts, integrity results); a backup without
+  matching verification is not restorable (`infra/backup`).
 
-```text
-id / version
-owner_fluctlight_id
-media_kind / mime_type / byte_size / sha256
-bucket / object_key / object_version / etag
-provider / provider_request_id / workflow_id
-status: pending | uploading | ready | unavailable | tombstoned | deleted
-created_at / ready_at / tombstoned_at / deleted_at
-```
+## Read authorization
 
-Media quality state is durable on `media_intents`: `quality_retry_count` tracks
-the one media-specific correction, `quality_retry_guidance` retains the
-reviewer guidance, `quality_retry_feedback` stores the bounded structured
-review result as JSONB, and `quality_verdict` records `pass`, `retry`,
-`reject`, or `skipped`. Historical `retry_accepted` rows remain readable: they
-mean a non-passing second candidate was retained under the former policy, not
-that review passed. New processing does not create that value. An unfinished
-ordinary task with that historical value must not automatically publish on
-recovery. If the original target and attachment/reference prove delivery, it
-may settle that existing effect without invoking the publisher again. A ready
-file alone is insufficient. If a historical intent has both conversation and
-Moment targets, every original target must have its own matching attachment
-and reference; partial delivery stays visible but cannot become a completed
-full delivery or cause the missing target to be published automatically.
-Completed history and real side effects remain intact, and retrying a
-completed historical task does not recreate references.
+- The browser addresses media by asset ID only (`GET /api/media/:assetId`).
+  Core authorizes Actor/Conversation/Message/Moment/reference scope and issues
+  a short-lived internal grant (asset/version, range policy, expiry, content
+  metadata, internal object request). The grant is not returned to the browser.
+- The proxy may forward bytes, Range, ETag, Content-Type, Content-Length and
+  cache headers from the grant. It must not infer authorization, query media
+  tables, mint grants or expose bucket/key/credentials.
+- Only `ready` assets get grants. Invalid ranges fail without reading another
+  object/version. Cookies/CSRF/origin: [Browser boundary](browser-boundary-contract.md).
 
-```go
-func (a *App) ProcessMediaIntent(ctx context.Context, intentID string) (map[string]any, error)
-```
+## Media targets and delivery
 
-On completion the result contains `intent_id`, `status`, `quality_verdict`, and
-`quality_check_verdict` (the actual latest review verdict). An ordinary image
-whose final review does not pass fails with a bounded quality error instead of
-returning a completed delivery.
+- **Conversation**: a direct conversation may run `media.image.generate`
+  without a `conversation.reply` sibling. The intent binds `conversation_id`
+  (no `message_id`); when the asset is ready the media workflow creates one
+  idempotent `media_reference` message. Reply-owned image components are
+  governed by [Reply publication](reply-publication-contract.md).
+- **Moment**: the text Moment publishes first. Its image starts only from a
+  frozen `media.image.generate` invocation (`delivery_target=current_moment`);
+  never from an asset list, keyword branch or renderer inference.
+  `media_intents.moment_id` (FK to `moments`) is mandatory for Moment images.
+  Success records one ready asset, a `target_type="moment"` reference, and
+  idempotently attaches it to the original Moment. Failure keeps the text
+  Moment and creates no fake reference.
+- **WakeUp**: may request a standalone image with no conversation/Moment
+  target; the intent stays durable and unattached until a later product
+  projection references the asset.
+- **Visual Identity** seed/candidate/character-sheet/avatar intents are
+  workflow-owned; they never bind to a conversation or create chat messages
+  ([Visual identity](visual-identity-contract.md)).
+- **Delivery evidence**: a ready asset alone never proves delivery. Delivery
+  requires the original target's durable reference plus, where applicable,
+  the actual attachment. An intent with both conversation and Moment targets
+  needs matching evidence per target; partial delivery stays visible and never
+  becomes full delivery or triggers automatic publication of the missing one.
+  Only the transaction that actually adds an attachment may certify its
+  publication time; unknown legacy times stay unknown.
+- Video is deferred: the Moment/conversation image branch never creates a
+  video intent.
 
-`InternalMediaGrant` contains asset/version identity, authorized range policy, short expiry, content metadata, and an internal presigned/object request that is not returned directly to the browser in the default NAS mode.
+## Renderer submission (ComfyUI)
 
-### Moment Image Contract
+- The external Provider job ID is persisted on the committed intent right
+  after submission. Retries reuse it for polling/cancellation and never submit
+  a second job for the same intent. A ready asset is the replay boundary;
+  retries only re-apply idempotent projections.
+- Submission fence: `renderer_submission_started=true, status='submitting'`
+  is committed immediately before `POST /prompt`. Only a definite ComfyUI
+  validation rejection (HTTP 400 with `node_errors` and
+  `prompt_outputs_failed_validation|invalid_prompt_id`) clears it back to
+  `pending`. Transport errors, cancellation after submit, or a terminated
+  workflow mark the intent `submission_unknown` (`media_submission_ambiguous`,
+  non-retryable) and the ActionOutcome unknown. Such an intent is never
+  resubmitted automatically; only an explicitly reviewed recovery
+  (`submission_reviewed=true`) may continue it.
+- Long media activities heartbeat at start and periodically during prompt
+  generation, submission, download and polling; once `provider_job_id` exists,
+  retries skip prompt generation and poll that job.
+- When the final Activity attempt fails, persist a bounded application error to
+  the media target and its workflow intent before reconciliation applies a
+  generic terminal fallback. A transient Temporal history read failure leaves
+  the intent eligible for a later pass.
+- Every submission appends the fixed no-text policy: the positive prompt keeps
+  the no-text instruction, declared negative inputs (`negative`/
+  `negative_prompt` edges, named negative fields, `{{negative_prompt}}`) get the
+  fixed exclusion terms. Shared encoders reached by positive conditioning
+  (including Flux `ConditioningZeroOut` negatives) get no raw exclusion tokens.
+  Do not invent negative nodes. Diagnostics preserve the actual submitted graph.
+- Renderer constraints accept top-level `renderer_constraints` and
+  `context_binding.visual_identity.renderer_constraints`; explicit top-level
+  values win. Every configured workflow variant must receive
+  `chest_lora_weight` when its graph declares the placeholder; missing weight is
+  `chest_lora_weight_missing`.
+- Media model stages are frozen on the intent before the first Provider
+  request; older intents without a frozen stage keep their behaviour and are
+  diagnosed.
 
-- A text Moment is published first. Its optional image starts only from an
-  already-frozen `media.image.generate` CapabilityInvocation whose thin input
-  is the model-owned `intent`; it never comes from an existing asset list, a
-  keyword branch, or renderer inference.
-- A wake-up may request a standalone `media.image.generate` call without a
-  conversation or Moment output. Its `wake_up` target is represented by the
-  stable action provenance; the media intent remains durable and un-attached
-  until a later product projection explicitly references the generated asset.
-- A direct conversation may execute `media.image.generate` without a
-  `conversation.reply` sibling. Core binds the media intent to the durable
-  conversation (`conversation_id` with no `message_id`); when the asset becomes
-  ready, the media workflow creates one idempotent `media_reference` message.
-- `MediaIntent.moment_id` is the durable target reference. It is nullable for
-  conversation media and mandatory for Moment-image work; it is backed by the
-  `media_intents.moment_id -> moments.id` foreign key.
-- The media workflow generates only an image for this branch. Video/h3 does not
-  share this target or create a video intent while video capability is deferred.
-- Provider success records one ready asset, creates a `MediaReference` with
-  `target_type="moment"`, then idempotently adds the asset ID to the original
-  Moment. Provider failure preserves the published text Moment and no fake
-  asset reference is created.
+## Quality review
 
-### 3. Contracts
+Quality state lives on `media_intents`: `quality_retry_count`,
+`quality_retry_guidance`, `quality_retry_feedback` (bounded JSONB),
+`quality_verdict` (`pass|retry|reject|skipped`) and the candidate SHA.
 
-- Buckets are private. Browser requests use the Go browser boundary media endpoint; Go Core
-  performs Actor/Conversation/reference authorization before issuing a
-  short-lived internal grant.
-- Go may proxy bytes, Range, ETag, Content-Type, Content-Length, and cache
-  headers from the grant. It cannot infer authorization, query media tables,
-  or mint object grants.
-- Application code uses only the S3-compatible interface. MinIO-specific administration remains deployment tooling.
-- Object keys are stable generated identities such as `media/{asset_id}/{object_version}` and never user-controlled filenames or local absolute paths.
-- PostgreSQL records SHA-256 and byte size; ETag alone is not a content-integrity guarantee.
-- Generation/upload happens after a committed media intent. The final transaction validates workflow ID, asset revision, checksum, size, and references before marking ready.
-- An image capability call carries the cognition-time `context_binding`
-  snapshot. Core preserves subject/pose/style fields, but aligns missing or
-  conflicting scene/activity/location (and concrete outfit/hair/mood values
-  when present) with that snapshot unless `context_override.explicit` is true.
-  The media prompt Provider receives the same binding and must not invent a
-  different room or activity.
-- Renderer constraints must be resolved consistently for every configured
-  ComfyUI workflow: accept the canonical top-level `renderer_constraints` and
-  the cognition-time `context_binding.visual_identity.renderer_constraints`
-  shape, with explicit top-level values taking precedence. A workflow variant
-  must not silently lose `chest_lora_weight` when the same frozen concept is
-  routed through it.
-- The external Provider job ID is persisted on the committed media intent immediately after submission. Activity retries reuse that ID for polling and cancellation; they never submit a second Provider job for the same intent. A ready asset is the authoritative replay boundary, so retries only reapply idempotent conversation/Moment projections.
-- Visual Identity seed/candidate/character-sheet media intents are workflow-owned
-  assets. They do not bind to the direct conversation or create assistant chat
-  messages; Diagnostics and the Visual Identity timeline are their projection
-  surfaces.
-- A downloaded image candidate is inspected by the configured visual consistency reviewer with the frozen media concept, final provider prompt and real image input. An infrastructure-only review failure records `skipped` under the existing fail-open policy; this does not claim that the image was inspected or passed. On the first explicit non-pass (`retry` or `reject`), Core persists the bounded feedback and runs the existing Media Prompt Agent before one second Provider job for the same intent and frozen concept. A passing second candidate follows normal upload/publish. A second `retry` or `reject` remains the actual verdict: ordinary image delivery fails without uploading or publishing that candidate and without a third quality-driven generation. A derived Visual Identity candidate may be saved privately for explicit review, but only a real pass can automatically accept it as the current identity. Resuming the same failed candidate cannot reclassify it by silently repeating review. Existing published assets and historical `retry_accepted` records are not deleted or rewritten. This policy supersedes the previous automatic second-candidate delivery rule and does not limit general Tool invocations.
-- Long media activities record an initial and periodic Temporal heartbeat while
-  prompt generation, Provider submission, object download, or polling is in
-  flight. Once `provider_job_id` is persisted, retries skip prompt generation
-  and poll that same job; a heartbeat timeout must not cause a second Provider
-  submission.
-- When the final media Activity attempt fails, persist a bounded application
-  error to both the media target and its workflow intent before reconciliation
-  can apply a generic terminal fallback. Reconciliation may read the terminal
-  Temporal history to recover the leaf failure message, but a transient history
-  read failure must leave the intent eligible for a later pass instead of
-  permanently committing `workflow_terminal_failure`.
+1. The downloaded candidate is reviewed by the configured visual reviewer with
+   the frozen concept, final provider prompt and the real image.
+2. Infrastructure-only review failure records `skipped` (fail-open). This is
+   not a pass and must not be described as inspected.
+3. First explicit non-pass (`retry`/`reject`): persist feedback, rerun the
+   Media Prompt agent with `previous_provider_prompt` + `quality_feedback`,
+   then generate once more for the same intent and frozen concept.
+4. Second non-pass: keep the actual verdict. Ordinary delivery fails with a
+   bounded quality error, without upload/publish and without a third
+   generation. A derived Visual Identity candidate may be stored privately for
+   explicit Owner review; only a real pass auto-accepts it.
+5. Resuming a failed candidate never silently re-reviews it into a pass.
+
+`ProcessMediaIntent` returns `intent_id`, `status`, `quality_verdict` and
+`quality_check_verdict` (the latest actual review verdict).
+
+Historical `retry_accepted` means a non-passing second candidate kept under a
+former policy. New processing never writes it. An unfinished ordinary intent
+with that value must not publish on recovery; it may only settle an existing
+effect proven by target + attachment/reference evidence. Completed history
+and references are never rewritten or recreated.
+
+Quality review messages keep the frozen concept as an object (not an escaped
+JSON string) in the text part and the image part byte-identical; see
+[Media Capture Plan](media-capture-plan-contract.md#model-input-formatting).
+
+## Retry and recovery
+
 - A media retry locks the media row and the optional workflow-intent row in
-  separate statements (PostgreSQL cannot `FOR UPDATE` the nullable side of a
-  `LEFT JOIN`). It rejects paused, started, and cancellation-requested
-  executions, repairs a missing legacy workflow intent, preserves the frozen
-  provider prompt, and distinguishes transient runtime restart failures from
-  permanent payload/identity errors.
-- Deletion first removes/invalidates active references and commits a tombstone/outbox intent. Physical object/version deletion is retryable and only then marks `deleted`.
-- Upload success followed by database failure reuses the same object key/request identity on retry or is collected as an orphan. It never creates a second user-visible asset.
-- Bucket versioning is enabled. Lifecycle rules remove obsolete/non-current versions according to an explicit retention policy.
-- PostgreSQL and object storage are backed up under one manifest containing database snapshot identity, bucket/version scope, counts, and integrity results.
+  separate statements (no `FOR UPDATE` on the nullable side of a `LEFT JOIN`),
+  rejects paused/started/cancel-requested executions, repairs a missing legacy
+  workflow intent, preserves the frozen provider prompt, and distinguishes
+  transient runtime restarts from permanent payload/identity errors.
+- Owner diagnostic recovery (`RetryOwnerDiagnosticMedia`) is a domain attempt:
+  `mode=resume` keeps prompt, Provider job, verdict and candidate;
+  `mode=regenerate` explicitly clears only those stages. It needs
+  `expected_revision` + idempotency key, refuses while execution is active,
+  and refuses Studio/Visual Identity intents (they recover from their own
+  task). A terminal action outcome is never overwritten by later success.
 
-### 4. Validation & Error Matrix
+## Deletion
+
+Deletion first removes/invalidates active references and commits a
+tombstone + workflow intent; reads are denied from that point. Deletion is
+refused while an active producer, pending generation reference or active
+Visual Identity session still uses the asset. Physical version deletion is
+retryable and only then marks `deleted` (matching bucket/key/version/sha).
+Object already absent is idempotent success after validating the intended
+version. Object-store outages never delete references speculatively.
+
+## Owner uploads and library
+
+- Authentication and CSRF precede multipart parsing. One bounded file is
+  spooled privately, sniffed and hashed. Owner/key admission freezes filename,
+  canonical MIME, size, checksum and storage scope.
+- S3 I/O happens outside result transactions. The same key reuses a verified
+  exact object version; missing versioning or scope change is an explicit
+  failure. `ready` is committed only after exact-version byte verification.
+  Unknown outcomes are queried by key (`GET /api/media-uploads/by-key`), never
+  reassigned a new identity.
+- Library filters run in SQL before keyset pagination; role filters require an
+  actual asset owner or reference. Original uploads are not auto-associated
+  with every character. Readability reports source/storage/lifecycle failure
+  explicitly; missing historical source snapshots remain unknown.
+- Annotation edits use two revisions and a stable command identity, lock the
+  asset in a separate statement before reading the annotation, and never change
+  bytes/provenance/permissions. Hiding an annotation is not deletion or
+  authorization revocation.
+- Display-avatar selection: [Visual identity](visual-identity-contract.md#display-avatar).
+
+## Explicit reference grants
+
+`media_reference_grant` freezes Owner, exact asset version/revision/checksum/
+size/MIME, a target (`studio_resource` or Owner image request) and purpose
+(`scene|animal|object|person`).
+
+- Creation requires explicit confirmation and a currently readable image
+  ≤ 32 MiB. Provenance is `owner_explicit_unverified_content`: it never
+  substitutes for visual review, nonhuman proof, a current body or Actor
+  identity. Reading an asset or choosing a display avatar creates no grant.
+- Target and content are immutable; changing them is a new grant. Revocation
+  compares grant revision and keeps history. Usage records come from the
+  actual Studio/request job snapshots.
+- Admission and queueing verify the exact grant. The media workflow validates
+  again before reading, reads exact bytes with size/SHA checks, and re-checks
+  revocation after the read and again after reference upload, immediately
+  before submitting a new Provider job. Already externalized jobs keep their
+  polling/cancel behaviour.
+
+## Owner image requests
+
+- General and item image requests use the durable Owner request plus the
+  NativeCognition workflow; HTTP does no Provider I/O. The item route binds its
+  target; optional scene/item sources carry revisions, are frozen at
+  admission and revalidated under the Tool transaction. Source metadata only
+  informs the picture, never Life, inventory, wearing or position.
+- The server alone binds `owner_media_request` to the wrapped image capability.
+  `media_intents.owner_request_id` is UNIQUE and the request row is locked, so
+  one request yields at most one intent even with repeated Tool calls or lost
+  final JSON. Recovery reads committed receipts before another agent run.
+- A ready result publishes request/item references transactionally; no
+  compatibility chat message or Moment is manufactured. Product reads expose
+  assessment, media lifecycle and ready asset separately; "accepted" means
+  queued, not delivered.
+
+## Error matrix
 
 | Condition | Result |
 | --- | --- |
-| Actor is not authorized for the referenced asset | Return not-found/forbidden policy result; issue no grant. |
-| Asset is not `ready` or is tombstoned/deleted | Issue no read grant. |
-| Browser attempts to use bucket/key directly | Unsupported; browser contract accepts media asset ID only. |
-| Upload checksum/size differs from committed intent/result | Keep asset unavailable/failed; do not attach it. |
-| Object upload succeeds and result transaction crashes | Retry with stable object key or recover the existing object; avoid duplicate asset. |
-| Tombstone commits and physical delete fails | Keep tombstoned, hide from reads, retry deletion. |
-| Duplicate delete succeeds/object already absent | Treat as idempotent success after validating the intended object version. |
-| Range is invalid or outside byte size | Return bounded range error without reading another object/version. |
-| Object storage unavailable | Preserve authoritative media state and retry according to workflow; never delete references speculatively. |
-| First quality review returns `retry` or `reject` | Persist structured feedback and guidance, optimize the provider prompt with the formal Media Prompt Agent, and generate once more using the same intent/target. |
-| Second quality review still returns `retry` or `reject` | Preserve the actual verdict, do not automatically deliver an ordinary image, and do not generate a third image. A derived Visual Identity candidate may await explicit review. |
-| Unfinished historical ordinary image has `retry_accepted` | Do not publish it. If the original target and attachment/reference prove delivery, reconcile that existing effect without re-publication; otherwise report review required and preserve the asset. |
-| Backup lacks matching database/object manifest verification | Backup is incomplete and cannot be marked restorable. |
+| Actor not authorized for asset | not-found/forbidden; no grant |
+| Asset not `ready` / tombstoned / deleted | no read grant |
+| Browser sends bucket/key | unsupported; asset ID only |
+| Checksum/size mismatch | asset stays unavailable; not attached |
+| Upload ok, result transaction crashes | retry with stable key; no duplicate asset |
+| Renderer submit outcome unknown | `submission_unknown`; no automatic resubmit |
+| Definite ComfyUI validation rejection | fence cleared; ordinary failure handling |
+| First review `retry`/`reject` | persist feedback, one prompt correction, one regeneration |
+| Second review non-pass | actual verdict kept; no ordinary delivery; no third image |
+| Review infrastructure failure | `skipped`; never reported as pass |
+| Historical `retry_accepted`, unfinished | no publish; settle only proven existing delivery |
+| Tombstone committed, physical delete fails | stays tombstoned/hidden; retry delete |
+| Grant revoked during reference read/upload | no new Provider job |
+| Backup lacks manifest verification | not restorable |
 
-### 5. Good / Base / Bad Cases
+## Tests
 
-- Good: a private video request is authorized by Go Core, the Go browser boundary proxies a valid byte range, and the browser can seek without seeing bucket credentials.
-- Good: the first image review identifies a concrete mismatch, the Media Prompt Agent receives its feedback, and a second non-passing ordinary image is not delivered.
-- Good: a deleted Message removes its final media reference, commits a tombstone, and retries physical deletion after an object outage.
-- Base: an uploaded object exists before its result transaction; retry finds and verifies the same stable key, then marks one asset ready.
-- Bad: relabel a non-pass as a pass or automatically deliver the second rejected image; also submit an unbounded number of quality retries, save absolute Provider paths, expose a public bucket, trust ETag as SHA-256, delete an object before removing references, or let the browser boundary query authorization tables.
+Core media tests (`media_test.go`, `media_retry_test.go`,
+`media_quality_test.go`, `media_reference_grants_test.go`,
+`media_publication_time_test.go`, `owner_media_*_test.go`), browser
+`media_upload_test.go` / `media_submission_guard_test.go` and workflow
+`m2_media_submission_reconcile_test.go` cover the rules above. Fixture and controlled
+transport tests do not prove live renderer or reviewer behaviour
+([Quality guidelines](quality-guidelines.md)).
 
-### 6. Tests Required
+## Related
 
-- Media-intent/reference transaction tests for rollback, stable IDs, ownership, and outbox atomicity.
-- Upload/recovery tests for checksum/size mismatch, duplicate upload, success-before-crash, orphan collection, and idempotent result commit.
-- Provider retry tests assert that a persisted external job ID is polled without a second submission, ready-asset replay does not upload again, and cancellation targets the external job ID.
-- Media quality retry tests assert that first-pass violations/observations/guidance reach the next Media Prompt Agent input, the second non-pass is recorded without automatic ordinary delivery, and no third generation occurs. PostgreSQL cases also assert durable JSONB feedback, candidate SHA identity, failure replay and the separate Visual Identity review state.
-- Authorization tests across Actor, Conversation, Message, Moment, and tombstoned/deleted states.
-- browser boundary proxy tests for internal grant expiry, Range, ETag, MIME, cache headers, stream abort, unavailable object, and no leaked bucket credentials.
-- Deletion tests for last-reference policy, tombstone/read denial, object failure/retry, object-already-absent, and version-specific deletion.
-- S3 adapter contract tests run against the default pinned MinIO container and a fake adapter.
-- Backup/restore tests validate one manifest, row/object counts, sampled SHA-256, missing versions, and restore into empty PostgreSQL/bucket stores.
-
-### 7. Wrong vs Correct
-
-#### Wrong
-
-```typescript
-app.get("/media/:key", async (req, res) => {
-  return minio.getObject("public", req.params.key);
-});
-```
-
-#### Correct
-
-```typescript
-app.get("/media/:assetId", async (req, res) => {
-  const grant = await core.authorizeMediaRead({
-    actorId: req.session.actorId,
-    assetId: req.params.assetId,
-    range: req.headers.range,
-  });
-  return proxyInternalMediaGrant(grant, res);
-});
-```
-
-#### Wrong
-
-```go
-if retryCount > 0 && verdict != "pass" {
-	return publishSecondCandidateAsAccepted() // turns a non-pass into delivery
-}
-```
-
-#### Correct
-
-```go
-if retryCount == 0 && verdict != "pass" {
-	return preparePromptCorrectionAndRetryOnce(review)
-}
-if retryCount == 1 && verdict != "pass" {
-	return failOrdinaryDeliveryWithActualVerdict(review.Verdict)
-}
-```
-
-
-### Owner original media and library (0084 source, undeployed)
-
-Owner uploads use their own durable producer, never a synthetic Fluctlight/Studio/provider/workflow. Authentication and CSRF precede multipart parsing. One bounded file is spooled privately, sniffed and hashed. An Owner/key admission freezes filename, canonical MIME, byte size, checksum and storage scope. S3 I/O occurs outside result transactions. The same key reuses a verified exact object version; absent versioning or scope changes are explicit failures. A ready asset is committed only after exact-version byte verification. Result commit failure retains the original key/object for recovery. Unknown upload outcomes are queried by key, not silently assigned a new identity.
-
-Library and byte grants share actual producer rules. Library filters execute before keyset pagination; role filtering requires an actual asset owner or media reference. The Owner library can include original uploads without automatically associating them with every character. Readability reports source/storage/lifecycle failures explicitly. Historical source fields are allowlisted; missing snapshots remain unknown. Annotation edits use two revisions and stable command identity, lock the asset in a separate statement before reading the annotation snapshot, and preserve bytes/provenance/permissions. Hiding an annotation is not deletion or authorization revocation.
-
-Upload UI stores only immutable file descriptors and command/result IDs. Refresh confirms the existing producer without resending bytes; unsettled work requires the exact original file. Owner and original-key fences are checked again after asynchronous reads/hashing before any upload. Late responses cannot recreate logout-cleared storage. Retrying an older metadata command cannot overwrite a newer local draft. L09's original-media steps use fixed fixture bytes and truthful checksums; real execution remains separate from pure/controlled checks.
-
-Display-avatar selection reuses owner_surface_records visual_identity/current and its visual:<fid> revision. It accepts an actual readable Owner image plus asset revision, or explicit canonical-follow mode; never a client URL. The short Owner/FID command writes current preference, immutable display selection history, audit and active display reference atomically. Reading validates frozen version/hash and current source/readability. Legacy unproven selection remains explicitly unavailable. This display preference never changes canonical identity, effective Life or model-reference authorization.
-
-
-### Explicit Studio reference permission (0085 source, undeployed)
-
-A media_reference_grant freezes exact Owner, asset version/revision/checksum/size/MIME, target studio_resource and purpose(scene/animal/object/person). Creation requires explicit confirmation and a currently readable image no larger than 32MiB. Permission provenance is owner_explicit_unverified_content; it never substitutes for a visual review, nonhuman proof, a current body or an Actor identity. Reading an asset or choosing a display avatar does not create this permission. Grant targets and content are immutable; changing them creates another explicit grant. Revocation compares grant revision and persists its history. Actual Studio job snapshots provide usage records without another job-state store.
-
-Image admission and queueing verify the exact grant pair. The normalizer sees the bounded permitted reference and explicit unverified-content semantics without private Actor context. The original MediaWorkflow validates again before reading, retrieves exact object bytes with size/SHA256 checks, and checks revocation after the read and again after reference upload immediately before submitting a new Provider job. Already externalized effects cannot be undone by revocation; existing Provider IDs retain original polling/cancel behavior. No query/body key named undefined may be serialized as an actual pagination cursor. Legacy retained generated nonhuman references retain their existing source checks.
-
-L16 includes actual uploaded reference, a user-selected person file, real generated image bytes and revocation/replay/usage assertions. Those live steps remain user-run after all functionality is complete. PG+controlled transport fixtures and authored migration upgrades remain distinct from real MinIO/Comfy/model acceptance.
-
-
-### Owner image requests and item consumers (0086 source, undeployed)
-
-General/item image requests use the existing durable Owner request and NativeCognition workflow. HTTP performs no Provider calls. The item route binds its target; optional image scenes and items carry explicit revisions, are validated/frozen on admission, and revalidated under Tool transaction locks. Source metadata only informs a generated picture, never Life, inventory ownership, wearing or actual position. The installed request registry wraps the original DirectTool image capability; the server alone binds owner_media_request and its source inbox. Runtime preflight must implement CapabilityPreflighter.Preflight(context.Context, CapabilityContext), not a similarly named incompatible signature.
-
-One request row lock plus media_intents.owner_request_id UNIQUE allows at most one image intent, including multiple Tool calls or lost final JSON. Recovery consults committed accepted receipts before another Agent run. The original writer/outbox/MediaWorkflow creates and consumes the intent. A ready result publishes request/item references transactionally, using the original inventory media projection. No compatibility chat message/Moment is manufactured. Owner assessment acceptance means queued intent; product reads expose assessment, actual media lifecycle and actual ready/readable asset separately. Request tasks follow actual workflow payload request_id rather than guessed IDs.
-
-Shared UI form/observer/drawer preserve immutable submitted bodies, result checkpoints and newer drafts across refresh/disposal. Unknown identities survive reset. Fresh source reads must succeed before releasing a rejected CAS identity. Rebase captures source selection and checks it after async reads and confirmation, retaining choices made while waiting. Closing observation does not cancel execution. Current-scene and current-outfit entrypoints use this same form, not legacy c1 fixture generation. Existing image planning still owns self visibility, effective appearance, canonical identity and capture constraints.
+- [Media Capture Plan](media-capture-plan-contract.md)
+- [Visual identity](visual-identity-contract.md)
+- [Studio](studio-contract.md)
+- [Persistence](fluctlight-persistence-contract.md)
+- [Diagnostics](fluctlight-diagnostics-contract.md)
+- [Browser boundary](browser-boundary-contract.md)
+- Owner media UI drafts/refresh: [Command receipt and draft recovery](../frontend/command-receipt-draft-recovery.md)

@@ -1,362 +1,282 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/internal/core/formal_agents.go
+    - apps/core-go/internal/core/model_tasks.go
+    - apps/core-go/internal/core/cognition.go
+    - apps/core-go/internal/core/cognition_agent.go
+    - apps/core-go/internal/core/cognition_claim_test.go
+    - apps/core-go/internal/core/cognition_growth.go
+    - apps/core-go/internal/core/cognition_growth_test.go
+    - apps/core-go/internal/core/cognition_lanes_test.go
+    - apps/core-go/internal/core/cognition_service.go
+    - apps/core-go/internal/core/cognition_service_test.go
+    - apps/core-go/internal/core/cognition_task_outcome.go
+    - apps/core-go/internal/core/cognition_task_outcome_test.go
+    - apps/core-go/internal/core/reflection_aux_domains_v2.go
+    - apps/core-go/internal/core/reflection_aux_domains_v2_test.go
+    - apps/core-go/internal/core/reflection_closure_v2_test.go
+    - apps/core-go/internal/core/reflection_context_isolation_test.go
+    - apps/core-go/internal/core/reflection_domains_v2.go
+    - apps/core-go/internal/core/reflection_goal_progress_v2_test.go
+    - apps/core-go/internal/core/reflection_management.go
+    - apps/core-go/internal/core/reflection_management_test.go
+    - apps/core-go/internal/core/reflection_memory.go
+    - apps/core-go/internal/core/reflection_memory_dependencies.go
+    - apps/core-go/internal/core/reflection_memory_test.go
+    - apps/core-go/internal/core/reflection_provider_boundary_v2_test.go
+    - apps/core-go/internal/core/reflection_runtime_v2.go
+    - apps/core-go/internal/core/reflection_self_reply_test.go
+    - apps/core-go/internal/core/reflection_service.go
+    - apps/core-go/internal/core/reflection_service_test.go
+    - apps/core-go/internal/core/reflection_sources.go
+    - apps/core-go/internal/core/reflection_v2.go
+    - apps/core-go/internal/core/reflection_v2_test.go
+    - apps/core-go/internal/core/reflection_window_v2.go
+    - apps/core-go/internal/core/reflection_isolation.go
+    - apps/core-go/internal/core/reflection_continuous_chat_test.go
+    - apps/core-go/internal/core/affect_capability.go
+    - apps/core-go/internal/core/affect_capability_test.go
+    - apps/core-go/internal/core/affect_profile.go
+    - apps/core-go/internal/core/affect_reducer.go
+    - apps/core-go/internal/core/affect_reducer_test.go
+    - apps/core-go/internal/core/turn_reading.go
+    - apps/core-go/internal/core/provider_context.go
+    - apps/core-go/internal/personality
 ---
 
 # Fluctlight Cognitive Runtime Contract
 
-## Scenario: LLM semantics, native Agent loops, server-owned correctness
+Which complete model tasks exist, what the LLM owns versus what Core owns, how
+actor-owned life context is projected, and how Reflection turns evidence into
+durable learning. The execution loop itself (native ToolCalls, receipts, final
+repair, physical request policy) is in [Structured turn](structured-turn-contract.md).
 
-### 1. Scope / Trigger
+## 1. Formal Agents
 
-Applies to interpretation of observations, messages, relationships, memories,
-goals, visual identity and reflection. The former one-Main/two-generation,
-pure-query continuation, winner-only global commit and caller Tool-settlement
-rules are replaced by the independent Agent/Tool contract in
-[Structured Turn](legacy-411c55a6831516ad36ec63e9.md).
+`FormalAgentDefinitions()` in `formal_agents.go` is the single registry. Every
+entry runs through the shared Eino Runner (`RunFormalAgent`/`RunADKLoop`),
+including tool-free tasks. Embedding is model infrastructure, not an Agent.
+Adding or removing a task means changing that file and the fixed product
+inventory in `formal_agent_e2e_test.go` together.
 
-### 2. Signatures
+| Area | Agent IDs | Tools |
+| --- | --- | --- |
+| Conversation | `conversation_cognition`, `conversation_reply` (Writer, text), `reply_action_check`, `expression_learning` | cognition: conversation surface; Writer: `reply.image.request`, `persona.detail`; others none |
+| Persona | `initialization`, `persona_compilation`, `persistent_switch`, `takeover_judge`, `takeover_reply` | `takeover_reply` conversation surface; others none |
+| Autonomy | `wake_up`, `native_cognition`, `daily_review`, `reflection`, `conversation_summary` | first three: their surfaces; reflection/summary none |
+| Life & world | `schedule_generation`, `schedule_replan`, `wardrobe_preparation`, `virtual_activity_result`, `world_event_generation`, `npc_response`, `diary_material`, `diary_expression` (text) | none |
+| Goals | `goal_planner`, `goal_evaluation` | private planner / evaluation tools |
+| Media & visual | `media_prompt` (text), `media_quality`, `visual_identity_vision`, `visual_identity_patch`, `visual_identity` | `visual_identity` only |
+| Studio | `studio_assistant`, `studio_text_preview` (text) | none |
+
+- `takeover_judge`/`takeover_reply` are registered but currently have no
+  production caller (planned pre-publication takeover check, T-291 — see
+  [Persona layer](persona-layer-contract.md)). `persistent_switch` runs only for
+  Owner-requested switches.
+- `reply_action_check` also serves the direct-media delivery check and chat tool
+  preselection schemas (`formalAgentForSchema`).
+- Each typed task owns its prompt, context assembly, model role, Tool
+  selection and final decoder. Different runs never share mutable prompt,
+  trace, result or task state; persisted context is read through owning
+  business interfaces.
+
+## 2. Ownership of meaning
+
+| Concern | Owner | Rule |
+| --- | --- | --- |
+| Actor, resource, event and time facts | Core | Read authoritative data; the model never invents identifiers |
+| Intent, social meaning, appraisal, task decisions | LLM | Bounded semantic output with valid evidence refs |
+| Tool execution | Native ToolCalls | No prose/reasoning/final-JSON execution protocol |
+| PAD, momentum, drives, relationship numbers | Core policy | Validate semantics, compute bounded deltas, record revision and provenance |
+| Authorization, schema, CAS, transactions | Core services | Never delegated to the model |
+| Durable scheduling, external media | Workflows | Stable task IDs, bounded retry/cancel, real task/asset state |
+
+- Forbidden semantic implementations: regex/keyword/sentiment dictionaries,
+  emoji tables, prose-derived memories or personality, synthetic neutral
+  appraisals, or fixed phrase thresholds replacing model decisions. Schema
+  checks, time expiry/decay, ownership and CAS remain server work.
+- No appraisal → no fabricated state revision. A present but malformed
+  appraisal is an error. A Tool-only run performs no invented transition.
+- Direct private replies (T-386): the appraisal comes from System One's turn
+  reading of the reply (feeling direction and strength, relationship impact,
+  related active Goal — [System One](system-one-decision-contract.md)
+  `reply.*`), mapped by a fixed Core table; the model is not asked for the
+  nine numbers. A judged `closer` / `distant` exchange revises the
+  relationship with the speaker in the reply transaction: fixed step 0.03 on
+  familiarity/trust/affection (`distant`: trust/affection down), trend
+  `improving` / `declining`, a `relationship_revisions` row with the turn's
+  source fact as evidence. A missing row is created; missing metric keys are
+  filled first from the baseline.
+- Relationship baseline (`relationshipBaselineMetrics`): Human/Fluctlight
+  familiarity 0.3, trust 0.5, affection 0.5; NPC 0.1 / 0.4 / 0.4. New NPC rows
+  from world encounters and initialization rows without numbers start from
+  it, and an idempotent migration fills rows stored with empty metrics as an
+  audited revision. Reflection and Owner edits keep their own rules.
+- Numeric transitions: PAD, numeric momentum/trend and momentum components are
+  in `-1..1`; mood, regulation, drive and conflict pressure in `0..1`. Lazy
+  decay plus one validated assessment form one audited revision with
+  requested/applied deltas and policy identity. Non-finite values, stale
+  State/AffectProfile revision, foreign evidence or unsupported policy fail
+  closed. Model drive signals carry refs, direction and bounded
+  strength/confidence; Core computes the numbers.
+- Claims use bounded kind/content/confidence/evidence refs. Unsupported or
+  repeated self-claims never become durable Memory or raise confidence.
+- Actor identity is explicit: transport `role=user` is not an authorization
+  actor. Owner, speaking/subject Actor and Fluctlight are distinct;
+  profile-scoped effects stay attributed to the actual acting profile.
+- Authority order for life facts: confirmed Event > inferred Event > accepted
+  Schedule > pending; Presence overlays only subject presence/current task.
+  Core Persona identity is a hard constraint; Developing Self is
+  evidence-backed soft context ([Persona layer](persona-layer-contract.md)).
+- Semantic summaries stay bounded; hidden reasoning, credentials and raw
+  Provider details never enter public DTOs.
+
+## 3. Provider-facing context
+
+- Provider-facing opaque refs are filtered by surface and frozen
+  `ContextReferenceKind`. Ordinary Conversation/Takeover context keeps Memory /
+  Active Memory targets and one Life Context causal anchor; nested Scene /
+  Schedule / Schedule Item / Presence refs stay Core-side unless the surface
+  admits those kinds. A valid ref of the wrong kind is invalid for another field.
+- Conversation, Takeover, WakeUp, Daily Review and Native Cognition render
+  Memory, Active Memory, Life Context and Appearance refs as deterministic short
+  aliases. One run restores aliases in Tool arguments and the final output
+  before validation; refs exposed by Tool results/refresh extend that run's
+  mapping. Unknown aliases fail closed. Projections, receipts and persisted
+  decisions keep full refs.
+- `current_state.data.life_context` (scene/activity/location) belongs only to
+  `actor_self`. `current_speaker` and `[sender=actor_user]` label the Human's
+  statements and never relocate the Fluctlight. A Human saying "我回家了" does
+  not authorize `scene_event`; only a committed Tool result changes
+  `actor_self` Life Context. The Human's location comes only from attributed
+  message or authorized memory evidence, never keyword guessing or Presence.
+- `compactRecentActionOutcomesForSurface`: on Conversation/WakeUp/Takeover,
+  drop completed `affect_event` once inner state reflects it, completed
+  `conversation.reply` once published history contains it, and empty
+  aggregates; a newer success suppresses older failures of the same capability;
+  repeated failed `(capability, error_code)` keeps the newest; pending/accepted
+  external work stays, with occurrence time. Other surfaces keep their own
+  evidence policy.
+- Model-facing `conversation.reply` receipts omit already-visible text, target
+  storage ref and replay marker; `affect_event` receipts omit event ID/revision
+  and refreshed label/intensity. Full native ToolCall/ToolResult and Core
+  receipts stay intact. During one continuation, a published reply is excluded
+  from the outbound Recent view only when the in-memory trace holds its
+  completed reply result with that exact message ID; a fresh retry has an empty
+  trace and must see the committed reply.
+- Appearance keeps the safe ref, current wearing state, known body values,
+  explicit `cleared` and bounded worn-item description; it omits `unknown`
+  fields, revision/capture metadata and transport IDs. Zero-pressure built-in
+  drives are omitted; non-zero built-ins use short label/pressure; custom
+  drives may keep their description.
+- Core Persona serialization: see [Persona layer](persona-layer-contract.md).
+  No input token caps: see [Prompt composition](prompt-composition-contract.md).
+
+## 4. Reflection and final semantic projection
 
 ```go
-ProcessCognitionInbox(ctx, inboxID)
-ProcessNativeCognitionFact(ctx, inboxID)
-RunConversationCognitionAgent(ctx, ConversationCognitionAgentInput)
-RunFormalAgent(ctx, FormalAgentID, FormalAgentRunInput)
-ExecuteTool(ctx, ToolExecutionRequest)
 ProcessReflection(ctx, fluctlightID, correlationID)
 CompileReflectionPlan(proposal, evolutionContext, policy, now)
 ApplyReflectionPlan(state, plan, appliers)
 ```
 
-Typed model tasks keep their own prompts, input/context, model role and final
-contract. Shared `RunADKLoop` is the only model/Tool loop. Default no-tool tasks
-still use it. Embedding remains model infrastructure rather than an Agent.
+`ReflectionProposalV2` carries summary, memory candidates, relationship
+observations, goals/intentions, emotional summary/recalibration, drives,
+preferences/triggers, Developing Self and personality/behaviour-policy
+candidates. Reflection's tool set is empty; it still uses the formal runtime.
 
-### 3. Contracts
+- The proposal stays closed: an unknown top-level key, a wrong container or a
+  bad header fails the run. Candidates are judged one by one
+  (`reflection_isolation.go`): an item that fails its item schema or whose
+  refs do not decode is dropped at the final-output gate
+  (`dropInvalidCandidateItems`, Reflection only — other contracts stay
+  all-or-nothing); a malformed, foreign-ref, foreign-evidence or overlapping
+  candidate is `rejected` with its own reason code. If every candidate item is
+  invalid the run fails; it never becomes a successful no-change. Core owns the
+  protocol header: it overwrites `schema_version` with
+  `fluctlight.reflection-proposal.v2` and fills a blank `summary` with
+  `no_change` before strict decoding.
+- Evidence may be original observations, authoritative appraisal, allowlisted
+  ActionOutcome facts and authorized Memory refs. Assistant prose, rejected
+  candidate text and raw runtime payloads are not learning evidence. Fact IDs
+  and `sequence:N` aliases for the same fact count once.
+- Resolve target/merge/relationship refs through the authorized context index;
+  Core owns IDs, expected revisions, profile/conversation scope, numeric
+  changes, provenance, idempotency and embedding intents. Unknown or
+  conflicting conversation evidence never becomes global Memory; slow fields
+  need corroboration and stay auditable/rollbackable.
+- Domain appliers and the claimed watermark share one transaction; the
+  watermark is updated by CAS exactly once. Zero affected rows rolls back the
+  whole reflection including candidate mutations; never insert a fallback
+  watermark.
+- Inside that transaction each accepted candidate applies in its own
+  savepoint. A target that moved on (stale revision, closed goal) rejects that
+  candidate only; the affect profile applies as one group, persona overlays
+  and their compiled working persona as another. Only a broken
+  transaction/savepoint or cancellation fails the whole reflection.
+- The evidence window is a snapshot of processed facts. Turns settled while
+  the model thinks (new facts, inner-state revisions) belong to the next window
+  and do not invalidate this one; facts the snapshot used must still be live
+  (facts added since are ignored). A relationship observation is a bounded
+  relative step and rebases onto the live relationship row.
+- A rejected unexecuted candidate creates no fact. A committed Tool result is a
+  fact even if the Agent later rejects a different proposal.
+- Final conversation projection keeps speaker/reply attribution, claims,
+  relationship observations and follow-up scheduling; it never replays Tools
+  or re-publishes text a reply Tool delivered.
 
-| Concern | Owner | Contract |
-| --- | --- | --- |
-| Actor, resource, event and time facts | Go Core | Read owned authoritative data; never ask the model to invent identifiers |
-| Intent, social meaning, appraisal and task decisions | LLM | Bounded semantic output with valid evidence |
-| Tool execution requests | Native model ToolCalls | No prose, reasoning or final sidecar execution protocol |
-| PAD, momentum, Drive and relationship numeric deltas | Core policy | Validate semantics, compute bounded numbers, record revision and provenance |
-| Authorization, schema, CAS and local transactions | Core services | Never delegate these invariants to the model |
-| Model/Tool continuation | Eino Runner | Consume actual results, including business rejection; no action-type stop rule |
-| Durable scheduling and external media work | Existing workflows | Stable task IDs, bounded retry/cancel, actual task and asset states |
-| Browser events | Go boundary | Expose committed safe resources and one terminal result |
+### Reflection scheduling
 
-- Complete tasks are explicitly registered: cognition, wake-up, takeover judge
-  and reply, initialization, media prompt/quality, visual vision/patch and full
-  visual identity, summary, schedule generation/replan, native cognition, daily
-  review, persistent-switch assessment and reflection.
-- Different runs never share mutable prompt, trace, result or task state.
-  Persisted context is read through owning business interfaces.
-- Initial projection is a bounded snapshot, not a promise that later Tool writes
-  never happen. Committed results and later queries update the facts used by
-  subsequent decisions. Keep real query/result/model-request correlation.
-- Provider-facing opaque refs are filtered by both surface and frozen
-  `ContextReferenceKind`. In ordinary Conversation/Takeover context, retain
-  Memory/Active Memory update targets and one Life Context causal anchor;
-  nested Scene/Schedule/Schedule Item/Presence refs remain Core-side unless the
-  surface explicitly admits those kinds. A valid token of the wrong kind is
-  not a valid ref for another field.
-- Conversation, Takeover, Wake-up, Daily Review and Native Cognition render
-  Memory, Active Memory, Life Context and Appearance refs as deterministic
-  short aliases in the Provider prompt. One Agent run restores known aliases
-  in Tool arguments and final structured output before Core validation; newly
-  exposed Tool-result/refresh refs extend that run's mapping. Unknown aliases
-  fail closed. Core projections, receipts and persisted decisions keep full refs.
-- No-tool completion is valid. Read, write, mixed and multiple Tool batches may
-  continue normally. Model errors and cancellation are errors, never inferred
-  completion. Only the actual final assistant result is decoded against the
-  task contract; no previous text fallback.
-- Tool writes are independent local commits. A later invalid final result does
-  not roll them back. `tool_executions` preserves receipts; `agent_runs` fences
-  failed/interrupted decision-loop replay. Final cognition projection failures
-  preserve these effects and remain errors.
-- Conversation and background callers consume completed Agent contracts and
-  actual Tool outcomes. They never parse a second action list, freeze tools for
-  delayed execution or manually assemble continuation messages.
-- `persona.switch` applies an authorized declared persistent transition once.
-  `persona.takeover` commits/audits a per-run decision and returns its working
-  persona without overwriting persistent dominance. Subsequent expression and
-  profile-scoped effects use their actual acting identity. No outer second CAS
-  or hidden one-Judge/two-generation ceiling is allowed.
-- Background daily-review input owns date/timezone and its durable evidence.
-  Wake-up/Reflection scheduling, inbox order, supersession, bounded depth and
-  cancellation remain product protections, not Tool source-stage requirements.
-- A direct Tool command supplies authorized resources and business evidence; it
-  need not manufacture a chat, cognition fact or frozen action.
-- No appraisal means no fabricated state revision. A malformed present appraisal
-  is an error. Semantic summaries stay bounded; hidden reasoning, credentials
-  and unbounded raw Provider details do not enter public DTOs.
+- Reflection is one pending task per instance, due 30 minutes
+  (`reflectionQuietPeriod`) after the latest actual chat publication, or at
+  once when `reflectionTurnThreshold` (12) `conversation.turn` facts sit past
+  the watermark and no Reflection is running (`trigger:
+  conversation_turn_count`), so continuous chat still reflects. Distinct
+  chat epochs get distinct intent/workflow/cancellation IDs; replaying a
+  completed epoch never reopens it. The due time is the persisted last-chat
+  time + 30 min, not model completion time; genuine external results may
+  coalesce into the pending task but cannot make it due earlier.
+- Reflection scans past periodic/no-op/inspection facts to find real
+  unreflected evidence (bounded at 20 real items). Noise-only windows advance
+  the claimed watermark by CAS without a model call (cancellation still guards
+  it). A silent WakeUp creates no Reflection task.
+- New cognition enqueue atomically supersedes queued/running WakeUp of the
+  same instance (`supersedeLifecycleForCognitionTx`); Provider markers and
+  Temporal cancellation stop execution and final settlement rejects superseded
+  identities. Reflection is not preempted by cognition: it does not start
+  while cognition is active (dispatcher gate), and once running it finishes
+  its window. An explicit Reflection cancellation marker still stops it.
+  Lifecycle-before-Life is the shared lock order for
+  mutating Tools, native enqueue, user publication and background settlement.
+- WakeUp clocks, Redis due hints and intervals are owned by
+  [Autonomy](fluctlight-autonomy-contract.md). Goal evidence judgment is owned by
+  [Goal evaluation](goal-evaluation-contract.md); Reflection owns
+  memory/relationship/self learning only.
 
-Forbidden semantic implementations remain regex/keyword/sentiment dictionaries,
-emoji tables, prose-derived memories/personality, synthetic neutral appraisals,
-or fixed phrase thresholds that replace model decisions. Deterministic schema,
-time expiry/decay, resource ownership and CAS are still server responsibilities.
+## 5. Error matrix
 
-Numeric transition contract: PAD, numeric momentum/trend and momentum components
-are in `-1..1`; mood/regulation/Drive/conflict pressure is in `0..1`. Lazy decay
-and a validated assessment in one command form one audited revision, with
-requested/applied deltas and policy identity. Non-finite values, stale
-State/AffectProfile revision, foreign evidence and unsupported policy fail
-closed. Model Drive signals use refs, direction, bounded strength/confidence;
-Core computes numbers. A Tool-only run without appraisal performs no invented
-semantic transition.
-
-### 4. Validation & Error Matrix
-
-| Condition | Required result |
+| Condition | Result |
 | --- | --- |
 | Required model unavailable / invalid final schema | Failed run; no synthesized reply or appraisal |
-| Tool already committed before that failure | Preserve receipt/resource; no whole-run re-execution |
-| Business constraint rejects a Tool | Return actual failure to the model for a further decision |
-| Code/dependency error or cancellation | Keep exact cause and partial facts; never success |
-| Raw numeric delta or foreign evidence | Reject semantic proposal before applying numbers |
-| Duplicate run or operation | Replay completed facts or report failed/incomplete run; reject conflicting input |
-| Newer conversation supersedes an old run | Fence later settlement; never deny already committed facts |
-| Concurrent facts for one Fluctlight | Preserve ordered inbox ownership and expected claim |
-| Media completes separately | Publish authoritative media outcome; cognition re-entry uses a real sequenced fact |
+| Tool committed before that failure | Receipt/resource preserved; no whole-run re-execution |
+| Raw numeric delta or foreign evidence | Reject proposal before applying numbers |
+| User reports their own location | Attributed to `actor_user`; no Fluctlight `scene_event` |
+| Completed affect/reply outcome already reflected | Omitted from model view; Core audit row kept |
+| Body field `unknown` / `cleared` | Omit / keep explicit cleared marker |
+| Malformed proposal header/container, all candidates invalid, watermark CAS miss | Reflection rolled back; watermark unchanged |
+| One malformed / foreign / stale candidate | That candidate `rejected` with a reason code; the rest and the watermark commit |
+| Only periodic/inspection history | No model call; watermark advanced |
+| New cognition during a Reflection Provider request | Reflection continues and commits its snapshot window; the new fact is next window's |
+| 12 unreflected turns without a 30-minute pause | Reflection due now |
+| Later reflection/projection failure | Never rewrites an earlier independent Tool receipt |
 
-### 5. Good / Base / Bad Cases
+Wrong: `if strings.Contains(text, "抱歉") { trust += 0.1 }`, a default appraisal on
+Provider error, or learning a Memory from assistant prose. Correct: validate
+model semantics and evidence, compute the bounded policy transition, commit
+through the owning service.
 
-Good: write Memory, read it through a Tool, then decide based on the returned
-value. Good: a declared persona Tool commits and subsequent decisions consume
-its outcome. Base: a summary finishes with one model call and no Tool. Bad:
-turn a timeout into a friendly synthetic reply, execute final `tool_calls` JSON,
-roll back the description of an already-delivered message, or silently retry the
-whole run after a committed side effect.
+## Related
 
-### 6. Tests Required
-
-Real isolated Tool success, rejection, durable result, repeat and dependency
-fault tests; native adapter identity and feedback; controlled rare protocol,
-multiple-call and cancellation tests; per-Agent real Provider evidence; bounded
-streaming and run/user isolation; random-secret retrieval; two isolated fault
-sensitivity experiments. Real LLM acceptance is strictly serial. A user-deferred
-live suite remains pending, not covered by ordinary Go or controlled tests.
-
-### 7. Wrong vs Correct
-
-Wrong: `if strings.Contains(text, "抱歉") { trust += 0.1 }` or a default appraisal
-on Provider error.
-
-Correct: validate model semantics/evidence, compute the domain's bounded policy
-transition, and commit through the owning service. Let Eino consume each actual
-Tool result before another decision.
-
-## Scenario: Actor-owned life context and bounded conversation outcomes
-
-### 1. Scope / Trigger
-
-- Trigger: a conversation or Wake-up Provider projection includes the current Life Context, recent Action Outcomes, current appearance/drives and an ADK Tool continuation.
-- A Human speaker may report being at home while the Fluctlight remains at a different location.
-
-### 2. Signatures
-
-```text
-current_state: {subject: "actor_self", data: {life_context, inner_state, appearance, active_activities}}
-compactRecentActionOutcomesForSurface(values, surface) -> bounded current signals
-scene_event -> mutates actor_self Life Context only
-conversation.reply Tool result -> {status, output?: {target_kind, delivery_status?}}
-```
-
-### 3. Contracts
-
-- `current_state.data.life_context.scene/activity/location` belongs only to `actor_self`. `current_speaker` and `[sender=actor_user]` label the Human's statements; they do not reassign the Fluctlight's location. A Human saying “我回家了” is not an authorization to call `scene_event`. Provider rules and Tool description must state this ownership without an impossible `context_override` Tool parameter. User location may be drawn only from attributed message/authorized memory evidence; Core does not guess it from keywords or write it into Presence.
-- Conversation/Wake-up/Takeover outcome projection drops completed `affect_event` once current inner state represents it, completed `conversation.reply` once published history represents it, and empty completed aggregate rows. Newer success suppresses older failure for the same capability; repeated failed/rejected `(capability,error_code)` keeps the newest. Pending/accepted external work remains, and unresolved outcomes keep occurrence time. Other surfaces retain their own evidence policy.
-- The model-facing `conversation.reply` receipt omits already-visible text, target storage ref and replay marker; the `affect_event` receipt omits event ID/revision and refreshed label/intensity, retaining business status/type. Full native ToolCall/ToolResult and Core audit receipts remain intact. During an ADK continuation, exclude a published reply from the **outbound Recent view only** when the current in-memory trace contains its completed `conversation.reply` result with that exact target message ID; the authoritative refreshed Projection still retains the message for later Tool resolution. A fresh retry has an empty trace and must still see the committed reply, even when it reuses the same user text and turn ID.
-- Conversation and Wake-up Runtime Facts `current_state`, `self_actor`, and `current_speaker` are critical at the first Working Memory cap. After field compaction, if one cannot fit, return `working_memory_required_budget_exceeded` rather than silently dropping it. Their priority precedes optional schedule/relationship fragments.
-- Provider appearance keeps its safe ref, current wearing state, known body values, explicit `cleared` state and bounded worn-item target/description. It omits `unknown` body fields, revision/captured metadata and worn-item transport metadata. Built-in zero-pressure/zero-salience drives are omitted; nonzero built-ins use short label/pressure signals, while custom typed drives may retain their distinct description.
-
-### 4. Validation & Error Matrix
-
-| Condition | Result |
-| --- | --- |
-| User reports their own location | Attribute to `actor_user`; no Fluctlight `scene_event` from that report alone. |
-| User explicitly asks Fluctlight to move | Tool may be proposed; only committed Tool result changes `actor_self` Life Context. |
-| Completed affect/reply outcome repeats current state/history | Omit model-facing outcome; keep Core audit row. |
-| Latest failure still actionable | Keep one safe status/code/occurred time; do not erase pending work. |
-| Critical Runtime Fact exceeds section cap | Explicit `working_memory_required_budget_exceeded`; no silent scene/actor loss. |
-| Body field is `unknown` or `cleared` | Omit unknown; preserve explicit cleared marker. |
-
-### 5. Good / Base / Bad Cases
-
-- Good: user is at the user's home, Fluctlight is at the Fluctlight's home; the wire prompt labels self Life Context and user message separately, and no scene Tool is inferred from user self-location.
-- Base: no user-location fact is available; do not invent a current Human position.
-- Bad: treat the only structured `location: 家` as the current speaker's home, copy twelve identical affect/reply outcomes into every prompt, or remove current_state to satisfy a section cap.
-
-### 6. Tests Required
-
-- Dual-location wire fixture, actor-subject prompt/Tool contract, Event→Schedule authority and same-turn scene/reply continuity.
-- Conversation/Wake-up outcome fixture with repeated affect/reply/failure and pending media; reflect/review surfaces must retain their separate policy.
-- Tool continuation fixture proves native pair preservation and no triple reply text; a fresh retry of the same turn (as well as the next independent user turn) includes the committed historical reply.
-- Appearance/drives fixture covers known/unknown/cleared, worn item target, zero-pressure built-in and custom typed drive. Critical-fact overflow must fail explicitly.
-
-### 7. Wrong vs Correct
-
-Wrong: interpret `actor_user`'s “我回家了” as a `scene_event` for `actor_self`, or rely on a YAML→TOON switch to remove duplicate facts.
-
-Correct: mark current Life Context as `subject=actor_self`, keep the Human's statement attributed to `actor_user`, and remove already-absorbed outcomes before serialization.
-
-## Scenario: Reflection and final semantic projection
-
-### 1. Scope / Trigger
-
-Applies to final cognition claims and reflection candidates over an authorized
-bounded evidence window. This retains the original semantic/learning protections
-while separating them from already-committed business Tools.
-
-### 2. Signatures
-
-`ReflectionProposalV2` includes summary, memory candidates, relationship
-observations, goals/intentions, emotional summary/recalibration, drives,
-preferences/triggers, Developing Self and personality/behavior-policy candidates.
-Domain appliers and the claimed watermark share one local transaction.
-
-### 3. Contracts
-
-- Validate the entire closed raw proposal before alias normalization. Empty,
-  scalar, wrong-container, unknown-field and foreign-ref candidates fail; they
-  are not erased into a successful no-change result.
-- Evidence may use original observations, authoritative appraisal, allowlisted
-  ActionOutcome facts and authorized Memory refs. Assistant prose, rejected
-  candidate text and raw runtime payloads are not new learning evidence.
-- Resolve opaque target/merge/relationship refs through the authorized context
-  index. Core owns identifiers, expected revisions, profile/conversation scope,
-  numeric changes, provenance, idempotency and embedding intents.
-- Unknown or conflicting conversation evidence must not become global Memory.
-  Slow fields require corroborating evidence and remain auditable/rollbackable.
-- Update the already-claimed watermark by CAS exactly once. Zero affected rows
-  rolls back that reflection transaction, including candidate mutations; never
-  insert a fallback watermark to justify writes.
-- A rejected unexecuted model candidate creates no semantic fact. An actual
-  committed Tool result is a fact even if the Agent later rejects a different
-  proposal; never confuse the two boundaries.
-- Final conversation projection preserves speaker/reply attribution, claims,
-  relationship observations and follow-up scheduling. It cannot replay Tools or
-  publish the final text again after an explicit reply Tool delivered it.
-
-### 4. Validation & Error Matrix
-
-Malformed proposal, stale/overlapping target, foreign evidence or failed watermark
-CAS leaves the reflection watermark unchanged. A later reflection/projection
-failure never rewrites an earlier independent Tool receipt as rolled back.
-
-### 5. Good / Base / Bad Cases
-
-Good: Reflection merges two owned memories and exposes the new revision in the
-next projection. Base: an empty valid candidate list advances only a valid
-watermark. Bad: learn a fact from assistant prose or commit candidates despite a
-zero-row watermark update.
-
-### 6. Tests Required
-
-Closed-schema rejection, evidence windows, all Memory lifecycle operations,
-relationship CAS, atomic watermark/proposal/embedding/outbox rollback,
-non-promotion of unsupported/repeated claims, profile attribution and no duplicate
-publication after Agent completion or failure.
-
-### 7. Wrong vs Correct
-
-Wrong: silently default a missing Memory type or insert a missing watermark after
-applying candidates.
-Correct: validate the closed proposal, resolve scope, apply through authority
-ports and require one successful claimed-watermark CAS in the same transaction.
-
-## Scenario: Chat Quiet Clocks And Evidence-Driven Background Work (2026-10-08)
-
-### 1. Scope / Trigger
-
-User-authorized correction of continuous WakeUp/Reflection/Goal assessment
-queue occupation. This supersedes prior 10m/30m/configured WakeUp slots and
-10m Reflection debounce rules. Keep the existing Eino Agents, Tool registry,
-PostgreSQL intent authority, outbox, Redis expiry hints and Temporal runtime.
-
-### 2. Signatures
-
-`wakeUpFirstIdleDelay=10m`, `reflectionQuietPeriod=30m`.
-`product.wakeup={enabled,interval_seconds:600}` reads/normalizes legacy values.
-Redis keys: `fluctlight:wakeup:due:<instance>` and
-`fluctlight:reflection:due:<instance>`; they are accelerators, not business facts.
-`supersedeLifecycleForCognitionTx`, `CancelLifecycleForCognition`,
-`enqueueQuietPeriodReflectionIntentTx`, `goalOutcomeCarriesEvidence`.
-
-### 3. Contracts
-
-- Every actual user/assistant dialogue publication resets the idle epoch to its
-  persisted message/time. First wake is10m later; future slots are10m apart.
-  Late execution skips missed slots to one future tick, never a catch-up burst.
-- Worker startup preserves an existing Redis key/TTL. Missing key claims one
-  stable completed PG intent via SETNX and releases one cycle. Duplicate starts
-  cannot increment the same cycle twice. New instances begin with a completed
-  dormant clock so startup can apply the same boundary. PG due scans recover
-  lost Pub/Sub without creating a second scheduling authority.
-- Reflection is one pending task per instance, due30m after the latest actual
-  chat. Give distinct chat epochs distinct intent/workflow/cancellation IDs;
-  replay of one completed epoch never reopens it. Redis mirrors the PG due
-  time, rather than resetting30m from slow model completion. Genuine external
-  results may coalesce a pending reflection but cannot precede last-chat+30m.
-- Silent WakeUp does not create a Reflection task. A real WakeUp reply resets
-  its clock at owning settlement without invalidating its own frozen loop;
-  actual committed results remain evidence. Reflection scans past
-  periodic/no-op/inspection facts to find real unreflected evidence, retaining
-  the20 real-evidence bound. Noise-only windows advance their claimed watermark
-  by CAS without calling a model. Cancellation still guards this no-model CAS.
-- New cognition enqueue atomically supersedes queued/running same-instance
-  WakeUp/Reflection; post-commit Provider markers and Temporal cancellation stop
-  execution. Final settlement rejects superseded identities. Cancelled epochs
-  do not revive as a new pending epoch. No unrelated instance is cancelled.
-- Lifecycle-before-Life is the shared lock order for mutating Tools, native
-  enqueue, user publication and background settlement. Model calls remain
-  outside transactions; add no long-lived locks around queue waiting.
-- Goal evaluation stays actual-evidence/explicit-review driven with its2s
-  coalescing. Inspection/control/no-op audit is durable in ActionOutcome but
-  cannot advance the Goal source journal/review watermark. Aggregate receipts
-  retain child capability names so inspection-only primary receipts cannot
-  bypass that filter. Real domain queries/actions and single legacy `outcome`
-  as well as `outcomes` arrays remain valid. Preserve revocation, Owner
-  reassess, criteria version/CAS and finite unoffered-source remainder.
-- Goal evaluation owns goal standards/completion/next strategy. Reflection
-  owns memory/relationship/self learning and delegates Goal evidence judgment
-  to the existing writer. Neither timer itself is evidence of a new situation.
-
-### 4. Validation & Error Matrix
-
-| Condition | Result |
-| --- | --- |
-| Existing startup key | Preserve TTL; zero duplicate release |
-| Missing startup key | Release exactly one PG cycle |
-| Same completed chat epoch replay | Keep completed; no new model request |
-| Only periodic/inspection history | no_op/no_real_evidence; zero Provider calls |
-| Real source behind125 audit rows | Reach real evidence; one semantic call |
-| New cognition during Provider request | Cancel context/release lease; reject late commit |
-| Source uses legacy single outcome | Preserve genuine proof |
-
-### 5. Good / Base / Bad Cases
-
-Good: assistant sends15:00, wake at15:10/15:20/15:30; Reflection due15:30
-only if real unreflected evidence exists. Base: another chat15:12 resets both
-clocks and cancels existing background work. Bad: every silent wake inserts a
-Reflection task whose Goal inspections reopen another review.
-
-### 6. Tests Required
-
-Real disposable PG/Redis tests assert startup key TTL preservation/missing-key
-single release, last-chat30m due/Redis mirror, completed-epoch replay no-op,
-125 silent records with zero calls then real evidence reached, aggregate
-inspection journal unchanged, running Provider context cancellation and late
-watermark refusal. Retain actual domain-query Goal closure, message/criteria
-CAS, instance/profile isolation and existing workflow tests. SDK seam assertions
-are not a live Temporal deployment proof; skipped live suites are not PASS.
-
-### 7. Wrong vs Correct
-
-Wrong: reuse `reflection_intent:quiet:<instance>` across all epochs, retain its
-old cancellation key, or reset quiet time from model completion.
-Correct: coalesce pending epochs but retain unique persisted chat identity and
-absolute last-chat due time; superseded old callbacks remain superseded.
+- [Structured turn](structured-turn-contract.md) · [Persona layer](persona-layer-contract.md)
+- [Autonomy](fluctlight-autonomy-contract.md) · [Goal evaluation](goal-evaluation-contract.md)
+- [Memory](fluctlight-memory-contract.md) · [Prompt composition](prompt-composition-contract.md)

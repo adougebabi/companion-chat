@@ -1,204 +1,156 @@
 ---
 paths:
-    - apps/web
-    - packages/browser-client
+    - apps/web/src/react-app/shared/Presentation.tsx
+    - apps/web/src/react-app/shared/useOperationIssue.ts
+    - apps/web/src/react-app/shared/PersonaPreparationFeedback.tsx
+    - apps/web/src/react-app/components/ChatTurnFeedback.tsx
+    - apps/web/src/approved-ui/creation-recovery-state.mjs
+    - apps/web/src/approved-ui/task-presentation.mjs
+    - apps/web/src/approved-ui/operation-issue-store.mjs
+    - apps/web/src/v3/domain-presentation.mjs
+    - apps/web/src/lib/user-feedback.ts
+    - apps/web/src/lib/reply-body.mjs
+    - apps/web/src/lib/public-body.mjs
 ---
 
-# Feedback semantics and original recovery
+# Feedback semantics and original-request recovery
 
-## Scope and trigger
+Applies to every production page, retained domain tool and command dialog.
+Visual tokens come from `.impeccable.md`; a missing design state never hides a
+real failure, pending task or recovery constraint.
 
-All production pages, retained domain tools and command dialogs follow the
-2026-10-29 feedback UX addition to `10-28-demo-fullsite-audit`. The supplied
-workspace Demo owns visual tokens; a missing Demo state does not remove a real
-business failure, pending task or recovery constraint.
+## Components
 
-## Signatures and ownership
-
-`react-app/shared/Presentation.tsx` exposes:
+`react-app/shared/Presentation.tsx` (also exported from `@/components/patterns`):
 
 ```tsx
-type FeedbackKind = 'information' | 'action-required' | 'warning'
-  | 'error' | 'success' | 'progress';
-<Feedback kind={kind} title={title} actions={realActions}
-  details={<pre>{JSON.stringify(diagnostic, null, 2)}</pre>}>
-  {humanReadableReason}
+<Feedback kind="error" title={title} actions={realActions} failure={cause}>
+  {specificReason}
 </Feedback>
+<ResultFeedback notice={notice} onDismiss={n => setNotice(c => c === n ? null : c)} />
 <ReaderFeedback source={reader} label="资料" />
-<ResultFeedback notice={notice} onDismiss={original =>
-  setNotice(current => current === original ? null : current)} />
 ```
 
-`Feedback.kind` is required. Its component owns appearance and announcement;
-the business owner chooses the kind, message, action and lifetime. `InlineFeedback`
-is a compatibility wrapper: the existing implicit `destructive` still means
-`error`; `variant="default"` means information. Audit a caller before changing
-its semantics. Never neutralize all legacy errors with a default change.
+- `kind` is required: `information | action-required | warning | error |
+  success | progress`. The component owns icon, Alert variant, ARIA role and
+  `data-feedback-kind`; the business owner chooses kind, copy, actions and
+  lifetime.
+- `failure` keeps the cause for the collapsed diagnostic and, for
+  warning/error/action-required, registers an operation issue
+  (`useOperationIssue`) visible in Operation Issues. T-310 supersedes T-23/T-33's
+  shell count and placement: the workspace-wide list has one product entry, in
+  Management → Diagnostics and Tasks. Retain an observed issue when leaving
+  its source, isolate by account, and keep specific failure links tied to a
+  record ID and source. Business headers and creation screens omit the global entry.
+- `InlineFeedback` is a compatibility wrapper: default `variant="destructive"`
+  means `error`, `variant="default"` means `information`. Audit a caller before
+  changing its semantics; never neutralize legacy errors by changing defaults.
+- `ReaderFeedback`: busy with confirmed data -> progress "上次确认的内容仍保留";
+  error with retained data -> warning; error without data -> error; retry
+  button only when the reader has a real `retry`.
+- Retained DOM ports declare `data-feedback-kind`; the bridge applies the
+  semantics. Never infer severity from text or CSS classes.
 
-`approved-ui/creation-recovery-state.mjs` exposes
-`inspectCreationRecovery({owner, storage, resume})` and
-`requireCreationRecovery(...)`. Inspection is read-only. The latter throws a
-typed error carrying `recoveryState` when mounting a controller would be unsafe.
-
-## Contracts
-
-| Kind | Meaning | Default announcement |
+| Kind | Meaning | Announcement |
 | --- | --- | --- |
 | information | Explanation or optional guidance | note |
-| action-required | A concrete business state with a real next step | note |
-| warning | Limited or incomplete data, retained confirmed content | status / polite |
-| error | Current operation actually failed | alert / assertive |
-| success | Confirmed completion or persisted result | status / polite |
-| progress | Accepted or running work / actual ongoing read | status / polite |
+| action-required | Concrete business state with a real next step | note |
+| warning | Limited/incomplete data, confirmed content retained | status, polite |
+| error | The current operation failed | alert, assertive |
+| success | Confirmed completion / persisted result | status, polite |
+| progress | Accepted or running work, ongoing read | status, polite |
 
-Use the normalized specific reason as primary copy. `feedbackDiagnostic(cause)`
-preserves code/status/message/request correlation/stack in an explicit collapsed
-disclosure. Do not put raw diagnostics in page copy or replace every cause with
-one generic summary. A custom field error stays adjacent to its field, with
-`aria-invalid` and `aria-describedby`; clear it on that field's correction.
+## Rules
 
-Initial-read failure differs from refresh failure with confirmed data. Keep the
-confirmed data and show a warning for the latter. Independent datasets retain
-independent retries: current and historical goals, list and unread count, detail
-and revisions are not repaired by one unrelated GET.
+- Primary copy is the normalized specific reason (`readErrorMessage`,
+  `errorMessage`, `lib/user-feedback.ts`). `feedbackDiagnostic(cause)` keeps
+  code/status/message/correlation/stack in an explicit collapsed disclosure;
+  raw diagnostics never appear in page copy and causes are not collapsed into
+  one generic summary.
+- Field errors sit next to their field with `aria-invalid`/`aria-describedby`,
+  receive focus on submit, and clear when that field is corrected.
+- Initial-read failure (error, no data) differs from refresh failure with
+  confirmed data (warning, data kept). Independent datasets keep independent
+  retries: current vs historical goals, list vs unread count, detail vs
+  revisions. An unread source means "unknown", never a fabricated zero/empty.
+- `ResultFeedback` expires success/information after 6000 ms and allows
+  closing; the callback gets the original notice so an old timer never clears
+  a newer notice. Warning, progress and action-required never expire; they
+  clear from authoritative state.
+- Every action button has a real handler at the owning layer; omitted
+  capabilities get no no-op recovery button.
+- Local reread, navigation, dismissal, expiry and refresh never delete a draft,
+  reset a task, replace a frozen request or change a backend status. Fences,
+  CAS and GET-only readback follow
+  [Command receipt / draft recovery](command-receipt-draft-recovery.md).
+- Startup failure is shown before the shell infers a missing session or role.
+  A failed directory read is not logged-out state; keep the retry surface and
+  clear only `errors.bootstrap` on success, preserving other read errors.
+- A local parser error (e.g. Studio JSON) is cleared by adoption or withdrawal
+  of that draft only if it still owns the displayed error; a later independent
+  request/readback failure stays.
 
-`ResultFeedback` expires ordinary success/information after 6000 ms and supports
-closing that event. The callback receives the original notice identity; an older
-timer must never clear a newer notice. Warning, progress and action-required do
-not expire as ordinary confirmations. Clear them from authoritative state.
+## Recovery matrix
 
-For retained DOM ports, owners declare `data-feedback-kind`; the bridge applies
-the corresponding semantics. Do not infer business severity from text or a CSS
-class. Preserve source node/listener/FormData identity and hidden placeholders.
-
-## Validation and recovery matrix
-
-| Source state | Required UI and action |
+| Source state | UI and action |
 | --- | --- |
-| Valid unsubmitted creation draft | Compact action-required card, one Continue action |
-| Creation draft/command is corrupt or incompatible | Warning; preserve original bytes, actual local reread/export, no fabricated Continue |
-| Storage access or getter throws | Error with real reread; block fresh admission rather than treating missing access as an empty record |
-| Activation result unknown | Action-required; open the original command, keep body/key/requestId |
-| Draft and command requestId mismatch / orphan command | Block new creation; retain both records and diagnostics |
-| Valid archived creation with independent corrupt draft | Open the requested history only; never substitute a different current draft |
+| Valid unsubmitted creation draft | Compact action-required card, one Continue |
+| Creation draft/command corrupt or incompatible | Warning; keep original bytes; real reread/export; no Continue |
+| Storage access or getter throws | Error with real reread; block new admission (missing access is not an empty record) |
+| Activation result unknown | Action-required; open the original command (body/key/requestId kept) |
+| Draft/command requestId mismatch, orphan command | Block new creation; keep both records and diagnostics |
+| Archived creation with independent corrupt draft | Open the requested history only; never substitute another draft |
 | Preparation accepted/running/awaiting-review/failed | Real per-stage state and allowed action; accepted is not completed |
-| Persona preparation failed/pending | Chat keeps the draft, disables send, and exposes scoped recovery/readback; explicit admission rejection creates no pending turn |
-| Visual session `last_error=vision_disabled` | Explain the saved candidate is unverified; link to 看图理解 settings and retain explicit manual review |
-| Original configuration unresolved | Disable all new save admission, including form submit; recover original receipt first |
-| Configuration receipt recovered or stale connection draft restored | Explicit latest-baseline read preserves current input before new save |
-| Structured configuration field invalid | Atomic pre-write validation, attached settingKey/key, field error and focus |
-| Related-page read fails after confirmed write | Confirmed write remains; actual readback retry sends GET only |
-| Task control accepted | Progress until authoritative revision/run advancement; no premature completion |
+| Visual session `last_error=vision_disabled` | Saved candidate is unverified; link to 看图理解 settings; manual review stays |
+| Original configuration unresolved | Disable new save admission; recover the original receipt first |
+| Related read fails after confirmed write | Write stays confirmed; retry sends GET only |
+| Task control accepted | Progress until authoritative revision/run advances |
 
-Local reread, navigation, dismissal, expiry and refresh never delete a draft,
-reset a task, replace a frozen request, or change a backend message status. Keep
-Owner/fid/world fences, CAS, allowed_actions and accepted-readback GET-only rules
-from `command-receipt-draft-recovery.md`. Buttons require a real handler at the
-owning layer; omitted capabilities do not get a no-op recovery control.
+`inspectCreationRecovery({owner, storage, resume})` is read-only;
+`requireCreationRecovery(...)` throws a typed error carrying `recoveryState`
+when mounting the controller would be unsafe.
 
-### Diagnostic task status and chat recovery (2026-11-02)
+## Chat feedback
 
-`taskStatusPresentation(task, now)` owns the six mutually exclusive groups:
-attention/running/waiting/completed/ended/unknown. Summary, task-tab number,
-filters, row badges and task detail consume this projection and the same filtered
-loaded rows; summary counts must add up to the visible list count. `started`
-counts as running; after 15 minutes it remains running with a verification
-warning. Unknown states stay separately counted. World event clocks use actual
-cycle evidence for “生成中” / “等待下一小时”; lifetime started alone is insufficient.
-Ordinary waiting tasks use “等待中”. `d7-task-taxonomy.test.mjs` renders the audit's
-20-row distribution and verifies filtering/count agreement and clock consumers.
+- `PersonaPreparationFeedback` renders directly before chat messages. While
+  preparation is failed/pending the chat keeps the draft and disables send.
+  Recovery calls `recoverPersonaPreparation(fid, {expectedRevision,
+  idempotencyKey})` through `workspace.command`; after a receipt, a failed
+  detail read keeps GET-only readback (no second recovery). The blocked state
+  clears only when `detail.persona_preparation.status` reads `ready`. A
+  remounted chat restores the unresolved command and reads its own scope if
+  the original page is gone. Its links go to real destinations (模型用途
+  settings when failed, the character profile); no raw task entry is shown
+  on the chat page (technical-entry policy).
+- `persona_preparation_failed`/`_pending` are pre-admission rejections even on
+  HTTP 409: keep the draft, no phantom message, no unknown-outcome retry, never
+  shown as model timeout or connection failure.
+- Assistant bubbles, history and reply notifications render `replyBodyText`.
+  Malformed JSON or incomplete headings fall back to recovered plain text
+  with the same private-section/metadata filter; multiple reply sections
+  become paragraphs. An empty cleaned body never falls back to private content.
+  User messages are unchanged. Shared Go/JS drift fixtures guard the boundary.
 
-`PersonaPreparationFeedback` renders directly before chat messages. Recovery
-keeps the draft and original request, and the persona intent link opens its actual
-task with returnTo pointing back to chat. Keep `ft-r1-defects.test.mjs` DOM/order,
-task-reference, draft-retention and recovery assertions.
+## Task status
 
-Assistant bubble/history and reply-notification rendering use `replyBodyText`.
-Malformed JSON and incomplete headings fall back to recovered plain body text,
-with the same private-section/metadata filter; multiple reply sections become
-plain paragraphs. Do not hide recoverable text or display the raw envelope.
-An empty cleaned body never falls back to private content. User messages remain
-unchanged. Shared Go/JS drift fixtures verify the server/UI boundary;
-real chat, history and inbox DOM tests verify all presentation consumers.
+`taskStatusPresentation(task, now)` owns six exclusive groups:
+attention/running/waiting/completed/ended/unknown. Summary, tab counts, filters,
+row badges and task detail all consume it over the same filtered rows, so
+counts sum to visible rows. `started` counts as running; after 15 minutes it
+stays running with a verification hint. Running age prefers a valid actual
+start, then creation evidence, never mutable `updated_at`. Unknown is counted
+separately. `readAttentionTasks` reads all `pending('', 'failed_task', cursor)`
+pages; Inbox and diagnostics share that membership, and a failed detail read
+keeps the row's membership with a real retry. World-cycle labels use
+`worldEventClockLabel` from actual cycle evidence (`cycle_started_at`), e.g.
+`20:00 整点（20:39 开始）`; "started" alone is insufficient.
 
-## Good, base and bad cases
+Tests: `feedback-semantics`, `creation-recovery-state`,
+`conversation-storage-feedback`, `chat-feedback-lifetime`, `ft-r1-defects`,
+`reply-body`, `d7-task-taxonomy`, `r34c-task-audit`.
 
-### R34C same-source counts and effective selections (2026-11-02)
+## Related
 
-1. **Scope / trigger:** diagnostics, Inbox service issues, world/wizard previews,
-   Studio counts, wardrobe and memory empty states.
-2. **Signatures:** `readAttentionTasks(operationsClient)` consumes the existing
-   `pending('', 'failed_task', cursor)` pages; `worldEventClockLabel(startedAt,
-   slotAt, includeDate)` formats existing timestamps. `OwnerTask.source` preserves
-   `cycle_started_at` unchanged for running world-cycle age checks.
-3. **Contracts:** diagnostics and Inbox share unresolved pending membership and
-   attention states. Read all original pending cursors; preserve a pending row's
-   status when its separate detail fails or changes concurrently. Late Owner
-   responses cannot publish. Counts and filters use the same visible projection.
-   Running-task age prefers valid actual starts, then creation evidence, ahead of
-   mutable updates; every running kind gets the 15-minute hint. World time says
-   `20:00 整点（20:39 开始）` without replacing source timestamps. Wizard previews
-   use the effective selectable source; historical daily/published draft choices
-   cannot imply selection when existing worlds require another choice. Step
-   navigation resets `.workspace-page` to top and focuses its heading.
-4. **Validation / errors:** unread pending source means unknown count, never a
-   fabricated zero or empty state. Failed task detail retains membership and a
-   real retry. Studio counts include the cards shown, label published/draft/archive
-   subtotals, and remain visible on narrow screens. Registered garments and
-   unfinished preparation are described separately; confirmed wear is a list.
-   Unfiltered empty memory offers chat guidance, while filters offer reset.
-5. **Good / base / bad:** good: an older failed task appears in both Inbox and
-   diagnostics. Base: all visible counts sum to the visible rows. Bad: deriving
-   the global unresolved count from only the 20 newest workflows, or showing a
-   retained default-world draft as a current selection.
-6. **Tests:** `r34c-task-audit`, `r34c-world-wizard`, `r34c-sidebar` and the
-   memory/wardrobe/studio/inbox DOM suites cover counts, source failures, Owner
-   fences, selection, scroll and accessible labels. Go
-   `TestR34CPendingAttentionSharesAllActionRequiredStates` and
-   `TestR34CWorldTaskRetainsActualCycleStartForStalePresentation` verify the real
-   source in isolated PostgreSQL. Production browser evidence belongs outside Git.
-7. **Wrong / correct:** wrong: `started_at || updated_at || created_at` and
-   counting a separate recent page. Correct: pick the first valid execution or
-   creation timestamp and classify the same pending/visible set used by rows.
-
-Good: unreadable storage blocks a new send and offers local reread; after access
-returns, the original retry identity is restored without a replacement command.
-Base: an empty successful directory has ordinary empty guidance and a real create
-entry. Bad: JSON corruption becomes a red “needs review” box linking a new wizard
-which silently overwrites the original record.
-
-## Required tests and browser evidence
-
-Use `feedback-semantics`, `creation-recovery-state`,
-`conversation-storage-feedback`, `demo-replica-management`, `r16-regressions` and
-the owning page regressions. Assert real callbacks, original bodies/identities,
-scope fences, retained inputs, semantic kind and stale-event clearing.
-
-`ft-r1-defects` exercises the actual chat recovery control through
-`BrowserClient.recoverPersonaPreparation(fid, {expectedRevision, idempotencyKey})`
-and `workspace.command`. A recovery receipt followed by a failed detail read
-retains GET-only readback; never enqueue a second recovery request. Clear the
-blocked state only after `detail.persona_preparation.status` reads `ready`.
-Remounting chat restores its unresolved workspace command. If the original
-command belongs to an unmounted page whose readback callback no longer reads,
-chat reads its current scope itself and retains GET-only recovery on failure.
-`persona_preparation_failed` and `persona_preparation_pending` are explicit
-pre-admission rejections even when HTTP uses 409; retain the draft without a
-phantom optimistic message or an unknown-outcome retry. Do not translate these
-states into model timeout or connection failure.
-
-Browser checks use production dist, desktop 1348×925 and mobile 390×844. Record
-before/after with the same content and fault. Check location, duplication, real
-actions, clearing after recovery, diagnostic expand/collapse, accessible roles,
-long text, button visibility and scroll containment. DOM/screenshot collection
-alone does not certify visual acceptance of an unopened page or live Core/model
-behavior. Keep eight-scenario applicability/evidence per original matrix row.
-
-## Wrong versus correct
-
-Wrong: classify every catch as `action-required`, hide its failure details and
-offer “continue” regardless of readable source records.
-
-Correct: inspect the actual source state at its owner; show a compact classified
-summary with its specific reason, supported actions and retained diagnostics.
-Derive clearing from confirmed recovery, not from closing the card.
+- [Command receipt / draft recovery](command-receipt-draft-recovery.md)
+- [Component guidelines](component-guidelines.md)
+- [State management](state-management.md)

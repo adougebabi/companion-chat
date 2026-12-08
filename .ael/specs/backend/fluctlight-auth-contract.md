@@ -1,115 +1,84 @@
 ---
 paths:
-    - apps/core-go
-    - packages/core-client
-    - packages/browser-client
-    - infra
+    - apps/core-go/cmd/setup-token
+    - apps/core-go/internal/core/crypto.go
+    - apps/core-go/internal/httpapi/browser/auth.go
+    - apps/core-go/internal/httpapi/domain.go
 ---
 
 # Fluctlight Auth Contract
 
-## Scenario: Mandatory Single-Owner Authentication With Future Actor Extensibility
+One Owner Human account per deployment. Go Core owns accounts, sessions and
+authorization; the in-process browser boundary only carries the opaque session
+cookie and CSRF token (transport rules: [Browser boundary](browser-boundary-contract.md)).
+The Actor/Participant schema may represent more Humans later; multi-account
+behaviour is out of scope.
 
-### 1. Scope / Trigger
-
-- Trigger: first-run setup, login/logout, session resolution/revocation, browser mutation, browser boundary→Core request, Actor authorization, or local account recovery.
-- First complete delivery supports exactly one Owner Human account. Actor/Participant schema may represent future Humans, but multi-account product behavior is out of scope.
-- Go Core owns account/session/authorization. The public browser boundary owns browser
-  cookie/CSRF transport and is implemented only by Go.
-
-### 2. Signatures
+## Surface
 
 ```text
-POST /auth/setup
-POST /auth/login
-POST /auth/logout
-POST /auth/revoke-all
-GET  /auth/session
+POST /auth/setup          setupToken + password -> Owner + session
+POST /auth/login          password -> session
+POST /auth/logout         revoke current session (cookie cleared even if revoke fails)
+POST /auth/revoke-all     revoke every session of the Owner
+POST /auth/password       change password; revokes all sessions
+GET  /auth/session        {authenticated, actorId}
+GET  /auth/setup-status   whether setup is still available
 
-fluctlight owner reset-password
-fluctlight owner revoke-all-sessions
+go run ./cmd/setup-token [-expires-minutes N]   (1..1440, default 30)
 ```
 
-Authoritative records:
+Records: `owner_accounts` (human_actor_id, Argon2id credential_hash, parameters,
+credential_revision), `auth_sessions` (id, token_hash, human_actor_id,
+expires_at, last_seen_at, revoked_at), `owner_setup_tokens` (token_hash,
+expires_at, consumed_at). Auth actions write an audit row (`authAudit`).
 
-```text
-OwnerAccount
-  human_actor_id
-  credential_hash / algorithm / parameters
-  created_at / updated_at
+## Invariants
 
-Session
-  id / token_hash
-  human_actor_id
-  created_at / expires_at / last_seen_at / revoked_at
-  user_agent_hash / optional bounded audit metadata
-```
+- No default username/password. `cmd/setup-token` is the only way to mint a
+  setup token: it prints the plaintext once and stores only its SHA-256 digest.
+- Setup runs in one transaction that locks `owner_accounts`, re-checks that no
+  Owner exists, consumes the token with `FOR UPDATE`, creates the Human Actor,
+  account and first session. Any failure creates nothing.
+- Passwords are hashed with Argon2id (`golang.org/x/crypto/argon2`, PHC string
+  format). Plaintext passwords, setup tokens and session tokens are never
+  logged or persisted; sessions are stored as token hashes.
+- Sessions are random opaque tokens, expire after 14 days, and are revocable.
+  Login always creates a new session (no fixation).
+- Password change rotates `credential_revision` and revokes all sessions in the
+  same transaction.
+- Core resolves the session to the Human Actor and authorizes every
+  command, query and media grant from that Actor. A browser-supplied Actor ID is
+  never authority.
+- `/internal/*` HTTP handlers additionally require the service key header
+  (`X-Fluctlight-Service-Key`); the service key never replaces the Human session.
+- No anonymous mode, automatic Owner, default credential or localhost trust.
+- Session resolution has a 3 s lookup deadline. The `last_seen_at` touch is
+  non-authoritative: 150 ms deadline, at most once per 5 minutes per session,
+  and its failure never fails the read.
+- A Core/DB failure during `GET /auth/session` returns 503
+  `session_service_unavailable` and keeps the cookie; only a real
+  unauthorized result clears it. There is no boundary-local session cache.
 
-The browser cookie contains an opaque random session token only. browser boundary→Core also carries a separate service credential/identity that cannot substitute for the Human session.
-
-### 3. Contracts
-
-- First startup creates no default username/password. One cryptographically random setup token is emitted through an explicit local channel and stored only as a hash/one-time state.
-- Successful setup atomically creates the Owner Human Actor/account, consumes the setup token, and creates/requires a normal login session.
-- Passwords use Argon2id through a vetted library with versioned parameters. Plaintext password/setup/session tokens are never logged or persisted.
-- Sessions are opaque, random, hashed at rest, expiring, revocable, and rotated at login/privilege transition to prevent fixation.
-- browser boundary sets `HttpOnly`, `Secure`, and `SameSite=Lax` cookie flags in production and enforces CSRF token/origin policy for state-changing browser requests.
-- browser boundary forwards the opaque session; Core resolves the Human Actor and authorizes every command/query/media grant. Browser-supplied Actor IDs never establish authority.
-- browser boundary service identity and Human session are independently required/validated. Core is not host-exposed by default.
-- Production has no anonymous mode, automatic owner, default credential, or localhost-trust fallback.
-- Local recovery CLI is explicit, audited, and revokes all sessions when resetting credentials.
-- ResolveSession has a 3-second lookup deadline. The non-authoritative
-  last_seen touch has a 150ms deadline and runs at most once per 5 minutes per
-  session. A blocked statistics update must not block authenticated reads.
-  Browser GET timeout/503 preserves the session; only real 401 means anonymous.
-
-### 4. Validation & Error Matrix
+## Error matrix
 
 | Condition | Result |
 | --- | --- |
-| Setup token missing/invalid/expired/consumed | Reject; create no Actor/account/session. |
-| Owner already exists | Disable setup endpoint/state; reject second owner creation. |
-| Password verification fails | Return generic bounded auth failure; do not reveal account existence or hash details. |
-| Session absent/expired/revoked/hash mismatch | Treat as unauthenticated and clear browser cookie where applicable. |
-| Mutation lacks valid CSRF/origin | Reject before calling Core command. |
-| Browser submits another Actor ID | Ignore as authority and authorize against resolved session Actor; reject unauthorized target. |
-| browser boundary service credential invalid | Reject request independently of Human session. |
-| Password reset succeeds | Rotate credential revision and revoke all sessions atomically. |
-| Core/DB is unavailable | Do not create local browser boundary-only session or cached authorization fallback. |
+| Setup token missing/invalid/expired/consumed, or Owner exists | `setup_unavailable`; nothing created. |
+| Password shorter than 6 or wrong | Generic 401 `authenticated:false`; no account/hash detail. |
+| Session absent/expired/revoked | Unauthenticated; cookie cleared. |
+| Mutation without valid CSRF + trusted Origin | 403 `invalid_origin` before Core is called. |
+| Password change fails | 403 `password_change_failed`. |
+| Revoke-all fails | 403 `revoke_failed`. |
 
-### 5. Good / Base / Bad Cases
+## Tests
 
-- Good: local setup token creates one Owner, login rotates a secure session, and every Core command resolves the same Human Actor.
-- Good: password reset from the NAS CLI revokes stolen browser sessions.
-- Base: an expired cookie produces unauthenticated UI and no domain request.
-- Bad: default admin/admin, JWT in localStorage, browser boundary trusting `actorId` from JSON, storing sessions only in Redis, or allowing anonymous mode on LAN.
+Cover one-time setup (including concurrent double submit), expiry, Argon2id
+verify/hash, session revoke/revoke-all, password change revoking sessions,
+Actor-spoofing rejection and cookie/CSRF flags. Browser route matrix:
+`internal/httpapi/browser/route_matrix_test.go`.
 
-### 6. Tests Required
+## Related
 
-- Setup tests for one-time use, race/double-submit, expiry, no default account, transaction rollback, and no secret logging.
-- Argon2id tests for verification, parameter/version storage, rehash-on-policy-change path, bounded errors, and plaintext absence.
-- Session tests for entropy, hash-at-rest, fixation rotation, expiry, last-seen policy, revoke, revoke-all, and concurrent requests.
-- browser boundary cookie/CSRF tests for flags, origin/token validation, login/logout clearing, and no localStorage credential contract.
-- Authorization tests for Actor spoofing, cross-Fluctlight/Conversation/Memory/media scope, and session-vs-service identity separation.
-- Network/Compose tests proving only browser boundary is host-exposed by default.
-- Recovery CLI tests for explicit local authorization, reset, audit, revoke-all, and failed partial operation rollback.
-
-### 7. Wrong vs Correct
-
-#### Wrong
-
-```typescript
-const actorId = request.body.actorId;
-const session = jwt.decode(localStorageToken);
-return core.command({actorId, session});
-```
-
-#### Correct
-
-```typescript
-const opaqueSession = request.cookies.fluctlightSession;
-return coreClient.command(command, {
-  humanSession: opaqueSession,
-  serviceIdentity: browserServiceCredential,
-});
-```
+- [Browser boundary](browser-boundary-contract.md) — cookies, CSRF, origin.
+- [Configuration](fluctlight-configuration-contract.md) — trusted origins, secure cookies, service key.
