@@ -9,6 +9,8 @@
   "scripts": {
     "hooks:install": "git config core.hooksPath .githooks",
     "check:commit-images": "node scripts/check-no-images-in-commit.mjs",
+    "verify:ael": "node scripts/ael-verify.mjs",
+    "test:ael-verify": "node --test scripts/ael-verify.test.mjs",
     "test:commit-images": "node --test scripts/check-no-images-in-commit.test.mjs",
     "dev": "go -C apps/core-go run ./cmd/api",
     "build": "pnpm -r build",
