@@ -76,3 +76,25 @@ func TestReplyEffectsReadSpreadAnswersByQuestion(t *testing.T) {
 		t.Fatalf("rules = %v", rules)
 	}
 }
+
+// T-409: one choice says whether and when the plans change.
+func TestReplyPlanReadsNowLaterOrNone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		p    map[string]float64
+		want string
+	}{
+		"leaving now":          {map[string]float64{"now": 0.39, "later": 0.12, "none": 0.49}, "now"},
+		"a later change":       {map[string]float64{"now": 0.10, "later": 0.55, "none": 0.35}, "later"},
+		"kept as it was":       {map[string]float64{"now": 0.25, "later": 0.15, "none": 0.60}, "none"},
+		"too little to change": {map[string]float64{"now": 0.20, "later": 0.10, "none": 0.30, "unclear": 0.40}, ""},
+		"tie goes to now":      {map[string]float64{"now": 0.30, "later": 0.30, "none": 0.40}, "now"},
+	} {
+		if got := replyPlanReading(tc.p); got != tc.want {
+			t.Fatalf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+	judged := judgeReplyQuestion("reply_plan", decision.Original, &decision.Answer{Probabilities: map[string]float64{"now": 0.39, "later": 0.12, "none": 0.49}})
+	if judged.Outcome != replyPlanNow || judged.Rule != replyRuleArgmax {
+		t.Fatalf("judged = %#v", judged)
+	}
+}

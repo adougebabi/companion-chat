@@ -54,6 +54,25 @@ func replyActionYes(probabilities map[string]float64) bool {
 	return true
 }
 
+// replyPlanReading (T-409): the plans change when now+later is the most
+// likely group with a real share, like an action's yes; then the more likely
+// of now and later says when (now on a tie: the reply is about this moment).
+func replyPlanReading(probabilities map[string]float64) string {
+	change := probabilities[replyPlanNow] + probabilities[replyPlanLater]
+	if change < replyActionMinYes {
+		return ""
+	}
+	for option, value := range probabilities {
+		if option != replyPlanNow && option != replyPlanLater && value >= change {
+			return replyPlanNone
+		}
+	}
+	if probabilities[replyPlanNow] >= probabilities[replyPlanLater] {
+		return replyPlanNow
+	}
+	return replyPlanLater
+}
+
 // replyAffectDirections groups the feeling options by direction.
 var replyAffectDirections = map[string][]string{
 	"better": {"much_better", "better"},
@@ -153,7 +172,15 @@ func judgeReplyQuestion(candidateID string, guarded decision.Outcome, answer *de
 			return replyQuestionOutcome{decision.Outcome(reading), replyRuleDirection}
 		}
 		return replyQuestionOutcome{decision.Original, replyRuleDirection}
-	case "reply_image", "reply_outfit", "reply_plan", "reply_plan_now":
+	case "reply_plan":
+		if guarded == replyPlanNow || guarded == replyPlanLater || guarded == replyPlanNone {
+			return replyQuestionOutcome{guarded, replyRuleArgmax}
+		}
+		if reading := replyPlanReading(probabilities); reading != "" {
+			return replyQuestionOutcome{decision.Outcome(reading), replyRuleArgmax}
+		}
+		return replyQuestionOutcome{decision.Original, replyRuleArgmax}
+	case "reply_image", "reply_outfit":
 		if guarded == decision.Yes || (guarded == decision.Original && replyActionYes(probabilities)) {
 			return replyQuestionOutcome{decision.Yes, replyRuleArgmax}
 		}

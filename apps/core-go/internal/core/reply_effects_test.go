@@ -123,7 +123,7 @@ func TestReplyEffectsPlanSendsThePictureTheReplyClaims(t *testing.T) {
 	}
 	// One request carries all first-round questions (five claims, feeling and
 	// relationship); the thought is not read.
-	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 8 || strings.Contains(fake.requests[0].State, "生疏") {
+	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 7 || strings.Contains(fake.requests[0].State, "生疏") {
 		t.Fatalf("requests = %#v", fake.requests)
 	}
 	intent := replyEffectImageIntent(plan)
@@ -407,23 +407,23 @@ const replyEffectsPromiseFixture = `{"parts":[{"type":"speech","text":"好呀，
 
 func TestReplyEffectsPlanAsksAboutPromisesAndPlansInTheSameRequest(t *testing.T) {
 	invoker, fake := replyEffectsInvoker(t, map[string]string{
-		"make or accept a promise":       "yes",
-		"changes their own plans":        "no",
-		"takes a photo, sends a picture": "no",
-		"changes into, puts on":          "no",
+		"make or accept a promise":                         "yes",
+		"change what they are doing or their own schedule": "none",
+		"takes a photo, sends a picture":                   "no",
+		"changes into, puts on":                            "no",
 	}, nil)
 	plan := invoker.planReplyEffects(context.Background(), []byte(replyEffectsPromiseFixture), replyEffectsWardrobe)
 	if !plan.Promise || plan.Replan || plan.Image || plan.Outfit || plan.empty() {
 		t.Fatalf("plan = %#v", plan)
 	}
-	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 8 {
+	if len(fake.requests) != 1 || len(fake.requests[0].Questions) != 7 {
 		t.Fatalf("all first-round questions belong to one request: %#v", fake.requests)
 	}
 	// A turn in which the model already edited its schedule is not replanned.
-	invoker, fake = replyEffectsInvoker(t, map[string]string{"changes their own plans": "yes"}, nil)
+	invoker, fake = replyEffectsInvoker(t, map[string]string{"change what they are doing or their own schedule": "later"}, nil)
 	invoker.trace.AppendInvocation(CapabilityInvocation{CallID: "edit", CapabilityName: scheduleEditCapabilityName})
 	plan = invoker.planReplyEffects(context.Background(), []byte(replyEffectsPromiseFixture), nil)
-	if plan.Replan || strings.Contains(jsonString(fake.requests), "changes their own plans") {
+	if plan.Replan || strings.Contains(jsonString(fake.requests), "change what they are doing or their own schedule") {
 		t.Fatalf("replan asked after a schedule edit: %#v", plan)
 	}
 }
@@ -553,7 +553,7 @@ func TestReplyEffectsReplanThroughTheInvoker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invoker, _ := replyEffectsInvoker(t, map[string]string{"changes their own plans": "yes"}, nil)
+	invoker, _ := replyEffectsInvoker(t, map[string]string{"change what they are doing or their own schedule": "now"}, nil)
 	invoker.scopeRegistry = registry
 	invoker.request.OperationID = "turn-op"
 	reply := []byte(`{"parts":[{"type":"action","text":"拿起外套出门。"},{"type":"speech","text":"好，我现在就去湖边找你。"}]}`)
@@ -765,7 +765,7 @@ func TestReplyEffectsGoingNowMovesTheCharacter(t *testing.T) {
 	if _, err := app.AcceptSchedule(ctx, owner, fid, fullDaySchedulePayloadForTest(now, "go-now-reply-baseline", stringValue(life["context_revision"]))); err != nil {
 		t.Fatal(err)
 	}
-	systemOne, _ := replyEffectsInvoker(t, map[string]string{"changes their own plans": "yes", "starts doing something right now": "yes"}, nil)
+	systemOne, _ := replyEffectsInvoker(t, map[string]string{"change what they are doing or their own schedule": "now"}, nil)
 	app.SystemOne = systemOne.app.SystemOne
 	if _, err := app.HandleTurn(ctx, owner, conversation, map[string]any{
 		"fluctlight_id": fid, "text": "你决定吧，现在时间还早", "idempotency_key": "reply-effects-go-now", "attachment_refs": []any{},

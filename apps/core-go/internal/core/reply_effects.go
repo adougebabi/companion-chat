@@ -51,12 +51,25 @@ const replyOutfitClaimInstructions = "The state holds a chat reply the character
 
 const replyPromiseClaimInstructions = "The state holds a chat reply the character is sending now. Does the reply make or accept a promise or arrangement with the other person to do something later (meet, call, cook, go somewhere together, do something for them), with or without a set time? Answer no for vague wishes, refusals, questions, hypotheticals, or something done right now."
 
-const replyPlanClaimInstructions = "The state holds a chat reply the character is sending now. Does the reply say the character changes their own plans: leaving now to go somewhere, or moving, cancelling or adding something on their own schedule? Answer no when it only talks about plans without changing them, or only promises something to the other person for later."
+// T-409: one choice decides whether and when the plans change. Two yes/no
+// questions ("changes their plans?" and "right now?") had to agree; observed
+// 12-08 02:17, "好哒！那我现在就准备出发啦，这就出门！" after "现在去把，就去商场的
+// 服装店看看呗" scored no 0.61 and yes 0.39 / no 0.44, so nothing moved. Going now
+// is laid out by Core (schedule.replan go_now); a later change goes to the
+// schedule planner.
+const replyPlanClaimInstructions = "The state holds a chat reply the character is sending now. After this reply, does the character change what they are doing or their own schedule, and when?"
 
-// T-408: whether the change of plans happens now decides who lays it out.
-// Going now is laid out by Core (schedule.replan go_now); a later change goes
-// to the schedule planner.
-const replyPlanNowInstructions = "The state holds a chat reply the character is sending now. Does the reply say the character goes somewhere or starts doing something right now (leaving now, already on the way, starting at once), rather than at a later time? Answer no when it is for later, only an idea, or a question."
+var replyPlanClaimCriteria = map[string]string{
+	replyPlanNow:   "right now: they set off somewhere or start another activity at once (leaving now, getting ready to leave now, already on the way)",
+	replyPlanLater: "for later: they move, cancel or add something on their own schedule at a later time",
+	replyPlanNone:  "no change: they keep doing what they were doing; plans are only talked about, suggested, asked about, or promised to the other person",
+}
+
+const (
+	replyPlanNow   = "now"
+	replyPlanLater = "later"
+	replyPlanNone  = "none"
+)
 
 // replyEffectPlan is what System One confirmed for one reply.
 type replyEffectPlan struct {
@@ -202,8 +215,7 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 	// as it is; only an unexecuted change of plans is run for the reply.
 	if i.replyEffectToolAvailable(ctx, "schedule.replan") && !replyEffectsCalled(i.trace, scheduleEditCapabilityName) && !replyEffectsCalled(i.trace, scheduleActivityCapabilityName) && enabled(replyPlanClaimPoint) {
 		candidates = append(candidates,
-			decision.Candidate{Point: replyPlanClaimPoint, ID: "reply_plan", Question: decision.Choice(replyPlanClaimInstructions)},
-			decision.Candidate{Point: replyPlanClaimPoint, ID: "reply_plan_now", Question: decision.Choice(replyPlanNowInstructions)})
+			decision.Candidate{Point: replyPlanClaimPoint, ID: "reply_plan", Question: decision.Question{Type: "choice", Instructions: replyPlanClaimInstructions, Criteria: replyPlanClaimCriteria}})
 	}
 	var goalLabels map[string]string
 	if withReading {
@@ -262,9 +274,8 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 			plan.Promise = outcome == decision.Yes
 			plan.PromiseTentative = plan.Promise && judged.Rule == replyRuleTentative
 		case "reply_plan":
-			plan.Replan = outcome == decision.Yes
-		case "reply_plan_now":
-			plan.ReplanNow = outcome == decision.Yes
+			plan.Replan = outcome == replyPlanNow || outcome == replyPlanLater
+			plan.ReplanNow = outcome == replyPlanNow
 		}
 	}
 	if plan.Image {
@@ -297,12 +308,10 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 				status, reason = "applied", "reply_makes_promise"
 			}
 		case "reply_plan":
-			if plan.Replan {
-				status, reason = "applied", "reply_changes_plans"
-			}
-		case "reply_plan_now":
-			if plan.Replan && plan.ReplanNow {
+			if plan.ReplanNow {
 				status, reason = "applied", "reply_goes_now"
+			} else if plan.Replan {
+				status, reason = "applied", "reply_changes_plans"
 			}
 		}
 		_ = result.Finish(ctx, status, reason, "")
