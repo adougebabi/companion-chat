@@ -243,10 +243,16 @@ trace, System One reads it and Core runs what it says happened:
    - `reply_promise` (point `reply.promise_claim`, yes/no): does the reply make
      or accept a promise with the other person to do something later, with or
      without a set time?
-   - `reply_plan` (point `reply.plan_claim`, yes/no): does the reply change the
-     character's own plans — leaving now to go somewhere, or moving,
-     cancelling or adding a schedule item? Not asked when the model already
-     called `schedule.edit` or `intention.schedule` this turn.
+   - `reply_plan` (point `reply.plan_claim`, choice `now` / `later` /
+     `none`, T-409): does the character change what they are doing or their
+     own schedule, and when? `now` (setting off or starting something at
+     once, getting ready to leave now, on the way) runs `schedule.replan`
+     with `go_now`; `later` (moving, cancelling or adding something later)
+     runs the planner; `none` (keeps doing what they were doing; plans only
+     talked about, suggested, asked or promised) runs nothing. One choice
+     replaces two yes/no questions that both had to agree (observed 12-08:
+     "这就出门！" scored "changes plans" no 0.61). Not asked when the model
+     already called `schedule.edit` or `intention.schedule` this turn.
    - Turn reading (T-386, `turn_reading.go`; no tool, settled with the
      reply): `reply_affect` (point `reply.affect`, choice `much_better` /
      `better` / `none` / `tense` / `worse` / `much_worse`): how the exchange
@@ -293,12 +299,15 @@ answer while its configuration is still in force):
   and `reply_goal` take each option as a direction. The leading direction is
   taken when its share is ≥ 0.45 and ≥ 0.10 ahead of the next; within
   better/worse the stronger option wins ties. Otherwise nothing is read.
-- Actions — `reply_image`, `reply_outfit`, `reply_plan` — are taken when
+- Actions — `reply_image`, `reply_outfit` — are taken when
   `yes` is the single most likely answer and holds ≥ 0.35 (observed: a reply
   saying it sent the picture scored yes 0.41 / no 0.36 / unclear 0.22; a
   refusal scored yes 0.37 / no 0.42). `reply_image_subject` and the outfit
   slot questions take the leading option under the reading rule; an
   unresolved subject still defaults to `me`, an unresolved slot is kept.
+- `reply_plan` — the plans change when `now` + `later` together hold ≥ 0.35
+  and more than any other option; the more likely of the two says when, `now`
+  on a tie. A guarded answer is taken as it is.
 - `reply_promise` — a guarded `yes` records the promise. A guarded-out answer
   with p(yes) ≥ 0.35 and above p(no) is tentative: the extraction's
   `is_promise` must be true, otherwise nothing is recorded
