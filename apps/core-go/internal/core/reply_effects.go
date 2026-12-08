@@ -91,6 +91,16 @@ type replyEffectPlan struct {
 	Speech       string
 	Action       string
 	CurrentInput string
+	// Tags are the action tags the reply ends with (T-413). A tagged action
+	// runs without System One's claim question; untagged kinds are still
+	// read from the words.
+	Tags []replyActionTag
+	// PictureScene is the [拍照] description; GoTo is the [出发] place.
+	PictureScene string
+	GoTo         string
+	// TrialItems are [换装] garments the character does not own: Core
+	// registers each as a try-on (wardrobe.borrow) and wears it (choice B).
+	TrialItems []map[string]any
 	// Reading is System One's reading of the exchange (turn_reading.go); it
 	// runs no tool and is settled with the reply.
 	Reading turnReading
@@ -101,7 +111,7 @@ type replyEffectPlan struct {
 }
 
 func (p replyEffectPlan) empty() bool {
-	return !p.Image && len(p.WearItemIDs) == 0 && !p.Promise && !p.Replan
+	return !p.Image && len(p.WearItemIDs) == 0 && len(p.TrialItems) == 0 && !p.Promise && !p.Replan
 }
 
 // replyEffectWardrobe supplies the owned, wearable items and the current
@@ -160,7 +170,7 @@ func (i *appADKCapabilityInvoker) replyEffectToolAvailable(ctx context.Context, 
 // change of clothes is confirmed, which owned item each slot changes to.
 func (i *appADKCapabilityInvoker) planReplyEffects(ctx context.Context, arguments []byte, wardrobe replyEffectWardrobe) replyEffectPlan {
 	speech, action := replyEffectReplyText(arguments)
-	return i.planReplyEffectsFor(ctx, speech, action, wardrobe, true)
+	return i.planReplyEffectsFor(ctx, speech, action, replyActionTagsFromArguments(arguments), wardrobe, true)
 }
 
 // replyEffectPublishedText splits a committed canonical reply into what was
@@ -182,15 +192,25 @@ func replyEffectPublishedText(text string) (speech, action string) {
 // them in its own transaction; a published message's reading is stored on the
 // run under its message key and settled by the turn or WakeUp settlement
 // (T-398).
-func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speech, action string, wardrobe replyEffectWardrobe, withReading bool) replyEffectPlan {
+func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speech, action string, tags []replyActionTag, wardrobe replyEffectWardrobe, withReading bool) replyEffectPlan {
 	projection := i.request.Projection
 	if adkContext, ok := adkCapabilityContext(ctx); ok {
 		if fresh := adkContext.Refresh.latestProjection(); fresh != nil {
 			projection = *fresh
 		}
 	}
-	plan := replyEffectPlan{Speech: speech, Action: action, CurrentInput: projection.CurrentUserText}
-	if strings.TrimSpace(speech+action) == "" {
+	plan := replyEffectPlan{Speech: speech, Action: action, CurrentInput: projection.CurrentUserText, Tags: tags}
+	tagged := map[string]string{}
+	var outfitTagItems []string
+	for _, tag := range tags {
+		if _, seen := tagged[tag.Kind]; !seen {
+			tagged[tag.Kind] = tag.Text
+		}
+		if tag.Kind == replyTagOutfit {
+			outfitTagItems = append(outfitTagItems, replyTagItems(tag.Text)...)
+		}
+	}
+	if strings.TrimSpace(speech+action) == "" && len(tags) == 0 {
 		plan.SkipReason = "reply_has_no_speech_or_action"
 		return plan
 	}
@@ -200,22 +220,38 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 		return err == nil && on
 	}
 	var candidates []decision.Candidate
-	if i.replyEffectToolAvailable(ctx, "media.image.generate") && enabled(replyMediaClaimPoint) {
-		candidates = append(candidates,
-			decision.Candidate{Point: replyMediaClaimPoint, ID: "reply_image", Question: decision.Choice(replyMediaClaimInstructions)},
-			decision.Candidate{Point: replyMediaClaimPoint, ID: "reply_image_subject", Question: decision.Question{Type: "choice", Instructions: replyMediaSubjectInstructions, Criteria: replyMediaSubjectCriteria}})
+	// A tag is the character saying it outright: it runs without a claim
+	// question, also when System One or its point is off (T-413).
+	if i.replyEffectToolAvailable(ctx, "media.image.generate") {
+		if scene, ok := tagged[replyTagPicture]; ok {
+			plan.Image, plan.PictureScene = true, scene
+		}
+		if enabled(replyMediaClaimPoint) {
+			if !plan.Image {
+				candidates = append(candidates, decision.Candidate{Point: replyMediaClaimPoint, ID: "reply_image", Question: decision.Choice(replyMediaClaimInstructions)})
+			}
+			candidates = append(candidates, decision.Candidate{Point: replyMediaClaimPoint, ID: "reply_image_subject", Question: decision.Question{Type: "choice", Instructions: replyMediaSubjectInstructions, Criteria: replyMediaSubjectCriteria}})
+		}
 	}
-	if wardrobe != nil && i.replyEffectToolAvailable(ctx, wardrobeWearCapabilityName) && enabled(replyOutfitClaimPoint) {
-		candidates = append(candidates, decision.Candidate{Point: replyOutfitClaimPoint, ID: "reply_outfit", Question: decision.Choice(replyOutfitClaimInstructions)})
+	if wardrobe != nil && i.replyEffectToolAvailable(ctx, wardrobeWearCapabilityName) {
+		if len(outfitTagItems) > 0 {
+			plan.Outfit = true
+		} else if enabled(replyOutfitClaimPoint) {
+			candidates = append(candidates, decision.Candidate{Point: replyOutfitClaimPoint, ID: "reply_outfit", Question: decision.Choice(replyOutfitClaimInstructions)})
+		}
 	}
 	if i.replyEffectToolAvailable(ctx, chatPromiseCapabilityName) && enabled(replyPromiseClaimPoint) {
 		candidates = append(candidates, decision.Candidate{Point: replyPromiseClaimPoint, ID: "reply_promise", Question: decision.Choice(replyPromiseClaimInstructions)})
 	}
 	// A turn in which the model already changed the schedule itself is left
 	// as it is; only an unexecuted change of plans is run for the reply.
-	if i.replyEffectToolAvailable(ctx, "schedule.replan") && !replyEffectsCalled(i.trace, scheduleEditCapabilityName) && !replyEffectsCalled(i.trace, scheduleActivityCapabilityName) && enabled(replyPlanClaimPoint) {
-		candidates = append(candidates,
-			decision.Candidate{Point: replyPlanClaimPoint, ID: "reply_plan", Question: decision.Question{Type: "choice", Instructions: replyPlanClaimInstructions, Criteria: replyPlanClaimCriteria}})
+	if i.replyEffectToolAvailable(ctx, "schedule.replan") && !replyEffectsCalled(i.trace, scheduleEditCapabilityName) && !replyEffectsCalled(i.trace, scheduleActivityCapabilityName) {
+		if place, ok := tagged[replyTagGo]; ok {
+			plan.Replan, plan.ReplanNow, plan.GoTo = true, true, place
+		} else if enabled(replyPlanClaimPoint) {
+			candidates = append(candidates,
+				decision.Candidate{Point: replyPlanClaimPoint, ID: "reply_plan", Question: decision.Question{Type: "choice", Instructions: replyPlanClaimInstructions, Criteria: replyPlanClaimCriteria}})
+		}
 	}
 	var goalLabels map[string]string
 	if withReading {
@@ -223,22 +259,35 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 		readingCandidates, goalLabels = turnReadingCandidates(projection, enabled)
 		candidates = append(candidates, readingCandidates...)
 	}
+	// The inner voice is never sent: a private "should I send a photo?" must
+	// not read as a picture sent, and feelings are read from what was said
+	// and done.
+	stateValue := map[string]any{"current_input": plan.CurrentInput, "speech": speech, "action": action}
+	if plan.PictureScene != "" {
+		stateValue["picture"] = plan.PictureScene
+	}
+	state := jsonString(stateValue)
+	scope := i.app.systemOneScope(ctx, projection, "reply_effects")
+	finishTagged := func() replyEffectPlan {
+		if plan.Image && plan.ImageInFrame == "" {
+			plan.ImageInFrame = "me"
+		}
+		if len(outfitTagItems) > 0 {
+			plan.WearItemIDs, plan.TrialItems = i.resolveOutfitTag(ctx, scope, state, outfitTagItems, wardrobe)
+		}
+		return plan
+	}
 	if len(candidates) == 0 {
 		// System One off, every point off, or every effect tool unavailable
 		// or already called this turn.
 		plan.SkipReason = "no_question_enabled"
-		return plan
+		return finishTagged()
 	}
-	// The inner voice is never sent: a private "should I send a photo?" must
-	// not read as a picture sent, and feelings are read from what was said
-	// and done.
-	state := jsonString(map[string]any{"current_input": plan.CurrentInput, "speech": speech, "action": action})
-	scope := i.app.systemOneScope(ctx, projection, "reply_effects")
 	results, err := service.DecideWithBatchState(ctx, candidates[0].Point, scope, candidates, func([]decision.Candidate) string { return state })
 	if err != nil {
 		i.recordReplyEffectDiagnostic(ctx, "reply.effects.unavailable", map[string]any{"error": err.Error()})
 		plan.SkipReason = "system_one_unavailable"
-		return plan
+		return finishTagged()
 	}
 	subject := ""
 	outcomes := make([]decision.Outcome, len(results))
@@ -263,13 +312,13 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 		questions = append(questions, question)
 		switch result.Record.CandidateID {
 		case "reply_image":
-			plan.Image = outcome == decision.Yes
+			plan.Image = plan.Image || outcome == decision.Yes
 		case "reply_image_subject":
 			if replyMediaSubjectCriteria[string(outcome)] != "" {
 				subject = string(outcome)
 			}
 		case "reply_outfit":
-			plan.Outfit = outcome == decision.Yes
+			plan.Outfit = plan.Outfit || outcome == decision.Yes
 		case "reply_promise":
 			plan.Promise = outcome == decision.Yes
 			plan.PromiseTentative = plan.Promise && judged.Rule == replyRuleTentative
@@ -277,6 +326,9 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 			plan.Replan = outcome == replyPlanNow || outcome == replyPlanLater
 			plan.ReplanNow = outcome == replyPlanNow
 		}
+	}
+	if plan.Image && plan.PictureScene != "" && subject == "" {
+		subject = "me"
 	}
 	if plan.Image {
 		plan.ImageInFrame = firstString(subject, "me")
@@ -316,11 +368,11 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 		}
 		_ = result.Finish(ctx, status, reason, "")
 	}
-	if plan.Outfit {
+	plan.Questions = questions
+	if plan.Outfit && len(outfitTagItems) == 0 {
 		plan.WearItemIDs = i.planReplyOutfit(ctx, scope, state, wardrobe)
 	}
-	plan.Questions = questions
-	return plan
+	return finishTagged()
 }
 
 // planReplyOutfit asks, for every slot with owned wearable items, which item
@@ -454,7 +506,7 @@ func (i *appADKCapabilityInvoker) applyPublishedReplyEffects(ctx context.Context
 		return
 	}
 	speech, action := replyEffectPublishedText(stringValue(output["text"]))
-	plan := i.planReplyEffectsFor(ctx, speech, action, i.replyEffectWardrobe(), true)
+	plan := i.planReplyEffectsFor(ctx, speech, action, nil, i.replyEffectWardrobe(), true)
 	if plan.Image && i.app.DB != nil {
 		var attached int
 		if err := i.app.DB.Pool().QueryRow(ctx, `SELECT COALESCE(jsonb_array_length(attachment_refs),0) FROM public.conversation_messages WHERE id=$1`, messageID).Scan(&attached); err != nil || attached > 0 {
@@ -506,10 +558,10 @@ func (i *appADKCapabilityInvoker) runReplyReplan(ctx context.Context, replyCallI
 	i.runReplyEffectTool(ctx, replyCallID, identity, 2, "schedule.replan", args)
 }
 
-func (i *appADKCapabilityInvoker) runReplyEffectTool(ctx context.Context, replyCallID string, identity aiagent.ADKToolCallModelIdentity, index int, name string, args map[string]any) {
+func (i *appADKCapabilityInvoker) runReplyEffectTool(ctx context.Context, replyCallID string, identity aiagent.ADKToolCallModelIdentity, index int, name string, args map[string]any) string {
 	callID := "reply_effect_" + stableDigest(replyCallID + "\x1f" + name)[:24]
 	if !i.trace.RecordCoreToolCall(callID, identity.ProviderRequestID, identity.ModelCallSequence, replyEffectToolIndexBase+index) {
-		return
+		return callID
 	}
 	_, err := i.ExecuteWithID(ctx, callID, name, jsonString(args))
 	payload := map[string]any{"capability": name, "call_id": callID}
@@ -526,6 +578,7 @@ func (i *appADKCapabilityInvoker) runReplyEffectTool(ctx context.Context, replyC
 		payload["error"] = err.Error()
 	}
 	i.recordReplyEffectDiagnostic(ctx, "reply.effects.applied", payload)
+	return callID
 }
 
 // runReplyEffectPlan records the reading and runs the confirmed effects under
@@ -546,8 +599,12 @@ func (i *appADKCapabilityInvoker) runReplyEffectPlan(ctx context.Context, replyC
 	run := func(index int, name string, args map[string]any) {
 		i.runReplyEffectTool(ctx, replyCallID, identity, index, name, args)
 	}
-	if len(plan.WearItemIDs) > 0 {
-		run(0, wardrobeWearCapabilityName, map[string]any{"mode": "outfit", "item_ids": plan.WearItemIDs})
+	anchors := append([]string(nil), plan.WearItemIDs...)
+	if len(plan.TrialItems) > 0 {
+		anchors = append(anchors, i.runReplyTrialItems(ctx, replyCallID, identity, plan.TrialItems)...)
+	}
+	if len(anchors) > 0 {
+		run(0, wardrobeWearCapabilityName, map[string]any{"mode": "outfit", "item_ids": anchors})
 	}
 	if plan.Replan && plan.DeferReplan {
 		i.nativeMu.Lock()
@@ -583,6 +640,9 @@ func replyEffectReplanIntent(plan replyEffectPlan) string {
 	}
 	if plan.Action != "" {
 		builder.WriteString("角色的动作：" + plan.Action + "\n")
+	}
+	if plan.GoTo != "" {
+		builder.WriteString("角色现在出发去：" + plan.GoTo + "\n")
 	}
 	builder.WriteString("只改角色明确说要改的部分（现在出发去某处、推迟、提前、取消或新增安排），其余安排不变。说现在去某个地方，就从现在开始安排前往并在那里停留；那个地方在世界里还没有，就按地点规则提议新地点。")
 	intent := builder.String()
@@ -633,6 +693,9 @@ func (i *appADKCapabilityInvoker) replyEffectGoNowArguments(ctx context.Context,
 		shown = append(shown, map[string]any{"label": label, "name": place["name"], "description": place["description"]})
 	}
 	input := map[string]any{"other_person_said": plan.CurrentInput, "character_speech": plan.Speech, "character_action": plan.Action, "places": shown}
+	if plan.GoTo != "" {
+		input["character_sets_off_to"] = plan.GoTo
+	}
 	messages := []map[string]any{{"role": "system", "content": replyEffectGoNowInstruction}, {"role": "user", "content": jsonString(input)}}
 	schema := replyEffectGoNowOutputSchema(labels)
 	taskCtx := withTaskPromptSlots(ctx, PromptSlotTrace{SlotID: "reply_effect_go_now", Source: "published_reply", Reason: "extract_where_the_character_goes_now"})
@@ -752,6 +815,9 @@ func replyEffectImageIntent(plan replyEffectPlan) string {
 	}
 	if plan.Action != "" {
 		builder.WriteString("我的动作：" + plan.Action + "\n")
+	}
+	if plan.PictureScene != "" {
+		builder.WriteString("画面：" + plan.PictureScene + "\n")
 	}
 	intent := strings.TrimSpace(builder.String())
 	if runes := []rune(intent); len(runes) > 4000 {

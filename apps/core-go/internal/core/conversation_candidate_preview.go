@@ -109,7 +109,7 @@ func newConversationCandidateObserver(ctx context.Context) func(*schema.Message,
 		if replies != 1 {
 			text = ""
 		}
-		text = candidatePreviewSafeText(ctx, text)
+		text = stripPartialReplyActionTag(candidatePreviewSafeText(ctx, text))
 		if streamErr != nil {
 			done = true
 			if !errors.Is(streamErr, io.EOF) {

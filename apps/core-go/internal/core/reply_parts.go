@@ -93,6 +93,12 @@ func normalizeReplyParts(raw []any) ([]replyPart, error) {
 // type ({"type":"action","action":"…"}), under content, or name only the type
 // key ({"action":"…"}); all of these carry the same part.
 func replyPartFields(value map[string]any) (string, string) {
+	kind, text := replyPartRawFields(value)
+	// Action tags are read before normalisation and never published (T-413).
+	return kind, stripReplyActionTags(text)
+}
+
+func replyPartRawFields(value map[string]any) (string, string) {
 	value = looseKeyObject(value)
 	kind := strings.ToLower(strings.TrimSpace(stringValue(value["type"])))
 	if kind == "" {
@@ -313,7 +319,7 @@ func canonicalReplyText(parts []replyPart) string {
 // replyArgumentText returns the visible text of a reply ToolCall whether it
 // carries structured parts or a plain text field.
 func replyArgumentText(args map[string]any) string {
-	if text := strings.TrimSpace(stringValue(args["text"])); text != "" {
+	if text := strings.TrimSpace(stripReplyActionTags(stringValue(args["text"]))); text != "" {
 		return canonicalReplyLines(text)
 	}
 	raw := arrayValue(args["parts"])
@@ -332,7 +338,7 @@ func replyArgumentText(args map[string]any) string {
 func adoptReplyParts(args map[string]any) (map[string]any, error) {
 	raw := arrayValue(args["parts"])
 	if len(raw) == 0 {
-		text := strings.TrimSpace(stringValue(args["text"]))
+		text := strings.TrimSpace(stripReplyActionTags(stringValue(args["text"])))
 		if text == "" {
 			return args, errors.New("reply parts are required")
 		}
@@ -352,11 +358,11 @@ func adoptReplyParts(args map[string]any) (map[string]any, error) {
 	canonical := canonicalReplyText(parts)
 	// Keep explicit line breaks around narration when adopting labelled plain
 	// text, including on the second normalization during tool preparation.
-	original := strings.TrimSpace(stringValue(args["text"]))
+	original := strings.TrimSpace(stripReplyActionTags(stringValue(args["text"])))
 	if original == "" && len(raw) == 1 {
 		part := mapValue(raw[0])
 		if part["type"] == replyPartSpeech {
-			original = stringValue(part["text"])
+			original = stripReplyActionTags(stringValue(part["text"]))
 		}
 	}
 	formatted := canonicalReplyLines(original)

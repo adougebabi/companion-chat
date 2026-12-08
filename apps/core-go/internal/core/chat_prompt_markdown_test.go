@@ -141,9 +141,10 @@ func TestChatSelfReportedFactsAndScheduleChangesAreActionable(t *testing.T) {
 			t.Fatalf("%s is not visible from the first round", name)
 		}
 	}
-	// T-385: schedule changes, outings and promises are said in the reply and
-	// run by Core (reply effects); the rules no longer ask for schedule tools.
-	for _, want := range []string{"explicit_statement", "改日程", "现在出门", "记下约定"} {
+	// T-385: schedule changes and promises are said in the reply and run by
+	// Core (reply effects); setting off now is an action tag (T-413). The
+	// rules no longer ask for schedule tools.
+	for _, want := range []string{"explicit_statement", "改日程", "[出发:", "记下约定"} {
 		if !strings.Contains(directChatProtocol, want) {
 			t.Fatalf("direct chat rules lack %q", want)
 		}

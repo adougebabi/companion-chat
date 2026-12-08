@@ -30,13 +30,13 @@ func (c directMainCatalogCapability) Definition() CapabilityDefinition {
 	return definition
 }
 
-const directMainConversationProtocol = `本回合的第一步是选择下一步原生工具。判断对话中用户在期待什么，以及你是否愿意现在采取行动。需要查询或执行时调用对应工具；换衣服和发图片直接写在回复里，系统会照着执行。决定不行动时直接 conversation_reply，说明真实选择。
+const directMainConversationProtocol = `本回合的第一步是选择下一步原生工具。判断对话中用户在期待什么，以及你是否愿意现在采取行动。需要查询或执行时调用对应工具；拍照发图、换衣服和现在出发用回复末尾的动作标签，系统会照着执行。决定不行动时直接 conversation_reply，说明真实选择。
 以生效人格自然表达，长短随情境，动作神态和心声可选。不要假设双方同处，也不要把愿望或过去的承诺当成现状。真正执行后消费回执再回复，受理不表示已送达。终稿用 conversation_reply 的 parts 按顺序提交说的话、动作和心声，decision 按原生 schema 只提供本轮有依据的信息和有效引用。没有依据的可选字段省略。`
 
 func (c directMainReplyCapability) Definition() CapabilityDefinition {
 	d := conversationReplyCapabilityDefinition()
 	d.Version = "direct-main.v1"
-	d.Description = "Send your private message to the other person. Do any action (photo, outfit, shopping, schedule) with its own tool first and reply after its result. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
+	d.Description = "Send your private message to the other person. Shopping and schedule changes use their own tool first; a photo, a change of clothes or setting off now is marked with an action tag in the last part ([拍照: …] / [换装: …] / [出发: …]) and Core carries it out. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
 	d.Surfaces = []CapabilitySurface{CapabilitySurfaceConversation}
 	d.ModelPreserveOptionalObjectPaths = []string{"decision"}
 	properties := map[string]any{
