@@ -141,7 +141,7 @@ func replyEffectsCalled(trace *ADKCapabilityTrace, capabilityName string) bool {
 }
 
 func (i *appADKCapabilityInvoker) replyEffectToolAvailable(ctx context.Context, name string) bool {
-	if !domainCapabilityEnabled(ctx, name) || replyEffectsCalled(i.trace, name) {
+	if !domainCapabilityEnabled(ctx, name) || replyEffectsCalled(i.trace, name) || turnActionExecuted(ctx, name) {
 		return false
 	}
 	if i.runTools != nil && !i.runTools[name] {
@@ -327,6 +327,15 @@ func (i *appADKCapabilityInvoker) planReplyEffectsFor(ctx context.Context, speec
 // the reply puts on there, or keep. Only owned, available item IDs can be
 // chosen; System One sees descriptions under short labels.
 func (i *appADKCapabilityInvoker) planReplyOutfit(ctx context.Context, scope decision.Scope, replyState string, wardrobe replyEffectWardrobe) []string {
+	return i.planOutfitAnchors(ctx, scope, replyState, wardrobe, func(slot string) string {
+		return "The reply says the character changes clothes now. For the " + slot + " slot, which owned item does the reply put on? Choose keep when the reply does not change this slot or names nothing the character owns."
+	})
+}
+
+// planOutfitAnchors asks, per slot with other owned items, which item is put
+// on there (keep otherwise); the chosen items are the anchors of an outfit
+// change (T-410).
+func (i *appADKCapabilityInvoker) planOutfitAnchors(ctx context.Context, scope decision.Scope, replyState string, wardrobe replyEffectWardrobe, question func(slot string) string) []string {
 	available, worn, err := wardrobe(ctx)
 	if err != nil {
 		i.recordReplyEffectDiagnostic(ctx, "reply.effects.unavailable", map[string]any{"error": err.Error(), "stage": "wardrobe"})
@@ -366,7 +375,7 @@ func (i *appADKCapabilityInvoker) planReplyOutfit(ctx context.Context, scope dec
 			labels[slot][label] = stringValue(item["id"])
 		}
 		candidates = append(candidates, decision.Candidate{Point: replyOutfitClaimPoint, ID: "reply_outfit_slot:" + slot, Question: decision.Question{Type: "choice",
-			Instructions: "The reply says the character changes clothes now. For the " + slot + " slot, which owned item does the reply put on? Choose keep when the reply does not change this slot or names nothing the character owns.",
+			Instructions: question(slot),
 			Criteria:     criteria}})
 	}
 	if len(candidates) == 0 {

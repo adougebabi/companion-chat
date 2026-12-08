@@ -368,7 +368,12 @@ func (c wardrobeWearCapability) Prepare(ctx context.Context, invocation Capabili
 		return invocation, nil
 	}
 	fid := invocation.Metadata.FluctlightID
+	// A character without a personality runtime keeps its outfits under the
+	// default (empty) profile.
 	profileID, err := c.service.effectiveProfileID(ctx, c.service.repository.Pool(), fid, invocation.Metadata.WorkingProfileID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		profileID, err = "", nil
+	}
 	if err != nil {
 		return invocation, err
 	}

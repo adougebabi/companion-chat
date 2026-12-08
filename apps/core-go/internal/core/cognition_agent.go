@@ -97,6 +97,24 @@ func (a *App) RunConversationCognitionAgent(ctx context.Context, input Conversat
 		return ConversationCognitionAgentResult{}, err
 	}
 	replyRetry := directReplyRetryFromContext(ctx)
+	// T-411: what the person asks for now is done before the reply is
+	// written, and the reply is told what already happened.
+	var turnFacts []map[string]any
+	if replyRetry.intentID == "" && conversationID != "" && replyRunFromContext(ctx) != nil {
+		ctx, turnFacts = a.runTurnActions(ctx, turnActionInput{ActorID: actorID, SubjectID: firstString(input.SpeakerActorID, actorID), FluctlightID: fluctlightID,
+			ConversationID: conversationID, SourceFactID: input.SourceFactID, RunID: runID, ProfileID: profile, Projection: projection})
+		if len(turnFacts) > 0 {
+			if rebuilt, rebuildErr := a.BuildContextProjectionFor(ctx, projectionRequest); rebuildErr == nil {
+				projection = rebuilt
+			}
+			stable := providerStableTaskContext(ctx)
+			if stable == nil {
+				stable = map[string]any{}
+			}
+			stable["turn_actions_done"] = turnFacts
+			ctx = withProviderStableTaskContext(ctx, stable)
+		}
+	}
 	if replyRetry.intentID != "" {
 		registry := a.capabilityRegistryForContext(ctx)
 		entry, _ := registry.Lookup(conversationReplyCapabilityName)
@@ -181,6 +199,9 @@ func (a *App) RunConversationCognitionAgent(ctx context.Context, input Conversat
 			operationRules = append(operationRules, expressionSuggestionContextRule)
 		}
 		projection = privateTextChatProjection(projection)
+	}
+	if len(turnFacts) > 0 {
+		operationRules = append(operationRules, turnActionsDoneRule)
 	}
 	assembly, projection, err := a.assembleProjectionPromptForSurface(
 		ctx,
