@@ -220,7 +220,7 @@ func TestReplyEffectsRunThroughTheInvokerBoundToTheReplyRequest(t *testing.T) {
 	if len(results) != 2 {
 		t.Fatalf("every Core-run call needs a receipt in the trace: %#v", results)
 	}
-	if got := decodeObject(invocations[0].Arguments); stringValue(got["mode"]) != "partial" || jsonString(got["item_ids"]) != `["dress-1"]` {
+	if got := decodeObject(invocations[0].Arguments); stringValue(got["mode"]) != "outfit" || jsonString(got["item_ids"]) != `["dress-1"]` {
 		t.Fatalf("wear arguments = %s", invocations[0].Arguments)
 	}
 	if got := decodeObject(invocations[1].Arguments); stringValue(mapValue(got["capture"])["in_frame"]) != "me" || !strings.Contains(stringValue(got["intent"]), "白色连衣裙") {

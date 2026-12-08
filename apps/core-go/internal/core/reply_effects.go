@@ -538,7 +538,7 @@ func (i *appADKCapabilityInvoker) runReplyEffectPlan(ctx context.Context, replyC
 		i.runReplyEffectTool(ctx, replyCallID, identity, index, name, args)
 	}
 	if len(plan.WearItemIDs) > 0 {
-		run(0, wardrobeWearCapabilityName, map[string]any{"mode": "partial", "item_ids": plan.WearItemIDs})
+		run(0, wardrobeWearCapabilityName, map[string]any{"mode": "outfit", "item_ids": plan.WearItemIDs})
 	}
 	if plan.Replan && plan.DeferReplan {
 		i.nativeMu.Lock()

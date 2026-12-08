@@ -14,9 +14,11 @@ type wardrobeOutfitWrite struct {
 	ItemIDs                                                         []string
 	Tags                                                            []string
 	MetadataOnly                                                    bool
-	TagsSet                                                         bool
-	ExpectedWardrobeRevision, ExpectedOutfitRevision                int
-	DefinitionSource                                                *worldPublication
+	// Kind is "saved" (default) or "trial" for a try-on composition (T-410).
+	Kind                                             string
+	TagsSet                                          bool
+	ExpectedWardrobeRevision, ExpectedOutfitRevision int
+	DefinitionSource                                 *worldPublication
 }
 
 const inventoryOutfitProjection = `to_jsonb(o)||jsonb_build_object('items',(SELECT COALESCE(jsonb_agg(to_jsonb(i)||jsonb_build_object('saved_slot',r.slot,'definition_slot_matches',r.slot=i.slot) ORDER BY r.slot),'[]'::jsonb) FROM public.fluctlight_wardrobe_outfit_items r JOIN public.fluctlight_wardrobe_items i ON i.fluctlight_id=r.fluctlight_id AND i.id=r.item_id WHERE r.fluctlight_id=o.fluctlight_id AND r.outfit_id=o.id))`
@@ -88,7 +90,7 @@ func (s *WardrobeService) saveOutfitTx(ctx context.Context, tx pgx.Tx, cmd wardr
 	}
 	var before map[string]any
 	if cmd.ExpectedOutfitRevision == 0 {
-		if _, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_wardrobe_outfits(id,fluctlight_id,profile_id,name,revision,tags)VALUES($1,$2,$3,$4,1,$5)`, outfitID, cmd.FluctlightID, cmd.ProfileID, name, tags); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_wardrobe_outfits(id,fluctlight_id,profile_id,name,revision,tags,kind)VALUES($1,$2,$3,$4,1,$5,$6)`, outfitID, cmd.FluctlightID, cmd.ProfileID, name, tags, firstString(cmd.Kind, "saved")); err != nil {
 			return fail("outfit_insert_failed", true, err)
 		}
 	} else {

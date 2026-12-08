@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -18,13 +19,15 @@ const (
 type WardrobeService struct {
 	repository *PostgresRepository
 	clock      func() time.Time
+	// app gives outfit completion its System One (T-410).
+	app *App
 }
 
 func newWardrobeService(app *App) *WardrobeService {
 	if app == nil {
 		return &WardrobeService{}
 	}
-	return &WardrobeService{repository: app.DB, clock: app.now}
+	return &WardrobeService{repository: app.DB, clock: app.now, app: app}
 }
 
 type wardrobeInspectCapability struct{ service *WardrobeService }
@@ -322,11 +325,12 @@ func readCurrentWornItems(ctx context.Context, query DBTX, fluctlightID string) 
 func wardrobeWearDefinition() CapabilityDefinition {
 	return CapabilityDefinition{
 		Name: wardrobeWearCapabilityName, Version: "v1", Type: CapabilityTypeAction,
-		Description:   "Wear available IDs. Full: include retained items. Partial replaces selected slots. remove_slots only undresses unreplaced slots. No acquisition.",
+		Description:   "Wear available IDs. Outfit: item_ids are the garments to wear and Core completes the whole outfit (or wears outfit_id). Full: include retained items. Partial replaces selected slots. remove_slots only undresses unreplaced slots. No acquisition.",
 		Surfaces:      []CapabilitySurface{CapabilitySurfaceConversation, CapabilitySurfaceWakeUp, CapabilitySurfaceNativeCognition},
 		FailurePolicy: FailurePolicyRequiredForVisibleClaim,
 		InputSchema: objectSchema(map[string]any{
-			"mode":         enumStringSchema("full", "partial"),
+			"mode":         enumStringSchema("full", "partial", "outfit"),
+			"outfit_id":    map[string]any{"type": "string", "maxLength": 128},
 			"item_ids":     map[string]any{"type": "array", "maxItems": 16, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 128}},
 			"remove_slots": map[string]any{"type": "array", "maxItems": 16, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 64}},
 		}, []string{"mode", "item_ids"}, false),
@@ -355,7 +359,27 @@ func (c wardrobeWearCapability) Prepare(ctx context.Context, invocation Capabili
 	if fence, ok := ctx.Value(wardrobeSelectionFenceKey{}).(wardrobeSelectionFence); ok {
 		revision = fence.Revision
 	}
-	return withCapabilityPreparedData(invocation, "expected_wardrobe_revision", revision)
+	invocation, err := withCapabilityPreparedData(invocation, "expected_wardrobe_revision", revision)
+	if err != nil {
+		return invocation, err
+	}
+	args := decodeObject(invocation.Arguments)
+	if stringValue(args["mode"]) != "outfit" {
+		return invocation, nil
+	}
+	fid := invocation.Metadata.FluctlightID
+	profileID, err := c.service.effectiveProfileID(ctx, c.service.repository.Pool(), fid, invocation.Metadata.WorkingProfileID)
+	if err != nil {
+		return invocation, err
+	}
+	plan, err := c.service.planOutfitChange(ctx, fid, profileID, decisionServiceRefValues(args["item_ids"]), stringValue(args["outfit_id"]))
+	if err != nil {
+		return invocation, err
+	}
+	if invocation, err = withCapabilityPreparedData(invocation, "expected_profile_id", profileID); err != nil {
+		return invocation, err
+	}
+	return withCapabilityPreparedData(invocation, "outfit_plan", plan)
 }
 func (c wardrobeWearCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invocation CapabilityInvocation, _ CapabilityContext) (CapabilityResult, error) {
 	args, err := capabilityExecutionArguments(invocation, wardrobeWearDefinition())
@@ -401,6 +425,22 @@ func (c wardrobeWearCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invoca
 		return failedCapabilityResult(invocation, "wardrobe_revision_conflict", true), ErrConflict
 	}
 	mode := stringValue(args["mode"])
+	// T-410: an outfit change wears the whole resolved outfit.
+	var outfitPlan wardrobeOutfitPlan
+	if mode == "outfit" {
+		if err := json.Unmarshal(jsonBytes(prepared.Data["outfit_plan"]), &outfitPlan); err != nil || len(outfitPlan.ItemIDs) == 0 {
+			return failedCapabilityResult(invocation, "wearing_plan_invalid", false), errors.New("outfit plan missing")
+		}
+		args["item_ids"] = func() []any {
+			ids := make([]any, 0, len(outfitPlan.ItemIDs))
+			for _, id := range outfitPlan.ItemIDs {
+				ids = append(ids, id)
+			}
+			return ids
+		}()
+		args["remove_slots"] = nil
+		mode = "full"
+	}
 	selected := map[string]string{}
 	for _, rawID := range arrayValue(args["item_ids"]) {
 		id := strings.TrimSpace(stringValue(rawID))
@@ -429,6 +469,23 @@ func (c wardrobeWearCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invoca
 	}
 	remove := map[string]struct{}{}
 	ignoredRemovals := 0
+	if mode == "partial" {
+		// A newly worn one-piece displaces the worn top and bottom, and the
+		// reverse (T-410), so a partial change never leaves both on.
+		worn, err := readCurrentWornItems(ctx, tx, fluctlightID)
+		if err != nil {
+			return failedCapabilityResult(invocation, "wearing_read_failed", true), err
+		}
+		slots := []string{}
+		for key := range selected {
+			slots = append(slots, wardrobeStoredSlot(key))
+		}
+		for _, slot := range wardrobeConflictingWornSlots(worn, slots) {
+			if _, replaced := selected[slot]; !replaced {
+				remove[slot] = struct{}{}
+			}
+		}
+	}
 	for _, rawSlot := range arrayValue(args["remove_slots"]) {
 		slot := strings.TrimSpace(stringValue(rawSlot))
 		if slot == "" {
@@ -470,6 +527,16 @@ func (c wardrobeWearCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invoca
 	if wearingState == "known" && jsonString(before) == jsonString(after) {
 		return handledCapabilityResult(invocation, "wearing_unchanged", "no_change", map[string]any{"revision": revision, "items": current}), nil
 	}
+	currentOutfitID := outfitPlan.OutfitID
+	if outfitPlan.TrialName != "" {
+		saved, err := c.service.saveOutfitTx(ctx, tx, wardrobeOutfitWrite{FluctlightID: fluctlightID, ProfileID: stringValue(prepared.Data["expected_profile_id"]), Name: outfitPlan.TrialName, Kind: wardrobeOutfitTrialKind,
+			OperationID: capabilityOperationID(invocation), SourceRef: invocation.SourceFactID, ItemIDs: outfitPlan.ItemIDs, ExpectedWardrobeRevision: revision})
+		if err != nil {
+			code, retry := capabilityErrorInfo(err, "outfit_save_failed", true)
+			return failedCapabilityResult(invocation, code, retry), err
+		}
+		currentOutfitID, revision = stringValue(saved["outfit_id"]), intValue(saved["wardrobe_revision"])
+	}
 	if mode == "full" {
 		if _, err := tx.Exec(ctx, `DELETE FROM public.fluctlight_worn_items WHERE fluctlight_id=$1`, fluctlightID); err != nil {
 			return failedCapabilityResult(invocation, "wearing_update_failed", true), err
@@ -487,7 +554,7 @@ func (c wardrobeWearCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invoca
 		}
 	}
 	newRevision := revision + 1
-	if _, err := tx.Exec(ctx, `UPDATE public.fluctlight_wardrobe_states SET revision=$2,wearing_state='known',updated_at=now() WHERE fluctlight_id=$1`, fluctlightID, newRevision); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE public.fluctlight_wardrobe_states SET revision=$2,wearing_state='known',current_outfit_id=NULLIF($3,''),updated_at=now() WHERE fluctlight_id=$1`, fluctlightID, newRevision, currentOutfitID); err != nil {
 		return failedCapabilityResult(invocation, "wearing_update_failed", true), err
 	}
 	worn, err := readCurrentWornItems(ctx, tx, fluctlightID)
@@ -502,7 +569,7 @@ func (c wardrobeWearCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invoca
 		return failedCapabilityResult(invocation, "wearing_event_failed", true), err
 	}
 	return CapabilityResult{CallID: invocation.CallID, CapabilityName: invocation.CapabilityName, Status: "completed",
-		Output:            map[string]any{"revision": newRevision, "before_items": current, "items": worn, "mode": mode, "ignored_redundant_removals": ignoredRemovals},
+		Output:            map[string]any{"revision": newRevision, "before_items": current, "items": worn, "mode": stringValue(args["mode"]), "ignored_redundant_removals": ignoredRemovals, "outfit_id": currentOutfitID, "outfit_source": outfitPlan.Source},
 		ProviderRequestID: invocation.ProviderRequestID, CorrelationID: fmt.Sprintf("wardrobe:%s:%d", fluctlightID, newRevision)}, nil
 }
 
