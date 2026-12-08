@@ -85,7 +85,12 @@ App.ExecuteTool(ctx, ToolExecutionRequest) (ToolExecutionReceipt, error)
 - Only Eino native ToolCalls request execution. Body text, reasoning and final
   JSON fields (`tool_calls`, `actions`, `visible_text`, response plans) never
   form a second Tool protocol. Results return under the matching native ID and
-  are consumed by the next model decision.
+  are consumed by the next model decision. The one reading of reply text is the
+  reply effects ([Act before speech](turn-actions-contract.md)): Core reads
+  what the published reply says the character did — including its closed set
+  of action tags `[拍照]`/`[换装]`/`[出发]` — and runs the matching Tools
+  itself under Core call IDs and receipts. The model never names a Tool,
+  arguments or IDs there, and nothing is returned to it.
 - Production Agents impose no fixed round or Tool-call count. Cancellation,
   request lifetime and the task-owned no-progress fences below are the
   protections. Never stop because of a QUERY/ACTION classification, a count of
