@@ -51,7 +51,7 @@ func New(options Options) *Server {
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		corsHeaders(response, request, s.trustedOrigin)
-		wrapped := &commonResponseWriter{ResponseWriter: response, secure: s.secureCookies, request: request}
+		wrapped := &commonResponseWriter{ResponseWriter: response, secure: s.secureCookies, request: request, requestID: resolveRequestID(request)}
 		if request.Method == http.MethodOptions {
 			optionsResponse(wrapped, request, s.trustedOrigin)
 			return
@@ -233,7 +233,7 @@ func (s *Server) route(response http.ResponseWriter, request *http.Request) {
 		s.routeAPI(response, request)
 		return
 	}
-	http.NotFound(response, request)
+	writeError(response, http.StatusNotFound, "not_found", "Route not found")
 }
 
 func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
@@ -1134,7 +1134,7 @@ func (s *Server) routeAPI(response http.ResponseWriter, request *http.Request) {
 	}
 
 	// A known path with the wrong method should not fall through to Core.
-	http.NotFound(response, request)
+	writeError(response, http.StatusNotFound, "not_found", "Route not found")
 }
 
 // streamTurn keeps the Core application stream and browser protocol in one
@@ -1708,11 +1708,18 @@ func writeJSON(response http.ResponseWriter, status int, value any) {
 }
 
 func writeError(response http.ResponseWriter, status int, code, message string) {
-	writeJSON(response, status, map[string]any{"code": code, "message": message})
+	value := map[string]any{"code": code, "message": message}
+	if id := responseRequestID(response); id != "" {
+		value["request_id"] = id
+	}
+	writeJSON(response, status, value)
 }
 
 func writeErrorWithDetails(response http.ResponseWriter, status int, code, message string, details map[string]any) {
 	value := map[string]any{"code": code, "message": message}
+	if id := responseRequestID(response); id != "" {
+		value["request_id"] = id
+	}
 	if safeDetails := sanitizePublicErrorDetails(details); len(safeDetails) > 0 {
 		value["details"] = safeDetails
 	}

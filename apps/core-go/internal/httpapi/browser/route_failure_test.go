@@ -117,3 +117,31 @@ func TestTemporarilyUnavailableCodeDerivation(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserErrorResponsesIncludeTraceIDsOn400And404(t *testing.T) {
+	handler := newBrowserTestHandler(&fakeBackend{})
+
+	// 404 unknown route
+	req404 := httptest.NewRequest(http.MethodGet, "/api/nonexistent-probe", nil)
+	req404.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session"})
+	res404 := httptest.NewRecorder()
+	handler.ServeHTTP(res404, req404)
+	body404 := decodeRouteFailure(t, res404)
+	header404 := res404.Header().Get("X-Request-Id")
+	if res404.Code != http.StatusNotFound || header404 == "" || body404["request_id"] != header404 {
+		t.Fatalf("404 missing trace id: status=%d header=%q body=%v", res404.Code, header404, body404)
+	}
+
+	// 400 invalid JSON / invalid request
+	req400 := httptest.NewRequest(http.MethodPost, "/api/fluctlights/fl-1/foundation-revisions", strings.NewReader("{bad json"))
+	req400.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session"})
+	req400.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "csrf"})
+	req400.Header.Set("X-CSRF-Token", "csrf")
+	res400 := httptest.NewRecorder()
+	handler.ServeHTTP(res400, req400)
+	body400 := decodeRouteFailure(t, res400)
+	header400 := res400.Header().Get("X-Request-Id")
+	if res400.Code != http.StatusBadRequest || header400 == "" || body400["request_id"] != header400 {
+		t.Fatalf("400 missing trace id: status=%d header=%q body=%v", res400.Code, header400, body400)
+	}
+}

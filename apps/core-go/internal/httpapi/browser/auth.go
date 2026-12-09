@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -25,8 +26,29 @@ type commonResponseWriter struct {
 	http.ResponseWriter
 	secure      bool
 	request     *http.Request
+	requestID   string
 	wroteHeader bool
 	csrfIssued  bool
+}
+
+func resolveRequestID(request *http.Request) string {
+	if request != nil {
+		if raw := strings.TrimSpace(request.Header.Get("X-Request-Id")); raw != "" && len(raw) <= 128 && !strings.ContainsAny(raw, "\r\n") {
+			return raw
+		}
+	}
+	var raw [12]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return ""
+	}
+	return "req-" + hex.EncodeToString(raw[:])
+}
+
+func responseRequestID(response http.ResponseWriter) string {
+	if writer, ok := response.(*commonResponseWriter); ok && writer.requestID != "" {
+		return writer.requestID
+	}
+	return strings.TrimSpace(response.Header().Get("X-Request-Id"))
 }
 
 func (w *commonResponseWriter) WriteHeader(status int) {
@@ -34,6 +56,9 @@ func (w *commonResponseWriter) WriteHeader(status int) {
 		return
 	}
 	w.wroteHeader = true
+	if w.requestID != "" && w.ResponseWriter.Header().Get("X-Request-Id") == "" {
+		w.ResponseWriter.Header().Set("X-Request-Id", w.requestID)
+	}
 	if w.request != nil {
 		if _, err := w.request.Cookie(csrfCookieName); err != nil {
 			w.issueCSRF()
