@@ -61,6 +61,9 @@ func TestIntentionTriggerProductionFlowCreatesDueFactAndSettlesFromOutcome(t *te
 		t.Fatalf("trigger workflow count=%d err=%v", triggerIntentCount, err)
 	}
 	app := &App{DB: repository}
+	if _, err := app.EnsureDirectConversation(ctx, ownerID, fluctlightID); err != nil {
+		t.Fatal(err)
+	}
 	first, err := app.ProcessIntentionTrigger(ctx, intention.EntityID)
 	if err != nil || stringValue(first["status"]) != "due" || stringValue(first["inbox_id"]) == "" {
 		t.Fatalf("first trigger=%#v err=%v", first, err)
@@ -259,5 +262,64 @@ func TestIntentionTriggerProductionFlowCreatesDueFactAndSettlesFromOutcome(t *te
 	}
 	if err := repository.Pool().QueryRow(ctx, `SELECT status FROM public.fluctlight_intentions WHERE id=$1`, expiredIntention.EntityID).Scan(&status); err != nil || status != "expired" {
 		t.Fatalf("expired authority not persisted: status=%s err=%v", status, err)
+	}
+}
+
+func TestAutonomousPathsRejectMissingDirectConversationExplicitly(t *testing.T) {
+	ctx, repository := isolatedCoreTestRepository(t)
+	ownerID, fluctlightID := "missing-conv-owner", "missing-conv-fluctlight"
+	seedLifeContextFluctlight(t, ctx, repository, ownerID, fluctlightID)
+	app := newTestApp(t, repository, nil)
+	now := app.now().UTC()
+	localDate := now.Format("2006-01-02")
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.life_schedules(id,fluctlight_id,local_date,timezone,status,revision,source,items,created_at,updated_at) VALUES('sched-missing-conv',$1,$2,'Asia/Shanghai','accepted',1,'owner','[]',now(),now())`, fluctlightID, localDate); err != nil {
+		t.Fatal(err)
+	}
+	review, err := app.ProcessDailyReview(ctx, fluctlightID, localDate)
+	if err != nil || stringValue(review["status"]) != "rejected" || stringValue(review["error_code"]) != "direct_conversation_missing" {
+		t.Fatalf("expected DailyReview rejected/direct_conversation_missing, got review=%#v err=%v", review, err)
+	}
+
+	goal, goalRecord, err := CreateGoalAuthority(GoalAuthority{
+		EntityID: "missing-conv-goal", SchemaVersion: goalAuthoritySchemaVersion, Ref: "goal:ctx_" + stableDigest("missing-conv-goal"),
+		FluctlightID: fluctlightID, ProfileID: "default", DesiredOutcome: "测试缺会话拒绝", SuccessCriteria: []string{"不调模型"},
+		Motivation: "T-283", Scope: "general", Importance: 0.7, Urgency: 0.7, Status: GoalActive, Revision: 1, EvidenceRefs: []string{"owner:goal"},
+	}, []string{"owner:goal"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dueAt := now.Add(-time.Minute)
+	intention, intentionRecord, err := CreateIntentionAuthority(IntentionAuthority{
+		EntityID: "missing-conv-intention", GoalEntityID: goal.EntityID, SchemaVersion: intentionAuthoritySchemaVersion,
+		Ref: "intention:ctx_" + stableDigest("missing-conv-intention"), FluctlightID: fluctlightID, ProfileID: "default", GoalRef: goal.Ref,
+		ActionIntent: "需要会话的行动", ExpectedOutcome: "明确拒绝", Trigger: TypedIntentionTrigger{Type: IntentionTriggerTime, DueAt: &dueAt},
+		Expiration: now.Add(time.Hour), Confidence: 0.9, Status: IntentionQualified, Revision: 1, EvidenceRefs: []string{"owner:intention"},
+	}, []string{"owner:intention"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := withTransaction(ctx, repository.Pool(), func(tx pgx.Tx) error {
+		if _, err := persistGoalAuthorityTx(ctx, tx, nil, goal, goalRecord, "missing-conv-goal-create"); err != nil {
+			return err
+		}
+		_, err := persistIntentionAuthorityTx(ctx, tx, nil, intention, intentionRecord, "missing-conv-intention-create")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	triggered, err := app.ProcessIntentionTrigger(ctx, intention.EntityID)
+	if err != nil || stringValue(triggered["status"]) != "rejected" || stringValue(triggered["error_code"]) != "direct_conversation_missing" {
+		t.Fatalf("expected ProcessIntentionTrigger rejected/direct_conversation_missing, got result=%#v err=%v", triggered, err)
+	}
+	inboxID := "missing-conv-inbox"
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.cognition_inbox(id,fluctlight_id,sequence,event_type,payload,causation_id,correlation_id,idempotency_key,status) VALUES($1,$2,1,'intention.due','{}',$1,$1,$1,'pending')`, inboxID, fluctlightID); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.ProcessNativeCognitionFact(ctx, inboxID); err != nil {
+		t.Fatalf("expected ProcessNativeCognitionFact to reject without workflow error, got %v", err)
+	}
+	var inboxStatus, errCode string
+	if err := repository.Pool().QueryRow(ctx, `SELECT status,COALESCE(error_code,'') FROM public.cognition_inbox WHERE id=$1`, inboxID).Scan(&inboxStatus, &errCode); err != nil || inboxStatus != "failed" || errCode != "direct_conversation_missing" {
+		t.Fatalf("expected inbox failed/direct_conversation_missing, got status=%s code=%s err=%v", inboxStatus, errCode, err)
 	}
 }

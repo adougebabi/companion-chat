@@ -503,6 +503,9 @@ func seedTurnConversation(t *testing.T, ctx context.Context, repository *Postgre
 	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.conversation_participants(conversation_id,actor_id,role,status) VALUES($1,$2,'owner','active'),($1,$3,'member','active')`, conversationID, ownerID, fluctlightID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.fluctlight_direct_conversations(owner_actor_id,fluctlight_actor_id,conversation_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, ownerID, fluctlightID, conversationID); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // seedCognitiveProviderRole keeps the legacy internal binding and also gives
