@@ -6,6 +6,7 @@ import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { InlineForm } from '../src/components/patterns/form.tsx';
+import * as recordView from '../src/react-app/shared/RecordView.tsx';
 
 const require = createRequire(import.meta.url);
 const h = React.createElement;
@@ -56,6 +57,7 @@ function harness(state = {}) {
     './CommandSyncAction': { default: () => null },
     './LoadingState': { default: () => null },
     './WorkspaceInfo': { default: Box },
+    './RecordView': recordView,
     './CharacterAvatar': { default: () => null },
     './useWorkspaceRead': { default: () => source },
     '@/v3/providers/real.ts': { readBackground: () => { throw Error('unexpected backend read'); } },
@@ -67,7 +69,6 @@ function harness(state = {}) {
     './PeopleSourceSheet': 'react-app/shared/PeopleSourceSheet.jsx',
     './PeopleParts': 'react-app/shared/PeopleParts.jsx',
     './JsonDetails': 'react-app/shared/JsonDetails.tsx',
-    './RecordView': 'react-app/shared/RecordView.tsx',
     '@/approved-ui/people-presentation.mjs': 'approved-ui/people-presentation.mjs',
     '@/approved-ui/task-presentation.mjs': 'approved-ui/task-presentation.mjs',
     './task-failure-presentation.mjs': 'approved-ui/task-failure-presentation.mjs',

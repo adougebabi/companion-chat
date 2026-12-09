@@ -1,8 +1,23 @@
 import {openOperationRecords} from './support/operation-records';
 import {diagnosticDownload} from './support/diagnostic-download';
 import {readFile} from 'node:fs/promises';
+import type {Page} from '@playwright/test';
 import {test,expect,press,fid,owner} from './support/journey';
 import {expectNoLayoutDefects} from './support/layout';
+
+async function readOriginalFailure(page:Page,code:string,status:number){
+ const reading=page.getByRole('tabpanel',{name:'记录内容',exact:true});
+ await expect(reading).toBeVisible();
+ await expect(reading).not.toContainText(code);
+ await press(page,page.getByRole('tab',{name:'原始 JSON',exact:true}));
+ const raw=page.getByLabel('当前记录原始 JSON',{exact:true});
+ await expect(raw).toBeVisible();
+ const record=JSON.parse(await raw.innerText());
+ let failure=record.failure??record;
+ while(failure.cause)failure=failure.cause;
+ expect(failure).toMatchObject({code,status});
+ return record;
+}
 
 test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
  test.use({journeyScenario:{OPERATIONS:'normal',DIAGNOSTICS:'normal'}});
@@ -47,10 +62,14 @@ test.describe('UI19 reported paths',{tag:['@technical-entry-policy']},()=>{
   await press(page,editor.getByRole('button',{name:'取消',exact:true}));
   const discard=page.getByRole('alertdialog',{name:'放下这次修改？',exact:true});if(await discard.isVisible())await press(page,discard.getByRole('button',{name:'放弃修改',exact:true}));
   await expect(editor).toHaveCount(0);await openOperationRecords(page,/^角色详情：待核对/);
-  await expect(page).toHaveURL(/#\/diag\/recovery/);await expect(page.getByText(code,{exact:true}).first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/diag\/recovery/);
+  await expect(page.getByText('失败原因',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('服务端响应',{exact:true}).first()).toBeVisible();
   if(stage==='no-tracking')await expect(page.getByRole('note').filter({hasText:'服务端响应未包含追踪标识'})).toBeVisible();
   else{await expect(page.getByText(tracking.trace_id,{exact:true}).first()).toBeVisible();await expect(page.getByText('header-request-ui19',{exact:true}).first()).toBeVisible();}
+  const original=await readOriginalFailure(page,code,stage==='accept'?422:503);
   const file=await diagnosticDownload(page,page.getByRole('link',{name:'下载当前记录',exact:true}));const data=JSON.parse(await readFile((await file.path())!,'utf8'));
+  expect(data).toEqual(original);
   let failure=data.failure;while(failure.cause)failure=failure.cause;
   expect(failure.code).toBe(code);expect(failure.status).toBe(stage==='accept'?422:503);expect(data.request_id).toBeUndefined();expect(data.original_input).toContain('失败后保留的档案编辑');
   if(stage==='no-tracking'){expect(failure.transport.identifiers).toEqual({});expect(failure.transport.headers).toEqual({});}
@@ -83,8 +102,9 @@ test('a failed business task read remains available after closing the dialog',{t
  await expect(dialog).toContainText('任务暂时无法读取');
  await press(page,dialog.getByRole('button',{name:'返回通知'}));
  await openOperationRecords(page,/待核对/);
- await expect(page.getByText('business_task_forbidden',{exact:true}).first()).toBeVisible();
+ await expect(page.getByRole('tabpanel',{name:'记录内容'})).toContainText('该任务不可读取');
  await expect(page.getByText('403',{exact:true}).first()).toBeVisible();
+ await readOriginalFailure(page,'business_task_forbidden',403);
 });
 });
 
@@ -97,5 +117,6 @@ for(const [label,path,endpoint] of [
  await app.open(path);
  await openOperationRecords(page,new RegExp(label));
  await expect(page.getByRole('combobox',{name:'操作排查记录'})).toContainText(label);
- await expect(page.getByText('fixture_page_failure',{exact:true}).first()).toBeVisible();
+ await expect(page.getByRole('tabpanel',{name:'记录内容'})).toContainText('暂不可读取');
+ await readOriginalFailure(page,'fixture_page_failure',503);
 });
