@@ -84,3 +84,26 @@ test('T-371, T-377 & T-381: timezone labels have no ASCII letters, support moder
   assert.equal(labelFor('fit'), '版型');
   assert.equal(labelFor('completely_unknown_field_xyz'), '其他设定 · 补充扩展项 1');
 });
+
+test('T-381: CreationStructureEditor numbers unknown fields from 1 even after known fields', async () => {
+  const { default: CreationStructureEditor } = await load('react-app/shared/CreationStructureEditor.jsx');
+  const { installDOM, mountReact } = await import('./helpers/react-dom.mjs');
+  const env = installDOM();
+  try {
+    const v = await mountReact(vite, CreationStructureEditor, {
+      props: {
+        field: 'profiles',
+        value: [{ id: 'p1', name: '小禾', extra_sample: '测试值' }],
+        onChange() {},
+      },
+    });
+    try {
+      assert.match(v.host.textContent, /其他设定 · 补充扩展项 1/);
+      assert.doesNotMatch(v.host.textContent, /其他设定 · 补充扩展项 3/);
+    } finally {
+      await v.dispose();
+    }
+  } finally {
+    env.restore();
+  }
+});

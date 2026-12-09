@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { ChoiceSelect, Disclosure, FieldInput, Label, Textarea } from "../controls";
 import { wardrobeCategories, wardrobeSlots, wardrobeOwnershipOptions, wardrobeCategoryLabel, wardrobeSlotLabel } from "@/lib/wardrobe-form";
-import { creationPreviewLabel } from "./CreationPreviewValue";
+import { creationPreviewLabel, creationPreviewLabeler } from "./CreationPreviewValue";
 import CreationScaleHint, { CreationScaleEnds, creationScaleHints } from "./CreationScaleHint";
 import PersonaSwitchRulesEditor from "./PersonaSwitchRulesEditor";
 import { switchProfilesOf, switchRulesOf, withSwitchRules } from "@/approved-ui/persona-switch-rules.mjs";
@@ -87,9 +87,10 @@ function ObjectFields({ value, field, label, groupLabel, disabled, onChange, omi
   const addLabel = contextLabel && !contextLabel.startsWith("其他设定")
     ? `补充「${contextLabel}」字段`
     : "补充自定义内容";
+  const fieldLabelFor = creationPreviewLabeler();
   return <div className="creation-structure-fields">
-    {entries.map(([key, item], index) => <ValueEditor key={key} value={item} field={key} parentField={field}
-      label={labelFor(key, index)} disabled={disabled} onChange={(next) => onChange({ ...value, [key]: next })}/>)}
+    {entries.map(([key, item]) => <ValueEditor key={key} value={item} field={key} parentField={field}
+      label={fieldLabelFor(key)} disabled={disabled} onChange={(next) => onChange({ ...value, [key]: next })}/>)}
     {!entries.length && <div className="creation-structure-empty">
       <strong>这一组还没有内容</strong>
       <span>{groupHints[field] ? `${groupHints[field]}` : ""}{available.length ? "可以从「补充常用字段」选一项，或" : "可以"}用「添加自定义字段」写下新的设定名称，再填写内容。</span>
