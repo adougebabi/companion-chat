@@ -120,7 +120,10 @@ in [Shared world](shared-world-contract.md).
   (activity, duration, existing `place_id` or `new_place`) Core lays it out
   without the planner: history kept, the activity from this minute, covered
   items cut or moved after it, a new place proposed through `new_places`, and
-  the current scene aligned (arrival) in the same transaction. A chat reply
+  the current scene aligned (arrival) in the same transaction. Without
+  `place_id` or `new_place` the activity happens where she is: the item takes
+  the current life `place_id` (and location), so starting something in a shop
+  keeps its shelf (T-415) and the place's photo prompt. A chat reply
   that says the character goes now uses it; in direct chat it runs after the
   reply is committed.
 - `intention.schedule` — links a future virtual action to an item; see
