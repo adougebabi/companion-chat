@@ -22,6 +22,29 @@ export const identityFields = {
   core_values: "核心价值观",
   worldview: "世界观",
   notes: "备注",
+  family_ties: "家庭关系",
+  family: "家庭背景",
+  family_background: "家庭背景",
+  education: "教育经历",
+  cultural_background: "文化背景",
+  living_environment: "居住环境",
+  social_circle: "社交圈",
+  values: "价值观",
+  secrets: "隐藏心事",
+  quirks: "小习惯",
+  appearance_details: "外貌细节",
+  milestones: "重要经历",
+  hobbies: "爱好",
+  hometown: "家乡",
+};
+const extendedProfileFields = {
+  daily_routine: "日常作息",
+  sleep_schedule: "作息时间",
+  diet: "饮食习惯",
+  speech_style: "说话风格",
+  lifestyle: "生活方式",
+  relationships: "人际关系",
+  hometown_vibe: "家乡氛围",
 };
 export const behavioralFields = Object.fromEntries([
   "response_style", "message_length", "emoji_frequency", "punctuation_style",
@@ -123,6 +146,7 @@ export function profileFields(core, label = (key) => key) {
             : identityFields[p] ||
               (Object.hasOwn(behavioralFields, p) && behavioralFields[p]) ||
               profileFieldLabel(profileFieldPath(p, String(path[index]))) ||
+              extendedProfileFields[p] ||
               (label(p) === "自定义字段" ? "补充说明" : label(p)),
         )
         .join(" · "),

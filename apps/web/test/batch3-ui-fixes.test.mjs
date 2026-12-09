@@ -84,3 +84,15 @@ test('T-371, T-377 & T-381: timezone labels have no ASCII letters, support moder
   assert.equal(labelFor('fit'), '版型');
   assert.equal(labelFor('completely_unknown_field_xyz'), '其他设定 · 补充扩展项 1');
 });
+
+test('T-372: profileFields recognizes identity.family_ties as 家庭关系 instead of 补充说明', async () => {
+  const { profileFields } = await load('approved-ui/profile-fields.mjs');
+  const { semanticLabel } = await load('v3/proto/components/semantic-fields.js');
+  const fields = profileFields(
+    { identity: { family_ties: '与姐姐林汐住在同城' }, behavioral_policy: {}, life_profile: {} },
+    semanticLabel,
+  );
+  const familyField = fields.find((f) => f.path.join('.') === 'identity.family_ties');
+  assert.ok(familyField);
+  assert.equal(familyField.label, '家庭关系');
+});
