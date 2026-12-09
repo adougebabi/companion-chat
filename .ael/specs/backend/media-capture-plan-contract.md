@@ -116,6 +116,13 @@ Image RequiredContext is empty; the plan decides what is read:
   slot filtering.
 - Self identity (`full`/`face`): Visual Identity with an `active` canonical;
   otherwise `identity_pending`.
+  The frozen projection (`projectMediaVisualIdentity`) keeps the traits the
+  canonical was rendered from: identity `name`/`display_name` (Core-only),
+  `gender`, `age`, `nationality`, `ethnicity`; face fields
+  (`face_shape`, `facial_features`, `eye_color`, `skin_tone`) from identity,
+  identity appearance and `life_profile.appearance`; and
+  `owner_visual_brief.appearance`. Old wear, brief clothing and free-form
+  appearance prose are not carried.
 - No CurrentState/CorePersona/history/Goal slot is imported.
   `context_binding` may contain only `appearance`, `visual_identity`,
   `current_life`.
@@ -153,6 +160,16 @@ The model is never asked to restate the plan; other keys it adds are dropped.
 - The original intent and explicit requirements win; the plan only fills
   unspecified expression. Expressions/emotions/actions in the intent are kept
   and made concrete; identity data keeps likeness but never overrides them.
+- Likeness: the model receives `allowed_subject_data.self_stable_look` (and
+  `other_subjects[].stable_look`) built by `mediaStableIdentityForNormalizer`:
+  a flat, name-free set of gender, age, nationality/ethnicity, face fields and
+  `owner_described_look`. A face field the current appearance already holds is
+  left to current appearance. When that face is in frame the prompt writes
+  these traits (age as an apparent age band) right after expression/action,
+  then current hair; known traits are not dropped or swapped.
+- Image models cannot render names: the prompt never contains a person's name,
+  nickname or character name (including names in intent or Life scene text);
+  people are referred to by appearance. Names only tell which subject is meant.
 - No-human images describe only scene/animal/object (no faces, hands,
   silhouettes, reflections). Dolls and posters are objects. Other people are
   never written as self; `hands|feet` never gain a face or whole body.
@@ -162,7 +179,9 @@ The model is never asked to restate the plan; other keys it adds are dropped.
 - Validation (on the Core-completed output): exact 7-field shape;
   declarations equal the plan; subject and reference IDs must be allowed and
   agree with the plan (no self/person IDs where the plan forbids them); no `{{`
-  placeholders; high-precision known selfie/legacy-identity fragments are
+  placeholders; no known name/display name (≥2 runes) of self or a bound
+  subject (`media_prompt_person_name`); high-precision known
+  selfie/legacy-identity fragments are
   rejected. Declarations are not semantic proof.
 - At most one repair (including malformed JSON). Failure after repair is
   non-retryable `media_prompt_validation_failed` before submission; the media
