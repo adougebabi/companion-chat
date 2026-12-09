@@ -167,7 +167,7 @@ function safeDiagnosticReason(raw,code,fallback){
 export function taskModelFailureReason(call){
  return safeDiagnosticReason(typeof call.error==='string'?call.error:call.error?.message,call.error_code||call.error?.code,'本次模型调用未完成，详细原因已保留在原始记录中。');
 }
-export function taskFailureReason(task,preparation){
+export function taskFailureReason(task,preparation,{diagnostic=false}={}){
  const current=preparation?.task_id===task?.task_id?preparation:null;
  const raw=task?.source?.error_code||task?.error_code||task?.source?.last_error||task?.last_error;
  const isMedia=(task?.kind||task?.type)==='media.generation';
@@ -183,11 +183,11 @@ export function taskFailureReason(task,preparation){
  }
  if((task?.kind||task?.type)==='goal.plan'&&/^\s*sql:\s*no rows in result set\s*$/i.test(String(raw||'')))return ['failed','dead_letter'].includes(task?.status)?'规划任务没有找到对应资料，已停止。':'规划任务没有找到对应资料，请重新读取任务状态。';
  if(['wardrobe_preparation_context_failed','wardrobe_provider_assignment_unavailable','wardrobe_provider_unconfigured'].includes(current?.error_code)&&current?.result?.failure_reason)return current.result.failure_reason;
- if(taskNeedsModelConfiguration(task,current)){const reason=safeDiagnosticReason(raw,current?.error_code,'模型配置暂时无法读取，请核对原始记录。').replace('原资料与已完成步骤会保留。','已有角色、世界与准备记录会保留。'),summary=reason.includes('已有角色、世界')?reason:reason+' 已有角色、世界与准备记录会保留。';return summary;}
+ if(taskNeedsModelConfiguration(task,current)){const reason=safeDiagnosticReason(raw,current?.error_code,diagnostic?'模型配置暂时无法读取，请核对原始记录。':'模型配置暂时无法读取，请检查模型配置后重试。').replace('原资料与已完成步骤会保留。','已有角色、世界与准备记录会保留。'),summary=reason.includes('已有角色、世界')?reason:reason+' 已有角色、世界与准备记录会保留。';return summary;}
  if(current?.result?.failure_reason)return current.result.failure_reason;
  const failed=['failed','dead_letter','error','timeout'].includes(task?.status);
  if(isMedia){
-  if(raw)return safeDiagnosticReason(raw,task?.error_code,'本次媒体任务未完成，详细原因已保留在原始记录中。');
+  if(raw)return safeDiagnosticReason(raw,task?.error_code,diagnostic?'本次媒体任务未完成，详细原因已保留在原始记录中。':'本次媒体任务未完成，可稍后重试或检查媒体配置。');
   return failed?'失败原因尚未记录。':'';
  }
  const fallback='本次任务未完成，原资料和已确认的结果仍保留。请查看执行记录与业务恢复入口。';
@@ -204,7 +204,7 @@ export function taskSourceHref(task){
 
 export function taskTypeLabel(task){const label=domainName(task?.kind||task?.type,'其他后台任务');return typeof label==='string'?label:'其他后台任务';}
 export function taskSubtitle(task){return [taskTypeLabel(task),diagnosticDateLabel(task?.created_at)].join(' · ');}
-export function taskEventReason(entry){
+export function taskEventReason(entry,{diagnostic=false}={}){
  const reason=typeof entry.safe_cause==='string'&&entry.safe_cause?entry.safe_cause:typeof entry.reason==='string'?entry.reason:'';
  const code=typeof entry.reason_code==='string'?entry.reason_code:'';
  if(!reason&&!code)return '';
@@ -213,7 +213,7 @@ export function taskEventReason(entry){
  const failed=['failed','dead_letter','error','timeout','timed_out'].includes(entry.status);
  if(!failed)return reason?safeDiagnosticReason(reason,'',''):'';
  const fallback='';
- const message=safeDiagnosticReason(reason,code,fallback);return typeof message==='string'&&message?message:'本次执行未完成，详细原因已保留在原始记录中。';
+ const message=safeDiagnosticReason(reason,code,fallback);return typeof message==='string'&&message?message:(diagnostic?'本次执行未完成，详细原因已保留在原始记录中。':'本次执行未完成，请核对上方任务结果或稍后重试。');
 }
 export function taskRecoveryStrategy(snapshot,recovery){
  if(snapshot?.intent?.intent_type==='media.generation')return '按媒体任务的实际状态选择可用操作；恢复会保留已保存结果，受理后仍需核对执行结果。';

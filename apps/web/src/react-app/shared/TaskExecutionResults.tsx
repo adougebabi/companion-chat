@@ -62,7 +62,7 @@ export function TaskLifecycle({task,steps,diagnostic=false}:{task:any;steps:any[
  return <div className="replica-task-results">
   <section className="replica-task-lifecycle" aria-label="生命周期事件">
    <div className="replica-task-section-head"><h3>生命周期事件</h3>{steps.length>0&&<span>{task.has_more_steps?`已读取 ${steps.length} 条`:`${steps.length} 条`}</span>}</div>
-   {steps.length>0?<ol className="replica-task-history">{steps.map((entry:any,index:number)=><li key={entry.id??index}>{entry.at&&<time dateTime={entry.at}>{diagnosticTimeLabel(entry.at)}</time>}<p className="replica-task-history-text">{taskEventText(entry)}</p>{taskEventReason(entry)&&<p className="replica-task-history-reason">{taskEventReason(entry)}</p>}</li>)}</ol>:<p className="replica-inbox-caption">尚无已记录的生命周期事件。</p>}
+   {steps.length>0?<ol className="replica-task-history">{steps.map((entry:any,index:number)=><li key={entry.id??index}>{entry.at&&<time dateTime={entry.at}>{diagnosticTimeLabel(entry.at)}</time>}<p className="replica-task-history-text">{taskEventText(entry)}</p>{taskEventReason(entry,{diagnostic})&&<p className="replica-task-history-reason">{taskEventReason(entry,{diagnostic})}</p>}</li>)}</ol>:<p className="replica-inbox-caption">尚无已记录的生命周期事件。</p>}
    {diagnostic&&steps.length>0&&<JsonDetails value={steps} title="生命周期原始记录" downloadOnly/>}
   </section>
  </div>;

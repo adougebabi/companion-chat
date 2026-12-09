@@ -18,6 +18,8 @@ test('media failures retain recorded Provider HTTP status without exposing trans
  const {taskFailureReason,taskEventReason,taskModelFailureReason}=await vite.ssrLoadModule('/src/approved-ui/task-presentation.mjs');
  for(const entry of [{status:'queued',reason_code:'dispatcher_selected'},{status:'started',reason_code:'workflow_dispatched'},{status:'completed',reason_code:'workflow_terminal_completed'},{status:'unknown_state',reason_code:'unknown_internal_reason'}])assert.equal(taskEventReason(entry),'');
  assert.match(taskEventReason({status:'failed',reason_code:'unknown_internal_failure'}),/本次执行未完成/);
+ assert.doesNotMatch(taskEventReason({status:'failed',reason_code:'unknown_internal_failure'},{diagnostic:false}),/原始记录/);
+ assert.match(taskEventReason({status:'failed',reason_code:'unknown_internal_failure'},{diagnostic:true}),/原始记录/);
  assert.equal(taskEventReason({status:'started',reason_code:'workflow_dispatched',safe_cause:'已交给执行器。'}),'已交给执行器。');
  for(const status of [400,503]){
   const cause=`media prompt generation failed: Post "http://private-service/v1/chat/completions": provider HTTP ${status}: PRIVATE_RESPONSE_BODY node path: [private-node]`;
