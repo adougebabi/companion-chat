@@ -91,7 +91,10 @@ func (c wardrobeBuyCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, i Capab
 		return failedCapabilityResult(i, "purchase_context_failed", true), err
 	}
 	place := stringValue(life["place_id"])
-	atShop := func(sku shopSKU) bool { return sku.PlaceID == "" || sku.PlaceID == place }
+	atShop := func(sku shopSKU) bool {
+		sold, err := shopSellsAt(ctx, tx, sku, place)
+		return err == nil && sold
+	}
 	var targets []shopPurchaseTarget
 	var alreadyOwned []string
 	queued := map[string]bool{}

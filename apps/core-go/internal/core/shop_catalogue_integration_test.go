@@ -75,6 +75,19 @@ func TestShopCatalogueSeededBySQLIsBrowsedTriedOnAndBought(t *testing.T) {
 	if place, err := readMediaCurrentPlace(f.ctx, pool, f.fluctlightID, shop); err != nil || place["visual_prompt"] != "明亮的女装店，白色木质衣架，落地试衣镜" {
 		t.Fatalf("photo place=%v err=%v", place, err)
 	}
+	// The chat prompt itself carries the shelf, not only the environment value.
+	seedCognitiveProviderRole(t, f.ctx, f.repository, "shop-prompt-endpoint-"+f.suffix)
+	projection, err := f.app.BuildContextProjection(f.ctx, f.ownerID, f.fluctlightID, "", "", "店里都有什么？")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, _, err := f.app.assembleProjectionPromptForSurface(f.ctx, ProviderContextSurfaceConversationMain, projection, "cognitive_assessment", nil, "店里都有什么？", nil, "conversation_turn_response", cognitiveTurnResponseSchema())
+	if err != nil {
+		t.Fatalf("assemble main prompt: %v", err)
+	}
+	if text := jsonString(prompt.Messages); !strings.Contains(text, "白色蕾丝连衣裙") || !strings.Contains(text, "海军风套装") {
+		t.Fatalf("main chat prompt lacks the shelf:\n%s", text)
+	}
 	inspected := run("wardrobe.inspect", "shop-inspect", map[string]any{"operation": "shop"})
 	if len(arrayValue(mapValue(inspected.Result.Output)["items"])) != 4 {
 		t.Fatalf("inspect shop=%v", inspected.Result.Output)

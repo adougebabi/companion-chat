@@ -175,7 +175,11 @@ func (c wardrobeBorrowCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, i Ca
 				if err != nil || len(components) > 0 {
 					return handledCapabilityResult(i, "shop_item_not_a_piece", "needs_input", map[string]any{"world_item_id": skuID, "recovery": "Try on each piece of a set by its own world_item_id. Nothing was tried on."}), nil
 				}
-				if piece.PlaceID != "" && piece.PlaceID != shopPlace {
+				sold, err := shopSellsAt(ctx, tx, piece, shopPlace)
+				if err != nil {
+					return borrowingPersistenceFailure(i, "borrowing_catalogue_failed", err), err
+				}
+				if !sold {
 					return handledCapabilityResult(i, "shop_place_required", "needs_input", map[string]any{"world_item_id": skuID, "required_place_id": piece.PlaceID, "recovery": "Try it on at the shop that sells it. Nothing was tried on."}), nil
 				}
 				rawEffect = map[string]any{"category": piece.Category, "slot": piece.Slot, "description": piece.Description, "ownership": "borrowed", "item_kind": piece.Kind}

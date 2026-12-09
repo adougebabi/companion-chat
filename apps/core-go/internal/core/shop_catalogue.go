@@ -132,6 +132,20 @@ func readAvailableWorldItem(ctx context.Context, q lifeContextQuerier, fid, id s
 	return decodeObject(raw), nil
 }
 
+// shopSellsAt: the SKU is sold at the place, directly or as a piece of a set
+// sold there (a set's pieces may be listed elsewhere or nowhere).
+func shopSellsAt(ctx context.Context, q lifeContextQuerier, sku shopSKU, placeID string) (bool, error) {
+	if sku.PlaceID == "" || sku.PlaceID == placeID {
+		return true, nil
+	}
+	if placeID == "" || len(sku.Components) > 0 {
+		return false, nil
+	}
+	var sold bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.world_items s WHERE s.place_id=$1 AND s.available AND s.definition->>'item_kind'='set' AND s.definition->'components' ? $2)`, placeID, sku.ID).Scan(&sold)
+	return sold, err
+}
+
 // readShopForSale lists what the place sells: up to limit SKUs, in an order
 // that changes every hour so a large shop does not always show the same
 // shelf. Malformed rows are skipped, never shown half-valid.

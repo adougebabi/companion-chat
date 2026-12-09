@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/ai/decision"
@@ -138,12 +139,45 @@ func (a *App) runTurnActions(ctx context.Context, in turnActionInput) (context.C
 	}
 	// Clothes and place first, so a picture shows the new outfit and place.
 	if yes["turn_outfit"] {
-		anchors := invoker.planOutfitAnchors(ctx, scope, state, wardrobe, func(slot string) string {
-			return "The other person asks the character to change clothes now. For the " + slot + " slot, which owned item does the person ask her to put on? Choose keep when the request does not concern this slot or names nothing she owns."
-		})
+		// In a shop the request may name something on the shelf: it is tried
+		// on (a loan linked to the SKU) and worn before any picture.
+		var anchors []string
+		triedOn := ""
+		if shop := invoker.replyEffectShop(ctx); len(shop) > 0 && available(wardrobeBorrowCapabilityName) {
+			if sku, ok := invoker.requestedShopSKU(ctx, scope, state, shop); ok {
+				triedOn = sku.Name
+				var wearable []map[string]any
+				if items, _, err := wardrobe(ctx); err == nil {
+					wearable = items
+				}
+				have, trials := skuWearParts(sku, wearable, map[string]bool{})
+				anchors = have
+				if len(trials) > 0 {
+					list := make([]any, 0, len(trials))
+					for _, item := range trials {
+						list = append(list, item)
+					}
+					if receipt, ok := run(wardrobeBorrowCapabilityName, map[string]any{"lender": "试穿", "reason": "对方让她试穿店里的「" + sku.Name + "」", "items": list}); ok {
+						for _, raw := range arrayValue(mapValue(receipt.Result.Output)["items"]) {
+							if id := stringValue(mapValue(raw)["item_id"]); id != "" {
+								anchors = append(anchors, id)
+							}
+						}
+					}
+				}
+			}
+		}
+		if triedOn == "" {
+			anchors = invoker.planOutfitAnchors(ctx, scope, state, wardrobe, func(slot string) string {
+				return "The other person asks the character to change clothes now. For the " + slot + " slot, which owned item does the person ask her to put on? Choose keep when the request does not concern this slot or names nothing she owns."
+			})
+		}
 		if len(anchors) > 0 {
 			receipt, ok := run(wardrobeWearCapabilityName, map[string]any{"mode": "outfit", "item_ids": anchors})
 			fact := map[string]any{"action": "changed_clothes", "status": turnActionStatus(ok)}
+			if triedOn != "" {
+				fact["trying_on_from_shop"] = triedOn
+			}
 			if ok {
 				fact["now_wearing"] = wornDescriptions(arrayValue(mapValue(receipt.Result.Output)["items"]))
 			}
@@ -170,6 +204,45 @@ func (a *App) runTurnActions(ctx context.Context, in turnActionInput) (context.C
 		return ctx, nil
 	}
 	return context.WithValue(ctx, turnActionsExecutedKey{}, executed), facts
+}
+
+// requestedShopSKU asks which item on this shop's shelf the person asks her
+// to try on now; none means her own clothes or nothing sold here.
+func (i *appADKCapabilityInvoker) requestedShopSKU(ctx context.Context, scope decision.Scope, state string, shop []shopSKU) (shopSKU, bool) {
+	criteria := map[string]string{"none": "her own clothes, or nothing sold in this shop"}
+	labels := map[string]shopSKU{}
+	for index, sku := range shop {
+		label := fmt.Sprintf("shop_%d", index+1)
+		view := sku.modelView()
+		text := joinNonEmpty(" — ", sku.Name, sku.Description)
+		if pieces := stringValue(view["set_pieces"]); pieces != "" {
+			text += " (set: " + pieces + ")"
+		}
+		criteria[label] = text
+		labels[label] = sku
+	}
+	results, err := i.app.systemOneService().DecideWithBatchState(ctx, replyOutfitClaimPoint, scope, []decision.Candidate{{Point: replyOutfitClaimPoint, ID: "turn_outfit_shop", Question: decision.Question{Type: "choice",
+		Instructions: "The other person asks the character to change clothes now, and she is in a shop. Which item sold here does the person ask her to try on or put on?", Criteria: criteria}}}, func([]decision.Candidate) string { return state })
+	if err != nil || len(results) == 0 {
+		if err != nil {
+			i.recordReplyEffectDiagnostic(ctx, "turn.actions.unavailable", map[string]any{"error": err.Error(), "stage": "shop_outfit"})
+		}
+		return shopSKU{}, false
+	}
+	result := &results[0]
+	option := ""
+	if _, admitErr := result.Admit(ctx); admitErr == nil {
+		if answer, _ := result.AdmitAnswer(ctx); answer != nil {
+			option = topReplyOption(answer.Probabilities)
+		}
+	}
+	sku, ok := labels[option]
+	status := "original_used"
+	if ok {
+		status = "applied"
+	}
+	_ = result.Finish(ctx, status, "person_asks_shop_try_on", "")
+	return sku, ok
 }
 
 func turnActionStatus(ok bool) string {

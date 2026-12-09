@@ -26,7 +26,7 @@ type scheduleWorldPlaceContext struct {
 func (a *App) readScheduleWorldPlaces(ctx context.Context, fid string) (*scheduleWorldPlaceContext, error) {
 	result := &scheduleWorldPlaceContext{Places: []map[string]any{}}
 	var raw []byte
-	err := a.DB.Pool().QueryRow(ctx, `SELECT b.world_id,b.revision,w.timezone,w.name,w.background,w.rules,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'description',p.description,'parent_place_id',p.parent_place_id) ORDER BY p.id) FROM public.world_places p WHERE p.world_id=b.world_id AND p.status='active'),'[]') FROM public.fluctlight_world_bindings b JOIN public.life_worlds w ON w.id=b.world_id WHERE b.fluctlight_id=$1`, fid).Scan(&result.WorldID, &result.Revision, &result.Timezone, &result.Name, &result.Background, &result.Rules, &raw)
+	err := a.DB.Pool().QueryRow(ctx, `SELECT b.world_id,b.revision,w.timezone,w.name,w.background,w.rules,COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',p.id,'name',p.name,'description',p.description,'parent_place_id',p.parent_place_id,'goods_for_sale',NULLIF((SELECT count(*) FROM public.world_items i WHERE i.place_id=p.id AND i.available),0))) ORDER BY p.id) FROM public.world_places p WHERE p.world_id=b.world_id AND p.status='active'),'[]') FROM public.fluctlight_world_bindings b JOIN public.life_worlds w ON w.id=b.world_id WHERE b.fluctlight_id=$1`, fid).Scan(&result.WorldID, &result.Revision, &result.Timezone, &result.Name, &result.Background, &result.Rules, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, nil
 	}

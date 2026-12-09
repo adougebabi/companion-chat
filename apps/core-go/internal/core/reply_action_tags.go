@@ -161,20 +161,9 @@ func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope de
 	var trials []map[string]any
 	seen := map[string]bool{}
 	wearSKU := func(sku shopSKU) {
-		for _, piece := range sku.pieces() {
-			if piece.Kind != "wearable" || seen["sku:"+piece.ID] {
-				continue
-			}
-			seen["sku:"+piece.ID] = true
-			if id := wardrobeItemFromSKU(piece.ID, wearable); id != "" {
-				if !seen[id] {
-					seen[id] = true
-					ids = append(ids, id)
-				}
-				continue
-			}
-			trials = append(trials, map[string]any{"category": piece.Category, "slot": piece.Slot, "description": piece.Description, "item_kind": "wearable", "world_item_id": piece.ID})
-		}
+		have, try := skuWearParts(sku, wearable, seen)
+		ids = append(ids, have...)
+		trials = append(trials, try...)
 	}
 	for _, name := range names {
 		if id := matchWardrobeName(name, wearable); id != "" {
@@ -272,6 +261,27 @@ func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope de
 		i.recordReplyEffectDiagnostic(ctx, "reply.effects.outfit_unresolved", map[string]any{"reason": "tag_item_unresolved", "names": dropped, "borrow_available": borrowable})
 	}
 	return ids, trials
+}
+
+// skuWearParts splits a SKU (a set means each piece) into the items she
+// already has from it and the pieces still to be tried on (loans linked to
+// the SKU). seen keeps a piece or item from being taken twice.
+func skuWearParts(sku shopSKU, wearable []map[string]any, seen map[string]bool) (have []string, trials []map[string]any) {
+	for _, piece := range sku.pieces() {
+		if piece.Kind != "wearable" || seen["sku:"+piece.ID] {
+			continue
+		}
+		seen["sku:"+piece.ID] = true
+		if id := wardrobeItemFromSKU(piece.ID, wearable); id != "" {
+			if !seen[id] {
+				seen[id] = true
+				have = append(have, id)
+			}
+			continue
+		}
+		trials = append(trials, map[string]any{"category": piece.Category, "slot": piece.Slot, "description": piece.Description, "item_kind": "wearable", "world_item_id": piece.ID})
+	}
+	return have, trials
 }
 
 // wardrobeItemFromSKU is the item she already has from this SKU (tried on or
