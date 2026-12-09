@@ -100,7 +100,10 @@ func (a *App) ProcessIntentionTrigger(ctx context.Context, intentionID string) (
 		return scheduled, err
 	}
 	contactID, contactErr := a.DB.DirectConversationID(ctx, ownerActorID, fluctlightID)
-	if contactErr != nil && !errors.Is(contactErr, ErrNotFound) {
+	if errors.Is(contactErr, ErrNotFound) {
+		return map[string]any{"intention_id": intentionID, "fluctlight_id": fluctlightID, "status": "rejected", "error_code": "direct_conversation_missing"}, nil
+	}
+	if contactErr != nil {
 		return nil, contactErr
 	}
 	projection, err := a.BuildContextProjectionFor(ctx, ContextProjectionRequest{

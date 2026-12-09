@@ -1354,7 +1354,13 @@ func (a *App) ProcessNativeCognitionFact(ctx context.Context, inboxID string) er
 	// Bind an existing private-contact authority before building the snapshot,
 	// so any selected message Tool and refreshed continuation share one scope.
 	contactID, contactErr := a.DB.DirectConversationID(ctx, ownerID, fluctlightID)
-	if contactErr != nil && !errors.Is(contactErr, ErrNotFound) {
+	if errors.Is(contactErr, ErrNotFound) {
+		if failErr := a.failAgentTurnAfterRun(ctx, inboxID, agentCommittedOutcome{}, "direct_conversation_missing", ErrNotFound); failErr != nil {
+			return failErr
+		}
+		return nil
+	}
+	if contactErr != nil {
 		_ = a.failAgentTurnAfterRun(ctx, inboxID, agentCommittedOutcome{}, "native_cognition_projection_failed", contactErr)
 		return contactErr
 	}
@@ -1573,6 +1579,9 @@ func (a *App) ProcessDailyReview(ctx context.Context, fluctlightID, localDate st
 		return map[string]any{"fluctlight_id": fluctlightID, "local_date": localDate, "timezone": location.String(), "status": "pending", "error_code": "schedule_pending"}, nil
 	}
 	ownerID, conversationID, err := a.directTarget(ctx, fluctlightID)
+	if errors.Is(err, ErrNotFound) {
+		return map[string]any{"fluctlight_id": fluctlightID, "local_date": localDate, "timezone": location.String(), "status": "rejected", "error_code": "direct_conversation_missing"}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
