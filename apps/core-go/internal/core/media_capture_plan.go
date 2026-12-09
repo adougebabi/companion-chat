@@ -231,10 +231,10 @@ func mediaQuestion(key string) decision.Question {
 		"human_presence":  "Classify humans actually depicted, not the author, photographer or owner. None excludes hands, silhouettes and human reflections; partial means hands or feet only. Negation and future plans must not add a person.",
 		"self_in_frame":   "Is the task actor actually visible in this image? An author saying I take a photo, my cat, or my viewpoint is not in frame. Another person is not self. Use first_person referent bindings: actor_user is not task_actor; unknown cannot establish self identity. Do not invent people.",
 		"visible_scope":   "Which human scope is visible? For an in-frame task actor classify that actor, otherwise classify the visible person. Hands/feet exclude the face and whole body. A back view excludes the face. Unknown means there is no evidence.",
-		"capture_method":  "Choose only a compatible camera method; preserve explicit requests. Without evidence use unspecified. Never turn outward POV or an object photo into a selfie. External camera does not create a photographer Actor.",
-		"viewpoint":       "Preserve the requested spatial relationship. Outward POV cannot face the photographer; mirror selfie needs reflection. Use unspecified without evidence.",
+		"capture_method":  "Choose only a compatible camera method; preserve explicit requests (mirror, self-timer, external photo, full-body). When a person is in frame without explicit evidence of another method or outward POV, default to handheld_selfie. Never turn outward POV or an object photo into a selfie. External camera does not create a photographer Actor.",
+		"viewpoint":       "Preserve the requested spatial relationship. Outward POV cannot face the photographer; mirror selfie needs reflection. When handheld_selfie applies without contrary evidence use subject_facing; otherwise use unspecified without evidence.",
 		"framing":         "Preserve explicit framing, including full body from head to feet. Objects and animals need not use human framing. Do not silently turn handheld full body into mirror selfie.",
-		"camera_angle":    "Preserve explicit angle. No global high angle or 45-degree selfie default. Use unspecified without evidence.",
+		"camera_angle":    "Preserve explicit angle. No global high angle default. Use unspecified without evidence.",
 	}
 	criteria := map[string]string{}
 	for _, option := range mediaPlanOptions[key] {
@@ -455,6 +455,15 @@ func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, sco
 		plan["visible_scope"] = "unknown"
 		if _, locked := explicit["capture_method"]; !locked {
 			plan["capture_method"] = "unspecified"
+		}
+	} else if plan["self_in_frame"] == "yes" && plan["viewpoint"] != "pov_outward" && plan["viewpoint"] != "observer" && plan["viewpoint"] != "reflection" {
+		if _, locked := explicit["capture_method"]; !locked && (plan["capture_method"] == nil || plan["capture_method"] == "unspecified") {
+			plan["capture_method"] = "handheld_selfie"
+			sources["capture_method"] = "selfie_default"
+		}
+		if _, locked := explicit["viewpoint"]; !locked && plan["capture_method"] == "handheld_selfie" && (plan["viewpoint"] == nil || plan["viewpoint"] == "unspecified") {
+			plan["viewpoint"] = "subject_facing"
+			sources["viewpoint"] = "selfie_default"
 		}
 	}
 	if err := validateMediaCapturePlan(plan); err != nil {

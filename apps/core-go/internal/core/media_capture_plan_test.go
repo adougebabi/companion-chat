@@ -920,3 +920,45 @@ func TestMediaBranchLatentReferenceUsesImmutableCaptureVersions(t *testing.T) {
 		t.Fatal("same capture rejected")
 	}
 }
+
+func TestMediaCapturePlanDefaultsInFramePersonToHandheldSelfie(t *testing.T) {
+	plan, sources, err := ResolveMediaCapturePlan(context.Background(), nil, decision.Scope{}, "一张本人照片", map[string]any{
+		"primary_subject": "person",
+		"human_presence":  "present",
+		"self_in_frame":   "yes",
+		"visible_scope":   "face",
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if plan["capture_method"] != "handheld_selfie" || plan["viewpoint"] != "subject_facing" {
+		t.Fatalf("expected handheld_selfie + subject_facing, got capture_method=%v viewpoint=%v sources=%v", plan["capture_method"], plan["viewpoint"], sources)
+	}
+
+	// Explicit mirror_selfie / external_photo / outward POV remain preserved.
+	explicitMirror, _, err := ResolveMediaCapturePlan(context.Background(), nil, decision.Scope{}, "镜前全身", map[string]any{
+		"primary_subject": "person",
+		"human_presence":  "present",
+		"self_in_frame":   "yes",
+		"visible_scope":   "full",
+		"capture_method":  "mirror_selfie",
+		"viewpoint":       "reflection",
+		"framing":         "full_body",
+	}, nil)
+	if err != nil || explicitMirror["capture_method"] != "mirror_selfie" || explicitMirror["framing"] != "full_body" {
+		t.Fatalf("explicit mirror full_body altered: plan=%v err=%v", explicitMirror, err)
+	}
+
+	explicitExternal, _, err := ResolveMediaCapturePlan(context.Background(), nil, decision.Scope{}, "朋友帮我拍全身", map[string]any{
+		"primary_subject": "person",
+		"human_presence":  "present",
+		"self_in_frame":   "yes",
+		"visible_scope":   "full",
+		"capture_method":  "external_photo",
+		"viewpoint":       "observer",
+		"framing":         "full_body",
+	}, nil)
+	if err != nil || explicitExternal["capture_method"] != "external_photo" || explicitExternal["viewpoint"] != "observer" {
+		t.Fatalf("explicit external altered: plan=%v err=%v", explicitExternal, err)
+	}
+}
