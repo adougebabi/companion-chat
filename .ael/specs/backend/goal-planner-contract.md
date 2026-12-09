@@ -108,6 +108,16 @@ Fluctlight instance. It never executes actions and never judges completion
   progress/evidence/terminal state or widen policy. One accepted commit per run;
   a committed run repeating another command is rejected, its original key
   replays.
+- **Life-goal screen** (T-421, `goal_life_screen.go`): before the commit
+  transaction, `goal_planner.commit` Prepare asks System One (point
+  `goal.replenish_plan`) about each `create` change: is it something the
+  character pursues in her own life (finish, make, get, go, learn, save, meet)
+  rather than a way of chatting with or treating the other person, and does it
+  need means this world lacks (online shopping/stores, delivery)? A chat
+  strategy or missing means returns a handled `goal_not_life_goal` receipt
+  (`rejected_goals` + guidance) with no effect; the planner may rewrite once.
+  No reading (System One off/unsure) keeps the goal. Existing goals, pauses,
+  resumes and review-only commits are not screened.
 - `commit_succeeded` recovers even pure sort/dependency/review commits with
   empty `applied[]`; persistence is never inferred from model text.
 - Query coverage (`goalPlannerQueryCoverage`) counts distinct completed native

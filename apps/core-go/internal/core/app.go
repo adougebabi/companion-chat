@@ -414,6 +414,7 @@ func (a *App) AnalyzeDescription(ctx context.Context, actorID, description strin
 	}
 
 	reviewInitialWornSlots(prepared)
+	a.screenInitialGoals(ctx, correlationID, prepared)
 	analysisID, err := a.persistInitializationAnalysisSource(ctx, actorID, description, correlationID, analysisStartedAt, prepared)
 	if err != nil {
 		failure := &initializationAnalysisError{Code: "initialization_source_persistence_failed", CorrelationID: correlationID, ValidationType: "persistence", Path: "initialization_source", Retryable: true}

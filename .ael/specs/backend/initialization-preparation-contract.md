@@ -63,6 +63,12 @@ Persona, Developing Self, switching) live in
   invalid timezone becomes null with a warning (device timezone is the explicit
   activation fallback); unknown takeover targets are kept as non-executable
   rules. Never invent relationship meaning or goals.
+- Before the preview is stored, initial goals (analysed and standard JSON)
+  pass the life-goal screen of the [Goal planner](goal-planner-contract.md)
+  (T-421). A chat strategy or a goal needing online shopping/delivery leaves
+  `initial_goals`; its original and those of its intentions stay in
+  `extensions.recovered_fields` with a preview warning so the Owner can add
+  it back; the remaining intentions keep pointing at the same goals.
 - `life_profile.relationship_seeds` stays in the Life Profile.
   `prepareInitializationResponse` validates both `initial_relationships` and
   `relationship_seeds` (activation falls back to the latter when the former is
