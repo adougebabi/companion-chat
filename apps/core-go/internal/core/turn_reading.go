@@ -352,13 +352,12 @@ func applyTurnRelationshipTx(ctx context.Context, tx pgx.Tx, fluctlightID, targe
 }
 
 // settleWakeUpTurnReadingTx applies the reading of a proactive message with
-// its WakeUp fact: the Core appraisal (source: the fact) and one relationship
-// step with the conversation's owner. A goal reading is not linked here; goal
-// evidence binds to conversation turns.
+// its WakeUp fact: the Core appraisal (source: the fact), goal event
+// candidates, and one relationship step with the conversation's owner.
 func (a *App) settleWakeUpTurnReadingTx(ctx context.Context, tx pgx.Tx, fluctlightID, factID, actionType, actionID string, stateRevision int, conversationID string, projection ContextProjection, reading turnReading) error {
 	stages := map[string]any{}
-	applyTurnReadingToDecision(stages, turnReading{Affect: reading.Affect, Relationship: reading.Relationship})
-	if len(mapValue(stages["appraisal"])) > 0 {
+	applyTurnReadingToDecision(stages, reading)
+	if len(mapValue(stages["appraisal"])) > 0 || len(arrayValue(stages["goal_event_candidates"])) > 0 {
 		if _, err := freezeDecisionInfluences(stages, projection, false); err != nil {
 			return err
 		}

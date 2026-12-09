@@ -172,4 +172,9 @@ func TestPublishedTurnReadingDiagnosticIncludesMessageID(t *testing.T) {
 	if payload["call_id"] != "message:msg-writer-1" {
 		t.Fatalf("expected call_id message:msg-writer-1, got %v", payload["call_id"])
 	}
+	stages := map[string]any{}
+	applyTurnReadingToDecision(stages, turnReading{Affect: "much_better", Relationship: "closer", GoalRefs: []string{"goal:ctx_abc"}})
+	if len(arrayValue(stages["goal_event_candidates"])) != 1 {
+		t.Fatalf("expected 1 goal_event_candidates, got %#v", stages["goal_event_candidates"])
+	}
 }
