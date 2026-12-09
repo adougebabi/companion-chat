@@ -559,6 +559,9 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, actBeforeSpeechSchemaSQL); err != nil {
 		return fmt.Errorf("outfit sets and routine actions: %w", err)
 	}
+	if _, err := tx.Exec(ctx, worldCatalogueSeedSchemaSQL); err != nil {
+		return fmt.Errorf("world catalogue rows without a Studio source: %w", err)
+	}
 	if len(revisions) == 1 && strings.TrimSpace(revisions[0]) != Head {
 		if _, err := tx.Exec(ctx, `DELETE FROM public.alembic_version`); err != nil {
 			return err

@@ -11,7 +11,7 @@ import (
 )
 
 const scheduleWorldPlaceInstruction = `Use identity.residence as the declared home when supplied; occupation is not a residential address. Never manufacture a home by appending 住所 to a job title. Keep home and workplace distinct unless the supplied facts explicitly place them together. Check the entire sequence: a commute needs a meaningful departure and destination consistent with the adjacent intervals; do not insert commuting between the same place. A journey is not arrival: use location_kind='transit' and omit place_ref/place_id while in transit. Concrete venue locations require place_ref or place_id; location_kind='unknown' may omit location entirely.
-world_places contains the selected world's actual active places and its own timezone. Express schedule intervals in the requested character timezone, comparing actual instants with world-local time; never reinterpret one actor's display timezone as the world clock. Reuse their exact id in place_ref, or retain an existing explicit place_id. When a concrete location required by the supplied life facts is missing and world_places.configured=true, propose it once in new_places with a unique local key, concrete name and short description; reference that key in the relevant items' place_ref. Do not invent runtime IDs, duplicate a known place, or invent residence/workplace details. Missing address details may stay unknown. Unknown locations and unplanned intervals may omit place_ref and location. With no selected world, return no new_places. Core registers accepted proposals transactionally; a proposed place or scheduled interval does not prove arrival, NPC presence or acquaintance. Preserve completed intervals and their original location/place_id unchanged.`
+world_places contains the selected world's actual active places and its own timezone. Express schedule intervals in the requested character timezone, comparing actual instants with world-local time; never reinterpret one actor's display timezone as the world clock. Reuse their exact id in place_ref, or retain an existing explicit place_id. When a concrete location required by the supplied life facts is missing and world_places.configured=true, propose it once in new_places with a unique local key, concrete name, short description and visual_prompt (a Chinese image description of what a camera sees there: space, light, main furnishings and materials, colours; no people, actions or signage text); reference that key in the relevant items' place_ref. Do not invent runtime IDs, duplicate a known place, or invent residence/workplace details. Missing address details may stay unknown. Unknown locations and unplanned intervals may omit place_ref and location. With no selected world, return no new_places. Core registers accepted proposals transactionally; a proposed place or scheduled interval does not prove arrival, NPC presence or acquaintance. Preserve completed intervals and their original location/place_id unchanged.`
 
 type scheduleWorldPlaceContext struct {
 	WorldID    string
@@ -54,7 +54,7 @@ func (c *scheduleWorldPlaceContext) bind(payload map[string]any) {
 }
 
 func scheduleNewPlacesSchema() map[string]any {
-	return arraySchema(objectSchema(map[string]any{"key": stringSchema(), "name": stringSchema(), "description": stringSchema(), "parent_place_id": stringSchema()}, []string{"key", "name", "description"}, false))
+	return arraySchema(objectSchema(map[string]any{"key": stringSchema(), "name": stringSchema(), "description": stringSchema(), "visual_prompt": stringSchema(), "parent_place_id": stringSchema()}, []string{"key", "name", "description"}, false))
 }
 
 // Legacy plans receive a durable model reassessment, never a text-to-place
@@ -178,7 +178,7 @@ func (a *App) acceptSchedulePlacesTx(ctx context.Context, tx pgx.Tx, fid string,
 		if duplicate {
 			return errors.New("schedule_place_proposal_conflict")
 		}
-		place, err := a.writeWorldPlaceTx(ctx, tx, fid, "", "POST", map[string]any{"world_id": world, "name": name, "description": p["description"], "parent_place_id": parent})
+		place, err := a.writeWorldPlaceTx(ctx, tx, fid, "", "POST", placeProposalFields(world, name, parent, p))
 		if err != nil {
 			return err
 		}
@@ -204,4 +204,14 @@ func (a *App) acceptSchedulePlacesTx(ctx context.Context, tx pgx.Tx, fid string,
 		delete(item, "place_ref")
 	}
 	return nil
+}
+
+// placeProposalFields is the body of a proposed place: its photo-oriented
+// visual_prompt (T-414) is kept when the proposal has one.
+func placeProposalFields(world, name, parent string, proposal map[string]any) map[string]any {
+	fields := map[string]any{"world_id": world, "name": name, "description": proposal["description"], "parent_place_id": parent}
+	if visual := strings.TrimSpace(stringValue(proposal["visual_prompt"])); visual != "" {
+		fields["visual_prompt"] = truncateRunes(visual, 1000)
+	}
+	return fields
 }

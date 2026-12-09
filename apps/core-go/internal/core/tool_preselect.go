@@ -97,6 +97,7 @@ var chatToolPurposesZH = map[string]string{
 	"appearance.style":      "换一个临时发型",
 	"wardrobe.borrow":       "借别人的衣服或试穿",
 	"wardrobe.return":       "归还借来的衣服",
+	"wardrobe.buy":          "在店里买下试穿的衣服或货架上的东西",
 	"wardrobe.outfit.save":  "把一套穿搭保存下来",
 	"item.use":              "开始或停止使用一件自己的物品",
 	"habit.inspect":         "查看自己的生活习惯",

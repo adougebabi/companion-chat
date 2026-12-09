@@ -62,11 +62,11 @@ func (a *App) WardrobeItems(ctx context.Context, actorID, fluctlightID, cursor s
 func wardrobeInspectDefinition() CapabilityDefinition {
 	return CapabilityDefinition{
 		Name: wardrobeInspectCapabilityName, Version: "v1", Type: CapabilityTypeQuery,
-		Description:   "Inspect recorded inventory, outfits or actual wearing. catalogue/catalogue_detail query the current world's obtainable definitions (not owned); catalogue_detail uses item_id as world_item_id. Use that ID plus exact item fields for virtual shopping. detail needs inventory item_id; outfit_detail needs outfit_id. A missing item does not prove inventory complete.",
+		Description:   "Inspect recorded inventory, outfits or actual wearing. catalogue/catalogue_detail query the current world's obtainable definitions (not owned); catalogue_detail uses item_id as world_item_id; shop lists what the place you are in sells (single pieces and sets) for wardrobe.borrow world_item_id try-ons and wardrobe.buy. Use that ID plus exact item fields for virtual shopping. detail needs inventory item_id; outfit_detail needs outfit_id. A missing item does not prove inventory complete.",
 		Surfaces:      []CapabilitySurface{CapabilitySurfaceConversation, CapabilitySurfaceWakeUp, CapabilitySurfaceNativeCognition},
 		FailurePolicy: FailurePolicyOptionalInternal,
 		InputSchema: objectSchema(map[string]any{
-			"operation": withToolDefault(enumStringSchema("list", "detail", "wearing", "outfits", "outfit_detail", "catalogue", "catalogue_detail"), "list"),
+			"operation": withToolDefault(enumStringSchema("list", "detail", "wearing", "outfits", "outfit_detail", "catalogue", "catalogue_detail", "shop"), "list"),
 			"item_id":   map[string]any{"type": "string", "minLength": 1, "maxLength": 128},
 			"outfit_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 128},
 			"category":  map[string]any{"type": "string", "maxLength": 64},
@@ -118,7 +118,7 @@ func (c wardrobeInspectCapability) Execute(ctx context.Context, invocation Capab
 }
 
 func (s *WardrobeService) inspectWardrobe(ctx context.Context, fluctlightID, workingProfileID string, args map[string]any) (map[string]any, error) {
-	if operation := stringValue(args["operation"]); operation == "catalogue" || operation == "catalogue_detail" {
+	if operation := stringValue(args["operation"]); operation == "catalogue" || operation == "catalogue_detail" || operation == "shop" {
 		return s.inspectWorldItems(ctx, fluctlightID, args)
 	}
 	query := s.repository.Pool()

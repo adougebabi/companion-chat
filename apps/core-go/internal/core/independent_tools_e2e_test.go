@@ -62,6 +62,7 @@ var independentToolProductInventory = []string{
 	"visual_identity.generate_candidate",
 	"visual_identity.initialize",
 	"wardrobe.borrow",
+	"wardrobe.buy",
 	"wardrobe.inspect",
 	"wardrobe.outfit.save",
 	"wardrobe.return",

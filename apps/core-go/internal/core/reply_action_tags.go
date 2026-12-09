@@ -24,6 +24,7 @@ const (
 	replyTagPicture = "picture"
 	replyTagOutfit  = "outfit"
 	replyTagGo      = "go"
+	replyTagBuy     = "buy"
 )
 
 type replyActionTag struct {
@@ -35,10 +36,11 @@ var replyActionTagNames = map[string]string{
 	"拍照": replyTagPicture, "发图": replyTagPicture, "照片": replyTagPicture,
 	"换装": replyTagOutfit, "换衣服": replyTagOutfit,
 	"出发": replyTagGo,
+	"买下": replyTagBuy, "购买": replyTagBuy,
 }
 
 // [拍照: …] / 【换装：…】 / [出发] — content optional, one line.
-var replyActionTagPattern = regexp.MustCompile(`[ \t]*[\[【][ \t]*(拍照|发图|照片|换装|换衣服|出发)[ \t]*(?:[:：][ \t]*([^\]】\n]*))?[\]】][ \t]*`)
+var replyActionTagPattern = regexp.MustCompile(`[ \t]*[\[【][ \t]*(拍照|发图|照片|换装|换衣服|出发|买下|购买)[ \t]*(?:[:：][ \t]*([^\]】\n]*))?[\]】][ \t]*`)
 
 // extractReplyActionTags returns the tags in text, in order.
 func extractReplyActionTags(text string) []replyActionTag {
@@ -133,11 +135,13 @@ var replyTagSlotCriteria = map[string]string{
 
 // resolveOutfitTag turns the garments an outfit tag names into anchors. A
 // name that matches one owned or borrowed item by its description is that
-// item; the others go to one System One batch that picks the item or says
-// she does not own it, and what kind of garment it is. A garment she does not
-// own becomes a try-on item (choice B, 12-08): it is registered, worn and
-// kept so it can be bought later.
-func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope decision.Scope, replyState string, names []string, wardrobe replyEffectWardrobe) ([]string, []map[string]any) {
+// item; a name that matches a SKU the current shop sells is that SKU (T-415:
+// a set means all its pieces); the others go to one System One batch that
+// picks her item, a shop SKU, or says she does not own it, and what kind of
+// garment it is. A garment she does not own becomes a try-on item (choice B,
+// 12-08): it is registered, worn and kept so it can be bought later; a shop
+// SKU's try-on is linked to the SKU.
+func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope decision.Scope, replyState string, names []string, wardrobe replyEffectWardrobe, shop []shopSKU) ([]string, []map[string]any) {
 	if wardrobe == nil {
 		return nil, nil
 	}
@@ -154,7 +158,24 @@ func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope de
 	}
 	var ids []string
 	var unresolved []string
+	var trials []map[string]any
 	seen := map[string]bool{}
+	wearSKU := func(sku shopSKU) {
+		for _, piece := range sku.pieces() {
+			if piece.Kind != "wearable" || seen["sku:"+piece.ID] {
+				continue
+			}
+			seen["sku:"+piece.ID] = true
+			if id := wardrobeItemFromSKU(piece.ID, wearable); id != "" {
+				if !seen[id] {
+					seen[id] = true
+					ids = append(ids, id)
+				}
+				continue
+			}
+			trials = append(trials, map[string]any{"category": piece.Category, "slot": piece.Slot, "description": piece.Description, "item_kind": "wearable", "world_item_id": piece.ID})
+		}
+	}
 	for _, name := range names {
 		if id := matchWardrobeName(name, wearable); id != "" {
 			if !seen[id] {
@@ -163,15 +184,19 @@ func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope de
 			}
 			continue
 		}
+		if sku, ok := matchShopSKU(name, shop); ok {
+			wearSKU(sku)
+			continue
+		}
 		unresolved = append(unresolved, name)
 	}
 	if len(unresolved) == 0 {
-		return ids, nil
+		return ids, trials
 	}
 	service := i.app.systemOneService()
 	if service == nil {
 		i.recordReplyEffectDiagnostic(ctx, "reply.effects.outfit_unresolved", map[string]any{"reason": "system_one_unavailable", "names": unresolved})
-		return ids, nil
+		return ids, trials
 	}
 	itemCriteria := map[string]string{replyTagNotOwned: "none of these: the character does not own this garment"}
 	labels := map[string]string{}
@@ -180,18 +205,24 @@ func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope de
 		itemCriteria[label] = firstString(stringValue(item["description"]), stringValue(item["category"]))
 		labels[label] = stringValue(item["id"])
 	}
+	shopLabels := map[string]shopSKU{}
+	for index, sku := range shop {
+		label := fmt.Sprintf("shop_%d", index+1)
+		itemCriteria[label] = "sold in this shop: " + joinNonEmpty(" — ", sku.Name, sku.Description)
+		shopLabels[label] = sku
+	}
 	var candidates []decision.Candidate
 	for index, name := range unresolved {
 		candidates = append(candidates,
 			decision.Candidate{Point: replyOutfitClaimPoint, ID: fmt.Sprintf("tag_outfit_item:%d", index), Question: decision.Question{Type: "choice",
-				Instructions: "The character says she now puts on 「" + name + "」. Which of the items she has is it?", Criteria: itemCriteria}},
+				Instructions: "The character says she now puts on 「" + name + "」. Which of her items, or of the items sold in this shop, is it?", Criteria: itemCriteria}},
 			decision.Candidate{Point: replyOutfitClaimPoint, ID: fmt.Sprintf("tag_outfit_slot:%d", index), Question: decision.Question{Type: "choice",
 				Instructions: "What kind of garment is 「" + name + "」?", Criteria: replyTagSlotCriteria}})
 	}
 	results, err := service.DecideWithBatchState(ctx, replyOutfitClaimPoint, scope, candidates, func([]decision.Candidate) string { return replyState })
 	if err != nil {
 		i.recordReplyEffectDiagnostic(ctx, "reply.effects.unavailable", map[string]any{"error": err.Error(), "stage": "outfit_tag"})
-		return ids, nil
+		return ids, trials
 	}
 	chosen := map[string]string{}
 	slots := map[string]string{}
@@ -215,7 +246,6 @@ func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope de
 		}
 		_ = result.Finish(ctx, status, "reply_tag_outfit", "")
 	}
-	var trials []map[string]any
 	var dropped []string
 	borrowable := i.replyEffectToolAvailable(ctx, wardrobeBorrowCapabilityName)
 	for index, name := range unresolved {
@@ -225,6 +255,10 @@ func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope de
 				seen[id] = true
 				ids = append(ids, id)
 			}
+			continue
+		}
+		if sku, ok := shopLabels[chosen[key]]; ok {
+			wearSKU(sku)
 			continue
 		}
 		slot := slots[key]
@@ -238,6 +272,17 @@ func (i *appADKCapabilityInvoker) resolveOutfitTag(ctx context.Context, scope de
 		i.recordReplyEffectDiagnostic(ctx, "reply.effects.outfit_unresolved", map[string]any{"reason": "tag_item_unresolved", "names": dropped, "borrow_available": borrowable})
 	}
 	return ids, trials
+}
+
+// wardrobeItemFromSKU is the item she already has from this SKU (tried on or
+// bought), so trying it on again wears that item instead of a second loan.
+func wardrobeItemFromSKU(skuID string, items []map[string]any) string {
+	for _, item := range items {
+		if stringValue(item["source_world_item_id"]) == skuID {
+			return stringValue(item["id"])
+		}
+	}
+	return ""
 }
 
 // matchWardrobeName finds the one item whose description is or contains the

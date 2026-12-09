@@ -10,8 +10,8 @@ import (
 )
 
 const worldFrameworkInstruction = `
-世界定义必须包括主题背景（background）、世界规则（rules）和 framework={schema:'world-framework.v1',venues:[{key,name,places:[{key,name,alias,floor,description,atmosphere,furniture,layout}]}]}。
-这是“世界→固定场地分类→具体地点”的定义框架。场地分类如家、商店、公共设施，分类不是可进入的地点；具体地点如卧室、浴室、客厅、服装店、小吃店。按用户世界主题（如赛博朋克、魔法中世纪）选择合适名称和环境，不强行套现代城市。补出约3–6个分类、合计8–16个基础地点，说明具体点的楼层、氛围、固定陈设和布局，各字段简短清楚。key是本定义内部局部键，不是运行place_id；不要生成运行ID、在场、NPC接触、媒体URL或生活事实。局部类别名和地点正式名创建后固定，可使用alias作别名。保留已有局部key和正式名，扩展只补缺少地点。未知字段可留空，不因缺少运行地点引用而返回needs_input；此处并不引用现有运行地点。`
+世界定义必须包括主题背景（background）、世界规则（rules）和 framework={schema:'world-framework.v1',venues:[{key,name,places:[{key,name,alias,floor,description,atmosphere,furniture,layout,visual_prompt}]}]}。
+这是“世界→固定场地分类→具体地点”的定义框架。场地分类如家、商店、公共设施，分类不是可进入的地点；具体地点如卧室、浴室、客厅、服装店、小吃店。按用户世界主题（如赛博朋克、魔法中世纪）选择合适名称和环境，不强行套现代城市。补出约3–6个分类、合计8–16个基础地点，说明具体点的楼层、氛围、固定陈设和布局，各字段简短清楚。visual_prompt 是给生图用的一段中文画面描述（80–200字）：只写在这里拍照时镜头里能看到的环境——空间类型、光线与时段感、主要陈设和材质、色调、典型的取景角度，不写人物、动作、文字招牌或剧情。key是本定义内部局部键，不是运行place_id；不要生成运行ID、在场、NPC接触、媒体URL或生活事实。局部类别名和地点正式名创建后固定，可使用alias作别名。保留已有局部key和正式名，扩展只补缺少地点。未知字段可留空，不因缺少运行地点引用而返回needs_input；此处并不引用现有运行地点。`
 
 func validateWorldFramework(body map[string]any) error {
 	raw, present := body["framework"]
@@ -50,7 +50,7 @@ func validateWorldFramework(body map[string]any) error {
 			}
 			places[identity] = true
 			total++
-			for field, limit := range map[string]int{"description": 8000, "alias": 256, "floor": 128, "atmosphere": 2000, "layout": 8000} {
+			for field, limit := range map[string]int{"description": 8000, "alias": 256, "floor": 128, "atmosphere": 2000, "layout": 8000, "visual_prompt": 1000} {
 				if _, err := boundedWorldText(point, field, limit, false); err != nil {
 					return err
 				}

@@ -121,7 +121,12 @@ func mediaNormalizationInput(concept map[string]any) (map[string]any, error) {
 	// A current physical scene is useful for an explicitly self-in-frame photo,
 	// never authority to replace a requested imaginary/nonhuman scene.
 	if life := mapValue(binding["current_life"]); len(life) > 0 {
-		allowed["self_current_environment"] = compactMediaLifeContext(life)
+		environment := compactMediaLifeContext(life)
+		// The place the character is at, as a camera sees it (T-414).
+		if place := mapValue(concept["current_place"]); len(place) > 0 {
+			environment["place"] = cloneMap(place)
+		}
+		allowed["self_current_environment"] = environment
 	}
 	result["allowed_reference_assets"] = []any{}
 	if reference := mapValue(concept["reference_asset"]); len(reference) > 0 {

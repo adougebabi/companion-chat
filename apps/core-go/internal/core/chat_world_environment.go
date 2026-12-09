@@ -27,6 +27,17 @@ func renderChatWorldEnvironment(world map[string]any, depth int) string {
 		}
 		line("你现在所在的地方", text)
 	}
+	if items, _ := chatMarkdownList(world["items_for_sale"]); len(items) > 0 {
+		builder.WriteString(indent + "- 这里在卖（只是货架上的东西，不是你的；想试穿写[换装: 名称]，套装整套试穿；决定买下写[买下: 名称]，只写[买下]是买下正在试穿的）：\n")
+		for _, raw := range items {
+			item := mapValue(raw)
+			text := joinNonEmpty("：", stringValue(item["name"]), stringValue(item["description"]))
+			if pieces := strings.TrimSpace(stringValue(item["set_pieces"])); pieces != "" {
+				text += "（套装：" + pieces + "）"
+			}
+			builder.WriteString(indent + "  - " + text + "\n")
+		}
+	}
 	if items, _ := chatMarkdownList(world["nearby_public_npcs"]); len(items) > 0 {
 		builder.WriteString(indent + "- 身边的人（你到了这里才看得到，只知道公开身份和正在做的事）：\n")
 		for _, raw := range items {

@@ -36,7 +36,7 @@ const directMainConversationProtocol = `本回合的第一步是选择下一步�
 func (c directMainReplyCapability) Definition() CapabilityDefinition {
 	d := conversationReplyCapabilityDefinition()
 	d.Version = "direct-main.v1"
-	d.Description = "Send your private message to the other person. Shopping and schedule changes use their own tool first; a photo, a change of clothes or setting off now is marked with an action tag in the last part ([拍照: …] / [换装: …] / [出发: …]) and Core carries it out. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
+	d.Description = "Send your private message to the other person. Shopping and schedule changes use their own tool first; a photo, a change of clothes or setting off now is marked with an action tag in the last part ([拍照: …] / [换装: …] / [出发: …] / [买下: …]) and Core carries it out. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
 	d.Surfaces = []CapabilitySurface{CapabilitySurfaceConversation}
 	d.ModelPreserveOptionalObjectPaths = []string{"decision"}
 	properties := map[string]any{

@@ -253,7 +253,7 @@ func validatePlaceDetails(ctx context.Context, q lifeContextQuerier, world, id s
 		}
 		details["venue_category_id"] = category
 	}
-	for key, limit := range map[string]int{"alias": 256, "group": 256, "floor": 128, "scene": 1000, "atmosphere": 2000, "layout": 8000} {
+	for key, limit := range map[string]int{"alias": 256, "group": 256, "floor": 128, "scene": 1000, "atmosphere": 2000, "layout": 8000, "visual_prompt": 1000} {
 		if _, ok := body[key]; ok {
 			v, err := boundedWorldText(body, key, limit, false)
 			if err != nil {

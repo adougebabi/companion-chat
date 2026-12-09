@@ -636,6 +636,9 @@ func validateBranchedMediaConcept(concept map[string]any) error {
 			return errors.New("media_context_source_forbidden")
 		}
 	}
+	if _, exists := concept["current_place"]; exists && !mediaPlanNeedsAppearance(plan) {
+		return errors.New("media_context_place_forbidden")
+	}
 	if !mediaPlanNeedsAppearance(plan) && len(binding) > 0 {
 		return errors.New("media_context_person_forbidden")
 	}

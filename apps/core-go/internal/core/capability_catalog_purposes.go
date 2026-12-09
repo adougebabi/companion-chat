@@ -28,6 +28,7 @@ var capabilityDirectoryPurposes = map[string]string{
 	"wardrobe.wear":                      "Change clothing using available inventory items.",
 	"wardrobe.borrow":                    "Record an authorized clothing loan or try-on.",
 	"wardrobe.return":                    "Return borrowed items.",
+	"wardrobe.buy":                       "Buy tried-on shop items or SKUs in the shop you are in.",
 	"wardrobe.outfit.save":               "Save an outfit from existing inventory items.",
 	"item.use":                           "Start or stop using an owned ordinary object.",
 	"habit.inspect":                      "Read the speaking profile's effective habits.",

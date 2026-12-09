@@ -33,6 +33,7 @@ func wardrobeBorrowDefinition(returning bool) CapabilityDefinition {
 		"lender": text(256), "reason": text(512),
 		"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 8, "items": objectSchema(map[string]any{
 			"category": text(64), "slot": map[string]any{"type": "string", "maxLength": 64}, "description": text(512), "item_kind": enumStringSchema("wearable", "object"),
+			"world_item_id": text(128),
 		}, []string{"category", "slot", "description"}, false)},
 	}
 	required := []string{"lender", "reason", "items"}
@@ -113,9 +114,18 @@ func (c wardrobeBorrowCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, i Ca
 	if len(members) < 1 || len(members) > 8 {
 		return failedCapabilityResult(i, "borrowing_items_invalid", false), ErrInvalidArguments
 	}
+	var shopPlace string
+	if !c.returning {
+		_, life, err := resolveLifeContextSnapshotWith(ctx, tx, fluctlightID, at)
+		if err != nil {
+			return borrowingPersistenceFailure(i, "borrowing_context_failed", err), err
+		}
+		shopPlace = stringValue(life["place_id"])
+	}
 	items := make([]any, 0, len(members))
 	alreadyReturned := []string{}
 	seen := map[string]bool{}
+	skuSources := map[int]shopSKU{}
 	for index, member := range members {
 		var effect map[string]any
 		if c.returning {
@@ -150,6 +160,26 @@ func (c wardrobeBorrowCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, i Ca
 			rawEffect := map[string]any{"category": item["category"], "slot": item["slot"], "description": item["description"], "ownership": "borrowed"}
 			if value, present := item["item_kind"]; present {
 				rawEffect["item_kind"] = value
+			}
+			// A shop try-on (T-415) is the SKU's own piece: its fields come
+			// from the catalogue, and only at the shop that sells it.
+			if skuID := strings.TrimSpace(stringValue(item["world_item_id"])); skuID != "" {
+				record, err := readAvailableWorldItem(ctx, tx, fluctlightID, skuID)
+				if errors.Is(err, ErrNotFound) {
+					return handledCapabilityResult(i, "shop_item_unavailable", "needs_input", map[string]any{"world_item_id": skuID, "recovery": "Use a SKU this shop sells now. Nothing was tried on."}), nil
+				}
+				if err != nil {
+					return borrowingPersistenceFailure(i, "borrowing_catalogue_failed", err), err
+				}
+				piece, components, err := shopSKUFromRecord(record)
+				if err != nil || len(components) > 0 {
+					return handledCapabilityResult(i, "shop_item_not_a_piece", "needs_input", map[string]any{"world_item_id": skuID, "recovery": "Try on each piece of a set by its own world_item_id. Nothing was tried on."}), nil
+				}
+				if piece.PlaceID != "" && piece.PlaceID != shopPlace {
+					return handledCapabilityResult(i, "shop_place_required", "needs_input", map[string]any{"world_item_id": skuID, "required_place_id": piece.PlaceID, "recovery": "Try it on at the shop that sells it. Nothing was tried on."}), nil
+				}
+				rawEffect = map[string]any{"category": piece.Category, "slot": piece.Slot, "description": piece.Description, "ownership": "borrowed", "item_kind": piece.Kind}
+				skuSources[index] = piece
 			}
 			effect, err = validateWardrobeEventEffect(kind, rawEffect)
 			if err != nil {
@@ -191,6 +221,12 @@ func (c wardrobeBorrowCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, i Ca
 		result["resulting_context_revision"] = afterLife["context_revision"]
 		if _, err := tx.Exec(ctx, `UPDATE public.life_events SET result=$2 WHERE id=$1 AND fluctlight_id=$3`, eventID, jsonBytes(result), fluctlightID); err != nil {
 			return borrowingPersistenceFailure(i, "borrowing_event_failed", err), err
+		}
+		if piece, linked := skuSources[index]; linked {
+			if _, err := tx.Exec(ctx, `UPDATE public.fluctlight_wardrobe_items SET source_world_item_id=$3,source_world_item_revision=$4 WHERE fluctlight_id=$1 AND id=$2`, fluctlightID, output["item_id"], piece.ID, max(piece.Revision, 1)); err != nil {
+				return borrowingPersistenceFailure(i, "borrowing_source_failed", err), err
+			}
+			output["world_item_id"] = piece.ID
 		}
 		output["ownership"] = "borrowed"
 		if !c.returning {

@@ -32,7 +32,7 @@ func scheduleGoNowSchema() map[string]any {
 			"location":         map[string]any{"type": "string", "maxLength": 80},
 			"place_id":         map[string]any{"type": "string", "maxLength": 128},
 			"new_place": map[string]any{"type": "object", "additionalProperties": false, "required": []any{"name"}, "properties": map[string]any{
-				"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 40}, "description": map[string]any{"type": "string", "maxLength": 200},
+				"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 40}, "description": map[string]any{"type": "string", "maxLength": 200}, "visual_prompt": map[string]any{"type": "string", "maxLength": 400},
 			}},
 		},
 	}
@@ -88,7 +88,11 @@ func buildGoNowSchedulePlan(schedule, goNow map[string]any, now time.Time) (map[
 		name := strings.TrimSpace(stringValue(newPlace["name"]))
 		place = firstString(place, name)
 		slot["place_ref"] = goNowPlaceKey
-		planned["new_places"] = []any{map[string]any{"key": goNowPlaceKey, "name": name, "description": strings.TrimSpace(stringValue(newPlace["description"]))}}
+		proposal := map[string]any{"key": goNowPlaceKey, "name": name, "description": strings.TrimSpace(stringValue(newPlace["description"]))}
+		if visual := strings.TrimSpace(stringValue(newPlace["visual_prompt"])); visual != "" {
+			proposal["visual_prompt"] = visual
+		}
+		planned["new_places"] = []any{proposal}
 	} else if id := strings.TrimSpace(stringValue(goNow["place_id"])); id != "" {
 		slot["place_id"] = id
 	}

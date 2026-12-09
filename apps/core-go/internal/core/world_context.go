@@ -36,6 +36,19 @@ func (a *App) worldEnvironmentContext(ctx context.Context, fid, profile string) 
 		if len(places) > 0 {
 			result["current_place"] = places[0]
 		}
+		// What this place sells (T-415): the reply picks from real SKUs
+		// instead of imagining the same few garments.
+		skus, err := readShopForSale(ctx, a.DB.Pool(), fid, place, a.now().UTC().Format("2006010215"), shopForSaleLimit)
+		if err != nil {
+			return nil, err
+		}
+		if len(skus) > 0 {
+			list := make([]any, 0, len(skus))
+			for _, sku := range skus {
+				list = append(list, sku.modelView())
+			}
+			result["items_for_sale"] = list
+		}
 	}
 	result["active_world_effects"] = life["world_effects"]
 	characterSource, err := npcCharacterPresenceWith(ctx, a.DB.Pool(), fid, life, a.now().UTC())
