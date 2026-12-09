@@ -271,8 +271,10 @@ func TestAutonomousPathsRejectMissingDirectConversationExplicitly(t *testing.T) 
 	seedLifeContextFluctlight(t, ctx, repository, ownerID, fluctlightID)
 	app := newTestApp(t, repository, nil)
 	now := app.now().UTC()
-	localDate := now.Format("2006-01-02")
-	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.life_schedules(id,fluctlight_id,local_date,timezone,status,generated_from,evidence_refs,revision,reschedule_policy,idempotency_key,request_digest,result) VALUES('sched-missing-conv',$1,$2,'Asia/Shanghai','accepted','test','["fact"]',1,'{}','sched-missing-conv',$3,'{"id":"sched-missing-conv","status":"accepted","revision":1}')`, fluctlightID, localDate, stableDigest("sched-missing-conv")); err != nil {
+	life := currentLifeForTest(t, ctx, app, fluctlightID, now)
+	schedule := fullDaySchedulePayloadForTest(now, "sched-missing-conv", stringValue(life["context_revision"]))
+	localDate := stringValue(schedule["local_date"])
+	if _, err := app.AcceptSchedule(ctx, ownerID, fluctlightID, schedule); err != nil {
 		t.Fatal(err)
 	}
 	review, err := app.ProcessDailyReview(ctx, fluctlightID, localDate)
@@ -312,7 +314,7 @@ func TestAutonomousPathsRejectMissingDirectConversationExplicitly(t *testing.T) 
 		t.Fatalf("expected ProcessIntentionTrigger rejected/direct_conversation_missing, got result=%#v err=%v", triggered, err)
 	}
 	inboxID := "missing-conv-inbox"
-	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.cognition_inbox(id,fluctlight_id,sequence,event_type,payload,causation_id,correlation_id,idempotency_key,status) VALUES($1,$2,1,'intention.due','{}',$1,$1,$1,'pending')`, inboxID, fluctlightID); err != nil {
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.cognition_inbox(id,fluctlight_id,sequence,event_type,payload,causation_id,correlation_id,idempotency_key,occurred_at,status) VALUES($1,$2,1,'life.observation','{}',$1,$1,$1,now(),'pending')`, inboxID, fluctlightID); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.ProcessNativeCognitionFact(ctx, inboxID); err != nil {
