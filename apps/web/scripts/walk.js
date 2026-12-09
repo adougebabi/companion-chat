@@ -59,10 +59,15 @@ function resolveTargetUrl(base, target) {
   return `${normalizedBase}/${target}`;
 }
 
-function locatorFor(page, step) {
+function locatorFor(page, step, { useIndex = true } = {}) {
   let loc = page.locator(step.selector);
   if (step.text) loc = loc.filter({ hasText: step.text });
-  if (Number.isInteger(step.index)) loc = loc.nth(step.index);
+  const nth = Number.isInteger(step.selectorIndex)
+    ? step.selectorIndex
+    : useIndex && Number.isInteger(step.index)
+      ? step.index
+      : null;
+  if (nth !== null) loc = loc.nth(nth);
   return loc;
 }
 
@@ -93,9 +98,10 @@ async function runStep(page, step, index, ctx) {
       return { pressed: step.key };
     }
     case 'select': {
-      const loc = locatorFor(page, step);
+      const loc = locatorFor(page, step, { useIndex: false });
+      const optIdx = Number.isInteger(step.optionIndex) ? step.optionIndex : step.index;
       const option = step.label !== undefined ? { label: step.label }
-        : step.index !== undefined ? { index: step.index }
+        : optIdx !== undefined ? { index: optIdx }
           : String(step.value ?? '');
       const selected = await loc.selectOption(option, { timeout });
       return { selected };
