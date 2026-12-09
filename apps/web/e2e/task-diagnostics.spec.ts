@@ -30,7 +30,7 @@ test.describe('task detail and diagnostics (scenario preview)', { tag: ['@task-d
     const instant='2026-11-24T08:00:00.433Z';
     await expect(dialog.locator('.replica-task-history time[datetime="'+instant+'"]')).toHaveText('16:00:00');
     await dialog.getByRole('tab',{name:'任务信息',exact:true}).click();
-    await expect(dialog).toContainText('2026-11-24 16:00:00（北京时间）');
+    await expect(dialog).toContainText('2026年11月24日 16:00:00（北京时间）');
     await expect(dialog).not.toContainText(/16:00:00\.433|16:00:00\.000/);
   });
 

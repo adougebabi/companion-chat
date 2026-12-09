@@ -43,7 +43,7 @@ for(const presentation of ['sheet','dialog'])test(`${presentation}: every task d
   assert.match(host.textContent,/FT-白板.*独立目标规划/);assert.match(host.textContent,/规划任务没有找到对应资料，已停止/);clean(host);
   await tab(v,host,'执行阶段');await v.click(button(host,'生命周期原始记录'));clean(host);await v.click(button(host,'下载原始记录'));
   assert.deepEqual(JSON.parse(await blobs.at(-1).text()),task.steps);
-  await tab(v,host,'任务信息');assert.match(host.textContent,/2026-11-16 08:00:00（北京时间）/);
+  await tab(v,host,'任务信息');assert.match(host.textContent,/2026年11月16日 08:00:00（北京时间）/);
   await v.click(button(host,'查看完整任务记录'));await v.click(button(host,'完整任务信息与关联来源'));clean(host);
   await v.click(button(host,'下载原始记录'));assert.deepEqual(JSON.parse(await blobs.at(-1).text()),task);
   await v.click(button(host,'业务阶段依据与来源'));clean(host);

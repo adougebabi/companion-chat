@@ -64,7 +64,7 @@ export function taskDisplayTitle(task,characters=[]){
 }
 export function diagnosticInstant(value){
  const parts=diagnosticParts(value);if(!parts)return '未记录时间';
- return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}（北京时间）`;
+ return `${parts.year}年${Number(parts.month)}月${Number(parts.day)}日 ${parts.hour}:${parts.minute}:${parts.second}（北京时间）`;
 }
 function diagnosticParts(value){
  if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))return null;
