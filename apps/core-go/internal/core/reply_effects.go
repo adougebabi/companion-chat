@@ -591,15 +591,38 @@ func (i *appADKCapabilityInvoker) runReplyEffectTool(ctx context.Context, replyC
 
 // runReplyEffectPlan records the reading and runs the confirmed effects under
 // call IDs derived from key (the reply call, or the published message).
+func replyTurnReadingDiagnosticPayload(replyCallID string, reading turnReading) map[string]any {
+	payload := map[string]any{
+		"call_id":      replyCallID,
+		"affect":       reading.Affect,
+		"relationship": reading.Relationship,
+		"goal_refs":    reading.GoalRefs,
+	}
+	if strings.HasPrefix(replyCallID, "message:") {
+		payload["message_id"] = strings.TrimPrefix(replyCallID, "message:")
+	}
+	return payload
+}
+
 func (i *appADKCapabilityInvoker) runReplyEffectPlan(ctx context.Context, replyCallID string, identity aiagent.ADKToolCallModelIdentity, plan replyEffectPlan) {
+	messageID := ""
+	if strings.HasPrefix(replyCallID, "message:") {
+		messageID = strings.TrimPrefix(replyCallID, "message:")
+	}
+	withMessageID := func(payload map[string]any) map[string]any {
+		if messageID != "" {
+			payload["message_id"] = messageID
+		}
+		return payload
+	}
 	if len(plan.Questions) > 0 {
-		i.recordReplyEffectDiagnostic(ctx, "reply.effects.read", map[string]any{"call_id": replyCallID, "questions": plan.Questions})
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.read", withMessageID(map[string]any{"call_id": replyCallID, "questions": plan.Questions}))
 	} else if plan.SkipReason != "" && plan.SkipReason != "system_one_unavailable" {
-		i.recordReplyEffectDiagnostic(ctx, "reply.effects.skipped", map[string]any{"call_id": replyCallID, "reason": plan.SkipReason})
+		i.recordReplyEffectDiagnostic(ctx, "reply.effects.skipped", withMessageID(map[string]any{"call_id": replyCallID, "reason": plan.SkipReason}))
 	}
 	if !plan.Reading.empty() {
 		replyRunFromContext(ctx).storeTurnReading(replyCallID, plan.Reading)
-		i.recordReplyEffectDiagnostic(ctx, "reply.turn_reading", map[string]any{"call_id": replyCallID, "affect": plan.Reading.Affect, "relationship": plan.Reading.Relationship, "goal_refs": plan.Reading.GoalRefs})
+		i.recordReplyEffectDiagnostic(ctx, "reply.turn_reading", replyTurnReadingDiagnosticPayload(replyCallID, plan.Reading))
 	}
 	if plan.empty() {
 		return

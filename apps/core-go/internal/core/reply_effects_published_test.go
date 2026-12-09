@@ -76,6 +76,10 @@ func TestPublishedWriterReplyRecordsThePromiseItMakes(t *testing.T) {
 	if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.diagnostic_events WHERE fluctlight_id=$1 AND event_type='reply.effects.read'`, fid).Scan(&read); err != nil || read != 1 {
 		t.Fatalf("reply.effects.read = %d %v", read, err)
 	}
+	var readingDiag int
+	if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.diagnostic_events WHERE fluctlight_id=$1 AND event_type='reply.turn_reading' AND payload->>'message_id'=$2`, fid, stringValue(result.Assistant["id"])).Scan(&readingDiag); err != nil || readingDiag != 1 {
+		t.Fatalf("reply.turn_reading with message_id=%q: count=%d err=%v", stringValue(result.Assistant["id"]), readingDiag, err)
+	}
 	var revisions, appraisals int
 	var direction string
 	if err := repo.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM public.relationship_revisions v JOIN public.relationships r ON r.id=v.relationship_id WHERE r.owner_fluctlight_id=$1 AND r.target_actor_id=$2 AND v.idempotency_key LIKE 'turn-reading:%'),(SELECT count(*) FROM public.cognition_appraisals a JOIN public.cognition_inbox i ON i.id=a.source_fact_id WHERE i.fluctlight_id=$1),(SELECT COALESCE(provenance->>'direction','') FROM public.relationships WHERE owner_fluctlight_id=$1 AND target_actor_id=$2)`, fid, owner).Scan(&revisions, &appraisals, &direction); err != nil || revisions != 1 || appraisals != 1 || direction != "closer" {
@@ -154,5 +158,18 @@ func TestWakeUpProactiveReadingSettlesWithTheFact(t *testing.T) {
 	var appraisals, revisions int
 	if err := repo.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM public.cognition_appraisals WHERE source_fact_id=$1),(SELECT count(*) FROM public.relationship_revisions v JOIN public.relationships r ON r.id=v.relationship_id WHERE r.owner_fluctlight_id=$2 AND r.target_actor_id=$3 AND v.idempotency_key LIKE 'turn-reading:%')`, factID, fid, owner).Scan(&appraisals, &revisions); err != nil || appraisals != 1 || revisions != 1 {
 		t.Fatalf("appraisals=%d relationship revisions=%d err=%v", appraisals, revisions, err)
+	}
+}
+
+func TestPublishedTurnReadingDiagnosticIncludesMessageID(t *testing.T) {
+	payload := replyTurnReadingDiagnosticPayload(publishedReplyEffectKey("msg-writer-1"), turnReading{
+		Affect:       "better",
+		Relationship: "closer",
+	})
+	if payload["message_id"] != "msg-writer-1" {
+		t.Fatalf("expected message_id msg-writer-1, got %v", payload["message_id"])
+	}
+	if payload["call_id"] != "message:msg-writer-1" {
+		t.Fatalf("expected call_id message:msg-writer-1, got %v", payload["call_id"])
 	}
 }
