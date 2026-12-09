@@ -545,7 +545,7 @@ func (r *initializationArrayRecovery) recoverGoalsAndIntentions(value map[string
 			r.keep(fmt.Sprintf("initial_goals[%d]", index), raw, "文字目标已整理为目标项目，原值已保留供核对。")
 			goalsChanged = true
 		}
-		if !object || !r.validProfileScope(goal) || firstInitializationString(goal["description"], goal["content"], goal["text"], goal["desired_outcome"], goal["goal"]) == "" {
+		if !object || !r.validProfileScope(goal) || firstInitializationString(goal["description"], goal["content"], goal["text"], goal["desired_outcome"], goal["goal"], goal["title"]) == "" {
 			r.keep(fmt.Sprintf("initial_goals[%d]", index), raw, "目标项目格式不完整，原值已保留供核对。")
 			goalsChanged = true
 			continue
@@ -579,7 +579,7 @@ func (r *initializationArrayRecovery) recoverGoalsAndIntentions(value map[string
 	}
 	for _, raw := range intentions {
 		item := mapValue(raw)
-		if !isObjectValue(raw) || !r.validProfileScope(item) || firstInitializationString(item["action"], item["description"], item["intent"], item["content"], item["text"], item["action_intent"]) == "" {
+		if !isObjectValue(raw) || !r.validProfileScope(item) || firstInitializationString(item["action"], item["description"], item["intent"], item["content"], item["text"], item["action_intent"], item["title"]) == "" {
 			intentionsChanged = true
 		}
 		if _, explicit := item["goal_index"]; !explicit {
@@ -602,7 +602,7 @@ func (r *initializationArrayRecovery) recoverGoalsAndIntentions(value map[string
 			intention, object = map[string]any{"action": text}, true
 			r.keep(fmt.Sprintf("initial_intentions[%d]", index), raw, "文字意图已整理为意图项目，原值已保留供核对。")
 		}
-		if !object || !r.validProfileScope(intention) || firstInitializationString(intention["action"], intention["description"], intention["intent"], intention["content"], intention["text"], intention["action_intent"]) == "" {
+		if !object || !r.validProfileScope(intention) || firstInitializationString(intention["action"], intention["description"], intention["intent"], intention["content"], intention["text"], intention["action_intent"], intention["title"]) == "" {
 			r.keep(fmt.Sprintf("initial_intentions[%d]", index), raw, "意图项目格式不完整，原值已保留供核对。")
 			continue
 		}
@@ -622,6 +622,7 @@ func (r *initializationArrayRecovery) recoverGoalsAndIntentions(value map[string
 				continue
 			}
 			oldIndex := index
+			_, explicitGoalIndex := intention["goal_index"]
 			if rawIndex, explicit := intention["goal_index"]; explicit {
 				var valid bool
 				oldIndex, valid = initializationArrayIndex(rawIndex)
@@ -631,8 +632,12 @@ func (r *initializationArrayRecovery) recoverGoalsAndIntentions(value map[string
 			}
 			newIndex, found := mapping[oldIndex]
 			if !found {
-				r.keep(fmt.Sprintf("initial_intentions[%d]", index), raw, "意图关联的目标不可用，意图原值已保留，暂不采用。")
-				continue
+				if !explicitGoalIndex && len(validGoals) > 0 {
+					newIndex = 0
+				} else {
+					r.keep(fmt.Sprintf("initial_intentions[%d]", index), raw, "意图关联的目标不可用，意图原值已保留，暂不采用。")
+					continue
+				}
 			}
 			intention["goal_index"] = newIndex
 		}

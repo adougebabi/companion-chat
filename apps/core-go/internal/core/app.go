@@ -450,11 +450,10 @@ func parseStandardPersonaJSON(description string) (map[string]any, bool) {
 		}
 	}
 	if _, hasIdentity := data["identity"]; hasIdentity {
-		if _, hasSys := data["personality_system"]; hasSys {
-			return wrapStandalonePersonaJSON(data), true
-		}
-		if _, hasProfile := data["life_profile"]; hasProfile {
-			return wrapStandalonePersonaJSON(data), true
+		for _, key := range []string{"personality_system", "life_profile", "personality", "behavioral_policy", "initial_goals", "initial_intentions", "initial_relationships", "goals", "intentions", "relationships"} {
+			if _, ok := data[key]; ok {
+				return wrapStandalonePersonaJSON(data), true
+			}
 		}
 	}
 	return nil, false
@@ -473,7 +472,7 @@ func wrapStandalonePersonaJSON(data map[string]any) map[string]any {
 	wrapped := map[string]any{
 		"schema_version": 2,
 	}
-	for _, key := range []string{"schema_version", "developing_self", "initial_goals", "initial_intentions", "initial_relationships", "actor_user", "extensions"} {
+	for _, key := range []string{"schema_version", "developing_self", "initial_goals", "initial_intentions", "initial_relationships", "goals", "intentions", "relationships", "relationship_seeds", "actor_user", "extensions"} {
 		if val, exists := clean[key]; exists {
 			wrapped[key] = val
 			delete(clean, key)
@@ -1075,6 +1074,48 @@ func normalizeInitializationResponse(value map[string]any) map[string]any {
 	if result["initial_relationships"] == nil {
 		result["initial_relationships"] = []any{}
 	}
+	if _, ok := result["initial_goals"]; !ok {
+		corePersona := mapValue(result["core_persona"])
+		lifeProfile := mapValue(corePersona["life_profile"])
+		switch {
+		case result["goals"] != nil:
+			result["initial_goals"] = result["goals"]
+			delete(result, "goals")
+		case corePersona["initial_goals"] != nil:
+			result["initial_goals"] = corePersona["initial_goals"]
+			delete(corePersona, "initial_goals")
+		case corePersona["goals"] != nil:
+			result["initial_goals"] = corePersona["goals"]
+			delete(corePersona, "goals")
+		case lifeProfile["initial_goals"] != nil:
+			result["initial_goals"] = lifeProfile["initial_goals"]
+			delete(lifeProfile, "initial_goals")
+		case lifeProfile["goals"] != nil:
+			result["initial_goals"] = lifeProfile["goals"]
+			delete(lifeProfile, "goals")
+		}
+	}
+	if _, ok := result["initial_intentions"]; !ok {
+		corePersona := mapValue(result["core_persona"])
+		lifeProfile := mapValue(corePersona["life_profile"])
+		switch {
+		case result["intentions"] != nil:
+			result["initial_intentions"] = result["intentions"]
+			delete(result, "intentions")
+		case corePersona["initial_intentions"] != nil:
+			result["initial_intentions"] = corePersona["initial_intentions"]
+			delete(corePersona, "initial_intentions")
+		case corePersona["intentions"] != nil:
+			result["initial_intentions"] = corePersona["intentions"]
+			delete(corePersona, "intentions")
+		case lifeProfile["initial_intentions"] != nil:
+			result["initial_intentions"] = lifeProfile["initial_intentions"]
+			delete(lifeProfile, "initial_intentions")
+		case lifeProfile["intentions"] != nil:
+			result["initial_intentions"] = lifeProfile["intentions"]
+			delete(lifeProfile, "intentions")
+		}
+	}
 	if result["initial_goals"] == nil {
 		result["initial_goals"] = []any{}
 	}
@@ -1160,11 +1201,12 @@ func normalizeInitializationAliases(result map[string]any) {
 	for _, raw := range goals {
 		goal := mapValue(raw)
 		if stringValue(goal["description"]) == "" {
-			goal["description"] = firstInitializationString(goal["content"], goal["text"], goal["desired_outcome"], goal["goal"])
+			goal["description"] = firstInitializationString(goal["content"], goal["text"], goal["desired_outcome"], goal["goal"], goal["title"])
 		}
 		delete(goal, "content")
 		delete(goal, "text")
 		delete(goal, "goal")
+		delete(goal, "title")
 		if profileID := firstInitializationString(goal["profile_id"], goal["associated_profile"], goal["profile"]); profileID != "" {
 			goal["profile_id"] = profileID
 			delete(goal, "associated_profile")
@@ -1184,7 +1226,7 @@ func normalizeInitializationAliases(result map[string]any) {
 		result["initial_goals"] = validGoals
 		goals = validGoals
 	}
-	if intentions, ok := result["initial_intentions"].([]any); ok && goalsReady {
+	if intentions, ok := result["initial_intentions"].([]any); ok {
 		normalized := make([]any, 0, len(intentions))
 		for index, raw := range intentions {
 			intention := mapValue(raw)
@@ -1192,7 +1234,7 @@ func normalizeInitializationAliases(result map[string]any) {
 				continue
 			}
 			if stringValue(intention["action"]) == "" {
-				intention["action"] = firstInitializationString(intention["description"], intention["intent"], intention["content"], intention["text"], intention["action_intent"])
+				intention["action"] = firstInitializationString(intention["description"], intention["intent"], intention["content"], intention["text"], intention["action_intent"], intention["title"])
 			}
 			if stringValue(intention["action"]) == "" {
 				continue
@@ -1207,6 +1249,7 @@ func normalizeInitializationAliases(result map[string]any) {
 			delete(intention, "content")
 			delete(intention, "text")
 			delete(intention, "action_intent")
+			delete(intention, "title")
 			goalIndex := -1
 			_, hasExplicitGoalIndex := intention["goal_index"]
 			_, hasExplicitLinkedGoal := intention["linked_goal_id"]
@@ -1218,6 +1261,8 @@ func normalizeInitializationAliases(result map[string]any) {
 				goalIndex = linked
 			} else if index < len(goals) {
 				goalIndex = index
+			} else if len(goals) > 0 {
+				goalIndex = 0
 			}
 			if len(goals) == 0 && !hasExplicitGoalIndex && !hasExplicitLinkedGoal {
 				delete(intention, "goal_index")
