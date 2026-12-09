@@ -355,7 +355,7 @@ export function ManagementPageView({ view: view }) {
                     </ChoiceSelect>
                   </label>
                 </div>
-                {!view.quiet.value.enabled&&<p className="muted">开启后可设置每天暂停主动联系的时段。现有时间仍保留。</p>}
+                {!view.quiet.value.enabled&&<p className="replica-quiet-field-note">开启后可设置每天暂停主动联系的时段。现有时间仍保留。</p>}
                 <fieldset disabled={!view.quiet.value.enabled}>
                   <div className="form-grid">
                     <label>
