@@ -664,7 +664,7 @@ func compactCognitionContextForSurface(projection ContextProjection, surface Pro
 	} else {
 		delete(compact, "current_speaker")
 	}
-	if values := compactDevelopingSelfForSurface(projection.DevelopingSelf, projection.ReferenceIndex, surface); len(values) > 0 {
+	if values := compactDevelopingSelfForSurface(projection.DevelopingSelf, projection.ReferenceIndex, surface); len(values) > 0 && developingSelfInContext(surface) {
 		compact["developing_self"] = values
 	} else {
 		delete(compact, "developing_self")
@@ -978,6 +978,20 @@ func compactLifeContextForSurface(value map[string]any, index ContextReferenceIn
 		}
 	}
 	return result
+}
+
+// developingSelfInContext keeps the developing self out of chat contexts
+// (T-420): a 2026-12-09 ablation with the chat model showed no measurable
+// effect on replies, so it only took attention there. Reflection, daily review,
+// growth and goal evaluation still read it.
+func developingSelfInContext(surface ProviderContextSurface) bool {
+	switch surface {
+	case ProviderContextSurfaceConversationMain, ProviderContextSurfaceFactOnlyCognition, ProviderContextSurfaceFactOnlyReply,
+		ProviderContextSurfaceTakeoverReply, ProviderContextSurfaceWakeUp:
+		return false
+	default:
+		return true
+	}
 }
 
 func compactDevelopingSelfForSurface(values []map[string]any, index ContextReferenceIndex, surface ProviderContextSurface) []map[string]any {
