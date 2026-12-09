@@ -788,6 +788,18 @@ func (c scheduleReplanCapability) prepareGoNow(invocation CapabilityInvocation, 
 	if c.now != nil {
 		now = c.now
 	}
+	if strings.TrimSpace(stringValue(goNow["place_id"])) == "" && strings.TrimSpace(stringValue(mapValue(goNow["new_place"])["name"])) == "" {
+		// Starting something without going anywhere happens where she is:
+		// the new item keeps the current place, so a shop's shelf (T-415)
+		// and the place's photo prompt stay with her.
+		if here := stringValue(resolved.Life.Data["place_id"]); here != "" {
+			goNow = cloneMap(goNow)
+			goNow["place_id"] = here
+			if strings.TrimSpace(stringValue(goNow["location"])) == "" {
+				goNow["location"] = truncateRunes(stringValue(resolved.Life.Data["location"]), 80)
+			}
+		}
+	}
 	planned, err := buildGoNowSchedulePlan(resolved.Schedule.Data, goNow, now())
 	if err != nil {
 		return invocation, newCapabilityError("schedule_go_now_invalid", false, err)

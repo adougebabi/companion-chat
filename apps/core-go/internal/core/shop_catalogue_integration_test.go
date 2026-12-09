@@ -88,6 +88,14 @@ func TestShopCatalogueSeededBySQLIsBrowsedTriedOnAndBought(t *testing.T) {
 	if text := jsonString(prompt.Messages); !strings.Contains(text, "白色蕾丝连衣裙") || !strings.Contains(text, "海军风套装") {
 		t.Fatalf("main chat prompt lacks the shelf:\n%s", text)
 	}
+	// Starting something here ("pick an outfit and try it on") without going
+	// anywhere keeps her in the shop, so the shelf stays.
+	if receipt := run("schedule.replan", "shop-try-here", map[string]any{"intent": "现在挑一套试穿", "go_now": map[string]any{"activity": "挑衣服试穿", "duration_minutes": 30}}); receipt.Result.Status != "completed" {
+		t.Fatalf("start here: %#v", receipt.Result)
+	}
+	if environment, err := f.app.worldEnvironmentContext(f.ctx, f.fluctlightID, "default"); err != nil || len(arrayValue(environment["items_for_sale"])) != 4 {
+		t.Fatalf("shelf lost after starting something in the shop: %v %v", environment["current_place"], err)
+	}
 	inspected := run("wardrobe.inspect", "shop-inspect", map[string]any{"operation": "shop"})
 	if len(arrayValue(mapValue(inspected.Result.Output)["items"])) != 4 {
 		t.Fatalf("inspect shop=%v", inspected.Result.Output)
