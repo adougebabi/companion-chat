@@ -385,8 +385,8 @@
   opacity: 1;
 }
 .replica-chat .companion-message-image[data-state="processing"] .companion-message-image-preview { min-height: 150px; }
-.replica-chat .companion-message-image[data-pending-media] { width: min(220px, 100%); max-width: 100%; border-radius: 12px; margin-top: 8px; background: transparent; }
-.replica-chat .companion-message-image-placeholder { position: relative; width: 100%; aspect-ratio: 4 / 3; min-height: 0; border-radius: 12px; overflow: hidden; background: #eef1e6; }
+.replica-chat .companion-message-image[data-pending-media] { width: 225px; max-width: 100%; border-radius: 12px; margin-top: 12px; background: transparent; }
+.replica-chat .companion-message-image-placeholder { position: relative; width: 100%; aspect-ratio: 225 / 218; min-height: 0; border-radius: 12px; overflow: hidden; background: #eef1e6; }
 .replica-chat .companion-message-image-skeleton { width: 100%; height: 100%; border-radius: 12px; background: #e4e9da; }
 .replica-chat .companion-message-image-skeleton-icon { position: absolute; inset: 0; margin: auto; color: #8f9b83; opacity: 0.55; pointer-events: none; }
 .replica-chat .companion-message-image-failed { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 10px 14px; border-radius: 12px; background: #faf0ed; border: 1px solid #ead3cd; color: #8c4f49; font-size: 13px; line-height: 1.5; max-width: 100%; }
