@@ -54,7 +54,9 @@ export default function TaskDetailPage({route,embedded=false,surface='business',
  const calls=useWorkspaceRead({identity:['task-execution-rounds',surface,id,task?.correlation_id],characterScoped:false,enabled:diagnostic&&detailTab==='logs'&&callsAvailable,keyOf:(row:any)=>row.ref,read:(cursor:string)=>w.services.diagnosticsClient.page('model-runs',{correlationId:task.correlation_id,limit:20,...(cursor?{cursor}:{})})});
  const callsHref=task?.correlation_id?'#/diag?view=calls&correlationId='+encodeURIComponent(task.correlation_id)+'&returnTo='+encodeURIComponent(back.startsWith('/inbox')||back.startsWith('/diag/pending')?'#'+back:'#/diag?view=tasks&taskId='+encodeURIComponent(id)+(returnTo?'&returnTo='+encodeURIComponent(returnTo):'')):'';
  const character=w.state.characters?.find((entry:any)=>entry.id===task?.fluctlight_id)?.name;
- const startedRuns=steps.filter((entry:any)=>entry?.event_type==='activity_started'||entry?.status==='activity_started').length;
+ const activityStartedRuns=steps.filter((entry:any)=>entry?.event_type==='activity_started'||String(entry?.event_type||'').endsWith('.activity_started')||entry?.event_type==='execution.started'||entry?.status==='activity_started').length;
+ const dispatchedRuns=steps.filter((entry:any)=>(entry?.event_type==='dispatched'||String(entry?.event_type||'').endsWith('.dispatched'))&&entry?.status==='started').length;
+ const startedRuns=Math.max(activityStartedRuns,dispatchedRuns);
  const displayRuns=Number.isInteger(task?.runs)?Math.max(task.runs,startedRuns):startedRuns>0?startedRuns:null;
  const completed=stages.filter((entry:any)=>['completed','succeeded'].includes(entry.status)).length;
  const domainControl=source&&<div className="replica-task-recovery-controls"><Button asChild><a href={source}>{taskSourceLabel(task)}</a></Button></div>;

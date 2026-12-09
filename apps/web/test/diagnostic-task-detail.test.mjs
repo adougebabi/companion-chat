@@ -88,10 +88,22 @@ test('queued unattempted task uses a preparation link while retaining the backen
 
 test('task runs count reflects activity_started lifecycle steps when task.runs is stale 0 (T-194)',async()=>{
  const {default:Record}=await vite.ssrLoadModule('/src/react-app/shared/TaskRecordDialog.tsx'),w=workspace();
- const steps=Array.from({length:9},(_,i)=>({id:'step-'+i,event_type:'activity_started',status:'activity_started',at:`2026-11-20T01:0${i}:00Z`}));
+ const steps=Array.from({length:9},(_,i)=>({id:'step-'+i,event_type:'lifecycle.wardrobe_preparation.dispatched',name:'workflow_start',status:'started',at:`2026-11-20T01:0${i}:00Z`}));
  w.services.operationsClient={task:async()=>({task_id:'stale-runs',kind:'wardrobe.initialize',fluctlight_id:'A',status:'failed',runs:0,steps})};
  const v=await mountReact(vite,Record,{workspace:w,props:{surface:'business',taskId:'stale-runs',onClose(){}}});
  try{const outer=document.querySelector('[role=dialog]');await tab(v,'任务信息');assert.match(outer.textContent,/执行尝试9 次/);assert.doesNotMatch(outer.textContent,/执行尝试0 次/);}finally{await v.dispose();}
+});
+
+test('task runs count reflects lifecycle.*.activity_started and does not double-count dispatched + activity_started (T-194)',async()=>{
+ const {default:Record}=await vite.ssrLoadModule('/src/react-app/shared/TaskRecordDialog.tsx'),w=workspace();
+ const steps=[
+  {id:'d1',event_type:'lifecycle.wardrobe_preparation.dispatched',name:'workflow_start',status:'started',at:'2026-11-20T01:00:00Z'},
+  {id:'a1',event_type:'lifecycle.wardrobe_preparation.activity_started',name:'activity',status:'running',at:'2026-11-20T01:00:01Z'},
+  {id:'a2',event_type:'lifecycle.wardrobe_preparation.activity_started',name:'activity',status:'running',at:'2026-11-20T01:01:01Z'},
+ ];
+ w.services.operationsClient={task:async()=>({task_id:'stale-runs-2',kind:'wardrobe.initialize',fluctlight_id:'A',status:'failed',runs:0,steps})};
+ const v=await mountReact(vite,Record,{workspace:w,props:{surface:'business',taskId:'stale-runs-2',onClose(){}}});
+ try{const outer=document.querySelector('[role=dialog]');await tab(v,'任务信息');assert.match(outer.textContent,/执行尝试2 次/);}finally{await v.dispose();}
 });
 
 test('failed media task recovers the original attempt and follows the accepted new task',async()=>{
