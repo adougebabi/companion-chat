@@ -91,6 +91,18 @@ App.ExecuteTool(ctx, ToolExecutionRequest) (ToolExecutionReceipt, error)
   of action tags `[拍照]`/`[换装]`/`[出发]` — and runs the matching Tools
   itself under Core call IDs and receipts. The model never names a Tool,
   arguments or IDs there, and nothing is returned to it.
+- **Reply text recovery** (T-418): while a conversation publication is open, a
+  model message with no ToolCall whose body carries a reply structure — the
+  Gemma tool dialect (`conversation_reply{…parts:[{text:<|"|>…}]}`), a JSON or
+  YAML `parts` list, `<speech>`/`<action>`/`<thought>` (or `<text>`/`<type>`)
+  tags, or role labels at line starts — is read by Core as the parts of one
+  `conversation.reply` and run through the formal capability under a Core call
+  ID (`core_text_reply_<digest>`), with the usual admission, idempotency,
+  action tags and reply effects. Markup never reaches the published text.
+  Diagnostic `reply.output.recovered` (format, part count, excerpt). Only
+  `conversation.reply` is recovered: text without `parts` and any other Tool
+  written in text are ignored, and plain prose without reply structure keeps
+  the omission correction below. Code: `reply_text_recovery.go`.
 - Production Agents impose no fixed round or Tool-call count. Cancellation,
   request lifetime and the task-owned no-progress fences below are the
   protections. Never stop because of a QUERY/ACTION classification, a count of
@@ -279,7 +291,8 @@ Applies to the private conversation main turn and other surfaces that install
   next physical request. A reply in the same model response as
   `intention.schedule`/`schedule.replan` is rejected as a Tool result so the
   next decision composes text after reading the accepted Schedule.
-- **Omission correction**: if the model returns non-empty prose with no
+- **Omission correction**: reply text recovery runs first; a recovered reply is
+  not an omission. If the model returns non-empty prose with no
   ToolCall (finish stop/unknown/empty) before a reply commits, at most one extra
   physical request inside the same Runner offers only `conversation.reply` with
   `"required"` and thinking off; exactly one reply call is accepted. Wrong tool,
