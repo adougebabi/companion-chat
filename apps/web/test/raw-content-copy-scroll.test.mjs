@@ -129,6 +129,37 @@ test('RawContent header counts readable content length instead of raw JSON lengt
     assert.equal(v.host.querySelector('.replica-raw-content-size').textContent, `${reply.length} 字`);
   } finally {
     await v.dispose();
+  }
+
+  const choicesReply = '这是模型在 choices 里返回的真实回复文字。';
+  const v2 = await mountReact(vite, RawContent, {
+    props: {
+      label: '返回内容',
+      value: { choices: [{ message: { role: 'assistant', content: choicesReply } }] },
+      missing: '未记录',
+      rawToggle: true,
+      children: '可读视图',
+    },
+  });
+  try {
+    assert.equal(v2.host.querySelector('.replica-raw-content-size').textContent, `${choicesReply.length} 字`);
+  } finally {
+    await v2.dispose();
+  }
+
+  const v3 = await mountReact(vite, RawContent, {
+    props: {
+      label: '返回内容',
+      value: { choices: [{ message: { role: 'assistant', content: '', tool_calls: [{ id: 'tc1' }, { id: 'tc2' }] } }] },
+      missing: '未记录',
+      rawToggle: true,
+      children: '可读视图',
+    },
+  });
+  try {
+    assert.equal(v3.host.querySelector('.replica-raw-content-size').textContent, '2 次工具调用');
+  } finally {
+    await v3.dispose();
     await vite.close();
   }
 });

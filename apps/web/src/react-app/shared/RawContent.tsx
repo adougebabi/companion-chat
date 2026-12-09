@@ -50,15 +50,44 @@ export async function copyTextWithFallback(text:string,host:HTMLElement|null=nul
  * the primary actions out of reach. With rawToggle, the readable children and
  * the exact stored JSON are two views of the same record.
  */
+function extractReadableText(obj:Record<string,any>){
+ const primary=[obj.text,obj.output_text,obj.content,obj.summary,obj.message,obj.error?.message,typeof obj.error==='string'?obj.error:''].find(v=>typeof v==='string'&&v.trim());
+ return typeof primary==='string'?primary.trim():'';
+}
+
 function readableSizeLabel(value:unknown,text:string,lines:number,hasReadableView:boolean){
  if(!hasReadableView)return lines>1?`${lines} 行`:`${text.length} 字`;
- if(value&&typeof value==='object'){
-  const obj=value as Record<string,any>;
+ let parsed=value;
+ if(typeof parsed==='string'){try{parsed=JSON.parse(parsed);}catch{}}
+ if(parsed&&typeof parsed==='object'){
+  if(Array.isArray(parsed)){
+   if(parsed.length>0&&parsed.every(item=>item&&typeof item==='object'&&typeof item.role==='string'&&('content'in item||'tool_calls'in item)))return `${parsed.length} 条消息`;
+   return `${parsed.length} 项`;
+  }
+  const obj=parsed as Record<string,any>;
   if(Array.isArray(obj.messages))return `${obj.messages.length} 条消息`;
-  const primary=[obj.text,obj.content,obj.summary,obj.message,obj.error?.message,typeof obj.error==='string'?obj.error:''].find(v=>typeof v==='string'&&v.trim());
-  if(typeof primary==='string')return `${primary.trim().length} 字`;
+  if(Array.isArray(obj.choices)&&obj.choices.length>0){
+   const choiceMsg=obj.choices[0]?.message??obj.choices[0];
+   if(choiceMsg&&typeof choiceMsg==='object'){
+    const choiceText=extractReadableText(choiceMsg);
+    if(choiceText)return `${choiceText.length} 字`;
+    if(Array.isArray(choiceMsg.tool_calls)&&choiceMsg.tool_calls.length)return `${choiceMsg.tool_calls.length} 次工具调用`;
+   }
+  }
+  if(obj.message&&typeof obj.message==='object'&&!Array.isArray(obj.message)){
+   const msgText=extractReadableText(obj.message);
+   if(msgText)return `${msgText.length} 字`;
+   if(Array.isArray(obj.message.tool_calls)&&obj.message.tool_calls.length)return `${obj.message.tool_calls.length} 次工具调用`;
+  }
+  const directText=extractReadableText(obj);
+  if(directText)return `${directText.length} 字`;
   if(Array.isArray(obj.tool_calls)&&obj.tool_calls.length)return `${obj.tool_calls.length} 次工具调用`;
-  if(Array.isArray(value))return `${value.length} 项`;
+  if(obj.structured&&typeof obj.structured==='object'&&!Array.isArray(obj.structured)){
+   const structuredText=extractReadableText(obj.structured);
+   if(structuredText)return `${structuredText.length} 字`;
+   const count=Object.values(obj.structured).filter(v=>v!==null&&v!==undefined&&v!=='').length;
+   if(count>0)return `${count} 项`;
+  }
   const nonEmpty=Object.values(obj).filter(v=>v!==null&&v!==undefined&&v!=='').length;
   return `${nonEmpty} 项`;
  }
