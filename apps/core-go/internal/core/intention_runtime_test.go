@@ -272,7 +272,7 @@ func TestAutonomousPathsRejectMissingDirectConversationExplicitly(t *testing.T) 
 	app := newTestApp(t, repository, nil)
 	now := app.now().UTC()
 	localDate := now.Format("2006-01-02")
-	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.life_schedules(id,fluctlight_id,local_date,timezone,status,revision,source,items,created_at,updated_at) VALUES('sched-missing-conv',$1,$2,'Asia/Shanghai','accepted',1,'owner','[]',now(),now())`, fluctlightID, localDate); err != nil {
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.life_schedules(id,fluctlight_id,local_date,timezone,status,generated_from,evidence_refs,revision,reschedule_policy,idempotency_key,request_digest,result) VALUES('sched-missing-conv',$1,$2,'Asia/Shanghai','accepted','test','["fact"]',1,'{}','sched-missing-conv',$3,'{"id":"sched-missing-conv","status":"accepted","revision":1}')`, fluctlightID, localDate, stableDigest("sched-missing-conv")); err != nil {
 		t.Fatal(err)
 	}
 	review, err := app.ProcessDailyReview(ctx, fluctlightID, localDate)
