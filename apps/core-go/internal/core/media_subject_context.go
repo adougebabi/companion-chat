@@ -155,7 +155,7 @@ func mediaOtherSubjectProviderData(concept map[string]any) []any {
 			entry["appearance"] = compactMediaAppearance(appearance)
 		}
 		if visual := mapValue(subject["visual_identity"]); len(visual) > 0 {
-			entry["visual_identity"] = mediaStableIdentityForNormalizer(visual)
+			entry["stable_look"] = mediaStableIdentityForNormalizer(visual, mapValue(subject["appearance"]))
 		}
 		result = append(result, entry)
 	}

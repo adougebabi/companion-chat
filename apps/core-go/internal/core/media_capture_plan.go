@@ -725,11 +725,22 @@ func projectMediaVisualIdentity(visual map[string]any, scope string) map[string]
 	delete(result, "renderer_constraints")
 	snapshot := mapValue(result["identity_snapshot"])
 	identity := mapValue(snapshot["identity"])
-	filtered := compactStateMap(identity, []string{"name", "face_shape", "facial_features", "eye_color", "skin_tone"})
-	if appearance := mapValue(identity["appearance"]); len(appearance) > 0 {
-		filtered["appearance"] = compactStateMap(appearance, []string{"face_shape", "facial_features", "eye_color", "skin_tone"})
+	// The canonical image was rendered from these traits; a face photo needs
+	// the same ones to stay the same person. Names stay only so Core can match
+	// subjects and reject a prompt that names them.
+	faceKeys := []string{"face_shape", "facial_features", "eye_color", "skin_tone"}
+	filtered := compactStateMap(identity, append([]string{"name", "display_name", "gender", "age", "nationality", "ethnicity"}, faceKeys...))
+	if appearance := compactStateMap(identity["appearance"], faceKeys); len(appearance) > 0 {
+		filtered["appearance"] = appearance
 	}
-	result["identity_snapshot"] = map[string]any{"identity": filtered}
+	stable := map[string]any{"identity": filtered}
+	if appearance := compactStateMap(mapValue(snapshot["life_profile"])["appearance"], faceKeys); len(appearance) > 0 {
+		stable["life_profile"] = map[string]any{"appearance": appearance}
+	}
+	if brief := compactStateMap(snapshot["owner_visual_brief"], []string{"appearance"}); len(brief) > 0 {
+		stable["owner_visual_brief"] = brief
+	}
+	result["identity_snapshot"] = stable
 	return result
 }
 

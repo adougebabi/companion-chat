@@ -920,3 +920,45 @@ func TestMediaBranchLatentReferenceUsesImmutableCaptureVersions(t *testing.T) {
 		t.Fatal("same capture rejected")
 	}
 }
+
+func TestMediaFacePromptGetsStableLookButNoName(t *testing.T) {
+	resolved := mediaTestContext("A")
+	resolved.Visual.Data["identity_snapshot"] = map[string]any{
+		"identity":           map[string]any{"name": "林岚", "display_name": "岚岚", "gender": "女性", "age": 22, "ethnicity": "东亚"},
+		"life_profile":       map[string]any{"appearance": map[string]any{"face_shape": "鹅蛋脸", "eye_color": "深棕色", "skin_tone": "OLD_SKIN", "currently_worn": []any{"OLD_COAT"}}},
+		"owner_visual_brief": map[string]any{"appearance": "杏眼，左眼下有一颗小泪痣", "clothing": "BRIEF_CLOTHES"},
+	}
+	concept := mediaPreparedConcept(t, "Lin Lan 举着手机笑", mediaTestPlan("person", "present", "yes", "face"), resolved)
+	packet, err := mediaNormalizationInput(concept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := mapValue(mapValue(packet["allowed_subject_data"])["self_stable_look"])
+	for key, want := range map[string]any{"gender": "女性", "ethnicity": "东亚", "face_shape": "鹅蛋脸", "eye_color": "深棕色", "owner_described_look": "杏眼，左眼下有一颗小泪痣"} {
+		if look[key] != want {
+			t.Fatalf("stable look %s=%v want %v: %v", key, look[key], want, look)
+		}
+	}
+	if intValue(look["age"]) != 22 {
+		t.Fatalf("stable look lost age: %v", look)
+	}
+	// Current appearance owns skin tone; old wear and brief clothing never leak.
+	packetText := jsonString(packet)
+	for _, forbidden := range []string{"林岚", "岚岚", "OLD_SKIN", "OLD_COAT", "BRIEF_CLOTHES"} {
+		if strings.Contains(packetText, forbidden) {
+			t.Fatalf("normalizer input leaks %q: %s", forbidden, packetText)
+		}
+	}
+	output := mediaTestOutput(concept)
+	output["used_subject_ids"] = []any{"self"}
+	output["prompt"] = "一位二十出头的东亚女性，鹅蛋脸，杏眼，举着手机自拍，画面中不出现任何文字"
+	if err := validateMediaNormalization(concept, output); err != nil {
+		t.Fatal(err)
+	}
+	for _, named := range []string{"林岚举着手机自拍，画面中不出现任何文字", "岚岚举着手机自拍"} {
+		output["prompt"] = named
+		if err := validateMediaNormalization(concept, output); err == nil || err.Error() != "media_prompt_person_name" {
+			t.Fatalf("prompt with a name accepted: %q err=%v", named, err)
+		}
+	}
+}
