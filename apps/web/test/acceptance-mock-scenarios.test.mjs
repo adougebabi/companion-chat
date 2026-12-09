@@ -190,6 +190,27 @@ test('targeted failure and edge-case switches return expected HTTP statuses', as
     });
     assert.equal(switchRes.status, 422);
     assert.equal((await switchRes.json()).code, 'persona_switch_invalid');
+
+    const detailRes = await fetch(`${srv.baseUrl}/api/fluctlights/${fid}/detail`);
+    const detail = await detailRes.json();
+    const revRes = await fetch(`${srv.baseUrl}/api/fluctlights/${fid}/foundation-revisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        expectedRevision: detail.current_revision,
+        reason: '测试切换规则保存 422',
+        idempotencyKey: 't393-switch-422-rev',
+        changes: {
+          personality_system: {
+            switching: {
+              rules: [{ kind: 'time_window', start: '18:00', end: '18:00', target_profile_id: 'focused' }],
+            },
+          },
+        },
+      }),
+    });
+    assert.equal(revRes.status, 422);
+    assert.equal((await revRes.json()).code, 'switch_rules_invalid');
   } finally {
     await srv.close();
   }

@@ -601,6 +601,18 @@ export function profileFixture({
           { code: "revision_conflict", message: "身份版本已变化" },
           409,
         );
+      if (
+        scenario === "switch-422" &&
+        (body.changes?.personality_system !== undefined ||
+          body.changes?.switching !== undefined)
+      )
+        return reply(
+          {
+            code: "switch_rules_invalid",
+            message: "人格切换规则校验未通过：生效时间段无效或无法执行",
+          },
+          422,
+        );
       const row = {
         id: fid + "-proposal-" + ++sequence,
         fluctlight_id: fid,
