@@ -52,7 +52,7 @@ func (a *App) SystemOneDecisionsPage(ctx context.Context, actor string, filter m
 	}
 	// Snapshot bounds late insertions without ordering by asynchronous writes.
 	args = append(args, cursor.Snapshot)
-	query += fmt.Sprintf(" AND pg_visible_in_snapshot(xmin::text::xid8,$%d::pg_snapshot)", len(args))
+	query += fmt.Sprintf(" AND pg_visible_in_snapshot(recorded_xid,$%d::pg_snapshot)", len(args))
 	query, args = appendDiagnosticCursorConditions(query, args, &cursor, "started_at", "id")
 	limit := 100
 	if filter["limit"] != "" {
