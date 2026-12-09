@@ -61,7 +61,10 @@ export default function TaskDetailPage({route,embedded=false,surface='business',
  const row=(entry:any,index:number)=><li key={entry.id||index} className="replica-task-stage"><span className={"replica-stage-number"+(entry.status==='running'?' active':'')}>{entry.status==='running'?<Loader2 size={13} className="animate-spin"/>:['completed','succeeded'].includes(entry.status)?<Check size={13}/>:index+1}</span><div><h3>{domainName(entry.name,'已记录环节')}</h3><p>{stateLabel(entry.status,'已记录')}{taskEventReason(entry)?' · '+taskEventReason(entry):''}</p>{entry.detail&&<p>{entry.detail}</p>}{entry.at&&<time dateTime={entry.at} title={diagnosticInstant(entry.at)}>{diagnosticInstant(entry.at)}</time>}</div></li>;
  const recovered=(nextId:string)=>{if(onTaskRecovered)onTaskRecovered(nextId);else w.navigatePath('/diag/task/'+encodeURIComponent(nextId)+(returnTo?'?returnTo='+encodeURIComponent(returnTo):''));};
  const refresh=async()=>{await read();if(calls.ready)void calls.load();};
- useOperationIssue({needed:!diagnostic&&(statusView.group==='attention'||!!error),identity:'business-task:'+owner+':'+id,title:title+'：待核对',data:{task_id:id,task,failure:readFailure},persist:true});
+ const needsIssue=diagnostic||(!task&&!error)?undefined:statusView.group==='attention'||!!error;
+ // A bare inbox URL can show any saved tab. The dialog carries the actual view.
+ const inboxSource=globalThis.location?.hash==='#/inbox'?returnTo:undefined;
+ useOperationIssue({needed:needsIssue,returnTo:inboxSource||undefined,identity:'business-task:'+owner+':'+id,title:title+'：待核对',data:{task_id:id,task,failure:readFailure},persist:true});
  const outcome=task?taskOutcome(task,statusView,failure):'';
  const refreshButton=<Button type="button" variant="link" size="sm" className="replica-task-refresh" disabled={loading} onClick={()=>void refresh()}>{loading?<Loader2 size={13} className="animate-spin"/>:<RefreshCw size={13}/>}{loading?'正在刷新…':'刷新任务状态'}</Button>;
  const readStamp=<span className="replica-task-read-at">{readAt&&<>状态读取于 <time dateTime={readAt}>{new Date(readAt).toLocaleTimeString('zh-CN',{hour12:false})}</time></>}{refreshButton}</span>;

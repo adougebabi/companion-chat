@@ -112,3 +112,21 @@ test('source selection preserves query scope, ignores parameter ordering and rej
  assert.equal(issue.operationIssues(actor)[0].active,false);
  assert.equal(issue.operationIssueForSource(actor,'#/inbox?mode=unread&scope=A'),null);
 });
+
+test('each source selects its last observed task even when another source revisits it',()=>{
+ const owner='multiple-origins',pending='#/inbox?mode=pending',notices='#/inbox?mode=unread';
+ issue.setOperationIssueOwner(owner);
+ const observe=(key,returnTo)=>issue.publishOperationIssue({owner,key,data:{task:key},returnTo,persist:true});
+ const first=observe('A',pending),second=observe('B',pending);
+ assert.equal(observe('A',notices),first);
+ assert.equal(issue.operationIssues(owner).length,2);
+ assert.equal(issue.operationIssueForSource(owner,pending)?.id,second);
+ const a=issue.operationIssueForSource(owner,notices);
+ assert.equal(a?.id,first);
+ assert.equal(issue.operationIssueReturnTo(a,pending),pending);
+ assert.equal(issue.operationIssueReturnTo(a,'#/feed'),notices);
+ issue.dismissOperationIssue(owner,second);
+ assert.equal(issue.operationIssueForSource(owner,pending)?.id,first);
+ issue.dismissOperationIssue(owner,first);
+ assert.equal(issue.operationIssueForSource(owner,notices),null);
+});

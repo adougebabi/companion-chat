@@ -20,6 +20,7 @@ async function openTask(page:Page,index:number){
  await press(page,page.locator('[data-pending-kind="failed_task"]').getByRole('link',{name:'打开来源',exact:true}).nth(index));
  const dialog=page.getByRole('dialog',{name:'任务记录',exact:true});
  await expect(dialog.getByTestId('task-detail')).toHaveAttribute('data-task-surface','business');
+ await expect(dialog.getByTestId('task-detail')).toContainText('本次任务未完成');
  await expect(page.locator('[data-technical-entry="global-workspace"]')).toHaveCount(0);
  await press(page,dialog.getByRole('button',{name:'返回通知',exact:true}));await expect(dialog).toHaveCount(0);
 }
@@ -77,6 +78,33 @@ test.describe('UI19 source-bound diagnostic selection',{tag:'@operation-issue-co
   await page.goBack();await expect.poll(async()=>(await selectedRecord(page)).task_id).toBe(tasks[0]);
   await app.checkpoint('ui19-task-A-reselected');
   expect((await app.traffic()).filter(row=>row.method!=='GET')).toEqual([]);
+ });
+ test('the same failed task remains reachable from both pending and notifications',async({page,app})=>{
+  const id=tasks[0],notifications='/inbox?mode=all';
+  await installTasks(page,[id]);
+  await page.route(url=>url.pathname==='/api/notifications',route=>route.fulfill({json:{items:[{
+   id:'notice-task-A',title:'核对失败任务',body:'查看同一个任务',source_kind:'task.failed',
+   link:'#/diag/task/'+id,created_at:'2026-12-01T01:00:00Z',read_at:'2026-12-01T02:00:00Z',
+  }],next_cursor:''}}));
+  await app.open(source);
+  await openTask(page,0);
+  await navigate(page,notifications);
+  await press(page,page.locator('.replica-notice-main').first());
+  await press(page,page.getByRole('button',{name:'查看原始来源',exact:true}));
+  await expect(page.getByTestId('task-detail')).toContainText('本次任务未完成');
+  await press(page,page.getByRole('button',{name:'返回通知详情',exact:true}));
+  await press(page,page.getByRole('button',{name:'返回通知',exact:true}));
+  for(const origin of [source,notifications]){
+   await navigate(page,'/diag/recovery?'+new URLSearchParams({returnTo:'#'+origin}));
+   await expect(page.getByRole('combobox',{name:'操作排查记录'})).toContainText('上下文任务 A');
+   expect((await selectedRecord(page)).task_id).toBe(id);
+   const back=page.getByRole('link',{name:'返回这项操作',exact:true});
+   await expect(back).toHaveAttribute('href','#'+origin);
+   const taskLink=await page.getByRole('link',{name:'查看原任务与恢复',exact:true}).getAttribute('href');
+   expect(new URLSearchParams(taskLink!.split('?')[1]).get('returnTo')).toBe('#'+origin);
+   await press(page,back);
+   await expect(page).toHaveURL(app.origin+'/#'+origin);
+  }
  });
  test('profile to inbox to profile targets the profile failure and retains its draft and pending identity',async({page,app})=>{
   await installTasks(page);let failures=0;
