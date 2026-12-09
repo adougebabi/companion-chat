@@ -134,10 +134,11 @@ wardrobe.buy({reason, item_ids?:[recorded_id], world_item_ids?:[sku]})
   completion. Inspect and reuse recorded items before borrowing.
 - Shop try-on (T-415): an item with `world_item_id` is that SKU's single
   piece — category/slot/description come from the catalogue, the model's
-  values are ignored — and only at the place that sells it
-  (`shop_place_required`, `shop_item_unavailable`, `shop_item_not_a_piece`
+  values are ignored — and only at the place that sells it, directly or as a
+  piece of an available set sold there (`shop_place_required`, `shop_item_unavailable`, `shop_item_not_a_piece`
   are handled no-effect). The item records `source_world_item_id`/revision.
-- Buy (T-415): at the current place, an available borrowed item with a SKU
+- Buy (T-415): at the current place (sold there directly or as a piece of a
+  set sold there), an available borrowed item with a SKU
   becomes `owned` in place; an untried SKU (a set: each piece) is added as an
   owned item through its own confirmed `wardrobe_gain` Event linked to the
   SKU; owned pieces are reported as `already_owned` (all owned: handled

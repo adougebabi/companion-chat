@@ -112,9 +112,15 @@ Each is taken when `yes` is the single most likely answer with ≥ 0.35 (the
 action rule of `reply_reading_policy.go`). Execution order, each through
 `ExecuteTool` under operation `turn-action:<source_fact>:<name>`:
 
-1. outfit — the slot questions of the post-reply outfit path, asked about
-   the request, pick the requested items as anchors, then `wardrobe.wear`
-   `mode: outfit` (below);
+1. outfit — when the current place sells SKUs (T-415), one more System One
+   choice `turn_outfit_shop` (`none` / `shop_N` over that shelf) asks which
+   SKU the person asks her to try on; a chosen SKU (a set means each piece)
+   wears the pieces she already has from it and tries the rest on with one
+   `wardrobe.borrow` (lender `试穿`, `world_item_id` per piece), and these are
+   the anchors (the fact carries `trying_on_from_shop`). Otherwise the slot
+   questions of the post-reply outfit path, asked about the request, pick the
+   requested owned items as anchors. Then `wardrobe.wear` `mode: outfit`
+   (below);
 2. go — `schedule.replan` with `go_now` from the go-now extraction
    (T-408), using the current input as the statement;
 3. picture — `media.image.generate` with target `conversation`, `intent`
