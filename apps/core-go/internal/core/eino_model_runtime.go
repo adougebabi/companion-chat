@@ -207,6 +207,9 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 		m.provider.runtimeSupport().UpdateModelRunPromptMetrics(callCtx, callDiagnosticID, einoUsage(result), time.Since(started))
 	}
 	if err == nil && result != nil {
+		if recovered, ok := recoverConversationReplyMessage(ctx, m.provider.runtimeSupport(), result); ok {
+			result = recovered
+		}
 		if correctionErr := validateConversationPublicationCorrection(ctx, result); correctionErr != nil {
 			return nil, correctionErr
 		}
@@ -363,6 +366,9 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 		full, err := consumeSystemOneCandidateStream(ctx, stream)
 		if err != nil {
 			return nil, err
+		}
+		if recovered, ok := recoverConversationReplyMessage(ctx, m.provider.runtimeSupport(), full); ok {
+			full = recovered
 		}
 		if err := validateConversationPublicationCorrection(ctx, full); err != nil {
 			return nil, err
