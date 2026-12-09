@@ -84,6 +84,21 @@ invalid. Habits and commitments are Schedule inputs, never direct triggers.
   preserve each open link and its plan or fail acceptance; the planner gets the
   `completed_before` boundary and schemas whose link enums contain only
   existing future items of the frozen schedule.
+- **Ordinary intention follow-through** (T-419, `intention_follow_through.go`,
+  worker repair loop): an open candidate Intention with no executable item is
+  read once by System One (point `goal.replenish_plan`): done / now / later
+  (later_today, tomorrow, this_week) / none, from the intention, its goal, the
+  time, today's schedule and the recent messages. done ends it, none drops
+  it; now/later asks `schedule.replan` (Core call, Autonomy surface) to place
+  it as one plain item of that day carrying `follow_through_ref`, stored as
+  `life_schedule_items.follow_through_intention_id` (no `action_plan`, never
+  executed by the activity runtime). Planner enums include current-schedule
+  refs plus the ones Core passes; replans keep a ref on its item. When the
+  item has passed in the accepted schedule the Intention ends; a ref dropped
+  by a later replan is placed again (3 tries). An Intention without a Goal
+  stays `candidate` by rule and ends by expiring now. No reading leaves it
+  untouched and asks again after 30 minutes (5 times). State:
+  `intention_follow_through`.
 - Completed history is Core's: the planner sees only unfinished items, with
   times in the character's zone and offset, and returns items from
   `completed_before` on. Core copies the accepted items before the boundary,
