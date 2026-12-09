@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 
 
 SOURCE_REF = "refs/heads/codex/fact-only-reply-vision"
@@ -103,7 +104,19 @@ def image_digest(reference, run=command):
     return digest
 
 
-def promote(manifest, output, head=None, run=command):
+def verify_promoted_digest(alias, expected, run=command, sleep=time.sleep, delays=(1, 2, 4, 4, 4)):
+    actual = image_digest(alias, run)
+    if actual == expected:
+        return actual
+    for delay in delays:
+        sleep(delay)
+        actual = image_digest(alias, run)
+        if actual == expected:
+            return actual
+    raise ValueError("promoted alias does not match the built digest")
+
+
+def promote(manifest, output, head=None, run=command, sleep=time.sleep):
     channel = channel_for_ref(manifest["source_ref"])
     if manifest.get("channel") != channel:
         raise ValueError("manifest channel does not match its source branch")
@@ -119,9 +132,7 @@ def promote(manifest, output, head=None, run=command):
             reference = item["image"] + "@" + item["digest"]
             alias = item["image"] + ":" + channel + "-latest"
             run(["docker", "buildx", "imagetools", "create", "--prefer-index=false", "--tag", alias, reference])
-            actual = image_digest(alias, run)
-            if actual != item["digest"]:
-                raise ValueError("promoted alias does not match the built digest")
+            actual = verify_promoted_digest(alias, item["digest"], run=run, sleep=sleep)
             manifest["promoted"].append({"component": item["component"], "reference": alias, "digest": actual})
             manifest["status"] = "partial"
             write_json(output, manifest)
