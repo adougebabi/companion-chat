@@ -31,7 +31,9 @@ async function checkRecovery(page:Page,app:JourneyApp){
  await app.checkpoint('world-event-failures');
  await press(page,main.getByRole('link',{name:'事件执行未完成',exact:true}));
  await expect(page).toHaveURL(/#\/diag\/recovery/);
- await expect(page.getByRole('combobox',{name:'操作排查记录',exact:true})).toContainText('事件执行未完成');
+ const recordChoice=page.getByRole('combobox',{name:'操作排查记录',exact:true});
+ await expect(recordChoice).toContainText(/事件执行未完成 · \d{4}年\d{1,2}月\d{1,2}日 \d{2}:\d{2}（北京时间）/);
+ await expect(main).toContainText(/快照记录于 \d{4}年\d{1,2}月\d{1,2}日 \d{2}:\d{2}（北京时间）/);
  await expect(main).toContainText('该业务记录未包含追踪标识');
  await expect(main).not.toContainText('此前打开的快照');
  for(const [title,code,record] of [
