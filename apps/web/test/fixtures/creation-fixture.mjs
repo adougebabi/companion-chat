@@ -313,11 +313,21 @@ export function creationHttpFixture({
           );
       }
       const value = analysis();
-      if (body.json?.core_persona)
-        value.core_persona = {
-          ...value.core_persona,
-          ...clone(body.json.core_persona),
-        };
+      if (body.json && typeof body.json === "object" && !Array.isArray(body.json)) {
+        const input = clone(body.json);
+        for (const key of [
+          "core_persona",
+          "developing_self",
+          "extensions",
+          "initial_relationships",
+          "initial_goals",
+          "initial_intentions",
+          "relationship_seeds",
+        ]) {
+          if (Object.hasOwn(input, key)) value[key] = input[key];
+        }
+        if (typeof input.name === "string" && input.name) value.name = input.name;
+      }
       return send(value);
     }
     if (path === "/api/fluctlight-creations/activate") {

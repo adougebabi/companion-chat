@@ -142,6 +142,23 @@ test('FLUCTLIGHT_UI_FIXTURE_ACCEPT_PACK=1 seeds rich data across all T-393 domai
     assert.ok(analysis.core_persona?.identity?.family_ties);
     assert.ok(analysis.core_persona?.identity?.reading_ritual_note);
     assert.ok(analysis.core_persona?.identity?.secret_bookmark_code);
+
+    const officialDoc = {
+      name: '雨禾',
+      core_persona: { identity: { name: '雨禾', family_ties: '与姐姐同城' } },
+      developing_self: { claims: [] },
+      initial_goals: [],
+    };
+    const fullDocRes = await fetch(`${srv.baseUrl}/api/fluctlight-creations/analysis`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ json: officialDoc }),
+    });
+    assert.equal(fullDocRes.status, 200);
+    const fullDoc = await fullDocRes.json();
+    assert.deepEqual(fullDoc.developing_self, { claims: [] });
+    assert.deepEqual(fullDoc.initial_goals, []);
+    assert.equal(fullDoc.core_persona?.identity?.name, '雨禾');
   } finally {
     await srv.close();
   }
