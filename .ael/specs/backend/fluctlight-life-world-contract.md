@@ -37,6 +37,8 @@ paths:
     - apps/core-go/internal/core/shopping_catalogue.go
     - apps/core-go/internal/core/shopping_items.go
     - apps/core-go/internal/core/world_items.go
+    - apps/core-go/internal/core/shop_catalogue.go
+    - apps/core-go/internal/migrations/world_catalogue_seed.go
     - apps/core-go/internal/core/world_catalog.go
     - apps/core-go/internal/core/world_framework.go
     - apps/core-go/internal/core/studio_outfits.go
@@ -189,13 +191,19 @@ in [Shared world](shared-world-contract.md).
 
 - **Framework.** World definitions use `world-framework.v1`:
   `venues[{key,name,places:[{key,name,alias,floor,description,atmosphere,
-  furniture,layout}]}]` with definition-local keys. Applying an exact
+  furniture,layout,visual_prompt}]}]` with definition-local keys. Applying an exact
   publication materializes the venue directory and places in one CAS/
   idempotent command; each place has a stable `[category_key, place_key]`
   framework key. Reapply appends missing keys and preserves existing IDs,
   names and local edits. Canonical place names are fixed; alias/floor/
   description/atmosphere/furniture/layout stay editable. Browsing or
   materialization never moves anyone.
+- **Place visual prompt (T-414).** `details.visual_prompt` (<= 1000) is a
+  Chinese image description of what a camera sees at the place (space,
+  light, furnishings, materials, colours; no people, actions or text). World
+  generation, schedule `new_places` and the go-now new place ask for it; the
+  Owner may set it by SQL. A self-in-frame picture at the current place uses
+  it ([Media capture plan](media-capture-plan-contract.md)).
 - **Venue categories.** `PUT .../world/catalog/{wid}` accepts
   `venueCategories[{id,name}]` (at most 32, unique non-empty IDs/names, all
   existing entries retained, IDs and names fixed after creation). A category
@@ -205,10 +213,26 @@ in [Shared world](shared-world-contract.md).
   credentials, applied to a `world_items` catalogue entry. Catalogue IDs are
   `world_item_id`, distinct from inventory IDs. Text `item_pool` or a
   definition never grants inventory.
+- **Shop catalogue (T-415, T-416).** World items belong to the shared world:
+  `fluctlight_id` (creator provenance) and the Studio source pair are
+  optional, so the Owner seeds SKUs by SQL
+  ([template](../../../docs/world-shop-catalogue-seeding.md)). `place_id` is
+  the place that sells it (null: anywhere). A single piece is
+  `{item_kind: wearable|object, category, slot (wearable only), description}`;
+  a set is `{item_kind: set, description, components: [1-8 single SKU ids of
+  the same world]}` and is available only while every piece is. Rows that do
+  not validate are skipped on read, never shown half-valid. At a place that
+  sells something the chat world environment lists up to 12 SKUs
+  (`items_for_sale`, hourly rotation by `md5(id||hour)`); browsing never
+  changes inventory. Trying on and buying are `wardrobe.borrow` /
+  `wardrobe.buy` ([Effective Life](effective-life-contract.md)); inventory
+  may link a world item without a Studio source, a Studio source still needs
+  its world item.
 - **Shopping.** `life.activity.start` takes single item fields or a bundle
   array, never both. Under the Life/registry lock it validates exact item
   fields, current world, availability and the bound place, and freezes
-  `catalogue_source` in the request; the model never supplies source authority.
+  `catalogue_source` in the request (a set is refused with
+  `shopping_catalogue_set_use_pieces`: buy its pieces); the model never supplies source authority.
   A text location never establishes place identity. Precondition failures are
   handled no-effect feedback: `shopping_catalogue_place_required`
   (`required_place_id`) or `shopping_catalogue_definition_mismatch` (`field`,

@@ -8,6 +8,7 @@ paths:
     - apps/core-go/internal/core/current_authority.go
     - apps/core-go/internal/core/wardrobe_borrow_capability.go
     - apps/core-go/internal/core/wardrobe_borrow_capability_test.go
+    - apps/core-go/internal/core/shop_purchase.go
     - apps/core-go/internal/core/wardrobe_capabilities.go
     - apps/core-go/internal/core/wardrobe_capabilities_test.go
     - apps/core-go/internal/core/wardrobe_event.go
@@ -82,10 +83,11 @@ Tables: `fluctlight_appearance_states`/`_revisions`,
 
 | Tool | Contract |
 | --- | --- |
-| `wardrobe.inspect` | Bounded; reports scope and page completeness. Also exposes the current-world catalogue (`catalogue`, `catalogue_detail`) whose IDs are `world_item_id`, not inventory IDs |
+| `wardrobe.inspect` | Bounded; reports scope and page completeness. Also exposes the current-world catalogue (`catalogue`, `catalogue_detail`) whose IDs are `world_item_id`, not inventory IDs; `shop` lists what the current place sells (pieces and sets) |
 | `wardrobe.wear` | Recorded available item IDs only. `partial` replaces selected slots and keeps others, and takes off worn items a new one-piece/top/bottom conflicts with; `remove_slots` only removes slots with no selected replacement; `full` replaces the whole outfit and is never a conflict fallback; `outfit` wears a whole resolved outfit (saved, or a saved trial composition) — see [Act Before Speech](turn-actions-contract.md) |
 | `wardrobe.outfit.save` | Saves a profile-scoped combination of actual item IDs; saving neither acquires nor dresses |
 | `wardrobe.borrow` / `wardrobe.return` | Shop loans, below |
+| `wardrobe.buy` | Buy at the current shop, below |
 | `habit.inspect` / `habit.decide` | Explicit habit decision; never changes current wear |
 | `appearance.style` | Bounded temporary arrangement; cannot store colour-change prose or replace a confirmed dye result |
 | `intention.inspect` / `intention.decide` | Create, qualify, update, pause, resume, cancel; completion only from a verified result |
@@ -116,8 +118,9 @@ failure feedback in [Wardrobe failure feedback](wardrobe-failure-feedback-contra
 ### Borrowed shop clothing
 
 ```text
-wardrobe.borrow({lender, reason, items:[{category, slot, description}]})
+wardrobe.borrow({lender, reason, items:[{category, slot, description, world_item_id?}]})
 wardrobe.return({reason, item_ids:[recorded_id]})
+wardrobe.buy({reason, item_ids?:[recorded_id], world_item_ids?:[sku]})
 ```
 
 - Registered transactional Tools on Conversation, WakeUp and NativeCognition
@@ -129,6 +132,18 @@ wardrobe.return({reason, item_ids:[recorded_id]})
   already-ended `wardrobe_gain` Event (never scene authority) and a server
   item ID with `ownership=borrowed`. No auto-wear, no purchase, no Goal
   completion. Inspect and reuse recorded items before borrowing.
+- Shop try-on (T-415): an item with `world_item_id` is that SKU's single
+  piece — category/slot/description come from the catalogue, the model's
+  values are ignored — and only at the place that sells it
+  (`shop_place_required`, `shop_item_unavailable`, `shop_item_not_a_piece`
+  are handled no-effect). The item records `source_world_item_id`/revision.
+- Buy (T-415): at the current place, an available borrowed item with a SKU
+  becomes `owned` in place; an untried SKU (a set: each piece) is added as an
+  owned item through its own confirmed `wardrobe_gain` Event linked to the
+  SKU; owned pieces are reported as `already_owned` (all owned: handled
+  `purchase_already_owned`). A loan from a person is returned, not bought.
+  One confirmed `wardrobe_purchase` Event records the purchase; no stock, no
+  price. Wardrobe CAS, revision bump and outbox as for loans.
 - Return: 1–8 distinct instance-scoped IDs that are wearable, borrowed and
   available; a `wardrobe_unavailable` effect clears worn links and keeps
   ownership/source/history. Restoring one's own outfit is a separate wear.

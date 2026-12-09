@@ -53,8 +53,8 @@ changed garments. Owner priority: a missed picture is worse than an extra one.
 
 - Direct chat protocol rule 5: when the character really takes a picture,
   changes clothes or sets off now, the last part is a speech part holding only
-  tags, one per line: `[拍照: 画面]`, `[换装: 换上的几件]`, `[出发: 去哪里]`
-  (full-width 【】 and ：, and a tag without content, are accepted). Most
+  tags, one per line: `[拍照: 画面]`, `[换装: 换上的几件]`, `[出发: 去哪里]`,
+  `[买下: 买什么]` (full-width 【】 and ：, and a tag without content, are accepted). Most
   replies carry none.
 - Tags are removed from every part and from plain text before normalisation
   (`replyPartFields`, `adoptReplyParts`, `replyArgumentText`); a part that was
@@ -73,17 +73,25 @@ changed garments. Owner priority: a missed picture is worse than an extra one.
   - `[换装]` → the named garments are anchors of `wardrobe.wear` `mode:
     outfit` (T-410 builds the whole set). A name is the one available
     wearable item whose description equals or contains it (or is contained by
-    it). Other names go to one System One batch (`reply.outfit_claim`) asking,
-    per name, which item it is (`item_N` or `not_owned`) and what kind of
-    garment it is (stored slot); the top option is taken. A garment she does
+    it); else the one SKU the current place sells (T-415, by name, then
+    description; a set means all its pieces). Other names go to one System One
+    batch (`reply.outfit_claim`) asking, per name, which item it is (`item_N`,
+    a shop SKU `shop_N`, or `not_owned`) and what kind of garment it is
+    (stored slot); the top option is taken. A SKU piece she already has (tried
+    on or bought, `source_world_item_id`) is worn as that item; otherwise it is
+    a try-on registered with `wardrobe.borrow` carrying its `world_item_id`. A garment she does
     not own is a **try-on** (owner choice B): Core registers it with
     `wardrobe.borrow` (lender `试穿`, slot from the answer, description = the
     name) and wears it as an anchor, so it is kept and can be bought later.
     Without an answer or without `wardrobe.borrow` the name is dropped
     (`reply.effects.outfit_unresolved`, `tag_item_unresolved`).
+  - `[买下]` (T-415) → `wardrobe.buy`. Each name is a tried-on shop item
+    (borrowed with `source_world_item_id`, by description), else a SKU of the
+    current place; a bare `[买下]` buys the shop try-ons she is wearing.
+    Unmatched names are `reply.effects.buy_unresolved`.
 - Execution order and call identity are those of the reply effects: try-on
-  registration (index 4) → outfit (0) → promise (3) → picture (1); go now
-  after the reply commits.
+  registration (index 4) → outfit (0) → buy (5) → promise (3) → picture (1);
+  go now after the reply commits.
 
 ## Turn actions (T-411, `turn_actions.go`)
 

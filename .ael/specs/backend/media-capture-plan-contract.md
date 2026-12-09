@@ -127,7 +127,15 @@ Frozen concept: `media_plan_version="media.capture.v1"`, `intent`,
 `media_capture_plan`, `explicit_constraints`, `field_sources`,
 `referent_bindings`, `task_actor_id`, `input_digest`, `context_binding`,
 `image_dimensions`, optional `human_count`, `subject_contexts`,
-`reference_asset`, `capture`, `appearance_snapshot_digest`.
+`reference_asset`, `capture`, `appearance_snapshot_digest`, `current_place`.
+
+`current_place` (T-414) exists only when the plan reads current Life (self
+in frame) and Life has a `place_id` of an active place in the character's
+world: `{name, visual_prompt}` or, without one, `{name, description}` built
+from the place description, scene and atmosphere. It is frozen at
+preparation; a concept without self in frame carrying it is
+`media_context_place_forbidden`. The normalizer receives it as
+`allowed_subject_data.self_current_environment.place`.
 
 ## Prompt normalization
 
