@@ -18,7 +18,7 @@ Fluctlight 实例都有自己的名称、身份、人格、情绪与内部状态
 浏览器
   │
   ▼
-Vue Web（Vite + Pinia，生产环境由 Nginx 提供静态文件并反向代理公共 API）
+React Web（Vite + shadcn/Radix，生产环境由 Nginx 提供静态文件并反向代理公共 API）
   │  浏览器会话、CSRF、camelCase DTO、NDJSON 流
   ▼
 Go Core API（唯一公共接入边界与领域写入者）
@@ -148,7 +148,7 @@ Go Worker（Temporal poller、intent dispatcher、outbox publisher）
 
 ### 1. 产品层：Web
 
-`apps/web` 是 Vue 3 + Vite + Pinia 的静态浏览器应用。它负责页面、交互、响应式
+`apps/web` 是 React 19 + Vite + shadcn/Radix 的静态浏览器应用。它负责页面、交互、响应式
 布局、流式消息展示和 Control Center，不直接连接任何基础设施。生产镜像使用
 Nginx 提供静态资源，并把 `/api`、`/auth`、`/health` 反向代理到同一 Compose
 网络中的 Go API。
@@ -199,28 +199,15 @@ Core 采用官方 CloudWeGo Eino 生态统一模型契约：
 客户端、API route inventory、契约/Parity 测试和 Web store，否则 CI 或运行时检查会
 拒绝不一致的边界。
 
-## 文档与技术报告索引
+## 文档索引
 
-系统各阶段架构设计、迁移规范与质量审计报告均归档于 [`docs/`](docs/) 及根目录：
-
-- **领域模型与核心概念**：
-  - [`CONTEXT.md`](CONTEXT.md)：Fluctlight 领域规范与核心名词定义（人格、自知力契约、心智状态、记忆与生活世界）。
-- **LLM 与 Agent 架构**：
-  - [`docs/yaoguang-eino-adk-migration.md`](docs/yaoguang-eino-adk-migration.md)：Eino 基础层与 ADK 对话接入交付边界说明。
-  - [`docs/llm-subsystem-architecture-inventory.md`](docs/llm-subsystem-architecture-inventory.md)：LLM 子系统全量架构清单。
-  - [`docs/phase8-eino-native-report.md`](docs/phase8-eino-native-report.md)：第八阶段 Eino Native 收敛交付报告。
-  - [`docs/phase8-eino-audit.md`](docs/phase8-eino-audit.md)：第八阶段 Eino 迁移前定向取证报告。
-- **能力体系与工具契约**：
-  - [`docs/capability-architecture.md`](docs/capability-architecture.md)：Capability 能力运行时与安全冻结架构。
-  - [`docs/capability-schema-report.md`](docs/capability-schema-report.md)：能力契约与 Schema 治理报告。
-- **人格演进与接管治理**：
-  - [`docs/persona-takeover-architecture.md`](docs/persona-takeover-architecture.md)：Persona 接管架构设计。
-  - [`docs/persona-takeover-delivery-report.md`](docs/persona-takeover-delivery-report.md)：Persona 接管落地交付报告。
-- **Web 技术详情与诊断入口**：
-  - [`docs/technical-entry-cleanup.md`](docs/technical-entry-cleanup.md)：UI18/UI19 的删除范围、三个必要条件入口、集中诊断与独立验收边界。
-- **架构治理与阶段审计**：
-  - [`docs/architecture-responsibility-audit.md`](docs/architecture-responsibility-audit.md)：第七阶段模块职责、依赖方向与架构治理审计报告。
-  - [`docs/verification/`](docs/verification/)：各阶段端到端测试与质量验证证据归档。
+- 项目知识（方向、规则、规范、设计规范、决策、验收配方）：[`.cadora/`](.cadora/)
+- 领域名词：[`CONTEXT.md`](CONTEXT.md)；工程与用户规则：[`AGENTS.md`](AGENTS.md)
+- 能力运行时：[`docs/capability-architecture.md`](docs/capability-architecture.md)
+- 提示词组成与任务输入契约：[`docs/llm-prompt-composition.md`](docs/llm-prompt-composition.md)、[`docs/llm-task-input-contracts.md`](docs/llm-task-input-contracts.md)
+- 前端测试与 UI 门禁：[`docs/frontend-unit-tests.md`](docs/frontend-unit-tests.md)、[`docs/frontend-ui-quality.md`](docs/frontend-ui-quality.md)
+- 真实模型回归：[`scripts/e2e/v3-regression/README.md`](scripts/e2e/v3-regression/README.md)、[`docs/v3-llm-acceptance.md`](docs/v3-llm-acceptance.md)
+- 世界商店数据录入：[`docs/world-shop-catalogue-seeding.md`](docs/world-shop-catalogue-seeding.md)
 
 ## 目录结构
 
@@ -228,7 +215,7 @@ Core 采用官方 CloudWeGo Eino 生态统一模型契约：
 | --- | --- |
 | `apps/core-go/` | Go Core API、领域应用层、PostgreSQL Repository、Provider、媒体与诊断；同时包含 Temporal Worker、迁移、初始化 token 和 cutover 入口。 |
 | `apps/core-go/internal/httpapi/browser/` | API 进程内的浏览器认证、路由、DTO/错误转换、NDJSON 和媒体边界。 |
-| `apps/web/` | Vue 3/Vite/Pinia 产品 UI 与 Control Center；构建产物由 Nginx 提供。 |
+| `apps/web/` | React/Vite/shadcn 产品 UI 与 Control Center；构建产物由 Nginx 提供。 |
 | `packages/browser-client/` | 浏览器 OpenAPI artifact、生成脚本、TypeScript 客户端及客户端测试。 |
 | `packages/core-client/` | Core 内部 OpenAPI artifact、生成脚本和参考 TypeScript 客户端。 |
 | `docs/` | 领域架构设计、技术演进规范、各阶段审计与验收交付报告。 |
@@ -236,7 +223,7 @@ Core 采用官方 CloudWeGo Eino 生态统一模型契约：
 | `infra/acceptance/` | Compose bind mount、OpenAPI、路由边界、迁移和平台验收脚本。 |
 | `infra/backup/` | PostgreSQL、Temporal、MinIO/S3 和部署环境的备份清单、校验与恢复演练。 |
 | `infra/minio/`、`infra/postgres/`、`infra/redis/` | MinIO bucket、Temporal 数据库初始化 SQL 和 Redis 配置等部署默认值。 |
-| `.ael/` | AEL工程入口、按需规范、任务定义与迁移摘要；运行库和完整旧资料归档在仓库外。 |
+| `.cadora/` | Cadora 项目知识：方向、规则、规范、设计规范、决策和验收配方。 |
 | `CONTEXT.md` | 项目全局领域事实与实体名词标准规范。 |
 
 ## 本地开发与检查
@@ -410,34 +397,6 @@ FLUCTLIGHT_LIVE_PROVIDER_TEST_REGEX='TestLiveHandleTurnUsesRealProviderForPostCo
 7. **运维可视化**：补齐诊断导出、清理和工作流观测等已有 API 能力的 UI 入口，
    让问题定位、恢复操作和备份/恢复演练更容易被 Owner 安全地执行。
 
-## 历史接入阶段核查记录
-
-此节保留早期“仅接已有 API”阶段的定位记录；其中“未实现/只记录”等标签已经被本轮完整交付覆盖，不能据此延期已确认功能。请按下列当前台账核验实际实现和未验证范围。
-
-以下条目保留早期接入阶段的历史核查背景，不是当前全栈交付状态。当前实现、未验证边界和剩余项以 `docs/v3-functional-ledger.json`、`docs/access-status.md` 为准；旧的“未接入/只记录”描述须按实际代码重新核验。
-
-- 此刻场景图：没有地点关联媒体时 `scene_image` 为 null；查询失败则缺这个键。
-- 心情和精力只投影已保存的 label / value。没有 evidence 时不补空数组。
-- 衣橱不返回 `inbound_status`。入库中状态尚未接入。
-- 物品拍照不调用生图，也不分配 `asset_id`。响应带 `factual: false` 和「生成图·非事实」。
-- 附件上传不落对象存储，不产生消息，也不分配 `asset_id`。
-- 永久伤害拦截没有计数接口。未接入时不返回 `count: 0`。
-- 诊断任务只回显 `task_id`，没有步骤或运行记录。
-- 通知列表为 `not_implemented`。未读计数和标已读返回 404 `not_provided`。
-- 此地附近、世界地点、场景、地图和 NPC 都未接入。读地点不会移动角色，也不提供“前往场景”的写接口。
-- 反思正文未接入。反思回应只生成候选，不改人格或 Reflection 规则。
-- 独立 Desire 未接入。
-- Agent / Tool 目录未接入。
-- 业务备份现由 `business_backup_jobs` 及本地维护工具执行；返回真实 `id` 和阶段，实际完成依据核验回执，见 `infra/backup/README.md`。
-- 时间线回档没有接口。`/api/ops/timeline-checkpoints` 保持 404，和对象修订、配置包、业务备份分开。
-- 事件影响链、消息身份分类、卡片此刻一句话和 `status_note` 都没有生产者，响应里缺这些键。
-- 创作「应用」已记录选择，尚未写入实例。响应是 `status: "recorded_not_applied"`，实例版本保持记录当时的 revision，冲突字段保持未解决。以后写入需要按记录的选择执行，并重新校验冲突。
-- 管理视图的换装和使用写入真实衣橱状态，用衣橱 `revision` 做冲突校验，成功后加 1。`owner_revision` 只计所有者修改次数，不代替 `revision` 做校验。这类修改不调用 `wardrobe.wear`，不发出角色穿着或使用事件，审计记为所有者修改。逐条日程仍是所有者修订，不写入角色日程规划。
-- 配置包导入只生成创作草稿，不能写入记忆、日记、日程或其他运行时事实。
-- 世界模板目录的 `catalog_status` 为 `not_implemented`。模板开关和自治策略只保存偏好，`runtime_effect` 为 `preference_only`。
-- 分组没有自己的修订列，删除时的修订基线从 0 开始。
-- 没有单独的人格目标列表接口。
-
 ## 贡献与变更原则
 
 - 先确认变更属于 Web、API、Core、Worker、契约或基础设施中的哪一层，不跨层复制
@@ -449,5 +408,5 @@ FLUCTLIGHT_LIVE_PROVIDER_TEST_REGEX='TestLiveHandleTurnUsesRealProviderForPostCo
 - 领域事实、修订、证据、审计和媒体引用应保持可追溯；清理诊断数据不能删除这些
   事实，也不能绕过媒体引用失效和校验流程。
 
-更多细节请查看各目录 README、`.ael/knowledge/spec/project-entry.md` 中索引的契约文档，以及
+更多细节请查看各目录 README、`.cadora/` 下的现行知识，以及
 `infra/compose/fluctlight.env.example` 的配置注释。
