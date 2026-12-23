@@ -3,7 +3,7 @@
 真实 Chromium（Playwright）中的布局、交互与视觉检查。jsdom 断言和 CSS 文本检查
 不能替代它；只有门禁结果为 `pass`（或 `not-applicable`）时才能报告 UI 验收通过。
 
-设计规范与共享组件清单见 [`.impeccable.md`](../.impeccable.md)；jsdom 单元测试的运行方式见
+设计规范与共享组件清单见 [`.cadora/design/ui-spec.md`](../.cadora/design/ui-spec.md)；jsdom 单元测试的运行方式见
 [前端单元测试](frontend-unit-tests.md)。
 
 ## 组成
@@ -112,7 +112,7 @@ pnpm --filter @fluctlight/web ui:baselines status   # 基准审核状态
 
 ## 新版手机工作区（2026-11-26）
 
-设计裁定记录在 `.impeccable.md`。手机底栏、全屏详情、底部筛选和紧凑弹窗
+设计裁定记录在 `.cadora/design/ui-spec.md`。手机底栏、全屏详情、底部筛选和紧凑弹窗
 在 UI Lab 的 `mobile-navigation`、`detail-sheet`、`bottom-sheet`、`compact-dialog`
 中覆盖适用状态。移动页面回归位于 `e2e/mobile-workspace.spec.ts`（`@mobile`），
 使用正式 React 路由、生产 controller 与隔离 HTTP fixture；不是 Demo 的另一套 renderer。
@@ -181,7 +181,7 @@ Core、模型或图片服务，不持久化生产数据。`UI_MOBILE_PORT` 与
 
 普通业务页面常态技术入口为 0；必要条件入口按真实挂载位置展开，不超过 15 处。当前业务页清单为两处，角色库与创建恢复页各有一个本机损坏救援入口。全工作区的排查列表位于管理中心的诊断与任务。以 `src/approved-ui/technical-entry-policy.mjs` 与 `scripts/check-technical-entry-policy.mjs` 核对；新增共享组件的消费者、列表复用或别名均须重新检查实际位置。
 
-旧模板工厂和调用必须删除；开关、CSS 隐藏和空兼容导出不能代替删除。正常正文、来源消息、证据、修订、编辑与备份/资源导出保留。完整原件集中到诊断记录查看器，不在每个取消位置补链接。设计与待验收边界见 [技术详情入口收敛](technical-entry-cleanup.md)。
+旧模板工厂和调用必须删除；开关、CSS 隐藏和空兼容导出不能代替删除。正常正文、来源消息、证据、修订、编辑与备份/资源导出保留。完整原件集中到诊断记录查看器，不在每个取消位置补链接。
 
 
 共享任务读取器的业务/诊断视图以实际消费者显式传递的 `surface` 为准，默认业务视图。开发者偏好、文件名、弹窗布局和来源 URL 均不能单独授予原件能力。收件箱打开来源后的任务弹窗必须纳入浏览器负向检查，诊断中心仍须有原件与恢复的正向检查。

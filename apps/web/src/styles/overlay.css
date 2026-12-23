@@ -5,7 +5,7 @@
  * form patterns. It is imported LAST by react.css so the rules here win over
  * legacy replica/business styles. Business CSS must not redefine width,
  * height, padding, overflow or position of `[data-responsive-sheet]` or its
- * parts. Change tokens here (with a design review) instead. See .impeccable.md.
+ * parts. Change tokens here (with a design review) instead. See .cadora/design/ui-spec.md (K-05).
  */
 :root {
   /* Breakpoints (documented; CSS media queries cannot read custom properties):

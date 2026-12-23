@@ -10,11 +10,11 @@
 
 ## 前端 UI 验收
 
-修改 `apps/web` 的页面、组件、样式或修复 UI Bug 时遵守（详见
-[前端 UI 质量门禁](docs/frontend-ui-quality.md) 与 `.impeccable.md`）：
+修改 `apps/web` 的页面、组件、样式或修复 UI Bug 时遵守（UI 规范是
+[`.cadora/design/ui-spec.md`](.cadora/design/ui-spec.md)，门禁说明见 [前端 UI 质量门禁](docs/frontend-ui-quality.md)）：
 
-1. 先从 `.impeccable.md` 的共享组件清单（`@/components/patterns`）选择页面模式与组件；
-   只有确实没有合适模式时才新增组件。
+1. 先从 UI 规范 K-02 的共享模式清单（`@/components/patterns`）选择页面模式与组件；
+   只有确实没有合适模式时才新增组件（K-04）。颜色、字号、圆角、阴影、层级、动效只用规范 §2 的 token。
 2. 新组件先加入 UI Lab（`apps/web/ui-lab/`），覆盖适用的正常 / 长文本 / 空态 / 加载 /
    失败 / 禁用状态与三个视口，再接入真实业务数据与事件。
 3. 不在业务 CSS 中覆盖共享组件的关键几何属性；修 UI Bug 不能只补一条 CSS 覆盖了事，
@@ -29,7 +29,7 @@
 ## LLM 提示词修改必读
 
 修改任何 Agent、Writer、媒体/视觉任务、Kev 或模型修复请求前，先读
-[提示词构造规范](.ael/knowledge/spec/legacy-9b89c41b4be449b963dcba95.md)。
+本节规则与 [Agent 提示词组成清单](docs/llm-prompt-composition.md)（完整旧契约见 `git show ael-final:.ael/specs/backend/prompt-composition-contract.md`，待重写进 `.cadora/specs/`）。
 
 - **不得通过新增、恢复或调整 prompt/context 输入 token 上限、response/output
   输出 token 上限、分段配额、预算拒绝或按 token 估算截断来优化提示词。**
@@ -47,10 +47,14 @@
 - 新增或修改模型入口时同步
   [Agent 提示词组成清单](docs/llm-prompt-composition.md)和真实请求回归。
 
-<!-- AEL:BEGIN -->
-## AEL
+<!-- CADORA:BEGIN -->
+## Cadora
 
-本项目用 AEL 管理方向、规范、任务和决策。做任何工程改动前，先运行
-`ael context --paths <要改的目录或文件>`，并按它返回的规则工作。
-不要直接修改 `.ael/` 下的文件；规范变更用 `ael spec propose`。
-<!-- AEL:END -->
+本项目用 Cadora 管理方向、规范、任务和决策，知识在仓库的 `.cadora/` 下：
+`direction.md`（方向）、`rules/`（每次改动都要遵守的规则）、`specs/`（按 front matter
+的 `paths` 适用的规范）、`design/`（设计规范）、`decisions/`（决策）、`recipes/verify.yaml`（验收配方）。
+
+- 做工程改动前，先读 `.cadora/rules/` 全部规则，以及 `paths` 覆盖要改文件的 `.cadora/specs/`、`.cadora/design/`。
+- `.cadora/` 的修改通过 Cadora 的知识提案走（由人批准），不要在普通开发任务里顺手改。
+- AEL 时期的旧规范、任务和过程记录已从仓库移除，需要时用 `git show ael-final:<路径>` 查看（如 `ael-final:.ael/specs/backend/prompt-composition-contract.md`）；它们只作参考，不是现行规范，不要搬回仓库。
+<!-- CADORA:END -->
