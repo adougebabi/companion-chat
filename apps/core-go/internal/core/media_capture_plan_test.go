@@ -102,14 +102,8 @@ func TestMediaBranchSceneMatrixM01ToM29(t *testing.T) {
 						}
 					}
 				}
-				if plan["visible_scope"] == "feet" && (!strings.Contains(wire, "CURRENT_BOOTS") || strings.Contains(wire, "CURRENT_SHIRT")) {
-					t.Fatalf("feet projection: %s", wire)
-				}
-				if plan["visible_scope"] == "hands" && strings.Contains(wire, "CURRENT_BOOTS") {
-					t.Fatalf("hands projection: %s", wire)
-				}
-				if fixture.ID == "M13" && strings.Contains(wire, "CURRENT_BOOTS") {
-					t.Fatal("half-body request retained shoes")
+				if mediaPlanNeedsAppearance(plan) && (!strings.Contains(wire, "CURRENT_SHIRT") || !strings.Contains(wire, "CURRENT_BOOTS")) {
+					t.Fatalf("worn_items lost: %s", wire)
 				}
 				if strings.Contains(wire, "CURRENT_PERSONA") {
 					t.Fatal("inner state leaked")
@@ -293,7 +287,7 @@ func (s *mediaProbeStore) Save(_ context.Context, r decision.Record) error {
 	s.records = append(s.records, r)
 	return nil
 }
-func mediaStubKev(t *testing.T, config decision.Config, answer func(decision.Request) map[string]any) (*decision.Service, *mediaProbeStore, *int) {
+func mediaStubSystemOne(t *testing.T, config decision.Config, answer func(decision.Request) map[string]any) (*decision.Service, *mediaProbeStore, *int) {
 	t.Helper()
 	calls := new(int)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -310,7 +304,7 @@ func mediaStubKev(t *testing.T, config decision.Config, answer func(decision.Req
 	t.Cleanup(server.Close)
 	config.Endpoint = server.URL
 	store := &mediaProbeStore{}
-	return &decision.Service{Settings: explicitKevSettings{config: config, version: 1}, Store: store, HTTP: server.Client(), ID: func() string { return randomID("test_") }}, store, calls
+	return &decision.Service{Settings: explicitSystemOneSettings{config: config, version: 1}, Store: store, HTTP: server.Client(), ID: func() string { return randomID("test_") }}, store, calls
 }
 func mediaChoiceResponse(choice string, q decision.Question) map[string]any {
 	probabilities := map[string]float64{}
@@ -328,7 +322,7 @@ func TestMediaBranchM32M33ConflictsM34DisabledFallbackM38MixedM39Mirror(t *testi
 		config.MediaEnabled = disabled != "media"
 		config.Points["media.subject_route"] = disabled != "subject"
 		expected := mediaTestPlan("mixed", "none", "no", "unknown")
-		service, store, calls := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+		service, store, calls := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 			answers := map[string]any{}
 			for id, q := range request.Questions {
 				selected := "unspecified"
@@ -356,7 +350,7 @@ func TestMediaBranchM32M33ConflictsM34DisabledFallbackM38MixedM39Mirror(t *testi
 			t.Fatal("explicit no-human replaced")
 		}
 		if *calls != 0 {
-			t.Fatalf("fully explicit called Kev %d times", *calls)
+			t.Fatalf("fully explicit called System One %d times", *calls)
 		}
 		_ = store
 	}
@@ -364,7 +358,7 @@ func TestMediaBranchM32M33ConflictsM34DisabledFallbackM38MixedM39Mirror(t *testi
 	config.Enabled = true
 	config.MediaEnabled = true // Media integration cases explicitly opt in; r22 defaults keep it off.
 	explicit := map[string]any{"primary_subject": "landscape", "human_presence": "none"}
-	service, store, _ := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+	service, store, _ := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 		answers := map[string]any{}
 		for id, q := range request.Questions {
 			choice := "unspecified"
@@ -402,7 +396,7 @@ func TestMediaBranchM32M33ConflictsM34DisabledFallbackM38MixedM39Mirror(t *testi
 	external["capture_method"] = "external_photo"
 	external["viewpoint"] = "observer"
 	delete(external, "camera_angle")
-	service, store, _ = mediaStubKev(t, config, func(request decision.Request) map[string]any {
+	service, store, _ = mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 		answers := map[string]any{}
 		for id, q := range request.Questions {
 			answers[id] = mediaChoiceResponse("unspecified", q)
@@ -426,7 +420,7 @@ func TestMediaBranchM34FailureUsesOriginalAndM40Cancel(t *testing.T) {
 		config := decision.DefaultConfig()
 		config.Enabled = true
 		config.MediaEnabled = true // Media integration cases explicitly opt in; r22 defaults keep it off.
-		service, _, _ := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+		service, _, _ := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 			out := map[string]any{}
 			if kind == "500" {
 				return map[string]any{"__status": 500}
@@ -481,9 +475,9 @@ func TestMediaBranchInvalidPlanAndForbiddenSource(t *testing.T) {
 }
 
 func TestMediaPlanProbe(t *testing.T) {
-	endpoint := os.Getenv("FLUCTLIGHT_MEDIA_KEV_URL")
+	endpoint := os.Getenv("FLUCTLIGHT_MEDIA_SYSTEM_ONE_URL")
 	if endpoint == "" {
-		t.Skip("set FLUCTLIGHT_MEDIA_KEV_URL for real isolated Kev single-point JSON report")
+		t.Skip("set FLUCTLIGHT_MEDIA_SYSTEM_ONE_URL for real isolated System One single-point JSON report")
 	}
 	config := decision.DefaultConfig()
 	config.Enabled = true
@@ -492,7 +486,7 @@ func TestMediaPlanProbe(t *testing.T) {
 	config.TimeoutMS = 60000
 	config.BudgetMS = 120000
 	store := &mediaProbeStore{}
-	service := &decision.Service{Settings: explicitKevSettings{config: config, version: 1, secret: os.Getenv("FLUCTLIGHT_MEDIA_KEV_API_KEY")}, Store: store, HTTP: &http.Client{}, ID: func() string { return randomID("media_probe_") }}
+	service := &decision.Service{Settings: explicitSystemOneSettings{config: config, version: 1, secret: os.Getenv("FLUCTLIGHT_MEDIA_SYSTEM_ONE_API_KEY")}, Store: store, HTTP: &http.Client{}, ID: func() string { return randomID("media_probe_") }}
 	report := []map[string]any{}
 	for _, fixture := range mediaCases(t) {
 		for _, intent := range []string{fixture.Intent, fixture.Paraphrase} {
@@ -506,13 +500,13 @@ func TestMediaPlanProbe(t *testing.T) {
 	}
 	path := os.Getenv("FLUCTLIGHT_MEDIA_REPORT")
 	if path == "" {
-		path = "/tmp/media-kev-probe.json"
+		path = "/tmp/media-system-one-probe.json"
 	}
 	raw, _ := json.MarshalIndent(map[string]any{"cases": report, "records": store.records}, "", "  ")
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	fmt.Printf("Kev report: %s (accuracy requires reviewing actual vs allowed expectations)\n", path)
+	fmt.Printf("System One report: %s (accuracy requires reviewing actual vs allowed expectations)\n", path)
 }
 
 func TestMediaBranchReviewRegressions(t *testing.T) {
@@ -573,17 +567,18 @@ func TestMediaBranchM35CurrentAppearanceAndScopedRenderer(t *testing.T) {
 	if len(mediaRendererConstraints(face)) != 0 {
 		t.Fatal("face branch retained body weight")
 	}
-	if strings.Contains(compactMediaConceptForProvider(jsonString(face)), "CURRENT_BOOTS") {
-		t.Fatal("face branch retained shoes")
+	faceWire := compactMediaConceptForProvider(jsonString(face))
+	if !strings.Contains(faceWire, "CURRENT_SHIRT") || !strings.Contains(faceWire, "CURRENT_BOOTS") {
+		t.Fatalf("face branch dropped worn_items: %s", faceWire)
 	}
 }
 
-func TestMediaBranchKevTwoStagesAndMixedPointAudit(t *testing.T) {
+func TestMediaBranchSystemOneTwoStagesAndMixedPointAudit(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.MediaEnabled = true // Media integration cases explicitly opt in; r22 defaults keep it off.
 	plan := mediaTestPlan("person", "present", "yes", "full")
-	service, store, calls := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+	service, store, calls := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 		answers := map[string]any{}
 		for id, q := range request.Questions {
 			value := "unspecified"
@@ -634,7 +629,7 @@ func TestMediaBranchM40DisableBeforeFreezeRetainsRawAndFallsBack(t *testing.T) {
 	config := decision.DefaultConfig()
 	config.Enabled = true
 	config.MediaEnabled = true // Media integration cases explicitly opt in; r22 defaults keep it off.
-	service, store, _ := mediaStubKev(t, config, func(request decision.Request) map[string]any {
+	service, store, _ := mediaStubSystemOne(t, config, func(request decision.Request) map[string]any {
 		answers := map[string]any{}
 		for id, q := range request.Questions {
 			choice := "unknown"
@@ -815,18 +810,17 @@ func TestMediaNormalizedPromptUsesProviderSchema(t *testing.T) {
 	jsonSchema := mapValue(responseFormat["json_schema"])
 	schema := mapValue(jsonSchema["schema"])
 	properties := mapValue(schema["properties"])
-	if responseFormat["type"] != "json_schema" || jsonSchema["strict"] != true || jsonSchema["name"] != "media_prompt_normalized" || properties["declared_human_count"] == nil {
+	if responseFormat["type"] != "json_schema" || jsonSchema["strict"] != true || jsonSchema["name"] != "media_prompt_normalized" || properties["prompt"] == nil || properties["declared_human_count"] != nil || properties["self_in_frame"] != nil {
 		t.Fatalf("physical request omitted the normalizer's strict response schema: %#v", responseFormat)
 	}
-	countRequired := false
+	// The count is Core's (concept human_count), not a model field.
 	for _, raw := range arrayValue(schema["required"]) {
 		if raw == "declared_human_count" {
-			countRequired = true
-			break
+			t.Fatalf("model is asked to restate the human count: %#v", schema)
 		}
 	}
-	if !countRequired || structuredRequest["max_tokens"] != nil || structuredRequest["max_completion_tokens"] != nil {
-		t.Fatalf("physical request did not require the count or set an output cap: %#v", structuredRequest)
+	if structuredRequest["max_tokens"] != nil || structuredRequest["max_completion_tokens"] != nil {
+		t.Fatalf("physical request set an output cap: %#v", structuredRequest)
 	}
 	if definition, ok := FormalAgentDefinitionByID(FormalAgentMediaPrompt); !ok || definition.OutputKind != FormalAgentOutputText {
 		t.Fatalf("legacy media prompt output contract changed: %#v", definition)
@@ -924,5 +918,47 @@ func TestMediaBranchLatentReferenceUsesImmutableCaptureVersions(t *testing.T) {
 	current["wardrobe_revision"] = 2
 	if !mediaReferenceSnapshotMatches(source, current) {
 		t.Fatal("same capture rejected")
+	}
+}
+
+func TestMediaFacePromptGetsStableLookButNoName(t *testing.T) {
+	resolved := mediaTestContext("A")
+	resolved.Visual.Data["identity_snapshot"] = map[string]any{
+		"identity":           map[string]any{"name": "林岚", "display_name": "岚岚", "gender": "女性", "age": 22, "ethnicity": "东亚"},
+		"life_profile":       map[string]any{"appearance": map[string]any{"face_shape": "鹅蛋脸", "eye_color": "深棕色", "skin_tone": "OLD_SKIN", "currently_worn": []any{"OLD_COAT"}}},
+		"owner_visual_brief": map[string]any{"appearance": "杏眼，左眼下有一颗小泪痣", "clothing": "BRIEF_CLOTHES"},
+	}
+	concept := mediaPreparedConcept(t, "Lin Lan 举着手机笑", mediaTestPlan("person", "present", "yes", "face"), resolved)
+	packet, err := mediaNormalizationInput(concept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := mapValue(mapValue(packet["allowed_subject_data"])["self_stable_look"])
+	for key, want := range map[string]any{"gender": "女性", "ethnicity": "东亚", "face_shape": "鹅蛋脸", "eye_color": "深棕色", "owner_described_look": "杏眼，左眼下有一颗小泪痣"} {
+		if look[key] != want {
+			t.Fatalf("stable look %s=%v want %v: %v", key, look[key], want, look)
+		}
+	}
+	if intValue(look["age"]) != 22 {
+		t.Fatalf("stable look lost age: %v", look)
+	}
+	// Current appearance owns skin tone; old wear and brief clothing never leak.
+	packetText := jsonString(packet)
+	for _, forbidden := range []string{"林岚", "岚岚", "OLD_SKIN", "OLD_COAT", "BRIEF_CLOTHES"} {
+		if strings.Contains(packetText, forbidden) {
+			t.Fatalf("normalizer input leaks %q: %s", forbidden, packetText)
+		}
+	}
+	output := mediaTestOutput(concept)
+	output["used_subject_ids"] = []any{"self"}
+	output["prompt"] = "一位二十出头的东亚女性，鹅蛋脸，杏眼，举着手机自拍，画面中不出现任何文字"
+	if err := validateMediaNormalization(concept, output); err != nil {
+		t.Fatal(err)
+	}
+	for _, named := range []string{"林岚举着手机自拍，画面中不出现任何文字", "岚岚举着手机自拍"} {
+		output["prompt"] = named
+		if err := validateMediaNormalization(concept, output); err == nil || err.Error() != "media_prompt_person_name" {
+			t.Fatalf("prompt with a name accepted: %q err=%v", named, err)
+		}
 	}
 }

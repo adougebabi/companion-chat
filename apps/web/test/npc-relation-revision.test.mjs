@@ -78,7 +78,7 @@ test('NPC 关系正文仅展示描述和北京时间，诊断下载完整，保�
   const rows = host.querySelectorAll('[data-test="rel-revs"] [data-domain-ui="item"]');
   assert.equal(rows.length, 3);
   assert.equal(rows[0].querySelector('span').textContent, '在书店初识 <雨天>');
-  assert.equal(rows[0].querySelector('time').textContent, '2026-11-22 09:30 (北京时间)');
+  assert.equal(rows[0].querySelector('time').textContent, '2026年11月22日 09:30（北京时间）');
   assert.equal(rows[1].textContent, '补充结识经过');
   assert.equal(rows[2].textContent, '这次修订没有说明');
   assert.doesNotMatch(host.textContent, hidden);

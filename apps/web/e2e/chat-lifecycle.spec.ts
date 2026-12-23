@@ -1,9 +1,60 @@
 import {test,expect} from '@playwright/test';
+import {press} from './support/journey';
 import {expectNoLayoutDefects} from './support/layout';
 const origin='http://127.0.0.1:5196',fid='fluctlight-fixture-one';
 
 test.beforeEach(async({page})=>{
   await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
+});
+
+test('phone conversation menu keeps its title above the role list',{tag:'@chat-turn'},async({page},info)=>{
+  test.skip(info.project.name!=='phone-390','Phone conversation menu');
+  await page.route(/\/api\/fluctlights(?:\?.*)?$/,async route=>{
+    const response=await route.fetch(),rows=await response.json();
+    const clones=Array.from({length:14},(_,i)=>({...rows[0],id:'menu-fixture-'+i,identity:{...rows[0].identity,name:'列表样本 '+i}}));
+    await route.fulfill({response,json:[rows[0],...clones,...rows.slice(1)]});
+  });
+  await page.goto(origin+'/#/c/'+fid+'/chat');
+  await page.getByRole('button',{name:'会话菜单',exact:true}).click();
+  const menu=page.getByRole('dialog',{name:'会话菜单'}),title=menu.getByRole('heading',{name:'会话菜单'});
+  const trigger=menu.getByRole('combobox',{name:'切换聊天角色'});
+  await trigger.click();
+  const list=page.getByRole('listbox');
+  await expect(list.getByRole('option').last()).toBeAttached();
+  await expect.poll(async()=>{
+    const header=await page.locator('[data-responsive-sheet-part="header"]').last().boundingBox(),box=await list.boundingBox();
+    return header&&box?box.y-header.y-header.height:-Infinity;
+  }).toBeGreaterThanOrEqual(0);
+  await page.screenshot({path:info.outputPath('phone-role-menu.png')});
+  await page.keyboard.press('Escape');await expect(title).toBeInViewport({ratio:1});await expect(trigger).toBeFocused();
+  await trigger.click();await press(page,list.getByRole('option',{name:/季川/}));
+  await expect(page).toHaveURL(/#\/c\/fluctlight-fixture-two\/chat$/);
+  await expect(menu).toHaveCount(0);
+});
+
+test('desktop chat role list aligns to both conversation panel edges',{tag:'@chat-turn'},async({page},info)=>{
+  test.skip(info.project.name!=='desktop-1440','Desktop chat header');
+  await page.goto(origin+'/#/c/'+fid+'/chat');
+  const panel=page.locator('.companion-chat-panel');
+  const trigger=panel.getByRole('combobox',{name:'切换聊天角色'});
+  const list=page.getByRole('listbox');
+  async function checkEdges(){
+    await trigger.click();
+    await expect(list.getByRole('option').first()).toBeVisible();
+    await expect.poll(async()=>{
+      const [chat,menu]=await Promise.all([panel.boundingBox(),list.boundingBox()]);
+      if(!chat||!menu)return Infinity;
+      return Math.max(Math.abs(chat.x-menu.x),Math.abs(chat.x+chat.width-menu.x-menu.width));
+    }).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+  for(const width of [1440,1280]){
+    await page.setViewportSize({width,height:900});
+    await checkEdges();
+    await page.getByTestId('chat-preview-toggle').click();
+    await checkEdges();
+  }
 });
 
 test('built chat: original retry has one progress display and streaming preserves a later draft',{tag:['@chat-turn','@mobile']},async({page})=>{
@@ -41,7 +92,14 @@ test('built chat: original retry has one progress display and streaming preserve
   await expect(page.getByText('流式回应正在',{exact:true})).toBeVisible();
   await expect(page.locator('.companion-typing')).toHaveCount(0);
   const input=page.getByRole('textbox',{name:'聊天消息',exact:true});await input.fill('流式回复期间的新草稿');
-  await expect(page.getByRole('button',{name:'停止本次生成',exact:true})).toBeVisible();
+  const stop=page.getByRole('button',{name:'停止本次生成',exact:true});
+  await expect(stop).toBeInViewport();
+  if(page.viewportSize()!.width<640){
+    const rect=await stop.boundingBox(),composer=await input.boundingBox(),send=await stop.locator('..').getByRole('button').last().boundingBox();
+    expect(rect!.x).toBeGreaterThanOrEqual(composer!.x+composer!.width-1);
+    expect(rect!.x+rect!.width).toBeLessThanOrEqual(send!.x+1);
+    expect(rect!.width).toBeGreaterThanOrEqual(40);
+  }
   await expect(page.getByText('流式回应正在逐步到达。',{exact:true})).toBeVisible();
   await expect.poll(()=>page.locator('.companion-message:not(.is-mine)').count()).toBe(1);
   await expect(input).toHaveValue('流式回复期间的新草稿');

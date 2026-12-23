@@ -282,11 +282,11 @@ func imageCapabilityDefinition() CapabilityDefinition {
 func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 	switch full.Name {
 	case "media.image.generate":
-		full.Description = "Send a photo (selfie, your place, what you do or wear). It arrives after this call; don't claim it was sent."
+		full.Description = "Send any image (selfie, your place or outfit, your drawing, a screenshot). It arrives after this call; don't claim it was sent."
 		full.InputSchema = map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"intent", "capture"},
 			"properties": map[string]any{
-				"intent":          map[string]any{"type": "string", "minLength": 1, "maxLength": 4000, "description": "Plain words: who, where, outfit, action, facial expression, mood."},
+				"intent":          map[string]any{"type": "string", "minLength": 1, "maxLength": 4000, "description": "Who, where, outfit, action, muscle-action expression (no emotion labels)."},
 				"delivery_target": map[string]any{"type": "string", "enum": []any{"current_moment"}, "description": "Only for a Moment posted this turn."},
 				"capture": map[string]any{
 					"type": "object", "additionalProperties": false, "required": []any{"in_frame"},
@@ -301,12 +301,25 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 	case conversationReplyCapabilityName:
 		// purpose/topic_key describe WakeUp and autonomous contact, not chat.
 		full.Description = "Send your chat message; this ends the turn. Run needed side-effect tools first, never promise them for later."
+		if _, structured := mapValue(full.InputSchema["properties"])["parts"]; structured {
+			// The direct reply is validated against parts and decision; the
+			// wire must offer the same shape the prompt asks for. Only
+			// response_intent is offered here; Core fills a missing decision.
+			full.InputSchema = map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{"parts"},
+				"properties": map[string]any{
+					"parts":    replyPartsSchema(),
+					"decision": objectSchema(map[string]any{"response_intent": map[string]any{"type": "string", "description": "One short sentence on what this reply is for."}}, []string{"response_intent"}, false),
+				},
+			}
+			break
+		}
 		full.InputSchema = map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"text"},
 			"properties": map[string]any{"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 32000, "description": "The message itself."}},
 		}
 	case capabilityCatalogName:
-		full.Description = "Load tools under 其他能力 by name, e.g. {\"names\":[\"schedule.replan\"]}; callable in the next step. Empty names lists all purposes."
+		full.Description = "Call {\"names\":[]} once for all authorized tools and their parameters. All are callable in the next step."
 	case scheduleActivityCapabilityName:
 		// stage_id/commitment_id carry Goal Planner stage execution, not chat.
 		full.InputSchema = cloneMap(full.InputSchema)
@@ -316,7 +329,7 @@ func chatToolDefinition(full CapabilityDefinition) CapabilityDefinition {
 		full.InputSchema["properties"] = properties
 		full.Description = "Go shopping/haircut/dye now (start_now=true) or later (preferred_start_at); it goes on your schedule. Clothes: action_plan {kind:\"virtual_shopping\", items:[{category, slot, description}]} free text, no catalogue needed; bought items enter your wardrobe."
 	case "memory_event":
-		full.Description = "Keep what's worth remembering: what they told you, a promise, a fact about you; or fix a memory. Not small talk or a retelling. Revise via a context/recall ref."
+		full.Description = "Keep what's worth remembering: what they told you, a fact about you; or fix a memory. Not promises, small talk or a retelling. Revise via a context/recall ref."
 	case wardrobeInspectCapabilityName:
 		full.Description = "See your wardrobe: inventory, outfits or what you wear (detail needs item_id, outfit_detail outfit_id). catalogue: optional shop listings."
 	}

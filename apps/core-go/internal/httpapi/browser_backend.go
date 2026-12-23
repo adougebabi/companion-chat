@@ -26,10 +26,10 @@ type browserBackend struct{ server *Server }
 func newBrowserBackend(server *Server) browser.Backend { return &browserBackend{server: server} }
 
 func (b *browserBackend) Health(ctx context.Context) error {
-	if b == nil || b.server == nil || b.server.repository == nil {
+	if b == nil || b.server == nil {
 		return errors.New("API repository is unavailable")
 	}
-	return b.server.repository.Ping(ctx)
+	return b.server.readiness(ctx)
 }
 
 func (b *browserBackend) DoJSON(ctx context.Context, method, endpoint, session string, body any) (map[string]any, error) {
@@ -240,16 +240,16 @@ func (b *browserBackend) dispatch(ctx context.Context, method, endpoint, session
 		err = b.server.app.ResetPassword(ctx, actorID, stringValue(values["password"]))
 	case path == "/internal/settings/vision/test" && method == http.MethodPost:
 		return b.server.app.TestVisionUnderstanding(ctx, actorID)
-	case path == "/internal/settings/kev/test-connection" && method == http.MethodPost:
-		return b.server.app.TestKevConnection(ctx, actorID)
-	case path == "/internal/diagnostics/kev-decisions" && method == http.MethodGet:
+	case (path == "/internal/settings/system-one/test-connection" || path == "/internal/settings/kev/test-connection") && method == http.MethodPost:
+		return b.server.app.TestSystemOneConnection(ctx, actorID)
+	case (path == "/internal/diagnostics/system-one-decisions" || path == "/internal/diagnostics/kev-decisions") && method == http.MethodGet:
 		filter := map[string]string{}
 		for key, values := range parsed.Query() {
 			if len(values) > 0 {
 				filter[key] = values[0]
 			}
 		}
-		return b.server.app.KevDecisionsPage(ctx, actorID, filter)
+		return b.server.app.SystemOneDecisionsPage(ctx, actorID, filter)
 	case path == "/internal/worlds" && method == http.MethodGet:
 		return b.server.app.OwnerWorlds(ctx, actorID)
 	case strings.HasPrefix(path, "/internal/worlds/") && method == http.MethodGet:
@@ -720,7 +720,7 @@ func browserProviderRoleValidationError(err error) error {
 		return nil
 	}
 	switch err.Error() {
-	case "provider_prompt_budget_invalid", "prompt_budget_policy_unknown", "provider_role_invalid", "provider_sampling_invalid", "provider_endpoint_not_found", "provider_model_not_available":
+	case "provider_role_invalid", "provider_sampling_invalid", "provider_endpoint_not_found", "provider_model_not_available":
 		return &browser.CoreError{Status: http.StatusUnprocessableEntity, Code: err.Error(), Details: map[string]any{"configuration_admission": "rejected"}}
 	}
 	return nil

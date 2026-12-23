@@ -56,27 +56,8 @@ func TestReflectionQuietPeriodIsFixedThirtyMinutes(t *testing.T) {
 	if got, want := (&App{}).reflectionDelay(context.Background()), reflectionQuietPeriod; got != want {
 		t.Fatalf("reflection delay = %s, want fixed %s", got, want)
 	}
-	if got, want := wakeUpAfterCognitionDelay(30*60), 10*time.Minute; got != want {
-		t.Fatalf("wake-up delay after cognition = %s, want %s", got, want)
-	}
-}
-
-func TestWakeUpIdleClockKeepsAbsoluteTenMinutePhases(t *testing.T) {
-	t0 := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
-	clock := wakeUpIdleClock{Epoch: "message-1", Since: t0, Slot: 0}
-	for _, expected := range []time.Duration{10 * time.Minute, 20 * time.Minute, 30 * time.Minute, 40 * time.Minute} {
-		if got := wakeUpIdleDue(clock, 1800); !got.Equal(t0.Add(expected)) {
-			t.Fatalf("slot %d due=%s, want %s", clock.Slot, got, t0.Add(expected))
-		}
-		clock = nextWakeUpIdleClock(clock, t0.Add(expected), 1800)
-	}
-	lateFirst := nextWakeUpIdleClock(wakeUpIdleClock{Epoch: "message-1", Since: t0, Slot: 0}, t0.Add(35*time.Minute), 1800)
-	if lateFirst.Slot != 3 || !wakeUpIdleDue(lateFirst, 1800).Equal(t0.Add(40*time.Minute)) {
-		t.Fatalf("late first wake-up did not coalesce missed ticks into one future phase: %#v", lateFirst)
-	}
-	lateSecond := nextWakeUpIdleClock(lateFirst, t0.Add(95*time.Minute), 1800)
-	if lateSecond.Slot != 9 || !wakeUpIdleDue(lateSecond, 1800).Equal(t0.Add(100*time.Minute)) {
-		t.Fatalf("late recurring wake-up burst instead of preserving absolute phase: %#v", lateSecond)
+	if wakeUpFirstIdleDelay != 10*time.Minute || wakeUpShortTermInterval != 10*time.Minute || wakeUpRoutineInterval != 30*time.Minute {
+		t.Fatalf("WakeUp cadence = first %s short-term %s routine %s", wakeUpFirstIdleDelay, wakeUpShortTermInterval, wakeUpRoutineInterval)
 	}
 }
 
@@ -169,18 +150,6 @@ func TestWakeUpRedisHintReturnsTransportFailure(t *testing.T) {
 	app := &App{Redis: client}
 	if err := app.scheduleWakeUpTrigger(context.Background(), "fl-transport", 60); err == nil {
 		t.Fatal("WakeUp Redis hint transport failure was silently ignored")
-	}
-}
-
-func TestNextWakeUpDuePreservesFixedCadence(t *testing.T) {
-	previousDue := time.Date(2026, 9, 13, 1, 0, 0, 0, time.UTC)
-	now := previousDue.Add(35 * time.Minute)
-	if got, want := nextWakeUpDue(previousDue, now, 30*60), previousDue.Add(time.Hour); !got.Equal(want) {
-		t.Fatalf("nextWakeUpDue() = %s, want fixed slot %s", got, want)
-	}
-	alreadyScheduled := now.Add(10 * time.Minute)
-	if got := nextWakeUpDue(alreadyScheduled, now, 30*60); !got.Equal(alreadyScheduled) {
-		t.Fatalf("future due changed from %s to %s", alreadyScheduled, got)
 	}
 }
 

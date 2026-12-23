@@ -39,10 +39,11 @@ func (a *App) commitNPCEncounterTx(ctx context.Context, tx pgx.Tx, owner, fid, w
 		if errors.Is(err, pgx.ErrNoRows) {
 			relationshipID = randomID("relationship_")
 			role := map[string]any{"label": "acquaintance"}
-			if _, err = tx.Exec(ctx, `INSERT INTO public.relationships(id,owner_fluctlight_id,profile_id,target_actor_id,role,metrics,trend,summary,emotional_association,provenance,revision) VALUES($1,$2,NULL,$3,$4,'{}','stable',$5,'{}',$6,1)`, relationshipID, fid, actor, jsonBytes(role), summary, jsonBytes(provenance)); err != nil {
+			metrics := jsonBytes(relationshipBaselineMetrics("npc"))
+			if _, err = tx.Exec(ctx, `INSERT INTO public.relationships(id,owner_fluctlight_id,profile_id,target_actor_id,role,metrics,trend,summary,emotional_association,provenance,revision) VALUES($1,$2,NULL,$3,$4,$7,'stable',$5,'{}',$6,1)`, relationshipID, fid, actor, jsonBytes(role), summary, jsonBytes(provenance), metrics); err != nil {
 				return nil, err
 			}
-			if _, err = tx.Exec(ctx, `INSERT INTO public.relationship_revisions(id,relationship_id,revision,base_revision,role,metrics,trend,summary,emotional_association,evidence_refs,actor_id,idempotency_key) VALUES($1,$2,1,0,$3,'{}','stable',$4,'{}',$5,$6,$7)`, randomID("relationship_revision_"), relationshipID, jsonBytes(role), summary, jsonBytes([]any{eventID}), attribution.ActorID, "npc-relationship:"+key); err != nil {
+			if _, err = tx.Exec(ctx, `INSERT INTO public.relationship_revisions(id,relationship_id,revision,base_revision,role,metrics,trend,summary,emotional_association,evidence_refs,actor_id,idempotency_key) VALUES($1,$2,1,0,$3,$8,'stable',$4,'{}',$5,$6,$7)`, randomID("relationship_revision_"), relationshipID, jsonBytes(role), summary, jsonBytes([]any{eventID}), attribution.ActorID, "npc-relationship:"+key, metrics); err != nil {
 				return nil, err
 			}
 		} else if err != nil {

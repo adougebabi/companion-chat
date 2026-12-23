@@ -59,16 +59,30 @@
 .replica-task-section-head span{font-size:12px;color:var(--muted-foreground)}
 .replica-task-result-list>li[data-call-status=failure] .replica-task-result-row{border-color:color-mix(in srgb,var(--destructive) 35%,var(--border))}
 .replica-task-round-error p{margin:0 0 6px;color:var(--destructive);font-size:12px;line-height:1.7}
+.replica-task-result-list>li[data-call-status=tool_failure] .replica-task-result-row{border-color:color-mix(in srgb,var(--warning,#d97706) 40%,var(--border))}
+.replica-task-round-error ul{margin:0;padding-left:16px;display:grid;gap:4px}
+/* Failure diagnosis: why a failed run stopped, step and attempts. */
+.replica-task-failure-diagnosis{display:grid;gap:10px;min-width:0;margin-bottom:16px;padding:12px;border:1px solid color-mix(in srgb,var(--destructive) 35%,var(--border));border-radius:var(--radius,8px);background:color-mix(in srgb,var(--destructive) 4%,var(--background))}
+.replica-task-failure-fields{display:grid;gap:6px;margin:0}
+.replica-task-failure-fields>div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:8px;font-size:12px;line-height:1.7}
+.replica-task-failure-fields dt{color:var(--muted-foreground)}
+.replica-task-failure-fields dd{margin:0;color:var(--foreground);overflow-wrap:anywhere}
+.replica-task-failure-attempts{margin:0;padding-left:18px;display:grid;gap:8px;font-size:12px;line-height:1.7}
+.replica-task-failure-attempts p{margin:0;overflow-wrap:anywhere}
+.replica-task-failure-raw{color:var(--muted-foreground);font-size:12px;overflow-wrap:anywhere}
+.replica-task-failure-raw code{font-family:var(--font-mono,ui-monospace,monospace);font-size:11px;white-space:pre-wrap;word-break:break-word}
 /* RawContent: collapsed raw value with copy. */
 .replica-raw-content{min-width:0;border-top:1px solid var(--border);padding-top:6px}
 .replica-raw-content-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px}
 .replica-raw-content-trigger[data-state=open]>svg:first-child{transform:rotate(180deg)}
 .replica-raw-content-size{font-size:11px;color:var(--muted-foreground);font-weight:400}
 .replica-raw-content-body{min-width:0;margin-top:6px;max-height:min(50dvh,420px);overflow:auto;overscroll-behavior:contain}
+.replica-model-call-detail .replica-raw-content-body{max-height:none;overflow:visible}
 .replica-raw-content-body .replica-model-call-wire{max-height:none;overflow:visible}
 .replica-raw-content-missing{margin:0;font-size:12px;color:var(--muted-foreground)}
 /* CallRecordView: readable model-call input/output inside RawContent. */
 .replica-raw-content-actions{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.replica-raw-content-copy-error{flex:1 0 100%;margin:2px 0 0;font-size:12px;line-height:1.5;color:var(--destructive)}
 .replica-raw-content-body:has(>.call-record){max-height:none;overflow:visible}
 .call-record{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.7}
 .call-record-message{display:grid;gap:8px;min-width:0}

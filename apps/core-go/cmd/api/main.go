@@ -34,6 +34,11 @@ func main() {
 		log.Fatal(err)
 	}
 	defer repository.Close()
+	// The schema must already be at this build's migration head; startup never
+	// migrates (cmd/migrate is the only schema entry).
+	if err := repository.VerifySchemaHead(ctx); err != nil {
+		log.Fatalf("refuse to start: %v", err)
+	}
 	application, err := core.NewApp(
 		repository,
 		settings.SettingsKey,
@@ -83,7 +88,7 @@ func main() {
 	if redisClient != nil {
 		defer redisClient.Close()
 	}
-	go application.RunKevMaintenance(ctx)
+	go application.RunSystemOneMaintenance(ctx)
 	apiServer := httpapi.NewApp(application, settings.ServiceKey, logger)
 	apiServer.SetBrowserBoundary(settings.TrustedOrigin, settings.SecureCookies)
 	server := &http.Server{

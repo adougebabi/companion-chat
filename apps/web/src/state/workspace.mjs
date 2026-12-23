@@ -825,8 +825,10 @@ export function createWorkspace({ observable = proxy } = {}) {
             record.reason = "只读恢复页面结果：" + record.reason;
             record.actionText = "只读恢复页面结果";
           }
+          if (record.outcomeUnknown && operation.startsWith("profile:") && !acknowledged)
+            record.reason = (error.code === "browser_request_timeout" ? "本机提交等待超时，结果尚未确认。请核对或重试原资料保存。" : "资料提交结果尚未确认，请核对或重试原资料保存。");
           if (original?.rejection) {
-            record.reason += "；请核对最新版本后重新提出修改。当前草稿已保留。";
+            record.reason = record.reason.replace(/[。；]+$/, "") + "。请核对最新版本后重新提出修改。当前草稿已保留。";
             record.actionText = "核对版本";
             record.run = () => {
               const before = channel.pending();

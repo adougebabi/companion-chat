@@ -516,12 +516,12 @@ func (a *App) ProcessGoalPlanningIntent(ctx context.Context, id string) (map[str
 	if prior != nil {
 		return prior, nil
 	}
-	if !manual && a.kevService().Enabled(ctx, "goal.replenish_plan") {
+	if !manual && a.systemOneService().Enabled(ctx, "goal.replenish_plan") {
 		snapshot, snapshotErr := readGoalSetWith(ctx, a.DB.Pool(), owner, profile)
 		if snapshotErr != nil {
 			return nil, snapshotErr
 		}
-		allowed, until, gateErr := a.kevAutomaticGate(ctx, "goal.replenish_plan", owner, id, map[string]any{"profile": profile, "mode": mode, "event_watermark": watermark, "goal_set": compactGoalPlannerSnapshot(snapshot)})
+		allowed, until, gateErr := a.systemOneAutomaticGate(ctx, "goal.replenish_plan", owner, id, map[string]any{"profile": profile, "mode": mode, "event_watermark": watermark, "goal_set": compactGoalPlannerSnapshot(snapshot)})
 		if gateErr != nil {
 			return nil, gateErr
 		}
@@ -533,7 +533,7 @@ func (a *App) ProcessGoalPlanningIntent(ctx context.Context, id string) (map[str
 			if tag.RowsAffected() != 1 {
 				return nil, ErrConflict
 			}
-			return map[string]any{"status": "deferred", "reason": "kev_deferred", "not_before": until.Format(time.RFC3339Nano)}, nil
+			return map[string]any{"status": "deferred", "reason": "system_one_deferred", "not_before": until.Format(time.RFC3339Nano)}, nil
 		}
 	}
 	result, runErr := a.RunGoalPlannerAgent(ctx, owner, actor, profile, id+"@"+strconv.Itoa(fence), mode)

@@ -137,23 +137,5 @@ func (a *App) restoreReplyRunBinding(ctx context.Context, run *privateReplyRun, 
 	defer run.mu.Unlock()
 	run.Settings, run.ConfigVersion, run.Assignment, run.AssignmentError = settings, revision, assignment, nil
 	run.Expression = contract
-	run.EffectiveAssignment = nil
-	run.EffectiveMode = ""
-	if stringValue(binding["reply_mode"]) == "legacy_fallback" {
-		run.EffectiveAssignment = &assignment
-		run.EffectiveMode = "legacy_fallback"
-	}
 	return nil
-}
-
-func effectiveReplyBindingPatch(run *privateReplyRun) map[string]any {
-	run.mu.Lock()
-	defer run.mu.Unlock()
-	patch := map[string]any{}
-	if run.EffectiveAssignment != nil {
-		actual := *run.EffectiveAssignment
-		actual.Secret = ""
-		patch = map[string]any{"assignment": actual, "reply_mode": run.EffectiveMode, "endpoint_id": actual.EndpointID, "model_id": actual.ModelID, "binding_role": actual.Role}
-	}
-	return patch
 }

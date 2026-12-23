@@ -40,6 +40,10 @@
 
 ## 本地使用
 
+诊断下载与“打开来源”使用生产构建和隔离 HTTP fixture。业务查询用例显式选择第二个角色，等待该角色的 `GET /api/fluctlights/{id}/detail`，并把实际下载的 JSON 与这次响应逐项比较。下载用例先确认控件可操作、已进入视口，再监听 `download` 并触发真实触摸或鼠标操作。滚动寻找控件的时间单独计算，下载事件仍须在原期限内到达。
+
+聊天历史目录的横向对齐在同一渲染帧量测。长历史阅读用例带着未发送草稿进入抽屉，避免把聊天页的正常空闲轮询算作阅读导航发出的请求，退出后同时检查草稿。档案 409 用例先等原提交记录出现 `rejection.status=409` 和 `rejection.code=revision_conflict`，再取得整条记录作 Esc、取消和关闭后的比对基准。
+
 ```sh
 pnpm --filter @fluctlight/web test:ui:install      # 首次：安装 Chromium
 pnpm --filter @fluctlight/web ui-lab                # 浏览 UI Lab
@@ -175,7 +179,7 @@ Core、模型或图片服务，不持久化生产数据。`UI_MOBILE_PORT` 与
 
 ## 技术详情入口约束（2026-12-01）
 
-普通业务页面常态技术入口为 0；必要条件入口按真实挂载位置展开，不超过 15 处。当前源码清单为 3 处：一个跨视口工作区入口、角色库与创建恢复页各一个本机损坏救援入口。以 `src/approved-ui/technical-entry-policy.mjs` 与 `scripts/check-technical-entry-policy.mjs` 核对；新增共享组件的消费者、列表复用或别名均须重新检查实际位置。
+普通业务页面常态技术入口为 0；必要条件入口按真实挂载位置展开，不超过 15 处。当前业务页清单为两处，角色库与创建恢复页各有一个本机损坏救援入口。全工作区的排查列表位于管理中心的诊断与任务。以 `src/approved-ui/technical-entry-policy.mjs` 与 `scripts/check-technical-entry-policy.mjs` 核对；新增共享组件的消费者、列表复用或别名均须重新检查实际位置。
 
 旧模板工厂和调用必须删除；开关、CSS 隐藏和空兼容导出不能代替删除。正常正文、来源消息、证据、修订、编辑与备份/资源导出保留。完整原件集中到诊断记录查看器，不在每个取消位置补链接。设计与待验收边界见 [技术详情入口收敛](technical-entry-cleanup.md)。
 

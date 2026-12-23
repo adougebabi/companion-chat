@@ -13,9 +13,9 @@ test('actual scenarios and schema fallbacks distinguish calls sharing a generic 
  assert.equal(callPurpose({role:'cognitive_assessment',metrics:{context_projection:{schema:'schedule_replan_plan'}}}).label,'日程重排');
  assert.match(callPurpose({scenario:'future-scenario',binding_role:'generic_llm'}).label,/future-scenario/);
 });
-test('Kev combines actual mixed points and world queries use recorded identifiers',()=>{
- assert.equal(callPurpose({scenario:'kev_decision',metrics:{decision_point:'world.event.admit'}}).label,'决策模型 · 世界事件入库审核');
- const combined=callPurpose({scenario:'kev_decision',metrics:{decision_points:['media.capture_plan','media.view_plan']}});
+test('System One combines actual mixed points and world queries use recorded identifiers',()=>{
+ assert.equal(callPurpose({scenario:'system_one_decision',metrics:{decision_point:'world.event.admit'}}).label,'决策模型 · 世界事件入库审核');
+ const combined=callPurpose({scenario:'system_one_decision',metrics:{decision_points:['media.capture_plan','media.view_plan']}});
  assert.equal(combined.label,'决策模型 · 组合决策');assert.ok(combined.codes.includes('media.capture_plan'));
  assert.ok(JSON.parse(callPurposeSearchQuery('日程生成').qAny).includes('schedule_generation'));assert.ok(JSON.parse(callPurposeSearchQuery('记忆检索向量').qAny).includes('embedding'));
  assert.deepEqual(callPurposeSearchQuery('决策模型 · 世界事件入库审核'),{q:'world.event.admit'});
@@ -28,7 +28,7 @@ test('Loop display groups recorded run identity and role without inferring task 
  const second=row('two',{sequence:2,model_id:'model-b',status:'failed'});
  const third=row('three',{sequence:3,status:'completed',round_count:50});
  const original=JSON.stringify([third,second,first]);
- const groups=modelCallGroups([third,second,first,row('writer',{logical_run_id:'reply:child',parent_run_id:'run-a',role:'fact_only_reply'}),row('kev',{role:'kev_decision'}),row('other-actor',{fluctlight_id:'B'}),row('other-run',{logical_run_id:'run-b'})]);
+ const groups=modelCallGroups([third,second,first,row('writer',{logical_run_id:'reply:child',parent_run_id:'run-a',role:'fact_only_reply'}),row('system_one',{role:'system_one_decision'}),row('other-actor',{fluctlight_id:'B'}),row('other-run',{logical_run_id:'run-b'})]);
  assert.equal(groups.length,5);
  assert.deepEqual(groups[0].records.map(record=>record.ref),['one','two','three']);
  assert.equal(groups[0].summary,'已读取 3 次调用 · 1 次失败');
@@ -43,4 +43,9 @@ test('missing run identity never merges by correlation, time or inferred sequenc
  const group=modelCallGroups([row('one',{metrics:{run_id:'actual'},role:'conversation',sequence:0}),row('two',{metrics:{run_id:'actual'},role:'conversation',sequence:0})])[0];
  assert.equal(modelCallGroups([row('a',{metrics:{run_id:'same',fluctlight_id:'A'},role:'conversation'}),row('b',{metrics:{run_id:'same',fluctlight_id:'B'},role:'conversation'})]).length,2);
  assert.equal(group.repeatedSequence,true);assert.equal(group.missingTime,true);assert.deepEqual(group.records.map(r=>r.data.sequence),[0,0]);
+});
+
+test('historical decision call metadata still has a System One reading label',()=>{
+ assert.equal(callPurpose({role:'kev_decision'}).label,'决策模型（System One）');
+ assert.equal(callPurpose({metrics:{kev_agent:'admin_connection_test'}}).code,'admin_connection_test');
 });

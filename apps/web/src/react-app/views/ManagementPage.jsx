@@ -4,6 +4,7 @@ import {modelCallGroups} from '@/approved-ui/task-model-call-presentation.mjs';
 import {modelRouteGroups,modelRouteLabel} from '@/approved-ui/model-route-presentation.mjs';
 import {Select,SelectTrigger,SelectValue,SelectContent,SelectGroup,SelectLabel,SelectItem} from '@/components/ui/select';
 import SettingsSections from '../shared/SettingsSections';
+import TimeField from '../shared/TimeField';
 import DiagnosticsWorkspace from "@/react-app/shared/DiagnosticsWorkspace";
 import {useRef,useState,useEffect,useContext} from 'react';
 import WorkspaceDialog from '../shared/WorkspaceDialog';
@@ -85,7 +86,7 @@ export function ManagementPageView({ view: view }) {
                 <FormField label="在业务页面显示开发者详情" inline>{attrs=><Switch {...attrs} type="button" data-testid="business-developer-details" checked={developer.enabled} onCheckedChange={developer.setEnabled}/>}</FormField>
               </FormSection>}
               {view.catalogLoading.value&&<p role="status" data-feedback-kind="progress">正在读取正式配置…</p>}
-              {!view.catalogReady.value&&view.error.value&&<InlineFeedback role="alert">{view.error.value}<ActionButton type="button" variant="outline" onClick={view.retryCatalog}>重新读取配置</ActionButton></InlineFeedback>}
+              {!view.catalogReady.value&&view.error.value&&<Feedback kind="error" title="配置读取失败" failure={view.catalogFailure.value}>{view.error.value}<ActionButton type="button" variant="outline" onClick={view.retryCatalog}>重新读取配置</ActionButton></Feedback>}
               <Surface
                 as="section"
                 hidden={!show('服务地址')||!view.catalogReady.value} data-section="服务地址"
@@ -354,13 +355,14 @@ export function ManagementPageView({ view: view }) {
                     </ChoiceSelect>
                   </label>
                 </div>
-                {!view.quiet.value.enabled&&<p className="text-sm text-muted-foreground">开启后可设置每天暂停主动联系的时段。现有时间仍保留。</p>}
+                {!view.quiet.value.enabled&&<p className="muted">开启后可设置每天暂停主动联系的时段。现有时间仍保留。</p>}
                 <fieldset disabled={!view.quiet.value.enabled}>
                   <div className="form-grid">
                     <label>
                       {"开始时间"}
-                      <FieldInput
-                        type="time"
+                      <TimeField
+                        name="quietStart"
+                        aria-label="开始时间"
                         value={view.quiet.value.start}
                         onChange={(event) => {
                           ((h) => (view.quiet.value.start = h))(
@@ -371,8 +373,14 @@ export function ManagementPageView({ view: view }) {
                     </label>
                     <label>
                       {"结束时间"}
-                      <FieldInput
-                        type="time"
+                      <TimeField
+                        name="quietEnd"
+                        aria-label="结束时间"
+                        nextDay={Boolean(
+                          view.quiet.value.start &&
+                          view.quiet.value.end &&
+                          view.quiet.value.end < view.quiet.value.start,
+                        )}
                         value={view.quiet.value.end}
                         onChange={(event) => {
                           ((h) => (view.quiet.value.end = h))(
@@ -404,7 +412,7 @@ export function ManagementPageView({ view: view }) {
                       </ChoiceSelect>
                     </label>
                   </div>
-                  <p>{"生效日期（Asia/Shanghai，支持跨夜）"}</p>
+                  <span className="replica-quiet-days-label">{"生效日期（北京时间，支持跨夜）"}</span>
                   <ToggleGroup type="multiple" variant="outline" disabled={!view.quiet.value.enabled} aria-label="安静时段生效星期" value={view.quiet.value.days} onValueChange={values=>view.quiet.value.days=values} className="max-w-full flex-wrap justify-start">{readValue(Yi).map(day=><ToggleGroupItem key={day} value={day}>{day}</ToggleGroupItem>)}</ToggleGroup>
                 </fieldset>
               </Surface>
@@ -415,7 +423,7 @@ export function ManagementPageView({ view: view }) {
               ) : null}
               {view.testRaw.value&&null}
               {view.catalogReady.value&&<div className="settings-save-bar" data-testid="config-save-bar">
-                {view.hasRecovery.value ? <Feedback kind={view.recoveringConfiguration.value?'progress':view.configurationStorageProblem.value?'error':view.recovery.value?.status===409?'warning':[400,403,422].includes(view.recovery.value?.status)?'error':'action-required'} title={view.recoveringConfiguration.value?'正在核对设置':view.configurationStorageProblem.value?'本机提交记录暂时无法读取':view.needsBaselineReview.value&&!view.recovery.value?'请核对最新配置':view.recovery.value?.status===409?'设置版本已变化':[400,403,422].includes(view.recovery.value?.status)?'设置未能保存':'原设置提交结果待核对'} failure={view.configurationStorageProblem.value || view.recovery.value?.failure}>
+                {view.hasRecovery.value ? <Feedback kind={view.recoveringConfiguration.value?'progress':view.configurationStorageProblem.value?'error':(view.recovery.value||view.policyRecovery.value)?.status===409?'warning':[400,403,422].includes((view.recovery.value||view.policyRecovery.value)?.status)?'error':'action-required'} title={view.recoveringConfiguration.value?'正在核对设置':view.configurationStorageProblem.value?'本机提交记录暂时无法读取':view.needsBaselineReview.value&&!view.recovery.value?'请核对最新配置':(view.recovery.value||view.policyRecovery.value)?.status===409?'设置版本已变化':[400,403,422].includes((view.recovery.value||view.policyRecovery.value)?.status)?'设置未能保存':'原设置提交结果待核对'} failure={view.configurationStorageProblem.value || (view.recovery.value||view.policyRecovery.value)?.failure || (view.recovery.value&&{message:"原设置提交尚待核对"})}>
                   <p>{view.error.value||view.saveStatus.value||'原设置提交仍需核对，当前输入会保留。'}</p><view.RecoveryActions/>
                 </Feedback> : view.error.value ? (
                   <InlineFeedback key={0} role="alert" >

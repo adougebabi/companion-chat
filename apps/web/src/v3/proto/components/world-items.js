@@ -1,7 +1,7 @@
 import {esc,badge} from '../ui.js';
 
 import {isInternalId} from '../../internal-id.mjs';
-import {userInstant} from '../../presentation-time.mjs';
+import {formatChineseInstant as userInstant} from '../../../lib/instant.ts';
 import {wardrobeCategoryLabel,wardrobeSlotLabel} from '../../../lib/wardrobe-form.ts';
 
 function readableName(value, id) {

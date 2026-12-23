@@ -63,7 +63,7 @@ func TestIdenticalWorkingPersonaWriteDoesNotInvalidateFacts(t *testing.T) {
 	owner, actor := "persona-facts-owner", "persona-facts-actor"
 	seedLifeContextFluctlight(t, ctx, repo, owner, actor)
 	app := &App{DB: repo}
-	compiled := CompiledWorkingPersona{ProfileID: "cache-test", SourceHash: "same-source", RulesVersion: personaCompilationRulesVersion, BudgetRunes: 512, PortraitText: "有效人格文本"}
+	compiled := CompiledWorkingPersona{ProfileID: "cache-test", SourceHash: "same-source", RulesVersion: personaCompilationRulesVersion, PortraitText: "有效人格文本"}
 	write := func() error {
 		return withTransaction(ctx, repo.Pool(), func(tx pgx.Tx) error {
 			return insertCompiledWorkingPersonasTx(ctx, tx, actor, []CompiledWorkingPersona{compiled})

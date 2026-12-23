@@ -281,3 +281,40 @@ func TestConversationReplyControlValuesNeverPublishAndExplainSilentWakeUp(t *tes
 		})
 	}
 }
+
+func TestLabelledAssistantMessageStoredCanonicallyAndLegacyReplayPreserved(t *testing.T) {
+	ctx, repo, app, owner, fid, cid := setupDirectPublicationToolTest(t, "labelled")
+	service := NewToolPublicationService(app)
+	raw := "speech:今天画画。\nspeech:你呢？\naction:抬起头"
+	command := ConversationReplyPublication{AuthorizationActorID: owner, FluctlightID: fid, ConversationID: cid, OperationID: "labelled-reply", Text: raw}
+	publish := func() (resource publishedResource, err error) {
+		err = withTransaction(ctx, repo.Pool(), func(tx pgx.Tx) error {
+			var e error
+			resource, e = service.PublishConversationReplyTx(ctx, tx, command)
+			return e
+		})
+		return
+	}
+	first, err := publish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text string
+	if err = repo.Pool().QueryRow(ctx, `SELECT text FROM public.conversation_messages WHERE id=$1`, first.ID).Scan(&text); err != nil || text != "今天画画。\n你呢？\n（抬起头）" {
+		t.Fatal(text, err)
+	}
+	if _, err = repo.Pool().Exec(ctx, `UPDATE public.conversation_messages SET text=$2 WHERE id=$1`, first.ID, raw); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := publish()
+	if err != nil || !replay.Replayed || replay.ID != first.ID {
+		t.Fatal(replay, err)
+	}
+	command.Text = "speech:换了正文"
+	if _, err = publish(); !errors.Is(err, ErrConflict) {
+		t.Fatal("changed publication must conflict", err)
+	}
+	if err = repo.Pool().QueryRow(ctx, `SELECT text FROM public.conversation_messages WHERE id=$1`, first.ID).Scan(&text); err != nil || text != raw {
+		t.Fatal("rewrote a historical row", text, err)
+	}
+}

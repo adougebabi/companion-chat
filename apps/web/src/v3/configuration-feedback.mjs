@@ -1,7 +1,7 @@
 // Test receipts report actual call outcomes independently of saved configuration.
 // Codes with a specific remedy; the raw receipt keeps the original code.
 const knownTestFailures={
- authorization_invalid:{reason:'授权令牌缺失或无效',remedy:'请在“决策模型（System 1）”设置中填写或更换授权令牌后保存，再重新测试。'},
+ authorization_invalid:{reason:'授权令牌缺失或无效',remedy:'请在“决策模型（System One）”设置中填写或更换授权令牌后保存，再重新测试。'},
 };
 export function configurationTestSummary(value) {
  const failures=[],successes=[];

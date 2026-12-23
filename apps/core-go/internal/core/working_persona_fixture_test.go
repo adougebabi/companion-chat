@@ -100,7 +100,7 @@ func seedLegacyTestWorkingPersonas(t *testing.T, app *App) {
 			if prefs := mapValue(mapValue(source["life_profile"])["preferences"]); len(prefs) > 0 {
 				facts = append(facts, PersonaPortraitFact{Category: "stable_preferences", Text: jsonString(prefs), SourceRefs: []string{"life_profile.preferences"}})
 			}
-			compiled := CompiledWorkingPersona{ProfileID: profileID, Facts: facts, SourceRevision: row.revision, SourceHash: hash, OverlayRevision: input.OverlayRevision, RulesVersion: personaCompilationRulesVersion, BudgetRunes: input.TargetBudgetRunes}
+			compiled := CompiledWorkingPersona{ProfileID: profileID, Facts: facts, SourceRevision: row.revision, SourceHash: hash, OverlayRevision: input.OverlayRevision, RulesVersion: personaCompilationRulesVersion}
 			if err := withTransaction(ctx, app.DB.Pool(), func(tx pgx.Tx) error {
 				return insertCompiledWorkingPersonasTx(ctx, tx, row.id, []CompiledWorkingPersona{compiled})
 			}); err != nil {

@@ -114,10 +114,10 @@ func TestDiagnosticDebugReadBrowserAndInternalHTTP(t *testing.T) {
 		"/api/diagnostic-records/media-prompts", "/api/diagnostics",
 		"/api/diagnostics/model-runs", "/api/diagnostics/media-prompts",
 		"/api/diagnostics/lifecycle", "/api/diagnostics/export",
-		"/api/diagnostics/kev-decisions", "/api/diagnostic-export?q=SYNTHETIC_HTTP_PRIVATE",
+		"/api/diagnostics/system-one-decisions", "/api/diagnostic-export?q=SYNTHETIC_HTTP_PRIVATE",
 		"/internal/diagnostics", "/internal/diagnostics/model-runs",
 		"/internal/diagnostics/media-prompts", "/internal/diagnostics/lifecycle",
-		"/internal/diagnostics/export", "/internal/diagnostics/kev-decisions",
+		"/internal/diagnostics/export", "/internal/diagnostics/system-one-decisions",
 	}
 	for _, path := range paths {
 		response := request(path)
@@ -175,7 +175,7 @@ func TestDiagnosticDebugReadBrowserAndInternalHTTP(t *testing.T) {
 			return []int64{tools, messages, media, commands}
 		}
 		before := fmt.Sprint(counts())
-		for _, kind := range []string{"events", "model-runs", "agent-runs", "turns", "links", "media-prompts", "workflow-intents", "media-recoveries", "kev"} {
+		for _, kind := range []string{"events", "model-runs", "agent-runs", "turns", "links", "media-prompts", "workflow-intents", "media-recoveries", "system_one"} {
 			response := request("/api/diagnostic-records/" + kind + "?correlationId=replay-http&limit=30")
 			if response.Code != http.StatusOK {
 				t.Fatalf("replay source %s: %d %s", kind, response.Code, response.Body.String())

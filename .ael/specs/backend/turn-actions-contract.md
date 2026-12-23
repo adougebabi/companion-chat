@@ -8,6 +8,8 @@ paths:
     - apps/core-go/internal/core/routine_actions.go
     - apps/core-go/internal/core/routine_actions_test.go
     - apps/core-go/internal/migrations/act_before_speech.go
+    - apps/core-go/internal/core/reply_action_tags.go
+    - apps/core-go/internal/core/reply_action_tags_test.go
 ---
 
 # Act Before Speech Contract
@@ -15,8 +17,9 @@ paths:
 The character's actions — sending a picture, changing clothes, going
 somewhere now — are decided and executed by Core **before** the chat model
 writes, and handed to it as facts. The chat model describes what already
-happened; it never has to remember to call a tool, and its wording never
-decides whether something happens (T-410–T-412).
+happened; it never has to remember to call a tool (T-410–T-412). What the
+character does on her own she marks with an action tag in the same reply, and
+Core runs it (T-413).
 
 Why: reading actions out of the reply text (T-351, T-384, T-396–T-409) fails
 in both directions. A habitual daily selfie is never mentioned in chatty text;
@@ -33,9 +36,62 @@ only the dress changes only the dress and leaves the old shoes and socks.
    persona's `recurring_commitments` and `life_habits` (e.g. "每天早上发一张
    自拍到动态") run at their time from WakeUp, without any text mentioning
    them.
-3. **The character's own words** (fallback). The post-reply reading
-   (`reply_effects.go`) stays for things the character does on her own; it
-   skips any effect already executed before the reply this turn.
+3. **The character's own words.** For things the character does on her own:
+   the direct reply ends with action tags (T-413, below); kinds without a tag
+   are still read by the post-reply reading (`reply_effects.go`). Both skip
+   any effect already executed before the reply this turn or already called
+   by the model.
+
+## Action tags (T-413, `reply_action_tags.go`)
+
+Why: MeroMero narrates a photo or a change of clothes without calling a Tool,
+and System One reading free text misses some and the picture then disagrees
+with what the text said. Inline marks come from the same generation as the
+words; the 12-08 probe on MeroMero tagged 10/12 positives and 0/9 negatives
+once the rule said tags are not a status bar and the outfit tag names only the
+changed garments. Owner priority: a missed picture is worse than an extra one.
+
+- Direct chat protocol rule 5: when the character really takes a picture,
+  changes clothes or sets off now, the last part is a speech part holding only
+  tags, one per line: `[拍照: 画面]`, `[换装: 换上的几件]`, `[出发: 去哪里]`,
+  `[买下: 买什么]` (full-width 【】 and ：, and a tag without content, are accepted). Most
+  replies carry none.
+- Tags are removed from every part and from plain text before normalisation
+  (`replyPartFields`, `adoptReplyParts`, `replyArgumentText`); a part that was
+  only tags is dropped; a reply that was only tags has nothing to send
+  (`direct_reply_parts_invalid`). The streaming `candidate_preview` also hides
+  a tag still being written (`stripPartialReplyActionTag`).
+- `planReplyEffects` reads tags from the raw reply arguments. A tagged kind
+  runs without its claim question, also when System One or its point is off;
+  an untagged kind keeps its question. Availability rules are unchanged: a
+  Tool the model already called or a turn action already ran is not run again.
+  - `[拍照]` → `media.image.generate`; the scene is added to the intent
+    (`画面：…`); who is in it comes from the subject question, else `me`.
+  - `[出发]` → `schedule.replan` with `go_now`, deferred until the reply is
+    committed; the place is given to the go-now extraction
+    (`character_sets_off_to`) and the replan intent.
+  - `[换装]` → the named garments are anchors of `wardrobe.wear` `mode:
+    outfit` (T-410 builds the whole set). A name is the one available
+    wearable item whose description equals or contains it (or is contained by
+    it); else the one SKU the current place sells (T-415, by name, then
+    description; a set means all its pieces). Other names go to one System One
+    batch (`reply.outfit_claim`) asking, per name, which item it is (`item_N`,
+    a shop SKU `shop_N`, or `not_owned`) and what kind of garment it is
+    (stored slot); the top option is taken. A SKU piece she already has (tried
+    on or bought, `source_world_item_id`) is worn as that item; otherwise it is
+    a try-on registered with `wardrobe.borrow` carrying its `world_item_id`. A garment she does
+    not own is a **try-on** (owner choice B): Core registers it with
+    `wardrobe.borrow` (lender `试穿`, slot from the answer, description = the
+    name) and wears it as an anchor, so it is kept and can be bought later.
+    Without an answer or without `wardrobe.borrow` the name is dropped
+    (`reply.effects.outfit_unresolved`, `tag_item_unresolved`).
+  - `[买下]` (T-415) → `wardrobe.buy`. Each name is a tried-on shop item
+    (borrowed with `source_world_item_id`, by description), else a SKU of the
+    current place; a bare `[买下]` buys the shop try-ons she is wearing.
+    Unmatched names are `reply.effects.buy_unresolved`.
+- Execution order and call identity are those of the reply effects: try-on
+  registration (index 4) → outfit (0) → buy (5) → promise (3) → picture (1);
+  go now after the reply commits.
 
 ## Turn actions (T-411, `turn_actions.go`)
 
@@ -56,9 +112,15 @@ Each is taken when `yes` is the single most likely answer with ≥ 0.35 (the
 action rule of `reply_reading_policy.go`). Execution order, each through
 `ExecuteTool` under operation `turn-action:<source_fact>:<name>`:
 
-1. outfit — the slot questions of the post-reply outfit path, asked about
-   the request, pick the requested items as anchors, then `wardrobe.wear`
-   `mode: outfit` (below);
+1. outfit — when the current place sells SKUs (T-415), one more System One
+   choice `turn_outfit_shop` (`none` / `shop_N` over that shelf) asks which
+   SKU the person asks her to try on; a chosen SKU (a set means each piece)
+   wears the pieces she already has from it and tries the rest on with one
+   `wardrobe.borrow` (lender `试穿`, `world_item_id` per piece), and these are
+   the anchors (the fact carries `trying_on_from_shop`). Otherwise the slot
+   questions of the post-reply outfit path, asked about the request, pick the
+   requested owned items as anchors. Then `wardrobe.wear` `mode: outfit`
+   (below);
 2. go — `schedule.replan` with `go_now` from the go-now extraction
    (T-408), using the current input as the statement;
 3. picture — `media.image.generate` with target `conversation`, `intent`

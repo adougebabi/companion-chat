@@ -12,8 +12,10 @@ import (
 
 const (
 	conversationSegmentIdleDelay     = 10 * time.Minute
-	conversationSegmentSchemaVersion = "conversation-segment.v1"
-	conversationSegmentPromptVersion = "conversation-segment.prompt.v1"
+	conversationSegmentSchemaVersion = "conversation-segment.v2"
+	conversationSegmentPromptVersion = "conversation-segment.prompt.v2"
+	// conversationSegmentMaxMemories bounds what one segment may sediment.
+	conversationSegmentMaxMemories = 6
 )
 
 type conversationSegmentResponse struct {
@@ -22,6 +24,15 @@ type conversationSegmentResponse struct {
 	EndingState   string   `json:"ending_state"`
 	OpenThreads   []string `json:"open_threads"`
 	CoreEvents    []string `json:"core_events"`
+	// Memories are the lasting things this segment is worth remembering;
+	// settlement writes them as Memories sourced from the segment summary.
+	Memories []conversationSegmentMemory `json:"memories"`
+}
+
+type conversationSegmentMemory struct {
+	Type       string  `json:"type"`
+	Content    string  `json:"content"`
+	Importance float64 `json:"importance"`
 }
 
 var errConversationSegmentGenerationChanged = errors.New("conversation_segment_generation_changed")
@@ -370,6 +381,9 @@ func (a *App) processConversationSegmentIntent(ctx context.Context, intentID str
 	if response.SchemaVersion != conversationSegmentSchemaVersion || response.Summary == "" || len([]rune(response.Summary)) > conversationSummaryMaxRunes || response.EndingState == "" || len([]rune(response.EndingState)) > 1000 || len(response.OpenThreads) > 12 || len(response.CoreEvents) > 20 {
 		return nil, errors.New("conversation_segment_response_invalid")
 	}
+	if len(response.Memories) > conversationSegmentMaxMemories {
+		return nil, errors.New("conversation_segment_response_invalid")
+	}
 	for _, values := range [][]string{response.OpenThreads, response.CoreEvents} {
 		for _, value := range values {
 			if strings.TrimSpace(value) == "" || len([]rune(value)) > 500 {
@@ -457,6 +471,10 @@ func (a *App) settleConversationSegment(ctx context.Context, work conversationSu
 		if err != nil {
 			return err
 		}
+		memoryIDs, err := a.sedimentConversationSegmentMemoriesTx(ctx, tx, work, summaryID, response.Memories, ended)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents SET status='completed',completed_at=now() WHERE intent_id=$1`, work.IntentID); err != nil {
 			return err
 		}
@@ -466,8 +484,66 @@ func (a *App) settleConversationSegment(ctx context.Context, work conversationSu
 		if err := a.enqueueConversationSegmentTx(ctx, tx, work.FluctlightID, work.ConversationID, true); err != nil {
 			return err
 		}
-		result = map[string]any{"status": "active", "summary_id": summaryID, "from_sequence": work.FromSequence, "to_sequence": work.ToSequence}
+		result = map[string]any{"status": "active", "summary_id": summaryID, "from_sequence": work.FromSequence, "to_sequence": work.ToSequence, "memory_ids": memoryIDs}
 		return nil
 	})
 	return result, err
+}
+
+// sedimentConversationSegmentMemoriesTx writes the segment's lasting memories
+// in the settlement transaction. Each Memory is sourced from the segment
+// summary just written (so a raw-message correction invalidates it with the
+// segment) and enqueues its embedding through the Memory lifecycle. One
+// invalid item is skipped on its own; it never blocks the segment.
+func (a *App) sedimentConversationSegmentMemoriesTx(ctx context.Context, tx pgx.Tx, work conversationSummaryWork, summaryID string, memories []conversationSegmentMemory, occurredAt time.Time) ([]string, error) {
+	if len(memories) == 0 {
+		return []string{}, nil
+	}
+	var ownerActorID string
+	var revision int
+	var fingerprint string
+	if err := tx.QueryRow(ctx, `SELECT f.created_by_actor_id,s.revision,public.conversation_summary_source_fingerprint(s.id)
+		FROM public.conversation_summaries s JOIN public.fluctlights f ON f.id=s.owner_fluctlight_id WHERE s.id=$1`, summaryID).Scan(&ownerActorID, &revision, &fingerprint); err != nil {
+		return nil, err
+	}
+	evidenceRef := "conversation_summary:" + summaryID
+	ids := make([]string, 0, len(memories))
+	for index, item := range memories {
+		content := strings.TrimSpace(item.Content)
+		semantic := &MemorySemanticInput{Type: strings.TrimSpace(item.Type), Content: content, Confidence: 0.8, Importance: clampUnit(item.Importance), EmotionalSignificance: 0.3}
+		if _, ok := validMemoryTypes[semantic.Type]; !ok || content == "" || len([]rune(content)) > 500 {
+			continue
+		}
+		command := PreparedMemoryMutation{
+			SchemaVersion: memoryLifecycleSchemaVersion, Operation: MemoryCreate,
+			OwnerFluctlightID: work.FluctlightID, OwnerActorID: ownerActorID, ActorID: work.FluctlightID,
+			ConversationID: work.ConversationID, ActorRefs: []string{ownerActorID, work.FluctlightID}, EventRefs: []string{},
+			EvidenceRefs:          []string{evidenceRef},
+			FrozenEvidenceSources: map[string]FrozenMemoryEvidenceSource{evidenceRef: {Kind: "conversation_summary", ID: summaryID, Revision: revision, Fingerprint: fingerprint}},
+			Semantic:              semantic, Visibility: "private", OccurredAt: occurredAt.UTC(), SourceFactID: work.IntentID,
+			ProposalID: "conversation_segment:" + summaryID, CandidateIndex: index,
+			SemanticReason: "conversation_segment_memory",
+			IdempotencyKey: fmt.Sprintf("conversation-segment-memory:%s:%d", summaryID, index),
+		}
+		command.RequestDigest = memoryCommandDigest(command)
+		if err := validatePreparedMemoryMutation(command); err != nil {
+			continue
+		}
+		var applied MemoryApplyResult
+		err := withReflectionSavepoint(ctx, tx, func(savepoint pgx.Tx) error {
+			var applyErr error
+			applied, applyErr = a.applyMemoryCommandTx(ctx, savepoint, command)
+			return applyErr
+		})
+		if err != nil {
+			if reflectionCandidateFailureIsFatal(ctx, err) {
+				return nil, err
+			}
+			continue
+		}
+		if applied.MemoryID != "" && (applied.Disposition == "applied" || applied.Disposition == "no_change") {
+			ids = append(ids, applied.MemoryID)
+		}
+	}
+	return ids, nil
 }

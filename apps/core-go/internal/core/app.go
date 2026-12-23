@@ -33,7 +33,7 @@ type App struct {
 	// skipChatToolPreselectLLM turns off the per-turn text-model tool choice
 	// (used by fixtures whose fake providers script every model request).
 	skipChatToolPreselectLLM bool
-	Kev                      *decision.Service
+	SystemOne                *decision.Service
 	// logicalAgentLeases is an optional test seam for the same durable logical
 	// run policy used by production entries. Production uses PostgreSQL.
 	logicalAgentLeases logicalAgentLeaseStore
@@ -346,11 +346,11 @@ func (a *App) authAudit(ctx context.Context, action, actorID, result, details st
 	_, _ = a.DB.Pool().Exec(ctx, `INSERT INTO public.auth_audit_log(id,action,actor_id,result,details) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING`, randomID("auth_audit_"), action, nullableString(actorID), result, details)
 }
 
-const initializationResponseShapeInstruction = `Canonical JSON shape: {"schema_version":2,"core_persona":{"schema_version":1,"identity":{"name":"","nickname":null,"gender":null,"age":null,"occupation":null,"height":null,"height_cm":null,"blood_type":null,"birthplace":null,"residence":null,"timezone":null,"birthday":null,"background":null,"background_story":null,"biography":null,"core_values":[],"worldview":null,"notes":null},"personality":{"openness":null,"conscientiousness":null,"extraversion":null,"agreeableness":null,"neuroticism":null,"curiosity":null,"independence":null,"patience":null,"empathy":null,"assertiveness":null,"humor":null,"sociability":null,"risk_tolerance":null},"behavioral_policy":{"response_style":null,"message_length":null,"emoji_frequency":null,"punctuation_style":null,"humor_style":null,"sarcasm_tendency":null,"directness":null,"initiative":null,"topic_initiation":null,"silence_tolerance":null,"response_delay":null,"emotional_expression":null,"conflict_style":null,"refusal_style":null,"intimacy_expression":null},"life_profile":{"appearance":{"description":null,"physical_features":{"hair_length":null,"hair_color":null},"hair_style":null,"injuries":[],"daily_outfit_preferences":[],"style_preferences":{},"wardrobe_items":[{"category":"","slot":"","description":"","ownership":"owned|borrowed|unknown","available":true,"currently_worn":false}]},"social_background":{},"preferences":{},"life_habits":[],"recurring_commitments":[],"relationship_seeds":[],"character_constraints":[],"media_preferences":{}},"personality_system":{"mode":"single|multiple","profiles":[{"id":"stable_id","name":"","identity":{},"personality":{},"behavioral_policy":{},"emotional_state":{},"voice":{},"body_language":{},"behavior_state_machine":{},"behavior_loops":{},"scenario_behavior":{},"secrets":{},"intimacy_progression":{},"output_preferences":{},"fears":[],"stable_motivations":[],"extensions":{}}],"active_profile_id":"default","switching":{},"forced_activation":{},"takeover_rules":[{"id":"stable_rule_id","kind":"turn_takeover","version":"turn-takeover.v1","condition":"","target_profile_id":"stable_profile_id","source_profile_id":"stable_profile_id","priority":0,"cooldown_seconds":0,"enabled":true,"evidence_refs":[],"extensions":{}}],"influence":{},"core_relationship":null,"core_conflict":null,"conflict_resolution":{},"integration":{},"behavior_state_machine":{},"extensions":{}},"extensions":{}},"developing_self":{"claims":[]},"initial_relationships":[],"initial_goals":[],"initial_intentions":[],"actor_user":{"background":{}},"extensions":{}}. Separate concrete finite wishes into initial_goals once and relationship feelings into initial_relationships; profile stable_motivations are values, preferences and enduring motives, never repeatable action instructions. Preserve the original source independently. Use these canonical keys; never replace them with actor_self, personas, goals, or another custom root. For the listed core_persona.personality and core_persona.behavioral_policy fields, return values supported by the description; unknown fields may be omitted or null. Personality dimensions and behavioral_policy emoji_frequency, sarcasm_tendency, directness, initiative, topic_initiation, silence_tolerance, and emotional_expression are JSON numbers from 0 to 1. response_delay is a nonnegative number of seconds; message_length is short, medium, or long. response_style, punctuation_style, humor_style, conflict_style, refusal_style, and intimacy_expression are descriptive strings. Do not manufacture numeric values from unrelated facts. Put source-supported appearance details such as hair, eyes, and body_type in core_persona.life_profile.appearance. When the description includes appearance, preserve its wording in core_persona.life_profile.appearance.description even when individual physical features are also provided. Put family, upbringing, education, work and other social context in social_background, and explicit likes and dislikes in preferences, using descriptive object entries; preserve habits and routines in life_habits and recurring_commitments. Leave any unsupported detail unknown. actor_user.background is an optional owner-approved human background input, distinct from core_persona (the Fluctlight). Allowed keys: name, occupation, background, location_scope, location, timezone, relationship_distance, meeting_confirmed, interests, preferences, full_name, age, gender, personality, habits, relationship_description, shared_information, wants_you_to_know, rules. Emit only explicitly supplied human facts; missing fields are not assertions and null means unknown. Never infer a human location/timezone from the character, device or server. Every actor_user.background field except meeting_confirmed must be a non-empty string of at most 1024 characters or null, including interests, preferences, habits, rules, and shared_information; never emit arrays, objects, or empty strings for those fields. Omit unspecified background fields or use null. meeting_confirmed is boolean or null; timezone must be explicitly supplied IANA or null. For every executable takeover declaration, emit an explicit stable id, kind=turn_takeover, version=turn-takeover.v1, non-empty condition, and target_profile_id that exactly matches a declared profile id. source_profile_id is optional but, when present, must also exactly match a declared profile id. Keep the original forced_activation prose verbatim as migration evidence; a profile display name or a profile mention in condition text cannot substitute for target_profile_id.`
+const initializationResponseShapeInstruction = `Canonical JSON shape: {"schema_version":2,"core_persona":{"schema_version":1,"identity":{"name":"","nickname":null,"gender":null,"age":null,"occupation":null,"height":null,"height_cm":null,"blood_type":null,"birthplace":null,"residence":null,"timezone":null,"birthday":null,"background":null,"background_story":null,"biography":null,"core_values":[],"worldview":null,"notes":null},"personality":{"openness":null,"conscientiousness":null,"extraversion":null,"agreeableness":null,"neuroticism":null,"curiosity":null,"independence":null,"patience":null,"empathy":null,"assertiveness":null,"humor":null,"sociability":null,"risk_tolerance":null},"behavioral_policy":{"response_style":null,"message_length":null,"emoji_frequency":null,"punctuation_style":null,"humor_style":null,"sarcasm_tendency":null,"directness":null,"initiative":null,"topic_initiation":null,"silence_tolerance":null,"response_delay":null,"emotional_expression":null,"conflict_style":null,"refusal_style":null,"intimacy_expression":null},"life_profile":{"appearance":{"description":null,"physical_features":{"hair_length":null,"hair_color":null},"hair_style":null,"injuries":[],"daily_outfit_preferences":[],"style_preferences":{},"wardrobe_items":[{"category":"","slot":"","description":"","ownership":"owned|borrowed|unknown","available":true,"currently_worn":false}]},"social_background":{},"preferences":{},"life_habits":[],"recurring_commitments":[],"relationship_seeds":[],"character_constraints":[],"media_preferences":{}},"personality_system":{"mode":"single|multiple","profiles":[{"id":"stable_id","name":"","identity":{},"personality":{},"behavioral_policy":{},"emotional_state":{},"voice":{},"body_language":{},"behavior_state_machine":{},"behavior_loops":{},"scenario_behavior":{},"secrets":{},"intimacy_progression":{},"output_preferences":{},"fears":[],"stable_motivations":[],"extensions":{}}],"active_profile_id":"default","switching":{"rules":[{"id":"stable_rule_id","kind":"persistent_deterministic|persistent_semantic","condition":"","schedule":{"start":"HH:MM","end":"HH:MM"},"source_profile_id":"stable_profile_id","target_profile_id":"stable_profile_id","priority":0,"enabled":true}]},"forced_activation":{},"takeover_rules":[{"id":"stable_rule_id","kind":"turn_takeover","version":"turn-takeover.v1","condition":"","target_profile_id":"stable_profile_id","source_profile_id":"stable_profile_id","priority":0,"cooldown_seconds":0,"enabled":true,"evidence_refs":[],"extensions":{}}],"influence":{},"core_relationship":null,"core_conflict":null,"conflict_resolution":{},"integration":{},"behavior_state_machine":{},"extensions":{}},"extensions":{}},"developing_self":{"claims":[]},"initial_relationships":[],"initial_goals":[],"initial_intentions":[],"actor_user":{"background":{}},"extensions":{}}. Separate concrete finite wishes into initial_goals once and relationship feelings into initial_relationships; profile stable_motivations are values, preferences and enduring motives, never repeatable action instructions. Preserve the original source independently. Use these canonical keys; never replace them with actor_self, personas, goals, or another custom root. For the listed core_persona.personality and core_persona.behavioral_policy fields, return values supported by the description; unknown fields may be omitted or null. Personality dimensions and behavioral_policy emoji_frequency, sarcasm_tendency, directness, initiative, topic_initiation, silence_tolerance, and emotional_expression are JSON numbers from 0 to 1. response_delay is a nonnegative number of seconds; message_length is short, medium, or long. response_style, punctuation_style, humor_style, conflict_style, refusal_style, and intimacy_expression are descriptive strings. Do not manufacture numeric values from unrelated facts. Put source-supported appearance details such as hair, eyes, and body_type in core_persona.life_profile.appearance. When the description includes appearance, preserve its wording in core_persona.life_profile.appearance.description even when individual physical features are also provided. Put family, upbringing, education, work and other social context in social_background, and explicit likes and dislikes in preferences, using descriptive object entries; preserve habits and routines in life_habits and recurring_commitments. Leave any unsupported detail unknown. actor_user.background is an optional owner-approved human background input, distinct from core_persona (the Fluctlight). Allowed keys: name, occupation, background, location_scope, location, timezone, relationship_distance, meeting_confirmed, interests, preferences, full_name, age, gender, personality, habits, relationship_description, shared_information, wants_you_to_know, rules. Emit only explicitly supplied human facts; missing fields are not assertions and null means unknown. Never infer a human location/timezone from the character, device or server. Every actor_user.background field except meeting_confirmed must be a non-empty string of at most 1024 characters or null, including interests, preferences, habits, rules, and shared_information; never emit arrays, objects, or empty strings for those fields. Omit unspecified background fields or use null. meeting_confirmed is boolean or null; timezone must be explicitly supplied IANA or null. For every executable takeover declaration, emit an explicit stable id, kind=turn_takeover, version=turn-takeover.v1, non-empty condition, and target_profile_id that exactly matches a declared profile id. source_profile_id is optional but, when present, must also exactly match a declared profile id. Keep the original forced_activation prose verbatim as migration evidence; a profile display name or a profile mention in condition text cannot substitute for target_profile_id.`
 
 const InitializationDescriptionMaxBytes = 60000
 
-const initializationSemanticCoverageInstruction = `Extract every explicit or directly supported semantic unit from the character card; omission is allowed only when the source is silent. Preserve descriptive prose alongside any derived numeric value. Identity vocabulary: name, nickname, gender, age, occupation, height/height_cm, blood_type, birthplace, residence, timezone, birthday, background_story, biography, core_values, worldview, notes. Life profile vocabulary: long appearance description, current physical_features.hair_length and hair_color, temporary hair_style, existing injuries, daily_outfit_preferences, style_preferences, explicitly held or currently worn wardrobe_items, social background, likes/dislikes/preferences, habits, fixed routines, recurring commitments, character constraints, and media_preferences for moments/selfies/artwork with frequencies and triggers. A preferred hairstyle is a preference, not current hair length. Only explicitly held clothes enter wardrobe_items; a currently worn item with unspecified ownership uses ownership=unknown, and liking or wanting an item never means it is held. Set currently_worn only when the source explicitly says it is worn now; never invent a purchase or ownership source. Initial social relationships may target actor_user only. When the source explicitly defines that relationship, every initial_relationships item must include target_actor_id:"actor_user" and may include profile_id, role, metrics, trend, summary, emotional_association, and evidence_refs; when the source defines no relationship, return an empty array instead of inventing one. Distinct multi-personality cards must preserve personality_system.core_relationship, core_conflict, profiles, switching, forced_activation as original migration evidence, and takeover_rules as the typed executable mechanism, including trigger conditions, per-profile temperament, speech style, body language, behavior loops/habits, cross-profile influence, conflict resolution, integration/fusion, shared memory policy, special rituals/sensitivities/boundaries, and output preferences. Every executable takeover_rules item must include id, kind=turn_takeover, version=turn-takeover.v1, condition, and target_profile_id. target_profile_id and optional source_profile_id must be stable ids from profiles; profile names and names mentioned in condition prose are migration evidence only and cannot authorize a target. Preserve forced_activation prose verbatim even when a typed migration rule is also emitted. For every profile, repeated actions, rituals, checks, and habits belong in that profile's behavior_loops.loops with the source wording preserved; do not leave behavior_loops empty while moving those habits only to profile or root extensions. Temporary context-specific reactions belong in scenario_behavior instead. Classify multiple only with explicit distinct profiles plus stable differentiation, switching/takeover evidence, or cross-profile relations; situational contrast, mood changes, hidden facets, and work/private behavior remain one complex single personality. Unknown meaningful semantics go to a bounded namespaced extensions key. Never invent unsupported blood type, birthplace, trauma, relationship, life event, or additional profile. Values derived from prose must keep an adjacent descriptive basis in the owning object or extensions.`
+const initializationSemanticCoverageInstruction = `Extract every explicit or directly supported semantic unit from the character card; omission is allowed only when the source is silent. Preserve descriptive prose alongside any derived numeric value. Identity vocabulary: name, nickname, gender, age, occupation, height/height_cm, blood_type, birthplace, residence, timezone, birthday, background_story, biography, core_values, worldview, notes. Life profile vocabulary: long appearance description, current physical_features.hair_length and hair_color, temporary hair_style, existing injuries, daily_outfit_preferences, style_preferences, explicitly held or currently worn wardrobe_items, social background, likes/dislikes/preferences, habits, fixed routines, recurring commitments, character constraints, and media_preferences for moments/selfies/artwork with frequencies and triggers. A preferred hairstyle is a preference, not current hair length. Only explicitly held clothes enter wardrobe_items; a currently worn item with unspecified ownership uses ownership=unknown, and liking or wanting an item never means it is held. Set currently_worn only when the source explicitly says it is worn now; never invent a purchase or ownership source. Initial social relationships may target actor_user only. When the source explicitly defines that relationship, every initial_relationships item must include target_actor_id:"actor_user" and may include profile_id, role, metrics, trend, summary, emotional_association, and evidence_refs; when the source defines no relationship, return an empty array instead of inventing one. Distinct multi-personality cards must preserve personality_system.core_relationship, core_conflict, profiles, switching, forced_activation as original migration evidence, and takeover_rules as the typed executable mechanism, including trigger conditions, per-profile temperament, speech style, body language, behavior loops/habits, cross-profile influence, conflict resolution, integration/fusion, shared memory policy, special rituals/sensitivities/boundaries, and output preferences. Every executable takeover_rules item must include id, kind=turn_takeover, version=turn-takeover.v1, condition, and target_profile_id. target_profile_id and optional source_profile_id must be stable ids from profiles; profile names and names mentioned in condition prose are migration evidence only and cannot authorize a target. Preserve forced_activation prose verbatim even when a typed migration rule is also emitted. Persistent switching.rules are typed by trigger: a time window (for example 18:00-08:00 or "every evening from 9") is kind=persistent_deterministic with schedule.start and schedule.end as 24-hour HH:MM in the character timezone, evaluated by the runtime clock; entering a place or scene, or an atmosphere of the conversation, is kind=persistent_semantic with that situation as condition. A condition that mixes a time window with a scene becomes two rules with distinct ids (one deterministic, one semantic) and the same target_profile_id; never put a clock window only in semantic condition text. Per-turn forced takeovers remain takeover_rules. For every profile, repeated actions, rituals, checks, and habits belong in that profile's behavior_loops.loops with the source wording preserved; do not leave behavior_loops empty while moving those habits only to profile or root extensions. Temporary context-specific reactions belong in scenario_behavior instead. Classify multiple only with explicit distinct profiles plus stable differentiation, switching/takeover evidence, or cross-profile relations; situational contrast, mood changes, hidden facets, and work/private behavior remain one complex single personality. Unknown meaningful semantics go to a bounded namespaced extensions key. Never invent unsupported blood type, birthplace, trauma, relationship, life event, or additional profile. Values derived from prose must keep an adjacent descriptive basis in the owning object or extensions.`
 
 const initializationMediaOwnershipInstruction = `Global or card-level media frequencies and triggers must be preserved in core_persona.life_profile.media_preferences. When the source differentiates media behavior by profile, also preserve those distinctions in each profile's output_preferences; profile-specific values do not justify leaving the global media_preferences object empty.`
 
@@ -390,9 +390,6 @@ func (a *App) AnalyzeDescription(ctx context.Context, actorID, description strin
 		result, err := a.RunInitializationTask(providerCtx, InitializationTaskInput{Description: description})
 		if err != nil {
 			failure := &initializationAnalysisError{Code: initializationProviderErrorCode(err), CorrelationID: correlationID, ValidationType: "provider", Path: "provider_response", Retryable: true}
-			if failure.Code == "initialization_input_budget_exceeded" || failure.Code == "initialization_prompt_budget_invalid" {
-				failure.ValidationType, failure.Path, failure.Retryable = "configuration", "provider_prompt_budget", false
-			}
 			slog.Default().Warn("Go Core initialization analysis failed",
 				"code", failure.Code,
 				"correlation_id", correlationID,
@@ -416,6 +413,8 @@ func (a *App) AnalyzeDescription(ctx context.Context, actorID, description strin
 		}
 	}
 
+	reviewInitialWornSlots(prepared)
+	a.screenInitialGoals(ctx, correlationID, prepared)
 	analysisID, err := a.persistInitializationAnalysisSource(ctx, actorID, description, correlationID, analysisStartedAt, prepared)
 	if err != nil {
 		failure := &initializationAnalysisError{Code: "initialization_source_persistence_failed", CorrelationID: correlationID, ValidationType: "persistence", Path: "initialization_source", Retryable: true}
@@ -452,38 +451,36 @@ func parseStandardPersonaJSON(description string) (map[string]any, bool) {
 		}
 	}
 	if _, hasIdentity := data["identity"]; hasIdentity {
-		if _, hasSys := data["personality_system"]; hasSys {
-			clean := cloneMap(data)
-			delete(clean, "analysis_id")
-			delete(clean, "correlation_id")
-			delete(clean, "id")
-			delete(clean, "provenance")
-			delete(clean, "status")
-			delete(clean, "current_revision")
-			delete(clean, "created_at")
-			delete(clean, "updated_at")
-			return map[string]any{
-				"schema_version": 2,
-				"core_persona":   clean,
-			}, true
-		}
-		if _, hasProfile := data["life_profile"]; hasProfile {
-			clean := cloneMap(data)
-			delete(clean, "analysis_id")
-			delete(clean, "correlation_id")
-			delete(clean, "id")
-			delete(clean, "provenance")
-			delete(clean, "status")
-			delete(clean, "current_revision")
-			delete(clean, "created_at")
-			delete(clean, "updated_at")
-			return map[string]any{
-				"schema_version": 2,
-				"core_persona":   clean,
-			}, true
+		for _, key := range []string{"personality_system", "life_profile", "personality", "behavioral_policy", "initial_goals", "initial_intentions", "initial_relationships", "goals", "intentions", "relationships"} {
+			if _, ok := data[key]; ok {
+				return wrapStandalonePersonaJSON(data), true
+			}
 		}
 	}
 	return nil, false
+}
+
+func wrapStandalonePersonaJSON(data map[string]any) map[string]any {
+	clean := cloneMap(data)
+	delete(clean, "analysis_id")
+	delete(clean, "correlation_id")
+	delete(clean, "id")
+	delete(clean, "provenance")
+	delete(clean, "status")
+	delete(clean, "current_revision")
+	delete(clean, "created_at")
+	delete(clean, "updated_at")
+	wrapped := map[string]any{
+		"schema_version": 2,
+	}
+	for _, key := range []string{"schema_version", "developing_self", "initial_goals", "initial_intentions", "initial_relationships", "goals", "intentions", "relationships", "relationship_seeds", "actor_user", "extensions"} {
+		if val, exists := clean[key]; exists {
+			wrapped[key] = val
+			delete(clean, key)
+		}
+	}
+	wrapped["core_persona"] = clean
+	return wrapped
 }
 
 func (a *App) ImportInitializationJSON(ctx context.Context, actorID string, rawJSON map[string]any) (map[string]any, error) {
@@ -550,13 +547,6 @@ func (a *App) persistInitializationAnalysisSource(ctx context.Context, ownerActo
 }
 
 func initializationProviderErrorCode(err error) string {
-	if errors.Is(err, ErrPromptRequiredBudgetExceeded) {
-		return "initialization_input_budget_exceeded"
-	}
-	var budgetError promptBudgetConfigError
-	if errors.As(err, &budgetError) || errors.Is(err, ErrPromptOutputReserveConflict) {
-		return "initialization_prompt_budget_invalid"
-	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "initialization_provider_timeout"
 	}
@@ -1057,6 +1047,7 @@ func normalizeInitializationResponse(value map[string]any) map[string]any {
 	if _, ok := result["schema_version"]; !ok {
 		result["schema_version"] = 2
 	}
+	normalizeFoundationCollections(result)
 	normalizeInitializationAliases(result)
 	if rawPersona, exists := result["core_persona"]; !exists || rawPersona == nil {
 		result["core_persona"] = defaultCorePersona("", "")
@@ -1084,12 +1075,57 @@ func normalizeInitializationResponse(value map[string]any) map[string]any {
 	if result["initial_relationships"] == nil {
 		result["initial_relationships"] = []any{}
 	}
+	if _, ok := result["initial_goals"]; !ok {
+		corePersona := mapValue(result["core_persona"])
+		lifeProfile := mapValue(corePersona["life_profile"])
+		switch {
+		case result["goals"] != nil:
+			result["initial_goals"] = result["goals"]
+			delete(result, "goals")
+		case corePersona["initial_goals"] != nil:
+			result["initial_goals"] = corePersona["initial_goals"]
+			delete(corePersona, "initial_goals")
+		case corePersona["goals"] != nil:
+			result["initial_goals"] = corePersona["goals"]
+			delete(corePersona, "goals")
+		case lifeProfile["initial_goals"] != nil:
+			result["initial_goals"] = lifeProfile["initial_goals"]
+			delete(lifeProfile, "initial_goals")
+		case lifeProfile["goals"] != nil:
+			result["initial_goals"] = lifeProfile["goals"]
+			delete(lifeProfile, "goals")
+		}
+	}
+	if _, ok := result["initial_intentions"]; !ok {
+		corePersona := mapValue(result["core_persona"])
+		lifeProfile := mapValue(corePersona["life_profile"])
+		switch {
+		case result["intentions"] != nil:
+			result["initial_intentions"] = result["intentions"]
+			delete(result, "intentions")
+		case corePersona["initial_intentions"] != nil:
+			result["initial_intentions"] = corePersona["initial_intentions"]
+			delete(corePersona, "initial_intentions")
+		case corePersona["intentions"] != nil:
+			result["initial_intentions"] = corePersona["intentions"]
+			delete(corePersona, "intentions")
+		case lifeProfile["initial_intentions"] != nil:
+			result["initial_intentions"] = lifeProfile["initial_intentions"]
+			delete(lifeProfile, "initial_intentions")
+		case lifeProfile["intentions"] != nil:
+			result["initial_intentions"] = lifeProfile["intentions"]
+			delete(lifeProfile, "intentions")
+		}
+	}
 	if result["initial_goals"] == nil {
 		result["initial_goals"] = []any{}
 	}
 	if result["initial_intentions"] == nil {
 		result["initial_intentions"] = []any{}
 	}
+	// Wrap grouped or flat-string goal/intention collections before alias
+	// normalization so string items are not discarded as non-objects.
+	normalizeFoundationCollections(result)
 	// Root compatibility aliases such as relationships are promoted above.
 	// Re-run the mechanical item mapping so newly promoted rows receive the
 	// canonical target/action/goal fields before semantic validation.
@@ -1166,11 +1202,12 @@ func normalizeInitializationAliases(result map[string]any) {
 	for _, raw := range goals {
 		goal := mapValue(raw)
 		if stringValue(goal["description"]) == "" {
-			goal["description"] = firstInitializationString(goal["content"], goal["text"], goal["desired_outcome"], goal["goal"])
+			goal["description"] = firstInitializationString(goal["content"], goal["text"], goal["desired_outcome"], goal["goal"], goal["title"])
 		}
 		delete(goal, "content")
 		delete(goal, "text")
 		delete(goal, "goal")
+		delete(goal, "title")
 		if profileID := firstInitializationString(goal["profile_id"], goal["associated_profile"], goal["profile"]); profileID != "" {
 			goal["profile_id"] = profileID
 			delete(goal, "associated_profile")
@@ -1190,7 +1227,7 @@ func normalizeInitializationAliases(result map[string]any) {
 		result["initial_goals"] = validGoals
 		goals = validGoals
 	}
-	if intentions, ok := result["initial_intentions"].([]any); ok && goalsReady {
+	if intentions, ok := result["initial_intentions"].([]any); ok {
 		normalized := make([]any, 0, len(intentions))
 		for index, raw := range intentions {
 			intention := mapValue(raw)
@@ -1198,7 +1235,7 @@ func normalizeInitializationAliases(result map[string]any) {
 				continue
 			}
 			if stringValue(intention["action"]) == "" {
-				intention["action"] = firstInitializationString(intention["description"], intention["intent"], intention["content"], intention["text"], intention["action_intent"])
+				intention["action"] = firstInitializationString(intention["description"], intention["intent"], intention["content"], intention["text"], intention["action_intent"], intention["title"])
 			}
 			if stringValue(intention["action"]) == "" {
 				continue
@@ -1213,15 +1250,26 @@ func normalizeInitializationAliases(result map[string]any) {
 			delete(intention, "content")
 			delete(intention, "text")
 			delete(intention, "action_intent")
+			delete(intention, "title")
 			goalIndex := -1
-			if rawGoal, exists := intention["goal_index"]; exists {
-				if parsed, valid := initializationArrayIndex(rawGoal); valid {
+			_, hasExplicitGoalIndex := intention["goal_index"]
+			_, hasExplicitLinkedGoal := intention["linked_goal_id"]
+			if hasExplicitGoalIndex {
+				if parsed, valid := initializationArrayIndex(intention["goal_index"]); valid {
 					goalIndex = parsed
 				}
 			} else if linked, found := goalIndexes[stringValue(intention["linked_goal_id"])]; found {
 				goalIndex = linked
 			} else if index < len(goals) {
 				goalIndex = index
+			} else if len(goals) > 0 {
+				goalIndex = 0
+			}
+			if len(goals) == 0 && !hasExplicitGoalIndex && !hasExplicitLinkedGoal {
+				delete(intention, "goal_index")
+				intention["confidence"] = initializationUnitValue(intention["confidence"], 0.5, false)
+				normalized = append(normalized, intention)
+				continue
 			}
 			if goalIndex < 0 || goalIndex >= len(goals) {
 				continue
@@ -1583,6 +1631,10 @@ func normalizeInitializationTakeoverRules(system map[string]any, declaredProfile
 // the canonical arrays. Convert only the structural shape; every original
 // sentence is preserved and no new semantic item is invented.
 func normalizeFoundationCollections(foundation map[string]any) {
+	hasGoals := len(arrayValue(foundation["initial_goals"])) > 0
+	if groupedGoals, ok := foundation["initial_goals"].(map[string]any); ok && len(groupedGoals) > 0 {
+		hasGoals = true
+	}
 	for _, key := range []string{"initial_goals", "initial_intentions"} {
 		grouped, ok := foundation[key].(map[string]any)
 		if ok {
@@ -1600,7 +1652,7 @@ func normalizeFoundationCollections(foundation map[string]any) {
 					}
 					text := stringValue(raw)
 					if text != "" {
-						items = appendFoundationCollectionItem(items, key, text, group)
+						items = appendFoundationCollectionItem(items, key, text, group, hasGoals)
 					}
 				}
 			}
@@ -1620,14 +1672,14 @@ func normalizeFoundationCollections(foundation map[string]any) {
 			if object := mapValue(raw); len(object) > 0 {
 				items = append(items, object)
 			} else if text := stringValue(raw); text != "" {
-				items = appendFoundationCollectionItem(items, key, text, "")
+				items = appendFoundationCollectionItem(items, key, text, "", hasGoals)
 			}
 		}
 		foundation[key] = items
 	}
 }
 
-func appendFoundationCollectionItem(items []any, key, text, horizon string) []any {
+func appendFoundationCollectionItem(items []any, key, text, horizon string, hasGoals bool) []any {
 	if key == "initial_goals" {
 		item := map[string]any{"description": text, "importance": 0.5, "urgency": 0.5}
 		if horizon != "" {
@@ -1635,7 +1687,10 @@ func appendFoundationCollectionItem(items []any, key, text, horizon string) []an
 		}
 		return append(items, item)
 	}
-	item := map[string]any{"action": text, "confidence": 0.5, "goal_index": 0}
+	item := map[string]any{"action": text, "confidence": 0.5}
+	if hasGoals {
+		item["goal_index"] = 0
+	}
 	if horizon != "" {
 		item["horizon"] = horizon
 	}
@@ -1860,6 +1915,12 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 		provenance["initialization_timezone_source"] = "device_at_activation"
 	}
 	normalizeVisualIdentityFoundation(corePersona)
+	// Analyses reviewed before the worn-slot rule reached analysis may still
+	// list two worn items on one body slot; apply the same rule here so the
+	// reviewed character is created instead of failing every replay.
+	if changes := resolveInitialWornSlotConflicts(initialWardrobeItems(corePersona)); len(changes) > 0 {
+		provenance["initial_wardrobe_worn_slot_resolutions"] = changes
+	}
 	recordInitializationDefaultFieldSources(provenance, id, personality, policy, declaredPersonality, declaredPolicy, goals, intentions)
 	var compiledWorkingPersonas []CompiledWorkingPersona
 	var alreadyCreated bool
@@ -1892,15 +1953,6 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 	if foundation != nil {
 		developingSelfClaims = arrayValue(mapValue(foundation["developing_self"])["claims"])
 	}
-	wakeUpSettings := defaultWakeUpSettings()
-	if configured, settingsErr := a.readWakeUpSettings(ctx); settingsErr == nil {
-		wakeUpSettings = configured
-	} else {
-		slog.Default().Warn("Go Core activation uses default WakeUp interval",
-			"fluctlight_id", id,
-			"error_type", fmt.Sprintf("%T", settingsErr),
-		)
-	}
 	var result Fluctlight
 	foundationRevisionID := randomID("foundation_revision_")
 	err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
@@ -1928,7 +1980,7 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 			if err := a.bindInitialWorldTx(ctx, tx, actorID, id, true); err != nil {
 				return err
 			}
-			return ensureCreationLifecycleIntentsTx(ctx, tx, id, wakeUpSettings.IntervalSeconds, now)
+			return ensureCreationLifecycleIntentsTx(ctx, tx, id, now)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -1946,16 +1998,13 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 				return err
 			}
 		} else {
-			if err := verifyCompiledBudgetTx(ctx, tx, compiledWorkingPersonas); err != nil {
-				return err
-			}
 			if err := insertCompiledWorkingPersonasTx(ctx, tx, id, compiledWorkingPersonas); err != nil {
 				return err
 			}
 		}
 
 		if err := initializeEffectiveLifeTx(ctx, tx, id, corePersona); err != nil {
-			return err
+			return initialWardrobeAdmissionError(err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_foundation_revisions (id,fluctlight_id,revision,base_revision,source,status,actor_id,initialization_mode,foundation_status,foundation_created_at,confidence,changes,core_persona,identity,personality,behavioral_policy,life_profile,provenance,evidence_refs,reason,idempotency_key,created_at,accepted_at) VALUES ($1,$2,0,0,'initialization','accepted',$3,$4,'active',$5,$6,'{}',$7,$8,$9,$10,$11,$12,'[]',NULL,$13,$5,$5)`, foundationRevisionID, id, actorID, mode, now, jsonBytes(1.0), jsonBytes(corePersona), jsonBytes(identity), jsonBytes(personality), jsonBytes(policy), jsonBytes(lifeProfile), jsonBytes(provenance), "fluctlight-create:"+id); err != nil {
 			return err
@@ -1984,7 +2033,7 @@ func (a *App) createFluctlight(ctx context.Context, actorID, requestedID, name s
 		if _, err := a.ensureVisualIdentityInitializationTx(ctx, tx, id, "initialization", "foundation:"+id, corePersona); err != nil {
 			return err
 		}
-		if err := ensureCreationLifecycleIntentsTx(ctx, tx, id, wakeUpSettings.IntervalSeconds, now); err != nil {
+		if err := ensureCreationLifecycleIntentsTx(ctx, tx, id, now); err != nil {
 			return err
 		}
 		profileIDs := personalityProfileIDs(corePersona)
@@ -2105,7 +2154,7 @@ func validateInitializationSourceReplayTx(ctx context.Context, tx pgx.Tx, ownerA
 	return nil
 }
 
-func ensureCreationLifecycleIntentsTx(ctx context.Context, tx pgx.Tx, fluctlightID string, intervalSeconds int, now time.Time) error {
+func ensureCreationLifecycleIntentsTx(ctx context.Context, tx pgx.Tx, fluctlightID string, now time.Time) error {
 	if _, err := ensureWardrobePreparationTx(ctx, tx, fluctlightID, "initialization:"+fluctlightID); err != nil {
 		return err
 	}
@@ -2120,7 +2169,7 @@ func ensureCreationLifecycleIntentsTx(ctx context.Context, tx pgx.Tx, fluctlight
 	); err != nil {
 		return err
 	}
-	wakeDue := nextWakeUpDue(time.Time{}, now, intervalSeconds)
+	wakeDue := now.UTC().Add(wakeUpFirstIdleDelay)
 	command, err := tx.Exec(ctx, `
 		INSERT INTO public.platform_workflow_intents(
 			intent_id,workflow_id,task_queue,intent_type,payload,status,next_attempt_at
@@ -2289,33 +2338,35 @@ func (a *App) insertAgency(ctx context.Context, tx pgx.Tx, fluctlightID, actorID
 	for index, raw := range intentions {
 		item := mapValue(raw)
 		profileID, _ := initializationScopeProfileID(item, "initial_intention_profile_invalid", profileIDs)
-		if len(goalIDs) == 0 {
-			continue
-		}
-		goalIndex := intValue(item["goal_index"])
-		if goalIndex < 0 || goalIndex >= len(goalIDs) {
-			goalIndex = 0
-		}
-		var goalProfileID string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(profile_id,'') FROM public.fluctlight_goals WHERE id=$1 AND fluctlight_id=$2`, goalIDs[goalIndex], fluctlightID).Scan(&goalProfileID); err != nil {
-			return err
-		}
-		if goalProfileID != profileID {
-			profileID = goalProfileID
-		}
-		if goalAuthorities[goalIndex].Status != GoalActive {
-			continue
-		}
 		action := strings.TrimSpace(stringValue(item["action"]))
 		if action == "" {
 			continue
 		}
+		var goalEntityID, goalRef string
+		if len(goalIDs) > 0 {
+			goalIndex := intValue(item["goal_index"])
+			if goalIndex < 0 || goalIndex >= len(goalIDs) {
+				goalIndex = 0
+			}
+			var goalProfileID string
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(profile_id,'') FROM public.fluctlight_goals WHERE id=$1 AND fluctlight_id=$2`, goalIDs[goalIndex], fluctlightID).Scan(&goalProfileID); err == nil {
+				if goalProfileID != profileID {
+					profileID = goalProfileID
+				}
+				if goalAuthorities[goalIndex].Status == GoalActive {
+					goalEntityID = goalIDs[goalIndex]
+					goalRef = goalAuthorities[goalIndex].Ref
+				}
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		intentionID := fmt.Sprintf("intention_initial_%s_%d", fluctlightID, index)
 		evidence := []string{"foundation:" + fluctlightID}
 		intention := IntentionAuthority{
-			EntityID: intentionID, GoalEntityID: goalIDs[goalIndex], SchemaVersion: intentionAuthoritySchemaVersion,
+			EntityID: intentionID, GoalEntityID: goalEntityID, SchemaVersion: intentionAuthoritySchemaVersion,
 			Ref: "intention:ctx_" + stableDigest(intentionID), FluctlightID: fluctlightID, ProfileID: profileID,
-			GoalRef: goalAuthorities[goalIndex].Ref, ActionIntent: action, ExpectedOutcome: firstString(item["expected_outcome"], action),
+			GoalRef: goalRef, ActionIntent: action, ExpectedOutcome: firstString(item["expected_outcome"], action),
 			CapabilityConstraints: decisionServiceRefValues(item["capability_constraints"]), Trigger: TypedIntentionTrigger{Type: IntentionTriggerSemantic},
 			Expiration: a.now().UTC().Add(24 * time.Hour), Confidence: boundedNumber(item["confidence"], 0.5),
 			Status: IntentionCandidate, Revision: 1, EvidenceRefs: evidence,
@@ -2439,6 +2490,7 @@ func (a *App) insertRelationshipSeeds(ctx context.Context, tx pgx.Tx, fluctlight
 		if err != nil {
 			metrics = map[string]any{}
 		}
+		metrics, _ = withRelationshipBaseline(metrics, actorType)
 		trend := firstString(item["trend"], "stable")
 		if trend != "improving" && trend != "stable" && trend != "declining" {
 			trend = "stable"

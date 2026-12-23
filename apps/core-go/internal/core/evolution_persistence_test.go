@@ -185,7 +185,7 @@ func TestEvolutionPersistenceS10(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := ReflectionOverlayCandidateV2{FieldPath: "traits.openness", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:reflection:1", "fact:reflection:2"}}
-	decision, err := CompileEvolutionOverlay(loaded, EvolutionOverlayRequest{ExpectedRevision: loaded.Revision, Candidate: candidate, EvidenceWindows: []string{"window-a", "window-b"}, OccurredAt: now}, EvolutionOverlayPolicy{})
+	decision, err := CompileEvolutionOverlay(loaded, EvolutionOverlayRequest{ExpectedRevision: loaded.Revision, Candidate: candidate, EvidenceWindows: []string{"window-a", "window-b"}, CorroboratingEvidence: []string{"fact:reflection:3"}, OccurredAt: now}, EvolutionOverlayPolicy{})
 	if err != nil || decision.Overlay == nil {
 		t.Fatalf("overlay decision=%#v err=%v", decision, err)
 	}
@@ -218,7 +218,7 @@ func TestEvolutionPersistenceS10(t *testing.T) {
 	rollbackBaseline.Overlays = append([]EvolutionOverlay(nil), rolledBack.Overlays...)
 	rollbackCandidate := ReflectionOverlayCandidateV2{FieldPath: "expression.warmth", Direction: "increase", Strength: 1, Confidence: 0.9, EvidenceRefs: []string{"fact:reflection:1", "fact:reflection:2"}}
 	rollbackBaseline.Personality = map[string]any{"traits": map[string]any{"openness": 0.5}, "expression": map[string]any{"warmth": 0.5}}
-	atomicDecision, err := CompileEvolutionOverlay(rollbackBaseline, EvolutionOverlayRequest{ExpectedRevision: rollbackBaseline.Revision, Candidate: rollbackCandidate, EvidenceWindows: []string{"window-c", "window-d"}, OccurredAt: now.Add(50 * time.Hour)}, EvolutionOverlayPolicy{})
+	atomicDecision, err := CompileEvolutionOverlay(rollbackBaseline, EvolutionOverlayRequest{ExpectedRevision: rollbackBaseline.Revision, Candidate: rollbackCandidate, EvidenceWindows: []string{"window-c", "window-d"}, CorroboratingEvidence: []string{"fact:reflection:3"}, OccurredAt: now.Add(50 * time.Hour)}, EvolutionOverlayPolicy{})
 	if err != nil || atomicDecision.Overlay == nil {
 		t.Fatalf("atomic overlay decision=%#v err=%v", atomicDecision, err)
 	}
@@ -259,5 +259,44 @@ func TestEvolutionPersistenceS10(t *testing.T) {
 	}
 	if goalRows != 1 || attemptRows != 1 || proposalRows != 1 || dispositionRows != 2 || overlayRows != 2 || watermark != 2 {
 		t.Fatalf("authority counts goal=%d attempt=%d proposal=%d disposition=%d overlay=%d watermark=%d", goalRows, attemptRows, proposalRows, dispositionRows, overlayRows, watermark)
+	}
+}
+
+func TestInsertAgencyPersistsInitialIntentionsWithoutGoals(t *testing.T) {
+	ctx, repository := isolatedCoreTestRepository(t)
+	app := &App{DB: repository}
+	ownerID, fluctlightID := "intent-nog-owner", "intent-nog-fl"
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.actors(id,actor_type,status) VALUES($1,'human','active'),($2,'fluctlight','active')`, ownerID, fluctlightID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.fluctlights(id,created_by_actor_id,initialization_mode,status,core_persona,identity,personality,behavioral_policy,life_profile,provenance) VALUES($1,$2,'llm_defined','active','{}','{"timezone":"Asia/Shanghai"}','{}','{}','{}','{}')`, fluctlightID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := withTransaction(ctx, repository.Pool(), func(tx pgx.Tx) error {
+		return app.insertAgency(ctx, tx, fluctlightID, ownerID,
+			[]any{},
+			[]any{
+				map[string]any{"action": "每天早上问候用户", "confidence": 0.8},
+				map[string]any{"action": "睡前确认用户是否休息", "confidence": 0.6},
+			},
+			map[string]struct{}{"default": {}})
+	}); err != nil {
+		t.Fatalf("insertAgency failed without goals: %v", err)
+	}
+	goals, intentions, err := app.readAgency(ctx, fluctlightID)
+	if err != nil {
+		t.Fatalf("readAgency failed: %v", err)
+	}
+	if len(goals) != 0 {
+		t.Fatalf("expected 0 goals, got %d", len(goals))
+	}
+	if len(intentions) != 2 {
+		t.Fatalf("expected 2 persisted intentions, got %d: %#v", len(intentions), intentions)
+	}
+	if stringValue(intentions[0]["action"]) != "每天早上问候用户" || stringValue(intentions[1]["action"]) != "睡前确认用户是否休息" {
+		t.Fatalf("unexpected persisted intentions: %#v", intentions)
+	}
+	if _, hasGoalID := intentions[0]["goal_id"]; hasGoalID {
+		t.Fatalf("expected no goal_id on unlinked initial intention, got %#v", intentions[0])
 	}
 }

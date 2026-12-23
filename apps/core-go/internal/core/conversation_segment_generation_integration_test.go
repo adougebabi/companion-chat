@@ -54,7 +54,7 @@ func TestConversationSegmentOlderGenerationCannotSettleReopenedIntent(t *testing
 			}
 			enqueue()
 		}
-		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "summary": "一段对话", "ending_state": "稍后继续", "open_threads": []any{}, "core_events": []any{}}
+		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "memories": []any{}, "summary": "一段对话", "ending_state": "稍后继续", "open_threads": []any{}, "core_events": []any{}}
 		response := map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": jsonString(value)}}}}
 		return embeddingHTTPResponse(request, http.StatusOK, string(jsonBytes(response))), nil
 	})}}

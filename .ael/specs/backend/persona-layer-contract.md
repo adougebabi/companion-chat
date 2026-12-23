@@ -81,10 +81,15 @@ what was said, not proof that a state change happened.
 - Main conversation and WakeUp send the compiled Working Persona (§5) as one
   `working_persona.portrait_text` field in the system persona section. It omits
   persistence IDs, revisions, timestamps and foreign keys but keeps semantic
-  profile IDs so cognition can name the active profile. Developing Self, Current
-  State, memories, goals, intentions, recent messages and
+  profile IDs so cognition can name the active profile. Current State,
+  memories, goals, intentions, recent messages and
   `life_context.current_time/timezone` stay dynamic context sections — see
   [Prompt composition](prompt-composition-contract.md).
+- Developing Self is not sent to chat contexts (main conversation, fact-only
+  cognition and writer, takeover reply, WakeUp): a 2026-12-09 ablation with the
+  chat model showed no measurable effect on replies (T-420). Reflection, daily
+  review, native cognition, goal evaluation and the moment writer still read
+  it (`developingSelfInContext`, `provider_context.go`).
 
 ## 3. Persona switching
 

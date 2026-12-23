@@ -62,10 +62,10 @@ func newChatPromiseService(app *App) *chatPromiseService {
 func (chatPromiseCapability) Definition() CapabilityDefinition {
 	return CapabilityDefinition{
 		Name: chatPromiseCapabilityName, Version: "v1", Type: CapabilityTypeAction,
-		Description: "Record an appointment you agree to make with them (meeting, date, doing something together). Calling it means you accept. starts_at/due_at: explicit future RFC3339 with offset. activity: short, e.g. 在广场见面. place: place name if known. It goes onto that day's schedule automatically.",
+		Description: "Record a promise you make or accept with them (meeting, doing something together or for them). Calling it means you accept. title: what was agreed, short. starts_at/due_at: explicit future RFC3339 with offset, both or neither; omit both when no time was agreed. activity: short, e.g. 在广场见面. place: place name if known. A timed promise goes onto that day's schedule automatically.",
 		Surfaces:    []CapabilitySurface{CapabilitySurfaceConversation}, FailurePolicy: FailurePolicyOptionalInternal,
-		InputSchema:  objectSchema(map[string]any{"starts_at": stringSchema(), "due_at": stringSchema(), "activity": map[string]any{"type": "string", "maxLength": 80}, "place": map[string]any{"type": "string", "maxLength": 80}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 500}}, []string{"starts_at", "due_at", "reason"}, false),
-		OutputSchema: objectSchema(map[string]any{"promise_request_id": stringSchema(), "promise_status": stringSchema(), "accepted_by_character": map[string]any{"type": "boolean"}, "scheduled": map[string]any{"type": "boolean"}, "window_start": stringSchema(), "window_end": stringSchema(), "place": stringSchema(), "place_matched": map[string]any{"type": "boolean"}, "detail": stringSchema()}, []string{"promise_request_id", "promise_status", "accepted_by_character", "scheduled", "window_start", "window_end"}, false), SideEffectClass: "native_projection", SuccessBoundary: "promise_accepted", CompletionBoundary: "promise_accepted", OutcomeReferenceField: "promise_request_id", ConcurrencyClass: "exclusive", SupportsRetry: true,
+		InputSchema:  objectSchema(map[string]any{"title": map[string]any{"type": "string", "maxLength": 120}, "starts_at": stringSchema(), "due_at": stringSchema(), "activity": map[string]any{"type": "string", "maxLength": 80}, "place": map[string]any{"type": "string", "maxLength": 80}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 500}}, []string{"reason"}, false),
+		OutputSchema: objectSchema(map[string]any{"promise_request_id": stringSchema(), "promise_status": stringSchema(), "accepted_by_character": map[string]any{"type": "boolean"}, "scheduled": map[string]any{"type": "boolean"}, "window_start": map[string]any{"type": []any{"string", "null"}}, "window_end": map[string]any{"type": []any{"string", "null"}}, "place": stringSchema(), "place_matched": map[string]any{"type": "boolean"}, "detail": stringSchema()}, []string{"promise_request_id", "promise_status", "accepted_by_character", "scheduled", "window_start", "window_end"}, false), SideEffectClass: "native_projection", SuccessBoundary: "promise_accepted", CompletionBoundary: "promise_accepted", OutcomeReferenceField: "promise_request_id", ConcurrencyClass: "exclusive", SupportsRetry: true,
 	}
 }
 func (chatPromiseCapability) RequiredContext() []ContextSlot { return nil }
@@ -91,11 +91,18 @@ func (c chatPromiseCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, inv Cap
 	if len([]rune(sourceText)) > 2000 {
 		return handledCapabilityResult(inv, "promise_source_too_long", "needs_input", map[string]any{"recovery": "Please use a concise explicit appointment proposal; the original message is preserved."}), nil
 	}
-	args["title"] = sourceText
-	start, e1 := time.Parse(time.RFC3339Nano, stringValue(args["starts_at"]))
-	end, e2 := time.Parse(time.RFC3339Nano, stringValue(args["due_at"]))
-	if e1 != nil || e2 != nil {
-		return handledCapabilityResult(inv, "invalid_arguments", "needs_input", map[string]any{"detail": "starts_at/due_at require RFC3339 offsets"}), nil
+	// The agreed thing, as the character (or Core, for a reply effect) states
+	// it; the source message stays linked as originating_message_id.
+	args["title"] = firstString(strings.TrimSpace(stringValue(args["title"])), sourceText)
+	open := strings.TrimSpace(stringValue(args["starts_at"])) == "" && strings.TrimSpace(stringValue(args["due_at"])) == ""
+	var start, end time.Time
+	if !open {
+		var e1, e2 error
+		start, e1 = time.Parse(time.RFC3339Nano, stringValue(args["starts_at"]))
+		end, e2 = time.Parse(time.RFC3339Nano, stringValue(args["due_at"]))
+		if e1 != nil || e2 != nil {
+			return handledCapabilityResult(inv, "invalid_arguments", "needs_input", map[string]any{"detail": "starts_at/due_at require RFC3339 offsets, both or neither"}), nil
+		}
 	}
 	key := "chat-promise:" + stableDigest(inv.Metadata.FluctlightID+":"+source+":"+strings.TrimSpace(stringValue(args["title"]))+":"+start.UTC().Format(instantLayout)+":"+end.UTC().Format(instantLayout))
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, key); err != nil {
@@ -125,7 +132,12 @@ func (c chatPromiseCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, inv Cap
 	}
 	activity := strings.TrimSpace(stringValue(args["activity"]))
 	placeText := strings.TrimSpace(stringValue(args["place"]))
-	body := map[string]any{"title": args["title"], "starts_at": args["starts_at"], "due_at": args["due_at"], "reason": args["reason"], "idempotency_key": key}
+	body := map[string]any{"title": args["title"], "reason": args["reason"], "idempotency_key": key}
+	if open {
+		ctx = withOpenPromiseWindow(ctx)
+	} else {
+		body["starts_at"], body["due_at"] = args["starts_at"], args["due_at"]
+	}
 	surface := NewOwnerSurface(nil, SurfaceHooks{EnqueueLifeRequest: c.service.record, Now: c.service.now})
 	ctx = context.WithValue(ctx, surfaceDBTxKey{}, tx)
 	request, err := surface.insertRequest(ctx, postgresSurfaceTx{tx}, inv.Metadata.AuthorizationActorID, inv.Metadata.FluctlightID, "promise", body)
@@ -167,7 +179,10 @@ func (c chatPromiseCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, inv Cap
 	if _, err := acceptPromiseTx(ctx, tx, scope, goal, stringValue(link["title"]), expected, "chat:"+source, "角色在聊天里答应了这个约定", at, false); err != nil {
 		return failedCapabilityResult(inv, "promise_accept_failed", false), err
 	}
-	output := map[string]any{"promise_request_id": id, "promise_status": "accepted", "accepted_by_character": true, "scheduled": false, "window_start": args["starts_at"], "window_end": args["due_at"], "detail": chatPromiseScheduleDetail(start, end, at)}
+	output := map[string]any{"promise_request_id": id, "promise_status": "accepted", "accepted_by_character": true, "scheduled": false, "window_start": nil, "window_end": nil, "detail": "Recorded and agreed with no fixed time. It stays among your promises and intentions until you do it; it has not happened yet."}
+	if !open {
+		output["window_start"], output["window_end"], output["detail"] = args["starts_at"], args["due_at"], chatPromiseScheduleDetail(start, end, at)
+	}
 	if placeText != "" {
 		output["place"], output["place_matched"] = firstString(placeName, placeText), placeID != ""
 	}

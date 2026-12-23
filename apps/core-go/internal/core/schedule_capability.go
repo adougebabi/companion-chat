@@ -53,6 +53,9 @@ type SchedulePlanInput struct {
 	Agency        map[string]any
 	SourceFactID  string
 	Timezone      string
+	// FollowThrough lists ordinary intentions Core asks the planner to place
+	// as plain items today (T-419), each with its follow_through_ref.
+	FollowThrough []map[string]any
 }
 
 type SchedulePlanner interface {
@@ -70,18 +73,28 @@ type providerSchedulePlanner struct {
 }
 
 func (planner providerSchedulePlanner) Plan(ctx context.Context, input SchedulePlanInput) (map[string]any, error) {
+	if placement := followThroughPlacementFromContext(ctx); len(placement) > 0 && len(input.FollowThrough) == 0 {
+		input.FollowThrough = placement
+	}
+	var planned map[string]any
+	var err error
 	if planner.runner != nil {
-		return planner.runner.RunScheduleReplanTask(ctx, input)
-	}
-	if planner.provider == nil {
+		planned, err = planner.runner.RunScheduleReplanTask(ctx, input)
+	} else if planner.provider == nil {
 		return nil, errors.New("schedule_replan_planner_failed: provider unavailable")
+	} else {
+		instruction := scheduleReplanPlannerInstruction(input)
+		messages := []map[string]any{
+			{"role": "system", "content": instruction},
+			{"role": "user", "content": jsonString(scheduleReplanModelInput(input))},
+		}
+		planned, err = planner.provider.StructuredWithSchema(WithProviderScenario(ctx, "schedule_replan_planner"), "cognitive_assessment", messages, "schedule_replan_plan", schedulePlannerOutputSchemaForInput(input), false)
 	}
-	instruction := scheduleReplanPlannerInstruction(input)
-	messages := []map[string]any{
-		{"role": "system", "content": instruction},
-		{"role": "user", "content": jsonString(scheduleReplanModelInput(input))},
+	if err != nil {
+		return planned, err
 	}
-	return planner.provider.StructuredWithSchema(WithProviderScenario(ctx, "schedule_replan_planner"), "cognitive_assessment", messages, "schedule_replan_plan", schedulePlannerOutputSchemaForInput(input), false)
+	adoptCompletedScheduleHistory(input, planned)
+	return planned, nil
 }
 
 func compactSchedulePlannerAgency(agency map[string]any) map[string]any {
@@ -118,13 +131,40 @@ func compactSchedulePlannerAgency(agency map[string]any) map[string]any {
 
 func scheduleReplanModelInput(input SchedulePlanInput) map[string]any {
 	schedule := compactStateMap(input.Schedule, []string{"local_date", "timezone", "completed_before", "reschedule_policy"})
+	// Times are shown in the character's zone with their offset: shown in UTC,
+	// the planner rewrote "09:00Z" as "09:00+08:00". Finished items are not
+	// shown at all; Core keeps them (adoptCompletedScheduleHistory).
+	zone, zoneErr := time.LoadLocation(canonicalTimezone(firstString(stringValue(input.Schedule["timezone"]), input.Timezone)))
+	if zoneErr != nil {
+		zone = nil
+	}
+	localTime := func(value any) any {
+		parsed, err := parseScheduleTime(stringValue(value))
+		if err != nil || zone == nil {
+			return value
+		}
+		return formatLocalInstant(parsed, zone)
+	}
+	boundary, boundaryErr := time.Parse(time.RFC3339Nano, stringValue(input.Schedule["completed_before"]))
+	hideFinished := boundaryErr == nil && intValue(input.Schedule["revision"]) > 0
+	if _, present := schedule["completed_before"]; present {
+		schedule["completed_before"] = localTime(schedule["completed_before"])
+	}
 	items := make([]map[string]any, 0)
 	for _, raw := range arrayValue(input.Schedule["items"]) {
+		if end, err := parseScheduleTime(stringValue(mapValue(raw)["end_at"])); hideFinished && err == nil && !end.After(boundary) {
+			continue
+		}
 		fields := []string{"start_at", "end_at", "activity", "scene", "location", "place_id", "item_type", "status", "action_status", "priority", "flexibility", "interruption_cost", "intention_id", "promise_request_id", "promise_schedule_valid", "promise_state"}
 		if len(input.TargetEdit) > 0 {
 			fields = append(fields, "id")
 		}
 		item := compactStateMap(raw, fields)
+		for _, key := range []string{"start_at", "end_at"} {
+			if _, present := item[key]; present {
+				item[key] = localTime(item[key])
+			}
+		}
 		if len(item) > 0 {
 			items = append(items, item)
 		}
@@ -146,6 +186,9 @@ func scheduleReplanModelInput(input SchedulePlanInput) map[string]any {
 	if len(input.OwnerRequest) > 0 {
 		result["owner_request"] = input.OwnerRequest
 	}
+	if len(input.FollowThrough) > 0 {
+		result["follow_through"] = input.FollowThrough
+	}
 	return result
 }
 
@@ -158,6 +201,7 @@ func schedulePlannerOutputSchema() map[string]any {
 		"promise_request_id":  stringSchema(),
 		"source_item_id":      stringSchema(),
 		"planned_action_slot": map[string]any{"type": "boolean"},
+		"follow_through_ref":  stringSchema(),
 	}, []string{"start_at", "end_at", "activity", "scene", "item_type", "status", "priority", "flexibility", "interruption_cost"}, false)
 	return objectSchema(map[string]any{
 		"items": arraySchema(item), "reschedule_policy": openObjectSchema(), "new_places": scheduleNewPlacesSchema(),
@@ -174,8 +218,17 @@ func schedulePlannerOutputSchemaForInput(input SchedulePlanInput) map[string]any
 	links := []any{""}
 	promises := []any{""}
 	selections := []any{""}
+	followThrough := []any{""}
+	for _, entry := range input.FollowThrough {
+		if ref := strings.TrimSpace(stringValue(entry["follow_through_ref"])); ref != "" {
+			followThrough = append(followThrough, ref)
+		}
+	}
 	for _, raw := range arrayValue(input.Schedule["items"]) {
 		current := mapValue(raw)
+		if ref := strings.TrimSpace(stringValue(current["follow_through_ref"])); ref != "" {
+			followThrough = append(followThrough, ref)
+		}
 		if id := stringValue(current["promise_request_id"]); id != "" {
 			promises = append(promises, id)
 		}
@@ -190,6 +243,7 @@ func schedulePlannerOutputSchemaForInput(input SchedulePlanInput) map[string]any
 	}
 	itemProperties["promise_request_id"] = map[string]any{"type": "string", "enum": promises}
 	itemProperties["intention_id"] = map[string]any{"type": "string", "enum": links}
+	itemProperties["follow_through_ref"] = map[string]any{"type": "string", "enum": followThrough}
 	if len(input.TargetEdit) > 0 {
 		itemProperties["source_item_id"] = map[string]any{"type": "string", "enum": selections}
 	}
@@ -197,7 +251,7 @@ func schedulePlannerOutputSchemaForInput(input SchedulePlanInput) map[string]any
 }
 
 func scheduleReplanPlannerInstruction(input SchedulePlanInput) string {
-	instruction := "Return only replacement items and reschedule_policy. Preserve completed history and use the supplied timezone; Core binds schedule identity and revisions. If an existing future item has intention_id, preserve that exact intention_id on one corresponding item in the replacement; do not invent or drop executable intention links."
+	instruction := "schedule.items lists only what is not finished yet. Return the items from schedule.completed_before to the end of the local day, and reschedule_policy; Core keeps everything before completed_before unchanged and ends the item running at that instant there, so to keep doing it, return its remainder starting at completed_before. Items must follow each other without gaps or overlaps. Write times in the supplied timezone with its offset, as the input shows them; Core binds schedule identity and revisions. If an existing future item has intention_id, preserve that exact intention_id on one corresponding item in the replacement; do not invent or drop executable intention links."
 	if intValue(input.Schedule["revision"]) == 0 {
 		instruction = "Return a complete current-local-day Schedule covering midnight to next midnight, with explicit free time. No accepted schedule exists yet."
 	}
@@ -205,6 +259,10 @@ func scheduleReplanPlannerInstruction(input SchedulePlanInput) string {
 		instruction += " The character is going now: put the planned_action into exactly one item that starts exactly at planned_action.preferred_start_at (the start of this minute) and lasts at least planned_action.duration_minutes; end the current item at that instant. Mark that item planned_action_slot=true; all other items must omit it. Keep completed intervals unchanged."
 	} else if len(input.PlannedAction) > 0 {
 		instruction += " Place the planned_action into exactly one future item of the current local day. Mark that item planned_action_slot=true; all other items must omit it. The chosen item must last at least planned_action.duration_minutes. This is an appointment plan, not an activity already started or completed. Keep completed intervals unchanged."
+	}
+	instruction += " If an existing future item has follow_through_ref, keep that exact follow_through_ref on one corresponding item."
+	if len(input.FollowThrough) > 0 {
+		instruction += " follow_through lists things the character decided to do: put each into exactly one item of the current local day with its follow_through_ref — starting now when when=now, otherwise at a fitting later time today — lasting as long as it reasonably takes, with a short activity in her words. Other items stay as they are."
 	}
 	if len(input.TargetEdit) > 0 {
 		instruction += " Apply target_edit to exactly the selected existing item. For move or revise, include source_item_id equal to target_edit.item_id on exactly one resulting item and satisfy every requested field. For cancel, omit that source_item_id and its intention_id, replacing its time with a sensible explicit activity. Preserve all other executable links. Do not copy or invent source_item_id for other items."
@@ -324,10 +382,19 @@ func (a *App) applyScheduleReplanCapabilityWithTx(ctx context.Context, callerTx 
 	payload["conversation_id"] = conversationID
 	payload["trigger"] = "capability:" + invocation.CapabilityName
 
+	goNow := payload["go_now"] == true
+	delete(payload, "go_now")
 	var result map[string]any
 	result, err = a.replanScheduleTx(ctx, callerTx, ownerID, fluctlightID, payload)
 	if err != nil {
 		return failedCapabilityResultDetail(invocation, "schedule_replan_failed", errors.Is(err, ErrConflict), err.Error()), err
+	}
+	if goNow && callerTx != nil {
+		// Going now moves the character at once, as an edit of the current
+		// item does; the worker would otherwise arrive on its next round.
+		if err := a.alignCurrentSceneWithScheduleTx(ctx, callerTx, invocation); err != nil {
+			return failedCapabilityResultDetail(invocation, "schedule_go_now_arrival_failed", true, err.Error()), err
+		}
 	}
 	output := map[string]any{
 		"schedule_id":      result["id"],
@@ -420,7 +487,7 @@ func currentAcceptedScheduleWith(ctx context.Context, query scheduleQuerier, flu
 		LIMIT 1`, fluctlightID, currentDate).Scan(&id, &localDate, &timezone, &revision, &policy); err != nil {
 		return nil, err
 	}
-	rows, err := query.Query(ctx, `SELECT item.id,item.start_at,item.end_at,item.activity,item.scene,item.location,item.item_type,item.status,item.priority,item.flexibility,item.interruption_cost,COALESCE(item.intention_id,''),item.action_plan,COALESCE(i.status,''),COALESCE(item.place_id,''),COALESCE(item.promise_request_id,''),COALESCE(p.cancelled_at IS NULL AND pc.status NOT IN ('completed','cancelled','paused','blocked') AND item.start_at>=p.window_start AND item.end_at<=p.window_end,false),CASE WHEN p.cancelled_at IS NOT NULL THEN 'cancelled' WHEN pc.status='completed' THEN 'fulfilled' WHEN item.start_at<p.window_start OR item.end_at>p.window_end THEN 'window_changed' ELSE COALESCE(pc.status,'unknown') END FROM public.life_schedule_items item LEFT JOIN public.fluctlight_intentions i ON i.id=item.intention_id LEFT JOIN public.owner_promise_links p ON p.request_id=item.promise_request_id LEFT JOIN public.goal_commitments pc ON pc.id=p.commitment_id WHERE item.schedule_id=$1 ORDER BY item.start_at`, id)
+	rows, err := query.Query(ctx, `SELECT item.id,item.start_at,item.end_at,item.activity,item.scene,item.location,item.item_type,item.status,item.priority,item.flexibility,item.interruption_cost,COALESCE(item.intention_id,''),item.action_plan,COALESCE(i.status,''),COALESCE(item.place_id,''),COALESCE(item.promise_request_id,''),COALESCE(item.follow_through_intention_id,''),COALESCE(p.cancelled_at IS NULL AND pc.status NOT IN ('completed','cancelled','paused','blocked') AND item.start_at>=p.window_start AND item.end_at<=p.window_end,false),CASE WHEN p.cancelled_at IS NOT NULL THEN 'cancelled' WHEN pc.status='completed' THEN 'fulfilled' WHEN item.start_at<p.window_start OR item.end_at>p.window_end THEN 'window_changed' ELSE COALESCE(pc.status,'unknown') END FROM public.life_schedule_items item LEFT JOIN public.fluctlight_intentions i ON i.id=item.intention_id LEFT JOIN public.owner_promise_links p ON p.request_id=item.promise_request_id LEFT JOIN public.goal_commitments pc ON pc.id=p.commitment_id WHERE item.schedule_id=$1 ORDER BY item.start_at`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -430,10 +497,10 @@ func currentAcceptedScheduleWith(ctx context.Context, query scheduleQuerier, flu
 		var itemID, activity, scene, itemType, itemStatus, priority, flexibility, interruptionCost, intentionID, actionStatus string
 		var itemLocation *string
 		var actionPlan []byte
-		var placeID, promiseID, promiseState string
+		var placeID, promiseID, promiseState, followThroughRef string
 		var promiseValid bool
 		var start, end time.Time
-		if err := rows.Scan(&itemID, &start, &end, &activity, &scene, &itemLocation, &itemType, &itemStatus, &priority, &flexibility, &interruptionCost, &intentionID, &actionPlan, &actionStatus, &placeID, &promiseID, &promiseValid, &promiseState); err != nil {
+		if err := rows.Scan(&itemID, &start, &end, &activity, &scene, &itemLocation, &itemType, &itemStatus, &priority, &flexibility, &interruptionCost, &intentionID, &actionPlan, &actionStatus, &placeID, &promiseID, &followThroughRef, &promiseValid, &promiseState); err != nil {
 			return nil, err
 		}
 		entry := map[string]any{
@@ -447,6 +514,9 @@ func currentAcceptedScheduleWith(ctx context.Context, query scheduleQuerier, flu
 		}
 		if placeID != "" {
 			entry["place_id"] = placeID
+		}
+		if followThroughRef != "" {
+			entry["follow_through_ref"] = followThroughRef
 		}
 		if intentionID != "" {
 			entry["intention_id"] = intentionID

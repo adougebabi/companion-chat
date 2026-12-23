@@ -21,6 +21,13 @@ import {
   applyProfileChanges,
 } from "@/approved-ui/profile-fields.mjs";
 import { errorMessage, stateLabel } from "@/v3/domain-presentation.mjs";
+import {
+  finalizeSwitchRules,
+  switchProfilesOf,
+  switchRulesOf,
+  validateSwitchRules,
+  withSwitchRules,
+} from "@/approved-ui/persona-switch-rules.mjs";
 import CharacterDetailPageView from "@/react-app/views/CharacterDetailPage";
 export function createProfileModel(lifecycle) {
   const w = lifecycle.workspace,
@@ -58,7 +65,11 @@ export function createProfileModel(lifecycle) {
     personaRequestId = lifecycle.cell(""),
     pendingPersona = lifecycle.cell(null),
     personaReadbackPending = lifecycle.cell(false),
-    personaFeedback = lifecycle.cell("");
+    personaFeedback = lifecycle.cell(""),
+    switchRulesEditing = lifecycle.cell(false),
+    switchRulesDraft = lifecycle.cell([]),
+    switchRulesSaving = lifecycle.cell(false),
+    switchRulesError = lifecycle.cell("");
   let active = true,
     epoch = 0,
     reading = false,
@@ -200,11 +211,11 @@ export function createProfileModel(lifecycle) {
     try{editDraft.clear();draftError.value='';draftBlocked.value=false;draftRestored.value=false;return true;}
     catch{draftError.value='本机草稿暂未清除，当前窗口和输入仍保留，请恢复本机存储后重试。';return false;}
   }
-  function keepEditDraft(){
+  function keepEditDraft(group){
     if(!live()||saving.value)return false;
     if(draftBlocked.value){draftError.value='原本机草稿暂时无法读取，未覆盖原记录；请先明确处理这份草稿。';return false;}
     try{
-      editDraft.save({base:jsonValueSnapshot(base.value),baseline:baseline.value,values:draftValues(fields.value),conflict:conflict.value,readbackPending:readbackPending.value,acceptedRevision:acceptedRevision.value,submitted:draftValues(submittedFields.value)});
+      editDraft.save({group,base:jsonValueSnapshot(base.value),baseline:baseline.value,values:draftValues(fields.value),conflict:conflict.value,readbackPending:readbackPending.value,acceptedRevision:acceptedRevision.value,submitted:draftValues(submittedFields.value)});
       draftError.value='';draftRestored.value=true;editing.value=false;return true;
     }catch{draftError.value='本机草稿保存未成功，当前窗口和输入仍保留；请恢复本机存储后重试。';return false;}
   }
@@ -220,6 +231,7 @@ export function createProfileModel(lifecycle) {
     error.value = '';
     conflict.value = false;
     draftError.value='';draftBlocked.value=false;draftRestored.value=false;
+    let restoredGroup;
     try{
       const stored=editDraft.read();
       if(stored){
@@ -230,14 +242,21 @@ export function createProfileModel(lifecycle) {
         conflict.value=stored.conflict||stored.baseline!==detail.value.current_revision;
         readbackPending.value=stored.readbackPending;acceptedRevision.value=stored.acceptedRevision;submittedFields.value=stored.submitted;
         draftRestored.value=true;
+        restoredGroup=stored.group;
       }
     }catch{draftBlocked.value=true;draftError.value='本机档案草稿暂时无法读取，原记录仍保留；未用当前资料覆盖草稿。';}
     editing.value = true;
+    return restoredGroup;
   }
   async function save(original) {
     if (!live() || saving.value || readOnly.value || readbackPending.value)
       return;
     if(draftBlocked.value&&!original){draftError.value="原本机草稿暂时无法读取，请先明确处理后再提交新修改。";return;}
+    if(!original && refreshPendingProfile()){
+      error.value=pendingProfile.value.rejection?"原提交被拒绝，请核对版本。当前草稿已保留。":"原提交结果尚未确认，本次没有发送新请求。请先核对或重试原资料保存。";
+      return;
+    }
+    let commandRecord;
     try {
       const changes = profileChanges(base.value, fields.value);
       if (
@@ -308,11 +327,11 @@ export function createProfileModel(lifecycle) {
           },
         },
       );
-      last.value = record;
+      last.value = commandRecord = record;
       await record.completion;
     } catch (cause) {
       if (live()) {
-        error.value = errorMessage(cause);
+        error.value = commandRecord?.failure && commandRecord.status==='error' ? '' : errorMessage(cause);
         conflict.value = cause.status === 409;
       }
     } finally {
@@ -320,6 +339,65 @@ export function createProfileModel(lifecycle) {
         saving.value = false;
         refreshPendingProfile();
       }
+    }
+  }
+  // Switch rules are part of the foundation: they are saved as one foundation
+  // revision changing only personality_system.switching (proposal + accept,
+  // baseline revision CAS), like other profile edits.
+  const switchSystem = () => detail.value?.core_persona?.personality_system || {};
+  function editSwitchRules() {
+    if (!live() || readOnly.value || switchRulesSaving.value) return;
+    switchRulesDraft.value = JSON.parse(JSON.stringify(switchRulesOf(switchSystem())));
+    switchRulesError.value = "";
+    switchRulesEditing.value = true;
+  }
+  function cancelSwitchRules() {
+    if (switchRulesSaving.value) return;
+    switchRulesEditing.value = false;
+    switchRulesError.value = "";
+  }
+  async function saveSwitchRules() {
+    if (!live() || readOnly.value || switchRulesSaving.value) return;
+    const system = switchSystem(), rules = switchRulesDraft.value;
+    const problems = validateSwitchRules(rules, switchProfilesOf(system));
+    if (problems.length) {
+      switchRulesError.value = problems[0].message;
+      return;
+    }
+    const revision = detail.value?.current_revision;
+    if (!Number.isSafeInteger(revision)) {
+      switchRulesError.value = "资料版本尚未读取，请重新读取后保存";
+      return;
+    }
+    switchRulesSaving.value = true;
+    switchRulesError.value = "";
+    let commandRecord;
+    try {
+      commandRecord = w.command(
+        "人格切换规则",
+        "persona-switch-rules:" + fid,
+        {
+          changes: { personality_system: { switching: withSwitchRules(system.switching, finalizeSwitchRules(rules)) } },
+          expectedRevision: revision,
+          reason: "所有者编辑人格切换规则",
+        },
+        profileSaveCommand({ client: w.client, fid, live }),
+        {
+          preAdmissionConflicts: ["revision_conflict", "foundation_proposal_stale"],
+          success: "人格切换规则已保存，并记录本次修订",
+          onSaved: async (receipt) => {
+            if (!live()) return;
+            const readback = await read({ preserve: editing.value, minimumRevision: receipt.revision });
+            if (!readback && live()) throw Error(error.value || "已保存的切换规则尚未读回，请重新读取结果");
+            if (live()) switchRulesEditing.value = false;
+          },
+        },
+      );
+      await commandRecord.completion;
+    } catch (cause) {
+      if (live()) switchRulesError.value = commandRecord?.failure && commandRecord.status === "error" ? "" : errorMessage(cause);
+    } finally {
+      if (live()) switchRulesSaving.value = false;
     }
   }
   async function resumeProfileSave() {
@@ -824,6 +902,13 @@ export function createProfileModel(lifecycle) {
     readPersonaOutcome,
     recoverPreparation,
     recoverProfileReadback,
+    switchRulesEditing,
+    switchRulesDraft,
+    switchRulesSaving,
+    switchRulesError,
+    editSwitchRules,
+    cancelSwitchRules,
+    saveSwitchRules,
   };
   model.render = () => <CharacterDetailPageView model={model} />;
   return model;

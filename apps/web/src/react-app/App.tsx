@@ -1,5 +1,4 @@
-import OperationIssueEntry from './shared/OperationIssueEntry';
-import {setOperationIssueOwner} from '@/approved-ui/operation-issue-store.mjs';
+import {setOperationIssueOwner,pinOperationIssues} from '@/approved-ui/operation-issue-store.mjs';
 import { MobileNavigation, DetailSheet, ResponsiveTabsList } from '@/components/patterns';
 import { Tabs, TabsTrigger } from '@/components/ui/tabs';
 import CharacterAvatar from './shared/CharacterAvatar';
@@ -201,8 +200,9 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
   );
   useEffect(() => {
     workspace.navigate = navigate;
-    const parse = () => {
+    const parse = (event:HashChangeEvent) => {
       const next=approvedRoute(location.hash),visitState:{session:{actorId:string}|null}=workspace.state,owner=visitState.session?.actorId;
+      if(owner && event.oldURL)pinOperationIssues(owner,new URL(event.oldURL).hash||'#/library');
       // The directory is already unmounted while an editor is open. End its UI
       // visit here too, so editor → another module → Studio cannot restore it.
       if(owner)try{
@@ -220,6 +220,8 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
       return;
     let active = true;
     let restoreObserver: MutationObserver | undefined;
+    const restoreEvents = new AbortController();
+    const savedTop = scrollPositions.current.get(workspaceReadingKey(state.session.actorId,route)) || 0;
     setMobileOpen(false);
     Object.assign(workspace.state,{route});
     if(page==="登录"){navigate("角色库");return;}
@@ -253,17 +255,24 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         const root = main.current;
         const target = workspaceScrollOwner(root);
         if (!active || !target) return false;
-        target.scrollTo({ top: scrollPositions.current.get(workspaceReadingKey(state.session?.actorId,route)) || 0 });
-        return true;
+        target.scrollTo({top:savedTop,behavior:'instant'});
+        // Pending groups mount their rows after the inbox shell. A clamped
+        // scroll on the loading shell hasn't restored the reading position.
+        return page!=='通知与待处理' || target.scrollTop>=savedTop-1;
       };
       if (active && !restore() && main.current) {
-        restoreObserver = new MutationObserver(() => { if (restore()) restoreObserver?.disconnect(); });
-        restoreObserver.observe(main.current, {childList:true, subtree:true});
+        const root=main.current;
+        const stop=()=>{restoreObserver?.disconnect();restoreEvents.abort();};
+        restoreObserver = new MutationObserver(() => { if (restore()) stop(); });
+        restoreObserver.observe(root, {childList:true, subtree:true});
+        for(const event of ['wheel','touchstart','pointerdown','keydown'])
+          root.addEventListener(event,stop,{passive:true,signal:restoreEvents.signal});
       }
     });
     return () => {
       active = false;
       restoreObserver?.disconnect();
+      restoreEvents.abort();
     };
   }, [route, state.ready, state.session?.actorId, workspace, navigate, page, routeCharacterExists]);
   useEffect(()=>{if(!state.toast)return;const item=state.toast;toast(item.text,{action:item.link?{label:'去方案库',onClick:()=>{workspace.state.outfitTab='方案库';navigate('衣柜');}}:undefined});},[state.toast,navigate,workspace]);
@@ -314,6 +323,8 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     );
   const unavailable=route.removed||route.notFound;
   const scopedHeading=state.pageHeading&&(route.feature?state.pageHeading.route===route.path&&state.pageHeading.owner===state.session?.actorId:state.pageHeading.page===page&&state.pageHeading.fid===state.selectedId)?state.pageHeading.title:"";
+  const requestPage=!!route.feature?.params?.requestId;
+  const headerCharacter=requestPage?(state.pageHeading?.route===route.path&&state.pageHeading.owner===state.session?.actorId?state.characters.find((entry:any)=>entry.id===state.pageHeading.recordFid):null):current;
   const displayTitle=unavailable?"页面暂不可用":scopedHeading||route.feature?.title||route.title||page;
   const content = unavailable?<CardSurface as="section"><h2>这个页面暂时无法访问</h2><p>可以返回刚才的页面，或从导航继续浏览。</p><Button variant="outline" onClick={()=>history.back()}>返回上一页</Button><Button asChild><a href="#/library">打开角色库</a></Button></CardSurface>:route.feature?.native==='people'?<PeoplePage key={'people:'+character.id} route={route} initialTab={route.feature.initialTab} initialNpcId={route.feature.params.npcId} initialEdit={route.feature.initialEdit} initialCreate={route.feature.initialCreate}/>:route.feature?.native==='media'?<MediaPage key={route.path+'?'+route.query} route={route} initialTab={route.feature.initialTab} initialAssetId={route.feature.params.mdId} initialEdit={route.feature.initialEdit}/>:route.feature?.native==='feed'?<FeedPage key={'feed:'+character.id} route={route} initialPostId={route.feature.params.postId}/>:route.feature?.native==='chat-history'?<ChatPage key={character.id} preview={preview} onPreviewChange={changePreview} onGo={navigate} route={route} historyRoute={route}/>:route.feature ? <DomainPage key={route.path+"?"+route.query} route={route}/>
     : route.information ? <CardSurface as="section" ><h2>{route.information.title}</h2><p>{route.information.body}</p><Button variant="outline" onClick={()=>navigate(route.information!.page)}>{route.information.label}</Button></CardSurface>
@@ -347,7 +358,7 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
       <Sidebar collapsible="icon" variant="inset" className="replica-sidebar" returnFocus={()=>navigationTrigger.current}><WorkspaceNavigation page={page} character={current.id?current:character} characters={state.characters} onCharacterChange={(id)=>{workspace.select(id);navigate(page==="初始化角色"?"聊天":page);}} onNavigate={navigate} unread={state.notificationCount?.count||0} accountMenu={<DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="ghost" size={sidebarOpen?"icon":"icon-lg"} aria-label="账户菜单"><LogOutIcon size={14}/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={()=>navigate('管理中心')}><UserRoundIcon/>账户与设置</DropdownMenuItem><DropdownMenuItem disabled={accountBusy} className="text-destructive focus:text-destructive" onSelect={logout}><LogOutIcon/>{accountBusy?'正在退出…':'退出登录'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}/><SidebarRail aria-label="切换导航宽度"/></Sidebar>
       <SidebarInset tabIndex={-1} className="replica-main min-w-0 min-h-0 overflow-hidden" data-workspace-page={page} data-focus-page={focusPage || undefined}>
       <header className="mobile-app-bar">
-        <div className="mobile-app-identity"><span className="mobile-brand-mark"><StoryMark/></span><div><strong>{workspacePageLabel(displayTitle)}</strong><span>{current.id ? current.name + '的小小世界' : '每一次相遇，都有新的故事'}</span></div></div>
+        <div className="mobile-app-identity"><span className="mobile-brand-mark"><StoryMark/></span><div><strong>{workspacePageLabel(displayTitle)}</strong><span>{headerCharacter?.id ? headerCharacter.name + '的小小世界' : requestPage?'请求处理记录':'每一次相遇，都有新的故事'}</span></div></div>
         <div className="mobile-app-actions"><Button variant="ghost" size="icon" aria-label="查看通知" onClick={() => navigate('通知与待处理')}><BellIcon/>{(state.notificationCount?.alert_count || 0) > 0 && <span className="replica-notification-dot"/>}</Button><Button variant="ghost" size="icon" aria-label="打开全部功能" onClick={() => setMoreOpen(true)}><LayoutGridIcon/></Button></div>
       </header>
       <header className="replica-topbar">
@@ -356,7 +367,6 @@ function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         <div className="replica-topbar-actions"><WorkspaceQuickJump key={state.session?.actorId} characters={state.characters} hasCharacter={!!current.id} onNavigate={navigate} onCharacter={id=>{workspace.select(id);navigate('聊天');}}/><Button type="button" variant="ghost" size="icon" className="replica-topbar-icon" title={state.notificationCountError?"未读计数暂未更新："+state.notificationCountError:state.notificationCount?state.notificationCount.count+" 条未读通知":"未读计数尚未读取"} aria-label="查看通知" onClick={()=>navigate('通知与待处理')}><BellIcon size={16}/>{(state.notificationCount?.alert_count||0)>0&&<span className="replica-notification-dot" aria-label={state.notificationCount.count+' 条未读通知'}/>}</Button></div>
       </header>
       {mobileLifePages.includes(page) && <Tabs className="mobile-life-nav" value={page} onValueChange={navigate}><ResponsiveTabsList value={page} aria-label="生活页面">{mobileLifePages.map(item => <TabsTrigger key={item} value={item}>{item}</TabsTrigger>)}</ResponsiveTabsList></Tabs>}
-      <OperationIssueEntry/>
         <div
           ref={main}
           tabIndex={-1}

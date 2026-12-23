@@ -54,7 +54,7 @@ func TestProviderPromptInstructionsStayCompactAndPreserveContracts(t *testing.T)
 }
 
 func TestMediaPromptInstructionRestoresCaptureFirstAndIdentityAuthority(t *testing.T) {
-	for _, required := range []string{"先确定画面取景", "手持自拍", "镜前自拍", "first_person", "operator_pov", "external_capture", "不套用公共自拍模板", "视觉身份和当下已知身体"} {
+	for _, required := range []string{"先确定画面取景", "手持自拍", "镜前自拍", "first_person", "operator_pov", "external_capture", "不套用公共自拍模板", "视觉身份和当下已知身体", "肌肉动作", "情绪标签"} {
 		if !strings.Contains(mediaPromptInstruction, required) {
 			t.Fatalf("media instruction lost capture/identity rule %q", required)
 		}

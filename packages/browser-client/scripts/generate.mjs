@@ -94,7 +94,8 @@ export type BrowserParticipant = { conversationId: string; actorId: string; role
 export type BrowserMessage = BrowserConversationMessage;
 export type BrowserVisualIdentityTimelineEvent = { session_id: string; attempt_id?: string; stage: string; status: string; summary: string; asset_ids: string[]; metadata: Record<string, unknown>; correlation_id: string; occurred_at: string };
 export type BrowserVisualIdentity = { schema_version: string; id: string; fluctlight_id: string; status: string; current_revision: number; identity_snapshot: Record<string, unknown>; renderer_constraints: Record<string, unknown>; canonical_asset_id?: string; character_sheet_asset_id?: string; adapter_version: string; active_session_id?: string; timeline: BrowserVisualIdentityTimelineEvent[] };
-export type BrowserConversationPage = { conversation: BrowserConversation; participants: BrowserParticipant[]; messages: BrowserMessage[]; nextBeforeSequence?: number | null };
+export type BrowserPendingMedia = { id: string; fluctlightId: string; status: "generating" | "failed"; createdAt: string };
+export type BrowserConversationPage = { conversation: BrowserConversation; participants: BrowserParticipant[]; messages: BrowserMessage[]; nextBeforeSequence?: number | null; pendingMedia?: BrowserPendingMedia[] };
 export type BrowserTurnEvent = { type: "token" | "candidate_preview" | "message" | "media" | "completed" | "error" | "heartbeat"; turnId: string; sequence: number; payload: Record<string, unknown> };
 
 const lifecycleDiagnosticsQuery = (options: BrowserLifecycleDiagnosticsFilter, defaultLimit: number): string => {
@@ -130,8 +131,9 @@ export class BrowserApiError extends Error {
   readonly userMessage: string;
   readonly details: Record<string, unknown>;
   declare readonly transport?: BrowserErrorTransport;
+  declare readonly codeSource?: "browser" | "server";
 
-  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}, transport?: BrowserErrorTransport) {
+  constructor(status: number, code: string, userMessage: string, details: Record<string, unknown> = {}, transport?: BrowserErrorTransport, codeSource?: "browser" | "server") {
     super(userMessage);
     this.name = "BrowserApiError";
     this.status = status;
@@ -139,6 +141,7 @@ export class BrowserApiError extends Error {
     this.userMessage = userMessage;
     this.details = details;
     if (transport) this.transport = transport;
+    if (codeSource) this.codeSource = codeSource;
   }
 }
 
@@ -196,7 +199,7 @@ export class BrowserClient {
   async testMomentPluginHealth():Promise<Record<string,unknown>>{return this.json('/api/settings/moment/test-health',{method:'POST',body:{}}) as Promise<Record<string,unknown>>;}
   async revokeAllSessions():Promise<void>{await this.json('/auth/revoke-all',{method:'POST',body:{}});}
   async settings(): Promise<BrowserSafeSettings> { return this.json("/api/settings") as Promise<BrowserSafeSettings>; }
-  async updateSettings(body: { values?: Record<string, unknown>; secrets?: Record<string, string | null>; clearSecrets?: string[];expectedVersions:Record<string,number>;idempotencyKey:string }): Promise<BrowserSafeSettings> { return this.json("/api/settings", { method: "PUT", body }) as Promise<BrowserSafeSettings>; }
+  async updateSettings(body: { values?: Record<string, unknown>; secrets?: Record<string, string | null>; clearSecrets?: string[];expectedVersions:Record<string,number>;idempotencyKey:string }): Promise<BrowserSafeSettings> { return this.json("/api/settings", { method: "PUT", body, timeoutMs: this.readTimeoutMs }) as Promise<BrowserSafeSettings>; }
   async governancePage(fluctlightId:string,kind:"foundation"|"capability",options:Record<string,string|number>={}):Promise<BrowserFoundationPage|BrowserCapabilityPage>{const params=new URLSearchParams(Object.entries(options).map(([key,value])=>[key,String(value)]));return this.json(\`/api/fluctlights/\${encodeURIComponent(fluctlightId)}/\${kind==="foundation"?"foundation-revisions":"capability-requests"}?\${params}\`) as Promise<BrowserFoundationPage|BrowserCapabilityPage>;}
   async governanceObject(fluctlightId:string,kind:"foundation",id:string):Promise<BrowserFoundationRevision>;
   async governanceObject(fluctlightId:string,kind:"capability",id:string):Promise<BrowserCapabilityRequest>;
@@ -284,11 +287,11 @@ export class BrowserClient {
   async generateVisualIdentity(fid:string,body:BrowserVisualGenerateBody):Promise<BrowserVisualGenerateResult>{return this.json(\`/api/fluctlights/\${encodeURIComponent(fid)}/visual-identity/generate\`,{method:"POST",body}) as Promise<BrowserVisualGenerateResult>;}
   async listCapabilityRequests(): Promise<Array<Record<string, unknown>>> { return this.json("/api/capability-requests") as Promise<Array<Record<string, unknown>>>; }
   async reviewCapabilityRequest(requestId: string, body: BrowserCapabilityReviewBody): Promise<Record<string, unknown>> { return this.json(\`/api/capability-requests/\${encodeURIComponent(requestId)}/review\`, { method: "POST", body }) as Promise<Record<string, unknown>>; }
-  async configureProviderEndpoint(body: BrowserConfigurationEndpointBody): Promise<void> { await this.json("/api/providers/endpoints", { method: "PUT", body }); }
+  async configureProviderEndpoint(body: BrowserConfigurationEndpointBody): Promise<void> { await this.json("/api/providers/endpoints", { method: "PUT", body, timeoutMs: this.readTimeoutMs }); }
   async providerEndpoints(): Promise<Array<{ id: string; kind: string; base_url: string; secret_configured: boolean; secret_purpose:string;revision:number; capability_status: string; roles: Array<{ role: string; model_id: string }> }>> { return this.json("/api/providers/endpoints") as Promise<Array<{ id: string; kind: string; base_url: string; secret_configured: boolean; secret_purpose:string;revision:number; capability_status: string; roles: Array<{ role: string; model_id: string }> }>>; }
   async providerEndpointModels(endpointId: string): Promise<{ endpointId: string; models: string[] }> { return this.json(\`/api/providers/endpoints/\${encodeURIComponent(endpointId)}/models\`) as Promise<{ endpointId: string; models: string[] }>; }
-  async providerBindings(): Promise<Array<{ role: string; endpoint_id: string; model_id: string; token_budget: number; timeout_seconds: number; context_window_tokens:number;max_input_tokens:number;prompt_budget_policy_version:string;safety_margin_tokens:number;endpoint_status: string }>> { return this.json("/api/providers") as Promise<Array<{ role: string; endpoint_id: string; model_id: string; token_budget: number; timeout_seconds: number; context_window_tokens:number;max_input_tokens:number;prompt_budget_policy_version:string;safety_margin_tokens:number;endpoint_status: string }>>; }
-  async configureModelRole(body: BrowserConfigurationRoleBody): Promise<Record<string, unknown>> { return this.json("/api/providers/roles", { method: "PUT", body }) as Promise<Record<string, unknown>>; }
+  async providerBindings(): Promise<Array<{ role: string; endpoint_id: string; model_id: string; token_budget: number; timeout_seconds: number; endpoint_status: string }>> { return this.json("/api/providers") as Promise<Array<{ role: string; endpoint_id: string; model_id: string; token_budget: number; timeout_seconds: number; endpoint_status: string }>>; }
+  async configureModelRole(body: BrowserConfigurationRoleBody): Promise<Record<string, unknown>> { return this.json("/api/providers/roles", { method: "PUT", body, timeoutMs: this.readTimeoutMs }) as Promise<Record<string, unknown>>; }
   async createConversation(body: { title?: string; participantActorIds: string[] }): Promise<BrowserConversationPage> { return this.json("/api/conversations", { method: "POST", body }) as Promise<BrowserConversationPage>; }
   async createFluctlight(body: BrowserFluctlightCreateRequest): Promise<{ id: string; identity: Record<string, unknown>; status: string }> { return this.json("/api/fluctlights", { method: "POST", body }) as Promise<{ id: string; identity: Record<string, unknown>; status: string }>; }
   async analyzeFluctlightCreation(input: string | BrowserFluctlightCreationAnalysisRequest, options: { signal?: AbortSignal } = {}): Promise<BrowserFluctlightCreationAnalysis> { const body: BrowserFluctlightCreationAnalysisRequest = typeof input === "string" ? { description: input } : input; return this.json("/api/fluctlight-creations/analysis", { method: "POST", body, signal: options.signal }) as Promise<BrowserFluctlightCreationAnalysis>; }
@@ -391,13 +394,13 @@ export class BrowserClient {
       const detail = payload?.detail && typeof payload.detail === "object" && !Array.isArray(payload.detail)
         ? payload.detail as { code?: unknown; message?: unknown; details?: unknown }
         : null;
-      const code = typeof payload?.code === "string" ? payload.code : typeof detail?.code === "string" ? detail.code : "browser_request_failed";
+      const serverCode = [payload?.code, detail?.code].find((value): value is string => typeof value === "string" && value.trim().length > 0);
       const message = typeof payload?.message === "string" ? payload.message : typeof detail?.message === "string" ? detail.message : \`Browser conversation turn failed: \${response.status}\`;
       const rawDetails = payload?.details ?? detail?.details;
       const details = rawDetails && typeof rawDetails === "object" && !Array.isArray(rawDetails)
         ? rawDetails as Record<string, unknown>
         : {};
-      throw new BrowserApiError(response.status, code, message, details);
+      throw new BrowserApiError(response.status, serverCode || "browser_request_failed", message, details, undefined, serverCode ? "server" : "browser");
     }
     return response;
   }
@@ -422,12 +425,12 @@ export class BrowserClient {
     if (options.cursor) query.set("cursor", options.cursor);
     return this.json(\`/api/diagnostics/agent-runs?\${query}\`) as Promise<BrowserDiagnosticRunPage<BrowserDiagnosticAgentRun>>;
   }
-  async kevDecisions(options: Record<string,string> = {}): Promise<{items: Array<Record<string,unknown>>; next_cursor: string; snapshot: string}> {
+  async systemOneDecisions(options: Record<string,string> = {}): Promise<{items: Array<Record<string,unknown>>; next_cursor: string; snapshot: string}> {
     const query = new URLSearchParams(options);
-    return this.json(\`/api/diagnostics/kev-decisions?\${query}\`) as Promise<{items: Array<Record<string,unknown>>; next_cursor:string; snapshot:string}>;
+    return this.json(\`/api/diagnostics/system-one-decisions?\${query}\`) as Promise<{items: Array<Record<string,unknown>>; next_cursor:string; snapshot:string}>;
   }
   async testVisionUnderstanding(): Promise<Record<string,unknown>> { return this.json("/api/settings/vision/test",{method:"POST",body:{}}) as Promise<Record<string,unknown>>; }
-  async testKevConnection(): Promise<Record<string,unknown>> { return this.json("/api/settings/kev/test-connection",{method:"POST",body:{}}) as Promise<Record<string,unknown>>; }
+  async testSystemOneConnection(): Promise<Record<string,unknown>> { return this.json("/api/settings/system-one/test-connection",{method:"POST",body:{}}) as Promise<Record<string,unknown>>; }
   async diagnosticMediaPrompts(options: { limit?: number } = {}): Promise<BrowserDiagnosticMediaPrompt[]> {
     const limit = Math.min(Math.max(options.limit ?? 20, 1), 20);
     return this.json(\`/api/diagnostics/media-prompts?limit=\${limit}\`) as Promise<BrowserDiagnosticMediaPrompt[]>;
@@ -453,7 +456,7 @@ export class BrowserClient {
     const token = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length);
     return token ? { "x-csrf-token": decodeURIComponent(token) } : {};
   }
-  private async json(path: string, options: { method?: string; body?: unknown; timeoutMs?: number; anonymousSession?: boolean; signal?: AbortSignal } = {}): Promise<unknown> {
+  private async json(path: string, options: { method?: string; body?: unknown; timeoutMs?: number; anonymousSession?: boolean; signal?: AbortSignal; reportNetworkFailure?: boolean } = {}): Promise<unknown> {
     const method = options.method ?? "GET";
     const controller = new AbortController();
     const abortExternal = () => controller.abort(options.signal?.reason);
@@ -461,31 +464,44 @@ export class BrowserClient {
     else options.signal?.addEventListener("abort", abortExternal, { once: true });
     const timeoutMs = options.timeoutMs ?? (method === "GET" ? this.readTimeoutMs : 0);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let responseStatus: number | undefined;
     const work = (async () => {
-      const response = await this.fetcher(this.url(path), {
+      const url = this.url(path);
+      const request: RequestInit = {
         method, credentials: "include", signal: controller.signal,
         headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(method !== "GET" ? this.csrfHeaders() : {}) },
         body: options.body ? JSON.stringify(options.body) : undefined,
-      });
+      };
+      let response: Response;
+      try {
+        response = await this.fetcher(url, request);
+      } catch (cause) {
+        if (!options.reportNetworkFailure || controller.signal.aborted || !(cause instanceof TypeError)) throw cause;
+        const failure = new BrowserApiError(0, "browser_network_error", "服务暂时无法连接，请稍后重新读取。", {},
+          { method, path, identifiers: {}, headers: {} }, "browser");
+        failure.cause = cause;
+        throw failure;
+      }
+      responseStatus = response.status;
       if (options.anonymousSession && response.status === 401) return { authenticated: false };
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { code?: unknown; message?: unknown; details?: unknown } | null;
-        const code = typeof payload?.code === "string" ? payload.code : "browser_request_failed";
+        const serverCode = typeof payload?.code === "string" && payload.code.trim() ? payload.code : undefined;
         const message = typeof payload?.message === "string" ? payload.message : \`Browser request failed: \${response.status}\`;
         const details = payload?.details && typeof payload.details === "object" && !Array.isArray(payload.details) ? payload.details as Record<string, unknown> : {};
-        throw new BrowserApiError(response.status, code, message, details, errorTransport(response, payload, method, path));
+        throw new BrowserApiError(response.status, serverCode || "browser_request_failed", message, details, errorTransport(response, payload, method, path), serverCode ? "server" : "browser");
       }
       if (response.status === 204) return undefined;
       return response.json();
     })();
-    // Manual profile revision writes opt into the same client deadline as reads.
+    // Settings and manual profile revision writes opt into the read deadline.
     // Model-triggering writes keep their server-owned task/timeout lifecycle.
     try {
     if (timeoutMs <= 0) return await work;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         const message = method === "GET" ? "服务读取超时，请重试；原会话和已提交请求已保留。" : "提交等待超时，结果尚未确认，请先核对原提交结果。";
-        reject(new BrowserApiError(0, "browser_request_timeout", message, { path, method, retryable: true }));
+        reject(new BrowserApiError(0, "browser_request_timeout", message, { path, method, retryable: true, ...(responseStatus === undefined ? {} : { responseStatus }) }, undefined, "browser"));
         controller.abort();
       }, timeoutMs);
     });

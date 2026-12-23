@@ -79,3 +79,54 @@ func TestWardrobeInitializationRecoveryKeepsDomainGuardsAndStableCheckpoint(t *t
 	}
 	f.requireNoModelRuns(t)
 }
+
+func TestWardrobeInitializationSkipsOnlyWhenInitialClothingExists(t *testing.T) {
+	f := seedWardrobeToolFixture(t)
+	var prepID string
+	if err := withTransaction(f.ctx, f.repository.Pool(), func(tx pgx.Tx) error {
+		var err error
+		prepID, err = ensureWardrobePreparationTx(f.ctx, tx, f.fluctlightID, "initialization:"+f.fluctlightID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var result []byte
+	var intentCount int
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT status,result FROM public.fluctlight_wardrobe_preparations WHERE id=$1`, prepID).Scan(&status, &result); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT count(*) FROM public.platform_workflow_intents WHERE intent_id=$1`, "wardrobe_initialize:"+f.fluctlightID).Scan(&intentCount); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" || decodeObject(result)["skipped"] != true || decodeObject(result)["reason"] != "existing_initial_wardrobe" || intentCount != 0 {
+		t.Fatalf("expected existing clothing to skip initial wardrobe preparation, got status=%q result=%s intents=%d", status, string(result), intentCount)
+	}
+
+	// Without any existing clothing items, initialization queues wardrobe.initialize as usual.
+	if _, err := f.repository.Pool().Exec(f.ctx, `DELETE FROM public.fluctlight_wardrobe_preparations WHERE id=$1`, prepID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.repository.Pool().Exec(f.ctx, `DELETE FROM public.fluctlight_worn_items WHERE fluctlight_id=$1`, f.fluctlightID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.repository.Pool().Exec(f.ctx, `DELETE FROM public.fluctlight_wardrobe_items WHERE fluctlight_id=$1`, f.fluctlightID); err != nil {
+		t.Fatal(err)
+	}
+	if err := withTransaction(f.ctx, f.repository.Pool(), func(tx pgx.Tx) error {
+		var err error
+		prepID, err = ensureWardrobePreparationTx(f.ctx, tx, f.fluctlightID, "initialization:"+f.fluctlightID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT status FROM public.fluctlight_wardrobe_preparations WHERE id=$1`, prepID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.repository.Pool().QueryRow(f.ctx, `SELECT count(*) FROM public.platform_workflow_intents WHERE intent_id=$1 AND status='pending'`, "wardrobe_initialize:"+f.fluctlightID).Scan(&intentCount); err != nil {
+		t.Fatal(err)
+	}
+	if status != "queued" || intentCount != 1 {
+		t.Fatalf("expected empty clothing to queue wardrobe.initialize, got status=%q intents=%d", status, intentCount)
+	}
+}

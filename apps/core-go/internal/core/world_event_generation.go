@@ -11,7 +11,7 @@ import (
 )
 
 const worldEventGenerationInstruction = `你为一个独立共享世界提议本小时的随机事件，也可以判断无事发生。依据真实世界背景、地点、NPC、实际在场成员与近期事件选择；不从职业、日程预测或世界成员关系推断实际在场。保持世界日常连续性，避免每小时强行制造事故。只返回 JSON：decision 为 no_event 或 propose，reason 为中文；propose 时提供 name（简短中文事件名）和 event，可选 target_actor_ref 只能引用 supplied present_characters 的 ref。未指定人物时是世界/地点事件，不能有 character scope 效果。人物伤情需要真实在场、合适的触发地点、minor 等级且可恢复；不能凭想象补一个被影响的人物。
-event 是完整 world-event.v1 对象：schema_version、description、category(environment/visitor/shop/encounter/temporary_state)、intensity(low/medium)、duration_minutes(1..1440)、trigger、condition、effects。trigger={mode:"manual",interval_minutes:60,cooldown_minutes:60,probability:1}，表示只执行这次提议，不建立新的自动生成时钟。condition={day:"daily",start:"00:00",end:"00:00",place_ids:[],require_presence:false} 可按事实收紧；时间使用世界时区。effects 为1..8项，每项 kind 只能是 weather/atmosphere/traffic/place_availability/npc_visit/npc_schedule/temporary_state/temporary_injury，scope 为 world/place/character；place scope 必须用真实 place_id，其余 scope 不填 place_id；npc_visit 使用真实 npc_id。npc_schedule 调整一名 NPC 当天（世界时区）的日程：scope=world、真实 npc_id、value 写原因，schedule={mode:"work_hours",start:"HH:mm",end:"HH:mm"} 表示当天在原工作地点改为该时段（如活动加班到 22:00），{mode:"day_off"} 表示当天不上班在家，{mode:"slot",start,end,place_id,activity} 表示当天该时段去真实地点做某事；只调整有 work_profile 的 NPC 的工作时段。店铺当天闭店用 place_availability=closed，人多热闹用 place scope 的 atmosphere。value 为具体事实文本，关闭地点时为 closed/open。temporary_injury 使用现有 body_effect:{body_part:"hand",description:"...",severity:"minor",impact:"pain"}，scope=character、condition.require_presence=true，最多一项。只使用提供的地点和 NPC 标识，不伪造运行时 ID。提议还须经过独立 Kev 审核，生成内容不证明发生、入库、到达或认识任何人。`
+event 是完整 world-event.v1 对象：schema_version、description、category(environment/visitor/shop/encounter/temporary_state)、intensity(low/medium)、duration_minutes(1..1440)、trigger、condition、effects。trigger={mode:"manual",interval_minutes:60,cooldown_minutes:60,probability:1}，表示只执行这次提议，不建立新的自动生成时钟。condition={day:"daily",start:"00:00",end:"00:00",place_ids:[],require_presence:false} 可按事实收紧；时间使用世界时区。effects 为1..8项，每项 kind 只能是 weather/atmosphere/traffic/place_availability/npc_visit/npc_schedule/temporary_state/temporary_injury，scope 为 world/place/character；place scope 必须用真实 place_id，其余 scope 不填 place_id；npc_visit 使用真实 npc_id。npc_schedule 调整一名 NPC 当天（世界时区）的日程：scope=world、真实 npc_id、value 写原因，schedule={mode:"work_hours",start:"HH:mm",end:"HH:mm"} 表示当天在原工作地点改为该时段（如活动加班到 22:00），{mode:"day_off"} 表示当天不上班在家，{mode:"slot",start,end,place_id,activity} 表示当天该时段去真实地点做某事；只调整有 work_profile 的 NPC 的工作时段。店铺当天闭店用 place_availability=closed，人多热闹用 place scope 的 atmosphere。value 为具体事实文本，关闭地点时为 closed/open。temporary_injury 使用现有 body_effect:{body_part:"hand",description:"...",severity:"minor",impact:"pain"}，scope=character、condition.require_presence=true，最多一项。只使用提供的地点和 NPC 标识，不伪造运行时 ID。提议还须经过独立 System One 审核，生成内容不证明发生、入库、到达或认识任何人。`
 
 func worldEventGenerationSchema() map[string]any {
 	return objectSchema(map[string]any{"decision": enumStringSchema("no_event", "propose"), "name": map[string]any{"type": "string", "maxLength": 256}, "reason": stringSchema(), "target_actor_ref": stringSchema(), "event": openObjectSchema()}, []string{"decision", "reason"}, false)
@@ -51,7 +51,7 @@ func (a *App) ReclaimWorldEventGenerationAttempt(ctx context.Context, intent str
 			return err
 		}
 		// Only this cycle can be in flight in the terminated Run. A prior
-		// awaiting_kev result is a settled gate, not an in-progress generation.
+		// awaiting_system_one result is a settled gate, not an in-progress generation.
 		_, err = tx.Exec(ctx, `UPDATE public.world_event_generations SET status='failed',error_code='world_event_generation_timeout',updated_at=now() WHERE world_id=$1 AND status IN('generating','review_pending') AND slot_at<=($2::jsonb->>'cycle_started_at')::timestamptz AND ($2::jsonb->>'cycle_started_at')::timestamptz<slot_at+interval '1 hour'`, world, payload)
 		reclaimed = err == nil
 		return err
@@ -241,13 +241,13 @@ func (a *App) GenerateWorldEventCycle(ctx context.Context, world string) (result
 			if errors.Is(runErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				code = "world_event_generation_timeout"
 			}
-			_, err := conn.Exec(cleanup, `UPDATE public.world_event_generations SET status='failed',error_code=CASE WHEN $2='world_event_generation_timeout' THEN $2 ELSE COALESCE(error_code,$2) END,updated_at=now() WHERE id=$1 AND status IN('generating','review_pending','awaiting_kev','failed')`, id, code)
+			_, err := conn.Exec(cleanup, `UPDATE public.world_event_generations SET status='failed',error_code=CASE WHEN $2='world_event_generation_timeout' THEN $2 ELSE COALESCE(error_code,$2) END,updated_at=now() WHERE id=$1 AND status IN('generating','review_pending','awaiting_system_one','failed')`, id, code)
 			if err != nil {
 				runErr = errors.Join(runErr, err)
 			}
 		}
 	}()
-	if _, err := conn.Exec(ctx, `UPDATE public.world_event_generations SET status='expired',error_code='hour_slot_expired',updated_at=now() WHERE world_id=$1 AND slot_at<$2 AND status IN('review_pending','awaiting_kev','generating')`, world, slot); err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE public.world_event_generations SET status='expired',error_code='hour_slot_expired',updated_at=now() WHERE world_id=$1 AND slot_at<$2 AND status IN('review_pending','awaiting_system_one','generating')`, world, slot); err != nil {
 		return nil, err
 	}
 	var stored []byte
@@ -256,7 +256,7 @@ func (a *App) GenerateWorldEventCycle(ctx context.Context, world string) (result
 		return nil, err
 	}
 	state := decodeObject(stored)
-	if status := stringValue(state["status"]); status != "" && status != "review_pending" && status != "awaiting_kev" {
+	if status := stringValue(state["status"]); status != "" && status != "review_pending" && status != "awaiting_system_one" {
 		if status == "generating" {
 			status = "interrupted"
 			_, err = conn.Exec(ctx, `UPDATE public.world_event_generations SET status='interrupted',error_code='generation_interrupted',updated_at=now() WHERE id=$1`, id)
@@ -341,24 +341,24 @@ func (a *App) GenerateWorldEventCycle(ctx context.Context, world string) (result
 		}
 	}
 	scope := decision.Scope{ActorSelf: "world:" + world, ActorUser: stringValue(data["owner_actor_id"]), Agent: "world_event_generation", RunID: id, CorrelationID: correlation, StateVersion: stableDigest(jsonString(data))}
-	// Kev is optional. With the point off (or its settings unreadable) the
+	// System One is optional. With the point off (or its settings unreadable) the
 	// validated candidate is admitted by the rule checks below alone.
-	kevOn, _ := a.kevService().EnabledWithError(ctx, "world.event.admit")
+	systemOneOn, _ := a.systemOneService().EnabledWithError(ctx, "world.event.admit")
 	var r decision.Result
 	outcome := decision.Yes
-	if kevOn {
-		r, outcome, err = a.decideKev(ctx, "world.event.admit", scope, worldEventAdmissionState(data, proposal), id, "Decide whether this candidate may enter the world's executable event store. Require consistency with the actual world, locations, present participants and recent events. Do not approve invented identity/presence, incoherent or unsupported harm, or treating plans as completed facts. No means reject; unclear means do not admit.")
+	if systemOneOn {
+		r, outcome, err = a.decideSystemOne(ctx, "world.event.admit", scope, worldEventAdmissionState(data, proposal), id, "Decide whether this candidate may enter the world's executable event store. Require consistency with the actual world, locations, present participants and recent events. Do not approve invented identity/presence, incoherent or unsupported harm, or treating plans as completed facts. No means reject; unclear means do not admit.")
 		if err != nil {
 			return nil, err
 		}
 	}
 	if outcome != decision.Yes {
-		status := "awaiting_kev"
+		status := "awaiting_system_one"
 		application := "not_applied"
 		if outcome == decision.No {
 			status = "rejected"
 			application = "rejected"
-			tag, err := conn.Exec(ctx, `UPDATE public.world_event_generations SET status='rejected',kev_decision_id=$2,kev_record=$3,updated_at=now() WHERE id=$1 AND status IN('review_pending','awaiting_kev')`, id, nullableString(r.Record.ID), jsonBytes(r.Record))
+			tag, err := conn.Exec(ctx, `UPDATE public.world_event_generations SET status='rejected',system_one_decision_id=$2,system_one_record=$3,updated_at=now() WHERE id=$1 AND status IN('review_pending','awaiting_system_one')`, id, nullableString(r.Record.ID), jsonBytes(r.Record))
 			if err != nil {
 				return nil, err
 			}
@@ -371,7 +371,7 @@ func (a *App) GenerateWorldEventCycle(ctx context.Context, world string) (result
 			audit.Scope = scope
 			audit.Point = "world.event.admit"
 			audit.ApplicationStatus = "not_applied"
-			tag, err := conn.Exec(ctx, `UPDATE public.world_event_generations SET status='awaiting_kev',kev_decision_id=$2,kev_record=$3,error_code=$4,updated_at=now() WHERE id=$1 AND status IN('review_pending','awaiting_kev')`, id, nullableString(r.Record.ID), jsonBytes(audit), nullableString(r.Record.Reason))
+			tag, err := conn.Exec(ctx, `UPDATE public.world_event_generations SET status='awaiting_system_one',system_one_decision_id=$2,system_one_record=$3,error_code=$4,updated_at=now() WHERE id=$1 AND status IN('review_pending','awaiting_system_one')`, id, nullableString(r.Record.ID), jsonBytes(audit), nullableString(r.Record.Reason))
 			if err != nil {
 				return nil, err
 			}
@@ -395,24 +395,24 @@ func (a *App) GenerateWorldEventCycle(ctx context.Context, world string) (result
 		if err := tx.QueryRow(ctx, `SELECT status FROM public.world_event_generations WHERE id=$1 FOR UPDATE`, id).Scan(&status); err != nil {
 			return err
 		}
-		if status != "review_pending" && status != "awaiting_kev" {
+		if status != "review_pending" && status != "awaiting_system_one" {
 			return ErrLifeContextStale
 		}
 		if !a.now().UTC().Before(next) {
 			return errors.New("world_event_candidate_expired")
 		}
-		if kevOn {
+		if systemOneOn {
 			var rawConfig string
 			var version int64
-			if err := tx.QueryRow(ctx, `SELECT value_json,revision FROM public.runtime_settings WHERE key='kev' FOR SHARE`).Scan(&rawConfig, &version); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT value_json,revision FROM public.runtime_settings WHERE key='system_one' FOR SHARE`).Scan(&rawConfig, &version); err != nil {
 				return err
 			}
-			config, err := decodeKevConfig([]byte(rawConfig))
+			config, err := decodeSystemOneConfig([]byte(rawConfig))
 			if err != nil {
 				return err
 			}
 			if version != r.Record.ConfigVersion || !config.Allows("world.event.admit") {
-				return errors.New("world_event_kev_config_changed")
+				return errors.New("world_event_system_one_config_changed")
 			}
 		}
 		definition := mapValue(proposal["event"])
@@ -479,7 +479,7 @@ func (a *App) GenerateWorldEventCycle(ctx context.Context, world string) (result
 		audit := r.Record
 		audit.ApplicationStatus = "applied"
 		audit.ActionID = stringValue(admittedRun["id"])
-		tag, err := tx.Exec(ctx, `UPDATE public.world_event_generations SET status='approved',kev_decision_id=$2,kev_record=$3,template_id=$4,run_id=$5,updated_at=now() WHERE id=$1 AND status IN('review_pending','awaiting_kev')`, id, nullableString(r.Record.ID), kevAuditRecord(kevOn, audit), template, admittedRun["id"])
+		tag, err := tx.Exec(ctx, `UPDATE public.world_event_generations SET status='approved',system_one_decision_id=$2,system_one_record=$3,template_id=$4,run_id=$5,updated_at=now() WHERE id=$1 AND status IN('review_pending','awaiting_system_one')`, id, nullableString(r.Record.ID), systemOneAuditRecord(systemOneOn, audit), template, admittedRun["id"])
 		if err == nil && tag.RowsAffected() != 1 {
 			return ErrLifeContextStale
 		}
@@ -504,9 +504,9 @@ func (a *App) GenerateWorldEventCycle(ctx context.Context, world string) (result
 	return result, nil
 }
 
-// kevAuditRecord stores the Kev audit only when Kev actually decided.
-func kevAuditRecord(kevOn bool, audit decision.Record) any {
-	if !kevOn {
+// systemOneAuditRecord stores the System One audit only when System One actually decided.
+func systemOneAuditRecord(systemOneOn bool, audit decision.Record) any {
+	if !systemOneOn {
 		return nil
 	}
 	return jsonBytes(audit)

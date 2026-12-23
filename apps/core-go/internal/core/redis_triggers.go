@@ -49,11 +49,8 @@ func (a *App) scheduleReflectionTrigger(ctx context.Context, fluctlightID string
 	return a.Redis.Set(ctx, reflectionTriggerPrefix+fluctlightID, fluctlightID, delay).Err()
 }
 
-func (a *App) scheduleWakeUpTrigger(ctx context.Context, fluctlightID string, intervalSeconds int) error {
-	if intervalSeconds <= 0 {
-		intervalSeconds = defaultWakeUpIntervalSeconds
-	}
-	return a.scheduleWakeUpTriggerWithDelay(ctx, fluctlightID, time.Duration(intervalSeconds)*time.Second)
+func (a *App) scheduleWakeUpTrigger(ctx context.Context, fluctlightID string, delaySeconds int) error {
+	return a.scheduleWakeUpTriggerWithDelay(ctx, fluctlightID, time.Duration(delaySeconds)*time.Second)
 }
 
 func (a *App) scheduleWakeUpTriggerWithDelay(ctx context.Context, fluctlightID string, delay time.Duration) error {
@@ -61,31 +58,25 @@ func (a *App) scheduleWakeUpTriggerWithDelay(ctx context.Context, fluctlightID s
 		return nil
 	}
 	if delay <= 0 {
-		delay = time.Duration(defaultWakeUpIntervalSeconds) * time.Second
+		delay = wakeUpFirstIdleDelay
 	}
 	return a.Redis.Set(ctx, wakeUpTriggerPrefix+fluctlightID, fluctlightID, delay).Err()
 }
 
-func wakeUpAfterCognitionDelay(_ int) time.Duration {
-	return wakeUpFirstIdleDelay
-}
-
 // Cognition completion releases a preempted clock without changing the
-// user-message idle epoch. The due time remains an absolute offset from the
-// accepted message, even if the model took longer than ten minutes.
+// user-message idle epoch. The due time is the clock's last decision (10
+// minutes after the accepted message for a user turn), even if the model took
+// longer than that.
 func (a *App) scheduleWakeUpAfterCognition(ctx context.Context, fluctlightID string) error {
 	if a == nil || strings.TrimSpace(fluctlightID) == "" {
 		return nil
 	}
-	settings := defaultWakeUpSettings()
-	var err error
 	if a.DB != nil && a.DB.Pool() != nil {
-		settings, err = a.readWakeUpSettings(ctx)
-		if err != nil {
+		if _, err := a.readWakeUpSettings(ctx); err != nil {
 			return err
 		}
 	}
-	nextDue := a.now().UTC().Add(wakeUpAfterCognitionDelay(settings.IntervalSeconds))
+	nextDue := a.now().UTC().Add(wakeUpFirstIdleDelay)
 	if a.DB != nil && a.DB.Pool() != nil {
 		if err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('fluctlight_lifecycle:' || $1))`, fluctlightID); err != nil {
@@ -103,10 +94,8 @@ func (a *App) scheduleWakeUpAfterCognition(ctx context.Context, fluctlightID str
 				return err
 			}
 			payload := decodeObject(payloadRaw)
-			if until, ok := wakeUpBackoffUntil(payload); ok {
-				nextDue = until
-			} else if clock, ok := wakeUpIdleClockFromPayload(payload); ok {
-				nextDue = wakeUpIdleDue(clock, settings.IntervalSeconds)
+			if planned, ok := wakeUpPlannedDue(payload); ok {
+				nextDue = planned
 			}
 			command, err := tx.Exec(ctx, `
 				UPDATE public.platform_workflow_intents

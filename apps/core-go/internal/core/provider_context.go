@@ -84,23 +84,23 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 	if a == nil || a.DB == nil || a.Provider == nil {
 		return PromptAssemblyResult{}, projection, errors.New("prompt_assembler_dependencies_missing")
 	}
-	if config, version, _, readErr := a.kevService().Settings.Read(ctx); readErr == nil && config.Enabled {
+	if config, version, _, readErr := a.systemOneService().Settings.Read(ctx); readErr == nil && config.Enabled {
 		ctx = decision.WithStageBudget(ctx, time.Duration(config.BudgetMS)*time.Millisecond)
 
 		if config.Allows("context.select") {
-			projection.KevContextSelected = true
-			projection.KevContextVersion = version
+			projection.SystemOneContextSelected = true
+			projection.SystemOneContextVersion = version
 		}
 	}
 	if surface != ProviderContextSurfaceDefault && len(definitions) > 0 {
 		agentID, _ := formalAgentForSchema(schemaName)
-		selectedCtx, _, selectionErr := a.prepareKevTools(ctx, ADKStructuredTaskInput{AgentID: agentID, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": currentInput}}}, Capability: &ADKCapabilityRequest{Projection: projection, Surface: capabilitySurfaceForProviderSurface(surface)}})
+		selectedCtx, _, selectionErr := a.prepareSystemOneTools(ctx, ADKStructuredTaskInput{AgentID: agentID, Definitions: definitions, Prompt: PromptAssemblyResult{Messages: []map[string]any{{"role": "user", "content": currentInput}}}, Capability: &ADKCapabilityRequest{Projection: projection, Surface: capabilitySurfaceForProviderSurface(surface)}})
 		if selectionErr != nil {
 			return PromptAssemblyResult{}, projection, selectionErr
 		}
 		ctx = selectedCtx
-		if selection := kevSelection(ctx); selection != nil {
-			projection.KevTools = selection
+		if selection := systemOneSelection(ctx); selection != nil {
+			projection.SystemOneTools = selection
 			definitions, selectionErr = selection.definitions(ctx)
 			if selectionErr != nil {
 				return PromptAssemblyResult{}, projection, selectionErr
@@ -167,7 +167,7 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 		includeRelationshipInfluences = true
 	}
 	workingInput := workingMemoryInputForSurface(projection, surface, activeResult.Items, summaries, includeRelationshipInfluences)
-	contextSelection := a.startKevContextSelection(ctx, projection, surface, currentInput, workingInput)
+	contextSelection := a.startSystemOneContextSelection(ctx, projection, surface, currentInput, workingInput)
 	defer contextSelection.cancel()
 	policy, err := promptBudgetPolicyForAssignment(assignment)
 	if err != nil {
@@ -217,7 +217,7 @@ func (a *App) assembleProjectionPromptForSurface(ctx context.Context, surface Pr
 		}
 		result.Diagnostics = map[string]any{
 			"fluctlight_id": projection.FluctlightID, "conversation_id": projection.ConversationID,
-			"working_persona": map[string]any{"profile_id": compiled.ProfileID, "source_revision": compiled.SourceRevision, "source_hash_prefix": compiled.SourceHash[:12], "overlay_revision": compiled.OverlayRevision, "rules_version": compiled.RulesVersion, "budget_runes": compiled.BudgetRunes, "cache_hit": false},
+			"working_persona": map[string]any{"profile_id": compiled.ProfileID, "source_revision": compiled.SourceRevision, "source_hash_prefix": compiled.SourceHash[:12], "overlay_revision": compiled.OverlayRevision, "rules_version": compiled.RulesVersion, "cache_hit": false},
 			"prompt_budget":   result.Trace, "working_memory": workingMemory.Trace,
 			"active_memory": activeResult.Trace, "long_term_memory": projection.MemoryRetrievalTrace,
 			"resident_memory": projection.ResidentMemoryTrace, "resident_budget_tokens": workingPolicy.ResidentTokens,
@@ -664,7 +664,7 @@ func compactCognitionContextForSurface(projection ContextProjection, surface Pro
 	} else {
 		delete(compact, "current_speaker")
 	}
-	if values := compactDevelopingSelfForSurface(projection.DevelopingSelf, projection.ReferenceIndex, surface); len(values) > 0 {
+	if values := compactDevelopingSelfForSurface(projection.DevelopingSelf, projection.ReferenceIndex, surface); len(values) > 0 && developingSelfInContext(surface) {
 		compact["developing_self"] = values
 	} else {
 		delete(compact, "developing_self")
@@ -978,6 +978,20 @@ func compactLifeContextForSurface(value map[string]any, index ContextReferenceIn
 		}
 	}
 	return result
+}
+
+// developingSelfInContext keeps the developing self out of chat contexts
+// (T-420): a 2026-12-09 ablation with the chat model showed no measurable
+// effect on replies, so it only took attention there. Reflection, daily review,
+// growth and goal evaluation still read it.
+func developingSelfInContext(surface ProviderContextSurface) bool {
+	switch surface {
+	case ProviderContextSurfaceConversationMain, ProviderContextSurfaceFactOnlyCognition, ProviderContextSurfaceFactOnlyReply,
+		ProviderContextSurfaceTakeoverReply, ProviderContextSurfaceWakeUp:
+		return false
+	default:
+		return true
+	}
 }
 
 func compactDevelopingSelfForSurface(values []map[string]any, index ContextReferenceIndex, surface ProviderContextSurface) []map[string]any {

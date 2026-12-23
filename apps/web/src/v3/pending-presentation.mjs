@@ -1,6 +1,6 @@
 import {domainName,stateLabel} from './domain-presentation.mjs';
 import {isInternalId} from './internal-id.mjs';
-import {userInstant} from './presentation-time.mjs';
+import {formatChineseInstant as userInstant} from '../lib/instant.ts';
 import {inboxSourcePath} from '../approved-ui/inbox-location.mjs';
 
 const sources={capability:'能力请求',persona_proposal:'人格与身份提议',studio_apply:'待应用定义',failed_task:'失败任务',owner_request:'正在处理的请求'};

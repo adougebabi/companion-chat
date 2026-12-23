@@ -43,6 +43,11 @@ func main() {
 		log.Fatal(err)
 	}
 	defer repository.Close()
+	// The schema must already be at this build's migration head; startup never
+	// migrates (cmd/migrate is the only schema entry).
+	if err := repository.VerifySchemaHead(ctx); err != nil {
+		log.Fatalf("refuse to start: %v", err)
+	}
 	application, err := core.NewApp(repository, settings.SettingsKey, settings.ServiceKey, settings.S3Endpoint, settings.S3Region, settings.S3AccessKey, settings.S3SecretKey, settings.S3Bucket, settings.S3UseSSL)
 	if err != nil {
 		log.Fatal(err)
@@ -222,8 +227,8 @@ func main() {
 	})
 	defer stopDelivery()
 	stopRetention := startWorkerLoop(ctx, 15*time.Minute, func(ctx context.Context) {
-		if err := application.MaintainKevDiagnostics(ctx); err != nil {
-			logger.Warn("Kev diagnostics maintenance failed")
+		if err := application.MaintainSystemOneDiagnostics(ctx); err != nil {
+			logger.Warn("System One diagnostics maintenance failed")
 		}
 		if recovered, err := application.RecoverStaleModelRuns(ctx, 15*time.Minute); err != nil {
 			logger.Warn("Go Worker stale model-run recovery retry", "error", err)
@@ -302,6 +307,9 @@ func main() {
 		}
 		if _, err := application.RepairGoalPlanning(ctx, 20); err != nil {
 			logger.Error("goal planner recovery failed", "error", err)
+		}
+		if _, err := application.FollowThroughIntentions(ctx, 10); err != nil {
+			logger.Error("intention follow-through failed", "error", err)
 		}
 		if repaired, err := application.RepairWakeUpClocks(ctx); err != nil {
 			logger.Warn("Go Worker WakeUp clock repair retry", "error", err)

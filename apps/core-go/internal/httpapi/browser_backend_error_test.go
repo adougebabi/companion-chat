@@ -48,12 +48,12 @@ func TestBrowserInitializationAnalysisErrorPreservesCorrelatedFailures(t *testin
 		code, validationType string
 		status               int
 	}{
-		{"initialization_input_budget_exceeded", "configuration", http.StatusUnprocessableEntity},
+		{"initialization_role_unconfigured", "configuration", http.StatusUnprocessableEntity},
 		{"initialization_provider_timeout", "provider", http.StatusServiceUnavailable},
 		{"initialization_persona_invalid", "semantic_invalid", http.StatusUnprocessableEntity},
 		{"initialization_source_persistence_failed", "persistence", http.StatusInternalServerError},
 	} {
-		details := map[string]any{"correlation_id": "initialization-analysis:test", "validation_error": map[string]any{"type": item.validationType, "path": "provider_prompt_budget"}, "retryable": false}
+		details := map[string]any{"correlation_id": "initialization-analysis:test", "validation_error": map[string]any{"type": item.validationType, "path": "provider_role"}, "retryable": false}
 		err := testPublicDetailsError{code: item.code, details: details}
 		var mapped *browser.CoreError
 		if got := browserInitializationAnalysisError(err); !errors.As(got, &mapped) || mapped.Code != item.code || mapped.Status != item.status || mapped.Details["correlation_id"] != details["correlation_id"] || mapped.Details["retryable"] != false || mapped.Message != "" {

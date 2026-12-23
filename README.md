@@ -368,7 +368,7 @@ FLUCTLIGHT_LIVE_PROVIDER_TEST_REGEX='TestLiveHandleTurnUsesRealProviderForPostCo
 `fluctlight-backupctl-go`。在 v3 `#/data` 创建持久维护任务，再由有部署权限的
 本地工具执行实际校验、停写与全卷归档；排队回执不表示已经生成备份。
 
-备份覆盖应用/Temporal/visibility PostgreSQL、原始 MinIO 对象版本、Redis、KEV
+备份覆盖应用/Temporal/visibility PostgreSQL、原始 MinIO 对象版本、Redis、SYSTEM_ONE
 卷、确切镜像与私有部署配置。manifest 只保留字段名、摘要和核验结果，不携带
 凭据值；私有 `.env` 和数据归档仍需按私有文件保管。
 

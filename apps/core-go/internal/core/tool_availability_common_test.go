@@ -50,14 +50,14 @@ func TestToolAvailabilityLargeArguments(t *testing.T) {
 	}
 }
 
-func TestToolAvailabilityKevRecommendationCannotDenyInstalledTool(t *testing.T) {
-	service := controlledKevToolService(t, "no")
-	state := &kevRunSelection{service: service, original: []CapabilityDefinition{{Name: "optional"}, {Name: "other"}}, loaded: map[string]bool{}}
+func TestToolAvailabilitySystemOneRecommendationCannotDenyInstalledTool(t *testing.T) {
+	service := controlledSystemOneToolService(t, "no")
+	state := &systemOneRunSelection{service: service, original: []CapabilityDefinition{{Name: "optional"}, {Name: "other"}}, loaded: map[string]bool{}}
 	loaded, missing, err := state.load(context.Background(), []string{"optional"})
 	if err != nil || len(loaded) != 1 || len(missing) != 0 || !state.permits(context.Background(), "optional") {
 		t.Fatalf("No blocked installed tool: %v %v %v", loaded, missing, err)
 	}
-	if rejection := kevRejectNativeTool(context.WithValue(context.Background(), kevRunSelectionKey{}, state), "optional", json.RawMessage(`{}`)); rejection != "" {
+	if rejection := systemOneRejectNativeTool(context.WithValue(context.Background(), systemOneRunSelectionKey{}, state), "optional", json.RawMessage(`{}`)); rejection != "" {
 		t.Fatal(rejection)
 	}
 	state.revoked = true
@@ -73,9 +73,9 @@ func TestToolAvailabilityKevRecommendationCannotDenyInstalledTool(t *testing.T) 
 	if state.permits(ctx, "optional") {
 		t.Fatal("cancel ignored")
 	}
-	// An explicit request is not put to Kev at all any more.
-	if records := service.Store.(*kevMemoryStore).records; len(records) != 0 {
-		t.Fatalf("explicit load consulted Kev: %#v", records)
+	// An explicit request is not put to System One at all any more.
+	if records := service.Store.(*systemOneMemoryStore).records; len(records) != 0 {
+		t.Fatalf("explicit load consulted System One: %#v", records)
 	}
 }
 

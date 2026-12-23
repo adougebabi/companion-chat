@@ -217,22 +217,20 @@ func TestWorkingPersonaBackfillPreviewApplyAndReplay(t *testing.T) {
 	if err := app.VerifyWorkingPersonasReady(ctx); err != nil {
 		t.Fatalf("runtime gate rejected prepared portrait: %v", err)
 	}
+	// A retired working_persona_budget row is ignored: it neither invalidates
+	// the portrait nor blocks the runtime gate.
 	if _, err := repository.Pool().Exec(ctx, `INSERT INTO public.runtime_settings(key,value_json) VALUES('working_persona_budget','{"max_runes":1024}') ON CONFLICT(key) DO UPDATE SET value_json=EXCLUDED.value_json`); err != nil {
 		t.Fatal(err)
 	}
-	changedBudget, err := app.BackfillWorkingPersonas(ctx, ownerID, []string{fluctlightID}, false, false)
-	if err != nil || len(changedBudget) != 1 || changedBudget[0].Status != "would_compile" {
-		t.Fatalf("budget change did not invalidate portrait: %#v err=%v", changedBudget, err)
+	ignoredBudget, err := app.BackfillWorkingPersonas(ctx, ownerID, []string{fluctlightID}, false, false)
+	if err != nil || len(ignoredBudget) != 1 || ignoredBudget[0].Status != "skipped" {
+		t.Fatalf("retired budget setting invalidated portrait: %#v err=%v", ignoredBudget, err)
 	}
-	if err := app.VerifyWorkingPersonasReady(ctx); err == nil {
-		t.Fatal("runtime gate accepted outdated budget")
-	}
-	updated, err := app.BackfillWorkingPersonas(ctx, ownerID, []string{fluctlightID}, false, true)
-	if err != nil || len(updated) != 1 || updated[0].Status != "compiled" {
-		t.Fatalf("budget recompilation failed: %#v err=%v", updated, err)
+	if _, err := repository.Pool().Exec(ctx, `UPDATE public.runtime_settings SET value_json='"not an object"' WHERE key='working_persona_budget'`); err != nil {
+		t.Fatal(err)
 	}
 	if err := app.VerifyWorkingPersonasReady(ctx); err != nil {
-		t.Fatalf("runtime gate rejected recompilation: %v", err)
+		t.Fatalf("runtime gate read the retired budget setting: %v", err)
 	}
 	var activeAfter string
 	var stateAfter int
@@ -300,7 +298,7 @@ func TestTakeoverDetailQueryUsesNewSpeakingProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	compiled := CompiledWorkingPersona{
-		ProfileID: "twilight", SourceRevision: resource.CurrentRevision, SourceHash: stableDigest(jsonString(source)), OverlayRevision: input.OverlayRevision, RulesVersion: personaCompilationRulesVersion, BudgetRunes: input.TargetBudgetRunes,
+		ProfileID: "twilight", SourceRevision: resource.CurrentRevision, SourceHash: stableDigest(jsonString(source)), OverlayRevision: input.OverlayRevision, RulesVersion: personaCompilationRulesVersion,
 		Facts:     []PersonaPortraitFact{{Category: "core_mechanisms", Text: takeoverChainTwilightMarker, SourceRefs: []string{"profile"}}},
 		Omissions: []PersonaPortraitOmission{{SourceRef: "profile.secrets", Reason: "details available through persona.detail"}},
 	}
@@ -331,14 +329,14 @@ func TestFoundationAcceptancePublishesMatchingPortraitOrKeepsOldVersion(t *testi
 	takeoverChainSeed(t, ctx, repository, ownerID, fluctlightID, conversationID)
 	compileCalls := 0
 	failCompile := false
-	raceBudget := false
+	changeRetiredBudget := false
 	router := newFakeProviderRouter().on("persona_compilation_response", func(_ map[string]any) fakeProviderResult {
 		compileCalls++
 		if failCompile {
 			return fakeProviderResult{Status: 500}
 		}
-		if raceBudget {
-			raceBudget = false
+		if changeRetiredBudget {
+			changeRetiredBudget = false
 			if _, err := repository.Pool().Exec(ctx, `UPDATE public.runtime_settings SET value_json='{"max_runes":1024}' WHERE key='working_persona_budget'`); err != nil {
 				t.Fatal(err)
 			}
@@ -398,13 +396,14 @@ func TestFoundationAcceptancePublishesMatchingPortraitOrKeepsOldVersion(t *testi
 		t.Fatalf("failed compile changed portrait revision=%d err=%v", portraitRevision, err)
 	}
 	failCompile = false
-	raceBudget = true
-	if _, err := app.SetFoundationDecisionExpected(ctx, ownerID, fluctlightID, stringValue(second["id"]), "accept", "预算竞态", nil); err == nil {
-		t.Fatal("budget changed during compilation but foundation published")
+	// Changing the retired budget row during compilation no longer conflicts.
+	changeRetiredBudget = true
+	if _, err := app.SetFoundationDecisionExpected(ctx, ownerID, fluctlightID, stringValue(second["id"]), "accept", "旧预算设置不再参与", nil); err != nil {
+		t.Fatalf("retired budget change blocked publication: %v", err)
 	}
 	resource, err = repository.GetFluctlight(ctx, fluctlightID, ownerID)
-	if err != nil || resource.CurrentRevision != 1 {
-		t.Fatalf("budget race changed source revision=%d err=%v", resource.CurrentRevision, err)
+	if err != nil || resource.CurrentRevision != 2 {
+		t.Fatalf("publication after retired budget change revision=%d err=%v", resource.CurrentRevision, err)
 	}
 }
 
@@ -487,7 +486,7 @@ func TestPersonaCompilerRepairKeepsItsFirstModelBinding(t *testing.T) {
 		return router.RoundTrip(request)
 	})
 	app := newTestApp(t, repository, transport)
-	input := PersonaCompilationInput{CorePersona: map[string]any{"identity": map[string]any{"name": "角色"}}, ProfileID: "default", TargetBudgetRunes: 1024}
+	input := PersonaCompilationInput{CorePersona: map[string]any{"identity": map[string]any{"name": "角色"}}, ProfileID: "default"}
 	parent := withAgentModelRoute(ctx, FormalAgentInitialization, "initialization_response")
 	parent = withFrozenProviderAssignment(parent, "initialization", providerAssignment{ModelID: "parent-model"})
 	if _, err := app.CompileWorkingPersona(parent, input); err != nil {
@@ -508,7 +507,7 @@ func TestPersonaCompilerMissingModelKeepsPreflightDiagnostic(t *testing.T) {
 	ctx, repository := isolatedCoreTestRepository(t)
 	ctx = WithProviderCorrelation(ctx, "persona-compiler-missing-model")
 	app := newTestApp(t, repository, newFakeProviderRouter())
-	input := PersonaCompilationInput{CorePersona: map[string]any{"identity": map[string]any{"name": "角色"}}, ProfileID: "default", TargetBudgetRunes: 1024}
+	input := PersonaCompilationInput{CorePersona: map[string]any{"identity": map[string]any{"name": "角色"}}, ProfileID: "default"}
 	if _, err := app.CompileWorkingPersona(ctx, input); err == nil {
 		t.Fatal("compiler accepted an unavailable model binding")
 	}

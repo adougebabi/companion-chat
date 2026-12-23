@@ -193,7 +193,7 @@ func reflectionOverlayHistoryMemoryEvidenceLive(ctx context.Context, query sched
 			items = proposal.BehaviorPolicyEvolutionCandidates
 		}
 		for _, item := range items {
-			if item.FieldPath != candidate.FieldPath || item.Direction != candidate.Direction || item.SemanticValue != candidate.SemanticValue {
+			if !reflectionOverlayCorroborates(item, candidate) {
 				continue
 			}
 			live, err := reflectionMemoryEvidenceLive(ctx, query, fid, item.EvidenceRefs, evolution.ReferenceIndex, clocks...)

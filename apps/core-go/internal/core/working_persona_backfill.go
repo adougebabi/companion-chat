@@ -121,15 +121,15 @@ func (a *App) BackfillWorkingPersonas(ctx context.Context, ownerID string, fluct
 				continue
 			}
 			hash := stableDigest(jsonString(source))
-			var savedRevision, savedOverlay, savedBudget int
+			var savedRevision, savedOverlay int
 			var savedHash, savedRules, savedStatus string
-			err = a.DB.Pool().QueryRow(ctx, `SELECT source_revision,source_hash,overlay_revision,rules_version,budget_runes,status FROM public.fluctlight_working_personas WHERE fluctlight_id=$1 AND profile_id=$2`, id, profileID).Scan(&savedRevision, &savedHash, &savedOverlay, &savedRules, &savedBudget, &savedStatus)
+			err = a.DB.Pool().QueryRow(ctx, `SELECT source_revision,source_hash,overlay_revision,rules_version,status FROM public.fluctlight_working_personas WHERE fluctlight_id=$1 AND profile_id=$2`, id, profileID).Scan(&savedRevision, &savedHash, &savedOverlay, &savedRules, &savedStatus)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				item.Status, item.Reason = "failed", err.Error()
 				report = append(report, item)
 				continue
 			}
-			if err == nil && savedRevision == resource.CurrentRevision && savedHash == hash && savedOverlay == input.OverlayRevision && savedRules == personaCompilationRulesVersion && savedBudget == input.TargetBudgetRunes && savedStatus == "completed" {
+			if err == nil && savedRevision == resource.CurrentRevision && savedHash == hash && savedOverlay == input.OverlayRevision && savedRules == personaCompilationRulesVersion && savedStatus == "completed" {
 				item.Status, item.Reason = "skipped", "current"
 				report = append(report, item)
 				continue
@@ -161,9 +161,6 @@ func (a *App) BackfillWorkingPersonas(ctx context.Context, ownerID string, fluct
 				}
 				if portraitOverlayRevision(currentState) != input.OverlayRevision {
 					return ErrConflict
-				}
-				if err := verifyCompiledBudgetTx(ctx, tx, []CompiledWorkingPersona{compiled}); err != nil {
-					return err
 				}
 				return insertCompiledWorkingPersonasTx(ctx, tx, id, []CompiledWorkingPersona{compiled})
 			})

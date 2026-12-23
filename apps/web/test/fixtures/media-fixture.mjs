@@ -113,7 +113,31 @@ export function mediaFixture({
         renderer_constraints: { keep_unknown: { enabled: true } },
         canonical_asset_id: canonical,
         character_sheet_asset_id: null,
-        generated_reviews: avatarReview ? { avatar: avatarReview } : {},
+        generated_reviews: avatarReview
+          ? {
+              avatar: avatarReview,
+              ...(scenario === "accept" || scenario === "rich"
+                ? {
+                    character_sheet: {
+                      id: fid + "-sheet-review",
+                      kind: "character_sheet",
+                      visual_revision: 1,
+                      revision: 1,
+                      candidate_asset_id: candidate,
+                      reference_asset_id: canonical,
+                      media_intent_id: "intent-" + fid + "-sheet-review",
+                      status: "awaiting_review",
+                      media_status: "completed",
+                      review_source: "vision",
+                      review_data: {},
+                      feedback: "",
+                      created_at: date,
+                      updated_at: date,
+                    },
+                  }
+                : {}),
+            }
+          : {},
         session: empty
           ? null
           : {
@@ -191,7 +215,80 @@ export function mediaFixture({
         generatedAvatarAssetId: generatedAvatar,
         generatedReviewRecords: new Map(avatarReview ? [[avatarReview.id, avatarReview]] : []),
         avatarHistory: [],
-        requests: new Map(),
+        requests: new Map(
+          scenario === "accept" || scenario === "rich"
+            ? [
+                [
+                  fid + "-media-req-done",
+                  {
+                    reads: 3,
+                    request: {
+                      id: fid + "-media-req-done",
+                      kind: "media_generation",
+                      fluctlight_id: fid,
+                      status: "completed",
+                      payload: { prompt: "晴天街角的咖啡店，柔和自然光", mode: "scene" },
+                      created_at: date,
+                      updated_at: date,
+                    },
+                    media: {
+                      id: "intent-" + fid + "-done",
+                      status: "completed",
+                      workflow_id: "workflow-fixture-done",
+                      source: {},
+                    },
+                    asset: canonical ? assets.get(canonical) : null,
+                  },
+                ],
+                [
+                  fid + "-media-req-failed",
+                  {
+                    reads: 1,
+                    request: {
+                      id: fid + "-media-req-failed",
+                      kind: "media_generation",
+                      fluctlight_id: fid,
+                      status: "failed",
+                      error_code: "comfyui_workflow_error",
+                      error_message: "生图节点执行超时，请检查模板参数",
+                      payload: { prompt: "夜景雨巷写生，水彩质感", mode: "scene" },
+                      created_at: date,
+                      updated_at: date,
+                    },
+                    media: {
+                      id: "intent-" + fid + "-failed",
+                      status: "failed",
+                      workflow_id: "workflow-fixture-failed",
+                      source: {},
+                    },
+                    asset: null,
+                  },
+                ],
+                [
+                  fid + "-media-req-running",
+                  {
+                    reads: 0,
+                    request: {
+                      id: fid + "-media-req-running",
+                      kind: "media_generation",
+                      fluctlight_id: fid,
+                      status: "running",
+                      payload: { prompt: "书桌前的清晨阳光与茶杯", mode: "scene" },
+                      created_at: date,
+                      updated_at: date,
+                    },
+                    media: {
+                      id: "intent-" + fid + "-running",
+                      status: "running",
+                      workflow_id: "workflow-fixture-running",
+                      source: {},
+                    },
+                    asset: null,
+                  },
+                ],
+              ]
+            : [],
+        ),
         visualReads: 0,
       });
     }

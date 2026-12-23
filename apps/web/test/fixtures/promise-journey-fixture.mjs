@@ -1,9 +1,30 @@
 // Owner requests, promise projections and accepted schedule items share one
 // isolated in-memory calendar. Acceptance never fabricates fulfillment.
 import {isDeepStrictEqual} from 'node:util';
-export function promiseJourneyFixture({owner,date,schedule,onGoal=()=>{},scenario='normal'}){
+export function promiseJourneyFixture({owner,fid='fluctlight-fixture-one',date,schedule,onGoal=()=>{},scenario='normal'}){
  const clone=value=>structuredClone(value),promises=new Map(),requests=new Map(),plans=new Map(),histories=new Map(),receipts=new Map(),cursors=new Map();let serial=0;
  const instant=()=>new Date().toISOString(),civil=value=>new Date(Date.parse(value)+8*3600000).toISOString().slice(0,10);
+ const future=(hours)=>new Date(Date.now()+hours*3600000).toISOString();
+ if(scenario==='accept'||scenario==='rich'||scenario==='conflict'){
+  const seedPromise=(idx,title,lifecycle,withHistory=false)=>{
+   const id='promise-accept-'+idx,reqId='promise-req-accept-'+idx,start=future(24+idx*2),end=future(26+idx*2);
+   requests.set(reqId,{id:reqId,kind:'promise',fluctlight_id:fid,status:lifecycle==='rejected'?'rejected':'accepted',revision:withHistory?2:1,payload:{title,starts_at:start,due_at:end,reason:'验收约定样本 '+idx},created_at:date,updated_at:date,decided_by:'core_persona_assessment',decision_reason:lifecycle==='rejected'?'这次时间冲突，暂不安排。':'已记录约定。',result:lifecycle==='accepted'?{promise_request_id:reqId}:{},result_refs:[],tasks_state:'available',tasks:[]});
+   const p={request_id:reqId,fluctlight_id:fid,title,revision:withHistory?2:1,timezone:'Asia/Shanghai',window_start:start,window_end:end,lifecycle,fulfillment_authority:'goal_commitment_evaluation',scheduled_items:[],evaluations:[],planning:[],...(lifecycle==='accepted'?{goal_id:'promise-goal-'+idx,commitment_id:'promise-commit-'+idx,intention_id:'promise-intent-'+idx}:{})};
+   promises.set(reqId,p);
+   if(withHistory){
+    histories.set(reqId,[
+     {id:'promise-hist-'+idx+'-2',request_id:reqId,fluctlight_id:fid,revision:2,operation:'rescheduled',reason:'调整到傍晚散步',occurred_at:date,source_ref:reqId,before_value:{window_start:start,window_end:end},after_value:{window_start:start,window_end:end}},
+     {id:'promise-hist-'+idx+'-1',request_id:reqId,fluctlight_id:fid,revision:1,operation:'accepted',reason:'初次约定',occurred_at:date,source_ref:reqId,before_value:{},after_value:{title}}
+    ]);
+   }
+  };
+  seedPromise(1,'傍晚一起去河边散步','accepted',true);
+  seedPromise(2,'周末整理旧书架','accepted',true);
+  seedPromise(3,'周三晚上一起看老电影','pending',false);
+  seedPromise(4,'周四午后去花店挑新花束','rejected',false);
+  seedPromise(5,'周五早上分享读书笔记','fulfilled',true);
+  seedPromise(6,'下周一核对旅行清单','accepted',false);
+ }
  const intention=p=>({id:p.intention_id,goal_id:p.goal_id,profile_id:'sunny',action_intent:p.title,status:p.lifecycle==='cancelled'?'cancelled':'qualified',confidence:.8,starts_at:p.window_start,due_at:p.window_end});
  function projection(p){const result=clone(p);result.request=clone(requests.get(p.request_id));if(p.intention_id){result.intention=intention(p);result.commitment={id:p.commitment_id,goal_id:p.goal_id,description:p.title,status:p.lifecycle==='cancelled'?'cancelled':'active',starts_at:p.window_start,due_at:p.window_end};}result.scheduled_items=(p.scheduled_items||[]).map(row=>({...row,valid:p.lifecycle!=='cancelled'&&Date.parse(row.start_at)>=Date.parse(p.window_start)&&Date.parse(row.end_at)<=Date.parse(p.window_end)}));return result;}
  function refreshScheduleProjection(p){
@@ -59,7 +80,7 @@ export function promiseJourneyFixture({owner,date,schedule,onGoal=()=>{},scenari
    const row=ownerRequest(fid,'schedule_item_suggestion',{operation:'create',schedule_id:calendar.id,item_id:'suggested-item-'+ ++serial,local_date:calendar.local_date,activity:body.activity,start_at:body.startAt,end_at:body.endAt,scene:body.scene,location:body.location,evidence_refs:body.evidenceRefs,reason:body.reason});return accepted({request:row,audit_id:'schedule-audit-'+serial});
   }
   const p=promises.get(id||body.promiseId);if(!p||p.fluctlight_id!==fid)return error('not_found','原约定不存在',404);
-  if(operation){if(body.expectedRevision!==p.revision)return rejected('revision_conflict','约定版本已变化');
+  if(operation){if(scenario==='conflict'||body.expectedRevision!==p.revision)return rejected('revision_conflict','约定版本已变化');
    if(operation==='reschedule'){if(!p.intention_id||['fulfilled','cancelled'].includes(p.lifecycle))return rejected('invalid_request','原约定当前不能改期',422);if(Object.keys(body).some(key=>!['expectedRevision','dueAt','startsAt','reason','idempotencyKey'].includes(key))||!validWindow(body.startsAt||p.window_start,body.dueAt))return rejected('invalid_request','请核对新的未来期限',422);const row=ownerRequest(fid,'promise_reschedule',{promise_id:p.request_id,starts_at:body.startsAt,due_at:body.dueAt,reason:body.reason});return accepted({request:row,audit_id:'promise-audit-'+serial});}
    if(operation==='cancel'){if(p.lifecycle==='fulfilled')return rejected('invalid_request','已履行约定保留原事实',422);const before=clone(p);p.lifecycle='cancelled';p.revision++;const original=requests.get(p.request_id);if(original){original.status='cancelled';original.revision++;}refreshScheduleProjection(p);history(p,'cancelled',body.reason,before);return accepted({promise:clone(p),audit_id:'promise-audit-'+serial,operation:'cancel'},200);}
    if(operation==='retry'){if(p.intention_id||!['failed','deferred','awaiting_goal'].includes(p.lifecycle)||Date.parse(p.window_end)<=Date.now())return rejected('invalid_request','原约定当前不能重试',422);const before=clone(p),original=requests.get(p.request_id);original.status='pending';original.revision++;p.lifecycle='pending';p.revision++;history(p,'retry_requested',body.reason,before);return accepted({promise:clone(p),audit_id:'promise-audit-'+serial,operation:'retry'},200);}

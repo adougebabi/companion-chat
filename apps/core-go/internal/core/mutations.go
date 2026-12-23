@@ -326,8 +326,20 @@ func (a *App) acceptScheduleWithTx(ctx context.Context, callerTx pgx.Tx, actorID
 					return err
 				}
 			}
+			// An ordinary intention placed by Core (T-419) must belong to this
+			// character and still be open; anything else is dropped, not failed.
+			followThroughRef := strings.TrimSpace(stringValue(item["follow_through_ref"]))
+			if followThroughRef != "" {
+				var open bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.fluctlight_intentions WHERE id=$1 AND fluctlight_id=$2 AND status='candidate')`, followThroughRef, fluctlightID).Scan(&open); err != nil {
+					return err
+				}
+				if !open {
+					followThroughRef = ""
+				}
+			}
 			itemID := randomID("schedule_item_")
-			if _, err := tx.Exec(ctx, `INSERT INTO public.life_schedule_items (id,schedule_id,start_at,end_at,activity,scene,location,item_type,status,priority,flexibility,interruption_cost,intention_id,action_plan,place_id,promise_request_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, itemID, scheduleID, start, end, strings.TrimSpace(stringValue(item["activity"])), strings.TrimSpace(stringValue(item["scene"])), nullableString(stringValue(item["location"])), firstString(item["item_type"], "planned"), firstString(item["status"], "planned"), numberString(item["priority"], 0.5), numberString(item["flexibility"], 0.5), numberString(item["interruption_cost"], 0.5), nullableString(intentionID), nullableJSON(actionPlan), nullableString(stringValue(item["place_id"])), nullableString(stringValue(item["promise_request_id"]))); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO public.life_schedule_items (id,schedule_id,start_at,end_at,activity,scene,location,item_type,status,priority,flexibility,interruption_cost,intention_id,action_plan,place_id,promise_request_id,follow_through_intention_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, itemID, scheduleID, start, end, strings.TrimSpace(stringValue(item["activity"])), strings.TrimSpace(stringValue(item["scene"])), nullableString(stringValue(item["location"])), firstString(item["item_type"], "planned"), firstString(item["status"], "planned"), numberString(item["priority"], 0.5), numberString(item["flexibility"], 0.5), numberString(item["interruption_cost"], 0.5), nullableString(intentionID), nullableJSON(actionPlan), nullableString(stringValue(item["place_id"])), nullableString(stringValue(item["promise_request_id"])), nullableString(followThroughRef)); err != nil {
 				return err
 			}
 			startsNow := false
@@ -796,14 +808,6 @@ func streamTurnFailureCodeWithFallback(err error, fallback string) string {
 	if err == nil {
 		return fallback
 	}
-	for _, budget := range []struct {
-		err  error
-		code string
-	}{{ErrPromptCurrentInputBudgetExceeded, "prompt_current_input_budget_exceeded"}, {ErrPromptToolResultBudgetExceeded, "prompt_tool_result_budget_exceeded"}, {ErrPromptOutputReserveConflict, "prompt_output_reserve_conflict"}, {ErrPromptRequiredBudgetExceeded, "prompt_required_budget_exceeded"}} {
-		if errors.Is(err, budget.err) {
-			return budget.code
-		}
-	}
 	if code := ProviderErrorCode(err); code == "tool_call_invalid" || code == "provider_gateway_timeout" {
 		return code
 	}
@@ -878,7 +882,6 @@ func safeStreamTurnErrorCode(value string) string {
 		"life_context_stale", "media_arguments_invalid", "media_capability_unavailable",
 		"media_context_stale", "media_intent_failed", "media_intent_invalid", "media_prepare_required",
 		"personality_decision_plan_invalid", "request_cancelled", "request_timeout", "agent_partial_committed",
-		"prompt_required_budget_exceeded", "prompt_current_input_budget_exceeded", "prompt_tool_result_budget_exceeded", "prompt_output_reserve_conflict",
 		"required_capability_failed", "structured_turn_settlement_failed", "takeover_failed",
 		"takeover_frozen_turn_missing", "takeover_reply_budget_exhausted", "takeover_resume_decision_invalid",
 		"takeover_resume_rule_missing", "takeover_target_profile_missing", "tool_call_failed",

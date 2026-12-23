@@ -164,7 +164,7 @@ test('business source task stays free of raw controls with developer details ena
    assert.equal(!!dialog.querySelector('pre,a[download],[aria-label^="复制"]'),false);
    assert.equal([...dialog.querySelectorAll('button')].some(node=>/原始记录|完整任务记录|下载|模型调用|执行历史与检查点|管理命令与技术详情/.test(node.textContent)),false);
   }
-  assert.equal(modelReads,0);assert.ok(button(dialog,'重试任务'));assert.equal(!!button(dialog,'从检查点重新执行'),false);
+  assert.equal(modelReads,0);await ui.click(button(dialog,'查看可用恢复操作'));await ui.flush();assert.ok(button(dialog,'重试任务'));assert.equal(!!button(dialog,'从检查点重新执行'),false);
   await ui.click(button(dialog,'查看新任务'));await ui.flush();
   assert.equal(dialog.querySelector('[data-testid=task-detail]').getAttribute('data-task-surface'),'business');
   assert.equal(!!button(dialog,'生命周期原始记录'),false);

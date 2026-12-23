@@ -81,7 +81,7 @@ func (service *ToolPublicationService) PublishConversationReplyTx(ctx context.Co
 	if parseErr != nil {
 		return publishedResource{}, fmt.Errorf("%w: reply text is invalid", ErrInvalidArguments)
 	}
-	command.Text = draft.Text
+	command.Text = canonicalReplyLines(draft.Text)
 	if command.AttachmentRefs == nil {
 		command.AttachmentRefs = []string{}
 	}
@@ -115,7 +115,7 @@ func (service *ToolPublicationService) PublishConversationReplyTx(ctx context.Co
 	var existingConversation, existingAuthor, existingText, existingIdempotency, existingTurnID, existingSourceFactID, existingCorrelationID string
 	err = tx.QueryRow(ctx, `SELECT conversation_id,author_actor_id,text,idempotency_key,COALESCE(turn_id,''),COALESCE(source_fact_id,''),COALESCE(correlation_id,'') FROM public.conversation_messages WHERE id=$1`, messageID).Scan(&existingConversation, &existingAuthor, &existingText, &existingIdempotency, &existingTurnID, &existingSourceFactID, &existingCorrelationID)
 	if err == nil {
-		if existingConversation != command.ConversationID || existingAuthor != command.FluctlightID || existingText != command.Text || existingIdempotency != idempotency || existingTurnID != turnID || existingSourceFactID != sourceFactID || existingCorrelationID != correlationID {
+		if existingConversation != command.ConversationID || existingAuthor != command.FluctlightID || !matchesPublishedReplyText(existingText, command.Text) || existingIdempotency != idempotency || existingTurnID != turnID || existingSourceFactID != sourceFactID || existingCorrelationID != correlationID {
 			return publishedResource{}, fmt.Errorf("%w: conversation reply operation payload changed", ErrConflict)
 		}
 		return publishedResource{ID: messageID, Replayed: true, Text: command.Text}, nil
@@ -149,7 +149,7 @@ func (service *ToolPublicationService) PublishConversationReplyTx(ctx context.Co
 		var existingID, existingReply string
 		err := tx.QueryRow(ctx, `SELECT id,text FROM public.conversation_messages WHERE conversation_id=$1 AND turn_id=$2 AND kind='assistant'`, command.ConversationID, turnID).Scan(&existingID, &existingReply)
 		if err == nil {
-			if existingReply == command.Text {
+			if matchesPublishedReplyText(existingReply, command.Text) {
 				return publishedResource{ID: existingID, Replayed: true, Text: existingReply}, nil
 			}
 			return publishedResource{}, ErrReplyAlreadyPublished
@@ -479,6 +479,6 @@ func requireConversationPublicationOwnershipTx(ctx context.Context, tx pgx.Tx, a
 // unrelated legacy deliveries with a different purpose.
 func recentProactiveReplyTx(ctx context.Context, tx pgx.Tx, command ConversationReplyPublication, inboundSequence int, since time.Time) (string, error) {
 	var id string
-	err := tx.QueryRow(ctx, `SELECT d.message_id FROM public.conversation_proactive_deliveries d JOIN public.conversation_messages m ON m.id=d.message_id AND m.conversation_id=d.conversation_id AND m.author_actor_id=d.fluctlight_id WHERE d.fluctlight_id=$1 AND d.conversation_id=$2 AND d.topic_key=$3 AND (d.purpose=$4 OR ($7 AND m.reply_metadata->>'reply_mode' IN ('fact_only','legacy_fallback'))) AND d.inbound_sequence=$5 AND d.occurred_at >= $6 ORDER BY d.occurred_at DESC,d.message_id DESC LIMIT 1`, command.FluctlightID, command.ConversationID, command.TopicKey, command.Purpose, inboundSequence, since, command.FactOnlyTopicSuppression).Scan(&id)
+	err := tx.QueryRow(ctx, `SELECT d.message_id FROM public.conversation_proactive_deliveries d JOIN public.conversation_messages m ON m.id=d.message_id AND m.conversation_id=d.conversation_id AND m.author_actor_id=d.fluctlight_id WHERE d.fluctlight_id=$1 AND d.conversation_id=$2 AND d.topic_key=$3 AND (d.purpose=$4 OR ($7 AND m.reply_metadata->>'reply_mode'='fact_only')) AND d.inbound_sequence=$5 AND d.occurred_at >= $6 ORDER BY d.occurred_at DESC,d.message_id DESC LIMIT 1`, command.FluctlightID, command.ConversationID, command.TopicKey, command.Purpose, inboundSequence, since, command.FactOnlyTopicSuppression).Scan(&id)
 	return id, err
 }

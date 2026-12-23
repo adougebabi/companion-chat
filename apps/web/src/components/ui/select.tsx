@@ -59,10 +59,12 @@ function SelectTrigger({
 function SelectContent({
   className,
   children,
-  position = "item-aligned",
+  matchBoundaryWidth = false,
+  position = matchBoundaryWidth ? "popper" : "item-aligned",
   align = "center",
+  style,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Content>) {
+}: React.ComponentProps<typeof SelectPrimitive.Content> & {matchBoundaryWidth?: boolean}) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
@@ -76,6 +78,7 @@ function SelectContent({
         )}
         position={position}
         align={align}
+        style={matchBoundaryWidth ? {...style, width: "var(--radix-select-content-available-width)", maxWidth: "var(--radix-select-content-available-width)"} : style}
         {...props}
       >
         <SelectScrollUpButton />

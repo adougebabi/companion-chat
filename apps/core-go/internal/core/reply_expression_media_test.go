@@ -149,7 +149,7 @@ func TestPrivateReplyToolFailureRetainsClassificationThroughNativeLoop(t *testin
 	ctx = withFrozenProviderAssignment(ctx, conversationReplyModelRole, assignment)
 	_, err = app.RunFormalAgent(ctx, FormalAgentConversationReply, FormalAgentRunInput{Prompt: prompt, SchemaName: "conversation_reply_text", Definitions: replyWriterDefinitions(input), Invoker: invoker})
 	var toolFailure *agentRunFailure
-	if !errors.As(err, &toolFailure) || toolFailure.code != "persona_detail_unavailable" || spy.calls != 1 || replyFailureAllowsLegacyFallback(err) || replyErrorCode(err) != "persona_detail_unavailable" {
+	if !errors.As(err, &toolFailure) || toolFailure.code != "persona_detail_unavailable" || spy.calls != 1 || replyErrorCode(err) != "persona_detail_unavailable" {
 		t.Fatalf("native loop lost tool failure: err=%v calls=%d", err, spy.calls)
 	}
 }
@@ -251,26 +251,12 @@ func TestPrivateChatCompletionValidationSharedWithReplay(t *testing.T) {
 	}
 }
 
-func TestPrivateChatProductionCommunicationShapeAndEffectiveBinding(t *testing.T) {
+func TestPrivateChatProductionCommunicationShape(t *testing.T) {
 	input := privateChatExpressionFixture(t, true)
 	input.Projection.ActorFacts = []map[string]any{{"fact_id": "location-live", "actor_id": "fixture-user", "attribute": "location", "value": "门口", "epistemic_kind": "user_statement", "effective_at": "2026-10-14T17:39:00+08:00", "status": "active", "source_kind": "conversation_message_assertion", "source_pointer": "actor_fact_source:traceable", "valid_until": "2026-10-14T18:00:00+08:00"}}
 	view := privateChatCommunicationView(input.Projection)
 	location := mapValue(view["recipient_location"])
 	if location["effective_at"] != "2026-10-14T17:39:00+08:00" || location["source_pointer"] != "actor_fact_source:traceable" || location["valid_until"] == nil || view["co_presence"] != "unknown" {
 		t.Fatal("location claim lost source or became co-presence", view)
-	}
-	assignment := providerAssignment{Role: "generic_llm", ModelID: "explicit-fallback", EndpointID: "frozen-endpoint", Secret: "private-test-secret"}
-	run := &privateReplyRun{EffectiveAssignment: &assignment, EffectiveMode: "legacy_fallback"}
-	patch := effectiveReplyBindingPatch(run)
-	if strings.Contains(jsonString(patch), assignment.Secret) || patch["reply_mode"] != "legacy_fallback" || patch["model_id"] != assignment.ModelID {
-		t.Fatal("effective binding patch incorrect", patch)
-	}
-	contract, _ := replyExpressionContract(factOnlyReplyPromptVersion)
-	merged := map[string]any{"reply_contract": contract, "style_repair_claimed": true}
-	for key, value := range patch {
-		merged[key] = value
-	}
-	if merged["style_repair_claimed"] != true || merged["reply_contract"] != contract {
-		t.Fatal("binding patch reset durable contract/quota")
 	}
 }

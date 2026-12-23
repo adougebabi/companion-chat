@@ -105,7 +105,7 @@ test("角色档案保留画像、实际状态和切换原因，诊断下载保�
     await assertDownload(view, view.host, "原始表达画像记录（诊断）", detail.persona_compilation);
     await assertDownload(view, view.host, "原始性格记录（诊断）", detail.personality);
     await openTab(view, "性格与人格");
-    assertReading(view.host, /日常人格/, /专注人格/, /讨论结束，回到日常交流/, /2026-11-23 09:35 \(北京时间\)/);
+    assertReading(view.host, /日常人格/, /专注人格/, /讨论结束，回到日常交流/, /2026年11月23日 09:35（北京时间）/);
     await assertDownload(view, view.host, "原始人格切换记录（诊断）", detail.persona_switch_history[0]);
     await openTab(view, "生活与此刻");
     assertReading(view.host, /实际外观与状态/, /平静/, /整理书桌/);
@@ -193,7 +193,7 @@ test("认识详情以中文呈现修订和复核，诊断下载可还原证据�
   const route = { fid: "A", query: new URLSearchParams(), feature: { params: { claimId: claim.id } } };
   const view = await mountReact(vite, Page, { workspace, props: { route } });
   try {
-    assertReading(view.host, /偏好在安静处阅读/, /喜欢窗边的位置/, /这符合实际交流/, /修订认识/, /补充近期交流所得/, /修改前的认识.*偏好在家阅读/, /修改后的认识.*偏好在安静处阅读/, /已核对阅读习惯/, /2026-11-23 09:35 \(北京时间\)/);
+    assertReading(view.host, /偏好在安静处阅读/, /喜欢窗边的位置/, /这符合实际交流/, /修订认识/, /补充近期交流所得/, /修改前的认识.*偏好在家阅读/, /修改后的认识.*偏好在安静处阅读/, /已核对阅读习惯/, /2026年11月23日 09:35（北京时间）/);
     assert.doesNotMatch(view.host.textContent, /PRIVATE_(?:REASON_CODE|SOURCE_WINDOW|EVIDENCE_REF)/);
     assert.ok([...view.host.querySelectorAll("p")].every((node) => !/^置信度(?:\s|：|$)/.test(node.textContent)));
     await assertDownload(view, view.host, "原始认识记录（诊断）", claim);
@@ -218,7 +218,7 @@ test("治理读取展示能力内容、审核结果、中文时间，下载可�
   const route = { fid: "A", query: new URLSearchParams(), feature: { params: { governanceKind: "capability", governanceId: capability.id } } };
   const view = await mountReact(vite, Page, { workspace, props: { route } });
   try {
-    assertReading(view.host, /查阅阅读记录/, /回顾读过的故事/, /避免重复推荐/, /按书名查询/, /只读/, /已核对交付/, /已接受/, /同意这项需求/, /2026-11-23 09:35 \(北京时间\)/);
+    assertReading(view.host, /查阅阅读记录/, /回顾读过的故事/, /避免重复推荐/, /按书名查询/, /只读/, /已核对交付/, /已接受/, /同意这项需求/, /2026年11月23日 09:35（北京时间）/);
     assert.doesNotMatch(view.host.textContent, /cap-private-v77/);
     await assertDownload(view, view.host, "原始治理记录（诊断）", capability);
     await assertDownload(view, view.host, "原始治理历史记录（诊断）", history);

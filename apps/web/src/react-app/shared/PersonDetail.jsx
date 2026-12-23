@@ -18,6 +18,7 @@ import { PeopleFact, PeopleReader } from "./PeopleParts";
 
 import { validTimeRange } from "./schedule-presentation.mjs";
 import DateTimeField from "./DateTimeField";
+import TimeField from "./TimeField";
 import PersonRecords from "./PersonRecords";
 import { afterPaint } from "../page";
 import {
@@ -633,8 +634,7 @@ function NpcWorkFields({ draft: d, edit, places }) {
   const time = (label, key) =>
     field(
       label,
-      <FieldInput
-        type="time"
+      <TimeField
         aria-label={label}
         value={work[key] || ""}
         onChange={(e) => set({ [key]: e.target.value })}
@@ -822,7 +822,7 @@ function NpcFields({ draft: d, edit, places }) {
                   (index + 1) +
                   { start: "开始", end: "结束", activity: "活动" }[key]
                 }
-                placeholder={key === "activity" ? "活动" : "HH:mm"}
+                placeholder={key === "activity" ? "活动" : "例如 09:30"}
                 value={slot[key]}
                 onChange={(e) =>
                   edit({

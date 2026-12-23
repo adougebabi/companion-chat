@@ -682,7 +682,19 @@ func (a *App) settleAgentConversationTurnTx(ctx context.Context, tx pgx.Tx, inbo
 		actionType = "no_op"
 	}
 	actionID := "agent_turn_" + stableDigest(inboxID)
+	// A Writer reply was read after publication (T-398): its reading supplies
+	// the appraisal and goal candidates as the direct reply's does.
+	publishedReading := turnReading{}
+	if !atomicDirect {
+		if reading, _, read := publishedTurnReading(outcome.Results); read {
+			publishedReading = reading
+			applyTurnReadingToDecision(decision, reading)
+		}
+	}
 	if err := a.applyFrozenCognitiveStagesTx(ctx, tx, fluctlightID, inboxID, decision, actionType, actionID, expectedState); err != nil {
+		return err
+	}
+	if err := applyTurnRelationshipTx(ctx, tx, fluctlightID, actorID, projection.ReferenceIndex.ActiveProfileID, publishedReading.Relationship, inboxID); err != nil {
 		return err
 	}
 	if err := persistClaimsTx(ctx, tx, fluctlightID, inboxID, responsePlan, a.now()); err != nil {
@@ -866,7 +878,7 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 		return nil, err
 	}
 	if !settings.Enabled {
-		nextDue, err := a.ensureWakeUpNextDue(ctx, fluctlightID, cycle, settings.IntervalSeconds, "wake_up_disabled")
+		nextDue, err := a.ensureWakeUpNextDue(ctx, fluctlightID, cycle, "wake_up_disabled")
 		if errors.Is(err, errLifecycleSupersededByCognition) {
 			return cancelled(), nil
 		}
@@ -874,7 +886,7 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 			return nil, err
 		}
 		a.scheduleWakeUpHint(ctx, fluctlightID, cycle, nextDue)
-		return map[string]any{"fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": "disabled", "reason": "wake_up_disabled", "interval_seconds": settings.IntervalSeconds, "next_due_at": nextDue.Format(instantLayout)}, nil
+		return map[string]any{"fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": "disabled", "reason": "wake_up_disabled", "next_due_at": nextDue.Format(instantLayout)}, nil
 	}
 	fluctlight, err := a.readFluctlightByID(ctx, fluctlightID)
 	if err != nil {
@@ -885,7 +897,7 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 		if fluctlight.Status == "paused" {
 			reason, status = "fluctlight_paused", "paused"
 		}
-		nextDue, err := a.ensureWakeUpNextDue(ctx, fluctlightID, cycle, settings.IntervalSeconds, reason)
+		nextDue, err := a.ensureWakeUpNextDue(ctx, fluctlightID, cycle, reason)
 		if errors.Is(err, errLifecycleSupersededByCognition) {
 			return cancelled(), nil
 		}
@@ -893,14 +905,14 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 			return nil, err
 		}
 		a.scheduleWakeUpHint(ctx, fluctlightID, cycle, nextDue)
-		return map[string]any{"fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": status, "reason": reason, "interval_seconds": settings.IntervalSeconds, "next_due_at": nextDue.Format(instantLayout)}, nil
+		return map[string]any{"fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": status, "reason": reason, "next_due_at": nextDue.Format(instantLayout)}, nil
 	}
 	ctx = WithProviderExecutionGuard(ctx, a.providerGuardForFluctlight(fluctlightID))
 	wakeID := "wake_up_" + stableDigest(fluctlightID+":"+jsonString(cycle))
 	var replayStatus, replayAction string
 	var replayResult []byte
 	if err := a.DB.Pool().QueryRow(ctx, `SELECT status,action_type,result FROM public.cognition_wakeups WHERE id=$1`, wakeID).Scan(&replayStatus, &replayAction, &replayResult); err == nil {
-		nextDue, dueErr := a.ensureWakeUpNextDue(ctx, fluctlightID, cycle, settings.IntervalSeconds, "wake_up_replay_repaired")
+		nextDue, dueErr := a.ensureWakeUpNextDue(ctx, fluctlightID, cycle, "wake_up_replay_repaired")
 		if errors.Is(dueErr, errLifecycleSupersededByCognition) {
 			return cancelled(), nil
 		}
@@ -908,7 +920,7 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 			return nil, dueErr
 		}
 		a.scheduleWakeUpHint(ctx, fluctlightID, cycle, nextDue)
-		return map[string]any{"wake_up_id": wakeID, "fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": replayStatus, "reason": "wake_up_replayed", "action_type": replayAction, "result": decodeObject(replayResult), "interval_seconds": settings.IntervalSeconds, "next_due_at": nextDue.Format(instantLayout)}, nil
+		return map[string]any{"wake_up_id": wakeID, "fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": replayStatus, "reason": "wake_up_replayed", "action_type": replayAction, "result": decodeObject(replayResult), "next_due_at": nextDue.Format(instantLayout)}, nil
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -928,33 +940,44 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 	if err := a.DB.Pool().QueryRow(ctx, `SELECT (payload->>'kev_manual_cycle')::integer FROM public.platform_workflow_intents WHERE intent_id=$1`, "wake_up_intent:"+fluctlightID).Scan(&manualCycle); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	kevEnabled, err := wakeUpKevEnabled(ctx, a.kevService(), manualCycle != nil && *manualCycle == cycle)
+	systemOneEnabled, err := wakeUpSystemOneEnabled(ctx, a.systemOneService(), manualCycle != nil && *manualCycle == cycle)
 	if err != nil {
 		return nil, err
 	}
-	if kevEnabled {
+	// T-412: a due routine runs whatever the WakeUp gate would say.
+	dueRoutineList, routineLocation, routineErr := a.dueRoutineActions(ctx, fluctlightID)
+	if routineErr != nil {
+		a.recordDiagnosticEvent(ctx, "routine.actions.unavailable", "warn", fluctlightID, wakeID, correlationID, map[string]any{"error": routineErr.Error()})
+	}
+	if systemOneEnabled && len(dueRoutineList) == 0 {
 		_, life, err := a.readLifeContextSnapshotAt(ctx, fluctlightID, a.now().UTC())
 		if err != nil {
 			return nil, err
 		}
 		if stringValue(life["behavior_state"]) == "sleep" {
-			return a.persistSleepingCycle(ctx, wakeID, fluctlightID, cycle, settings.IntervalSeconds)
+			return a.persistSleepingCycle(ctx, wakeID, fluctlightID, cycle)
 		}
-		state, stateErr := a.kevWakeUpState(ctx, fluctlightID, cycle, life)
+		state, stateErr := a.systemOneWakeUpState(ctx, fluctlightID, cycle, life)
 		if stateErr != nil {
 			return nil, stateErr
 		}
-		allowed, until, err := a.kevAutomaticGate(ctx, "runtime.wakeup", fluctlightID, wakeID, state)
+		allowed, until, err := a.systemOneAutomaticGate(ctx, "runtime.wakeup", fluctlightID, wakeID, state)
 		if err != nil {
 			return nil, err
 		}
 		if !allowed {
-			return map[string]any{"status": "deferred", "reason": "kev_deferred", "not_before": until.Format(time.RFC3339Nano), "cycle": cycle}, nil
+			return map[string]any{"status": "deferred", "reason": "system_one_deferred", "not_before": until.Format(time.RFC3339Nano), "cycle": cycle}, nil
 		}
 	}
 	conversationID, err := a.EnsureDirectConversation(ctx, ownerID, fluctlightID)
 	if err != nil {
 		return nil, err
+	}
+	var routineFacts []map[string]any
+	if len(dueRoutineList) > 0 {
+		if _, life, lifeErr := a.readLifeContextSnapshotAt(ctx, fluctlightID, a.now().UTC()); lifeErr == nil && stringValue(life["behavior_state"]) != "sleep" {
+			routineFacts = a.runDueRoutines(ctx, dueRoutineList, routineLocation, fluctlightID, ownerID, conversationID, wakeID)
+		}
 	}
 	projectionRequest := ContextProjectionRequest{
 		AuthorizationActorID: ownerID, TargetActorID: ownerID, TriggerSource: "periodic_check", FluctlightID: fluctlightID,
@@ -966,7 +989,7 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 		return nil, err
 	}
 	if stringValue(projection.LifeContext["behavior_state"]) == "sleep" {
-		return a.persistSleepingCycle(ctx, wakeID, fluctlightID, cycle, settings.IntervalSeconds)
+		return a.persistSleepingCycle(ctx, wakeID, fluctlightID, cycle)
 	}
 	obligations = bindGoalExecutionObligations(obligations, projection.ReferenceIndex)
 	ctx = context.WithValue(ctx, goalExecutionObligationsKey{}, obligations)
@@ -1006,7 +1029,12 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 	if replyRun := replyRunFromContext(ctx); replyRun != nil && replyRun.Settings.Mode == "fact_only" {
 		operationRules = append(operationRules, factOnlyConversationPolicy)
 	}
-	currentInput := jsonString(map[string]any{"cycle": cycle, "trigger_source": "periodic_check", "target_actor": "actor_user", "has_new_inbound_message": false, "schedule_status": wakeUpScheduleStatus(projection.Schedule), "goal_execution_obligations": publicGoalExecutionObligations(obligations)})
+	wakeInput := map[string]any{"cycle": cycle, "trigger_source": "periodic_check", "target_actor": "actor_user", "has_new_inbound_message": false, "schedule_status": wakeUpScheduleStatus(projection.Schedule), "goal_execution_obligations": publicGoalExecutionObligations(obligations)}
+	if len(routineFacts) > 0 {
+		wakeInput["routine_actions_done"] = routineFacts
+		operationRules = append(operationRules, routineActionsDoneRule)
+	}
+	currentInput := jsonString(wakeInput)
 	assembly, assembledProjection, err := a.assembleProjectionPromptForSurface(ctx, ProviderContextSurfaceWakeUp, projection, "cognitive_assessment", operationRules, currentInput, definitions, "wake_up_response", schema)
 	if err != nil {
 		return nil, err
@@ -1040,7 +1068,7 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 	if runErr != nil {
 		// Tool facts remain committed. Record the failed Agent cycle so a retry
 		// does not replay the complete run.
-		_, persistErr := a.persistCommittedWakeUp(ctx, wakeID, fluctlightID, cycle, settings.IntervalSeconds, projection, map[string]any{"action_type": "no_op", "response_intent": "agent_failed", "influences": []any{}}, outcome, conversationID, "failed", "agent_run_failed")
+		_, persistErr := a.persistCommittedWakeUp(ctx, wakeID, fluctlightID, cycle, projection, map[string]any{"action_type": "no_op", "response_intent": "agent_failed", "influences": []any{}}, outcome, conversationID, "failed", "agent_run_failed")
 		if persistErr != nil {
 			return nil, persistErr
 		}
@@ -1060,7 +1088,7 @@ func (a *App) ProcessWakeUp(ctx context.Context, fluctlightID string, cycle int)
 	if a.lifecycleCancellationRequested(ctx, WakeUpProviderCancellationMarker(fluctlightID, cycle)) {
 		status, reason = "cancelled", "superseded_by_cognition"
 	}
-	return a.persistCommittedWakeUp(ctx, wakeID, fluctlightID, cycle, settings.IntervalSeconds, projection, assessment, outcome, conversationID, status, reason)
+	return a.persistCommittedWakeUp(ctx, wakeID, fluctlightID, cycle, projection, assessment, outcome, conversationID, status, reason)
 }
 
 // wakeUpCommittedActionType derives the public action classification only from
@@ -1105,11 +1133,14 @@ func wakeUpCommittedActionType(outcome agentCommittedOutcome) string {
 	}
 }
 
-func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID string, cycle, intervalSeconds int, projection ContextProjection, assessment map[string]any, outcome agentCommittedOutcome, conversationID, status, reason string) (map[string]any, error) {
+func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID string, cycle int, projection ContextProjection, assessment map[string]any, outcome agentCommittedOutcome, conversationID, status, reason string) (map[string]any, error) {
 	correlationID := wakeUpCycleCorrelation(fluctlightID, cycle)
 	actionType := wakeUpCommittedActionType(outcome)
 	factID := "wake_fact_" + stableDigest(wakeID)
 	result := map[string]any{"status": status, "reason": reason, "response_intent": stringValue(assessment["response_intent"]), "conversation_id": conversationID, "capability_invocations": outcome.Invocations, "capability_results": outcome.Results}
+	cadence, cadenceDiagnostics := wakeUpCadencePlanFromAssessment(assessment, a.now())
+	cadence.Boundary = wakeUpLifeBoundary(projection, a.now().UTC())
+	result["next_wake"] = cadenceDiagnostics
 	var nextDue time.Time
 	superseded := false
 	err := withTransaction(ctx, a.DB.Pool(), func(tx pgx.Tx) error {
@@ -1124,11 +1155,13 @@ func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID s
 			superseded = true
 			return nil
 		}
+		stateRevision := -1
 		if status != "failed" && status != "cancelled" {
 			foundation, currentState, lifeContext, currentFacts, err := a.agentSettlementAuthorityRevisionsTx(ctx, tx, fluctlightID, projection, outcome)
 			if err != nil {
 				return err
 			}
+			stateRevision = currentState
 			if err := a.requireCognitionAuthorityRevisionsTx(ctx, tx, fluctlightID, foundation, currentState, lifeContext, a.now().UTC()); err != nil {
 				return err
 			}
@@ -1163,6 +1196,23 @@ func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID s
 		if err := persistActionOutcomesTx(ctx, tx, outcomes); err != nil {
 			return err
 		}
+		// A proactive message was read after publication (T-398): the feeling
+		// and relationship it shows settle with the WakeUp fact.
+		if status != "failed" && status != "cancelled" {
+			if reading, messageID, read := publishedTurnReading(outcome.Results); read {
+				// A reading that cannot settle never loses the WakeUp record.
+				savepoint, err := tx.Begin(ctx)
+				if err != nil {
+					return err
+				}
+				if err := a.settleWakeUpTurnReadingTx(ctx, savepoint, fluctlightID, factID, actionType, actionID, stateRevision, conversationID, projection, reading); err != nil {
+					_ = savepoint.Rollback(ctx)
+					a.recordDiagnosticEvent(ctx, "reply.turn_reading.unsettled", "warning", fluctlightID, factID, correlationID, map[string]any{"message_id": messageID, "error": boundedLifecycleCause(err.Error())})
+				} else if err := savepoint.Commit(ctx); err != nil {
+					return err
+				}
+			}
+		}
 		if err := appendOutboxTx(ctx, tx, "cognition.fact.created", "fluctlight", fluctlightID, fluctlightID, wakeID, correlationID, "wake-fact:"+wakeID, payload); err != nil {
 			return err
 		}
@@ -1172,8 +1222,7 @@ func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID s
 				return err
 			}
 		}
-		decision := wakeUpBackoffForOutcome(ctx, a.capabilityRegistry(), projection, outcome, status, reason, a.now().UTC())
-		nextDue, err = updateWakeUpNextDueTx(ctx, tx, fluctlightID, cycle, intervalSeconds, a.now().UTC(), decision)
+		nextDue, err = updateWakeUpNextDueTx(ctx, tx, fluctlightID, cycle, a.now().UTC(), cadence)
 		if err != nil {
 			return err
 		}
@@ -1204,7 +1253,7 @@ func (a *App) persistCommittedWakeUp(ctx context.Context, wakeID, fluctlightID s
 		return map[string]any{"wake_up_id": wakeID, "fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": "cancelled", "reason": "superseded_by_cognition"}, nil
 	}
 	a.scheduleWakeUpHint(ctx, fluctlightID, cycle, nextDue)
-	return map[string]any{"wake_up_id": wakeID, "fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": status, "reason": reason, "action_type": actionType, "result": result, "interval_seconds": intervalSeconds, "next_due_at": nextDue.Format(instantLayout)}, nil
+	return map[string]any{"wake_up_id": wakeID, "fluctlight_id": fluctlightID, "cycle": cycle, "correlation_id": correlationID, "status": status, "reason": reason, "action_type": actionType, "result": result, "next_due_at": nextDue.Format(instantLayout)}, nil
 }
 
 // ProcessNativeCognitionFact consumes the final contract and the Tool trace

@@ -231,7 +231,7 @@ func (a *App) DispatchWorldApply(ctx context.Context, owner, id string, body map
 		for _, key := range []string{"background", "rules", "description", "role"} {
 			values[key] = stringValue(publication.Body[key])
 		}
-		for _, key := range []string{"framework", "flavor", "item_pool", "alias", "venue_category_id", "group", "floor", "scene", "atmosphere", "furniture", "layout", "connections", "connection_place_ids", "room_items"} {
+		for _, key := range []string{"framework", "flavor", "item_pool", "alias", "venue_category_id", "group", "floor", "scene", "atmosphere", "furniture", "layout", "visual_prompt", "connections", "connection_place_ids", "room_items"} {
 			if value, ok := publication.Body[key]; ok {
 				values[key] = value
 			}
@@ -392,7 +392,7 @@ func worldApplyDiff(current map[string]any, p worldPublication) []any {
 		}
 	case "place":
 		fields = append(fields, "description")
-		for _, key := range []string{"alias", "group", "floor", "scene", "atmosphere", "furniture", "layout", "connections", "connection_place_ids", "room_items"} {
+		for _, key := range []string{"alias", "group", "floor", "scene", "atmosphere", "furniture", "layout", "visual_prompt", "connections", "connection_place_ids", "room_items"} {
 			if _, ok := p.Body[key]; ok {
 				fields = append(fields, key)
 			}

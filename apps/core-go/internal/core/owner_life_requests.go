@@ -81,7 +81,7 @@ func ownerLifeRequiredExecutionContext(ctx context.Context, trace *ADKCapability
 	if !domainCapabilityEnabled(ctx, action) {
 		return ctx, errOwnerLifeExecutionMissing
 	}
-	if selection := kevSelection(ctx); selection != nil && !selection.baselineTool(action) {
+	if selection := systemOneSelection(ctx); selection != nil && !selection.baselineTool(action) {
 		loaded, _, err := selection.load(ctx, []string{action})
 		if err != nil {
 			return ctx, err
@@ -291,6 +291,13 @@ func (a *App) validateOwnerLifeRequestTx(ctx context.Context, tx pgx.Tx, owner, 
 			}
 		}
 	case "promise":
+		if openPromiseWindow(ctx) && stringValue(body["due_at"]) == "" && stringValue(body["starts_at"]) == "" {
+			// A chat promise without a time; createPromiseLinkTx records it open.
+			if strings.TrimSpace(stringValue(body["title"])) == "" {
+				return invalid("promise title required")
+			}
+			return nil
+		}
 		end, err := time.Parse(time.RFC3339Nano, stringValue(body["due_at"]))
 		if strings.TrimSpace(stringValue(body["title"])) == "" || err != nil || !end.After(a.now()) {
 			return invalid("promise title and future dueAt with explicit offset required")

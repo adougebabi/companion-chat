@@ -7,10 +7,13 @@ import {Message,MessageContent,MessageHeader} from '@/components/ui/message';
 import {Bubble,BubbleContent} from '@/components/ui/bubble';
 import {AttachmentGroup} from '@/components/ui/attachment';
 import ChatAttachment from '../shared/ChatAttachment';
+import ChatReplyExpression from '../shared/ChatReplyExpression';
 import WorkspaceDialog from '../shared/WorkspaceDialog';
 import MediaPreview from '../shared/MediaPreview';
 import {Marker,MarkerContent} from '@/components/ui/marker';
+import {Skeleton} from '@/components/ui/skeleton';
 import {Spinner} from '@/components/ui/spinner';
+import {ImageIcon, ImageOff} from 'lucide-react';
 import WorkspacePageHeader from '../shared/WorkspacePageHeader';
 import WorkspaceMomentArt from '../shared/WorkspaceMomentArt';
 import WearingSummary from '../shared/WearingSummary';
@@ -31,13 +34,14 @@ import PersonaPreparationFeedback from '../shared/PersonaPreparationFeedback';
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import {
   HistoryIcon,SlidersHorizontalIcon,MapPinIcon,CheckCheckIcon,
-  SendIcon,
+  SendIcon, SquareIcon,
   ShieldCheckIcon,
   ChevronRightIcon,
   LeafIcon, XIcon, ListTreeIcon,
@@ -58,6 +62,7 @@ import {approvedRoute} from "@/approved-ui/routing.mjs";
 import DomainPage from "./DomainPage";
 import type { ConversationController } from "@/state/conversation";
 import {chatMessageText} from '@/lib/reply-body.mjs';
+const chatEndThreshold=80;
 function messageDay(value:string|undefined){const at=Date.parse(value||'');return Number.isFinite(at)?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'long'}).format(new Date(at)):'日期未记录';}
 export default function ChatPage({
   preview,
@@ -109,6 +114,8 @@ export default function ChatPage({
   const [now, setNow] = useState(Date.now);
   const [historyOpen,setHistoryOpen]=useState(false);
   const mobile = useIsMobile(), [mobileMenu,setMobileMenu] = useState(false), [mobileNow,setMobileNow] = useState(false);
+  const [menuBody,setMenuBody]=useState<HTMLDivElement|null>(null);
+  const [chatHeading,setChatHeading]=useState<HTMLElement|null>(null);
   const [promptOffer,setPromptOffer]=useState('');
   const [readFailure,setReadFailure]=useState(''),[readLoading,setReadLoading]=useState(true);
   const [dismissedError,setDismissedError]=useState('');
@@ -172,7 +179,7 @@ export default function ChatPage({
       setNow(Date.now());
       polling = true;
       try {
-        if (store.hasPendingTurn || store.hasSettlingTurn)
+        if (store.hasPendingTurn || store.hasSettlingTurn || (!store.sending && store.hasGeneratingMedia))
           await store.refreshActiveTurn(true);
         else if (
           !store.sending &&
@@ -209,6 +216,23 @@ export default function ChatPage({
         )
       : [];
   const candidatePreview = snapshot.candidatePreview;
+  const lastUserMessage = messages.findLast((message) => message.kind === "user");
+  const latestTurnFailed = Boolean(
+    lastUserMessage &&
+      ["failed", "cancelled"].includes(lastUserMessage.turnStatus || "") &&
+      !messages.some(
+        (message) =>
+          message.kind === "assistant" &&
+          lastUserMessage.turnId &&
+          message.turnId === lastUserMessage.turnId,
+      ),
+  );
+  const pendingMedia =
+    snapshot.fluctlightId === character.id &&
+    Array.isArray(snapshot.pendingMedia) &&
+    !latestTurnFailed
+      ? snapshot.pendingMedia
+      : [];
   const visibleCandidate = candidatePreview && candidatePreview.fluctlightId === character.id &&
     candidatePreview.conversationId === snapshot.conversation?.id &&
     candidatePreview.turnId === snapshot.activeTurnId ? candidatePreview : null;
@@ -253,6 +277,24 @@ export default function ChatPage({
     now,
     character.name,
   );
+  const viewportRef=useRef<HTMLDivElement>(null);
+  const followingLatest=useRef(true);
+  const conversationId=snapshot.conversation?.id;
+  const lastConversation=useRef(conversationId);
+  const lastMessage=messages.at(-1);
+  const candidateText=showCandidate?visibleCandidate?.text:undefined;
+  const waitingVisible=(snapshot.sending||store.hasPendingTurn)&&!hasVisibleReply&&!showCandidate&&!retryFeedbackVisible;
+  const waitingLabel=waitingVisible?waiting.label:undefined;
+  const waitingDetail=waitingVisible?waiting.detail:undefined;
+  // Follow changes to the conversation. Opening a disclosure only changes the reader's layout.
+  useLayoutEffect(()=>{
+    const viewport=viewportRef.current;
+    if(viewport&&(followingLatest.current||lastConversation.current!==conversationId)){
+      viewport.scrollTop=viewport.scrollHeight;
+      followingLatest.current=true;
+    }
+    lastConversation.current=conversationId;
+  },[conversationId,lastMessage?.id,lastMessage?.text,lastMessage?.turnStatus,candidateText,waitingLabel,waitingDetail]);
   const error =
     snapshot.fluctlightId === character.id && snapshot.error&&snapshot.error!==snapshot.recoveryStorageError
       ? chatFailureText(
@@ -319,7 +361,7 @@ export default function ChatPage({
       <div className={`companion-chat-layout ${preview ? "" : "without-preview"}`}>
 
       <Surface as="section" className="companion-chat-panel">
-        <header className="companion-chat-heading">
+        <header ref={setChatHeading} className="companion-chat-heading">
           <CharacterAvatar
             name={character.name}
             initial={character.initial}
@@ -336,7 +378,12 @@ export default function ChatPage({
               {character.job && <span> · {character.job}</span>}
             </span>
           </div>
-          <Select value={character.id} onValueChange={id=>{workspace.select(id);onGo("聊天");}}><SelectTrigger className="companion-select" aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger><SelectContent>{(workspace.state.characters||[]).map((value:any)=><SelectItem key={value.id} value={value.id}>{value.name}</SelectItem>)}</SelectContent></Select>
+          <Select value={character.id} onValueChange={id=>{workspace.select(id);onGo("聊天");}}>
+            <SelectTrigger className="companion-select" aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger>
+            <SelectContent matchBoundaryWidth align="start" collisionBoundary={chatHeading?.closest('.companion-chat-panel')} collisionPadding={0}>
+              {(workspace.state.characters||[]).map((value:any)=><SelectItem key={value.id} value={value.id}>{value.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <span className="companion-private">
             <ShieldCheckIcon size={13} />
             只属于你们的对话
@@ -350,9 +397,13 @@ export default function ChatPage({
           <Button asChild variant="outline"><a href="#/library">返回角色库</a></Button>
         </Alert></div>}
         {!archived&&<PersonaPreparationFeedback key={scope} character={character}/>}
-        <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={80}>
+        <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={chatEndThreshold}>
           <MessageScroller className="replica-chat-scroller">
-            <MessageScrollerViewport aria-label="聊天消息" className="companion-message-list">
+            <MessageScrollerViewport aria-label="聊天消息" className="companion-message-list" ref={viewportRef}
+              onScroll={event=>{
+                const el=event.currentTarget;
+                followingLatest.current=el.scrollHeight-el.clientHeight-el.scrollTop<=chatEndThreshold;
+              }}>
               <MessageScrollerContent className="replica-chat-messages">
 
                 {snapshot.fluctlightId===character.id&&(snapshot.nextBeforeSequence||snapshot.historyLoading||snapshot.historyError)&&<MessageScrollerItem messageId="older-history">
@@ -391,12 +442,15 @@ export default function ChatPage({
                     </time></ControlHint>
 
                   </MessageHeader>
-                  <Bubble className="replica-message-bubble" variant={mine?"tinted":"outline"} align={mine?"end":"start"}>
-                    <BubbleContent className="companion-bubble">
-                      {chatMessageText(message)}
-                      {!!message.attachmentRefs?.length&&<AttachmentGroup className="companion-message-attachments">{message.attachmentRefs.map(id=><ChatAttachment key={id} src={workspace.services.mediaClient.url(id)} alt={character.name+' 的附件'} onOpen={source=>{attachmentFocus.current=source;setAttachment(id);}}/>)}</AttachmentGroup>}
-                    </BubbleContent>
-                  </Bubble>
+                  {(()=>{
+                    const attachments=!!message.attachmentRefs?.length&&<AttachmentGroup className="companion-message-attachments">{message.attachmentRefs.map(id=><ChatAttachment key={id} src={workspace.services.mediaClient.url(id)} alt={character.name+' 的附件'} onOpen={source=>{attachmentFocus.current=source;setAttachment(id);}}/>)}</AttachmentGroup>;
+                    return mine?<Bubble className="replica-message-bubble" variant="tinted" align="end">
+                      <BubbleContent className="companion-bubble">
+                        {chatMessageText(message)}
+                        {attachments}
+                      </BubbleContent>
+                    </Bubble>:<ChatReplyExpression text={chatMessageText(message)} attachments={attachments||undefined}/>;
+                  })()}
                   {mine&&message.turnStatus==='completed'&&<div className="companion-message-state"><CheckCheckIcon size={12}/>已送达</div>}
                   {failed && !store.isTurnFeedbackDismissed(message.id) && (
                     <ChatTurnFeedback
@@ -409,13 +463,65 @@ export default function ChatPage({
               </Message></MessageScrollerItem>
             );
           })}
+          {pendingMedia.map((item) => (
+            <MessageScrollerItem key={item.id} messageId={item.id}>
+              <Message align="start" className="companion-message">
+                <CharacterAvatar
+                  className="replica-message-avatar"
+                  name={character.name}
+                  initial={character.initial}
+                  color={character.color}
+                  src={character._directory?.avatar}
+                />
+                <MessageContent className="companion-message-body">
+                  <MessageHeader className="companion-message-meta">
+                    <span>{character.name}</span>
+                    <ControlHint text={userInstant(item.createdAt)}>
+                      <time dateTime={item.createdAt} aria-label={userInstant(item.createdAt)}>
+                        {workspace.clock(item.createdAt, "Asia/Shanghai")}
+                      </time>
+                    </ControlHint>
+                  </MessageHeader>
+                  {item.status === "failed" ? (
+                    <div
+                      className="companion-message-image-failed"
+                      data-pending-media="failed"
+                      role="alert"
+                    >
+                      <ImageOff size={15} aria-hidden="true" />
+                      <span>图片生成失败，未能送达</span>
+                    </div>
+                  ) : (
+                    <div
+                      className="companion-message-image"
+                      data-pending-media="generating"
+                    >
+                      <div
+                        className="companion-message-image-preview companion-message-image-placeholder"
+                        data-state="processing"
+                        role="status"
+                        aria-label="正在生成图片"
+                      >
+                        <Skeleton className="companion-message-image-skeleton" />
+                        <ImageIcon
+                          size={24}
+                          className="companion-message-image-skeleton-icon"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </MessageContent>
+              </Message>
+            </MessageScrollerItem>
+          ))}
           {showCandidate && visibleCandidate && <MessageScrollerItem messageId={visibleCandidate.candidateId}>
             <section className="companion-message-body" aria-label="生成预览" data-candidate-preview>
               <p className="companion-message-meta">生成预览 · 尚未核验</p>
               <p className="whitespace-pre-wrap break-words">{visibleCandidate.text}</p>
             </section>
           </MessageScrollerItem>}
-          {(snapshot.sending || store.hasPendingTurn) && !hasVisibleReply && !showCandidate && !retryFeedbackVisible && (
+          {waitingVisible && (
             <MessageScrollerItem messageId="waiting"><Message><MessageContent role="status" className="companion-typing"><div className="replica-typing-dots" aria-hidden="true"><i/><i/><i/></div><div>
               {waiting.label}</div>
               {waiting.detail && <small>{waiting.detail}</small>}
@@ -443,9 +549,7 @@ export default function ChatPage({
           )}
               </MessageScrollerContent>
             </MessageScrollerViewport>
-            <MessageScrollerButton className="bottom-3" aria-label="回到最新消息"/>
           </MessageScroller>
-        </MessageScrollerProvider>
         <div className="companion-composer">
           {snapshot.recoveryStorageError&&<Feedback kind="action-required" actions={<Button type="button" variant="outline" onClick={()=>store.rereadLocalRecovery()}>重新读取本机原请求记录</Button>}>{snapshot.recoveryStorageError}</Feedback>}
           {promptOffer&&<div className="companion-prefill-note"><span>已保留你的草稿，还有一条来自其他页面的请求。</span><Button variant="link" onClick={()=>{editDraft(current=>current.trim()?current+'\n\n'+promptOffer:promptOffer);setPromptOffer('');}}>加入草稿</Button><Button variant="ghost" size="icon" aria-label="放下这条请求" onClick={()=>setPromptOffer('')}><XIcon size={12}/></Button></div>}
@@ -475,7 +579,9 @@ export default function ChatPage({
           />
           <div className="companion-composer-bottom">
             <span>{archived?"角色已归档，不能发送新消息":conversationUnavailable?"对话恢复后才可发送，草稿已保留":mobile?"回车键换行，点按按钮发送":<>回车键发送 <i/> 换行：同时按住上档键和回车键</>}</span>
-            {!archived&&store.canCancel&&<Button variant="ghost" onClick={()=>void store.cancel()}>停止本次生成</Button>}
+            {/* Docked beside send so it never covers message text (T-332) and never forms an empty row (T-369). */}
+            <MessageScrollerButton aria-label="回到最新消息" className="companion-scroll-bottom-button"/>
+            {!archived&&store.canCancel&&<Button type="button" variant="ghost" size={mobile?"icon":"default"} aria-label="停止本次生成" title="停止本次生成" onClick={()=>void store.cancel()}>{mobile?<SquareIcon aria-hidden="true"/>:"停止本次生成"}</Button>}
             <Button
               className="touch-target"
               aria-label={canQueueFollowUp ? "追加消息" : "发送消息"}
@@ -487,12 +593,13 @@ export default function ChatPage({
             </Button>
           </div>
         </div>
+        </MessageScrollerProvider>
       </Surface>
       {preview&&!mobile&&<aside className="companion-moment-preview"><SidebarProvider keyboardShortcut={false} open={preview} onOpenChange={onPreviewChange} className="contents min-h-0"><Sidebar side="right" data-side="right" collapsible="none" className="replica-chat-preview"><SidebarContent className="replica-chat-preview-content">{previewContent}</SidebarContent></Sidebar></SidebarProvider></aside>}
       </div>
       <DetailSheet open={mobileNow && mobile} onOpenChange={setMobileNow} title={character.name + '的此刻'}>{previewContent}</DetailSheet>
-      <DetailSheet mobileMode="sheet" open={mobileMenu && mobile} onOpenChange={setMobileMenu} title="会话菜单">
-        <div className="ui-stack"><Select value={character.id} onValueChange={id => {setMobileMenu(false);workspace.select(id);onGo('聊天');}}><SelectTrigger aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger><SelectContent>{workspace.state.characters.map((c:any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
+      <DetailSheet bodyRef={setMenuBody} mobileMode="sheet" open={mobileMenu && mobile} onOpenChange={setMobileMenu} title="会话菜单">
+        <div className="ui-stack"><Select value={character.id} onValueChange={id => {setMobileMenu(false);workspace.select(id);onGo('聊天');}}><SelectTrigger aria-label="切换聊天角色"><SelectValue>{character.name}</SelectValue></SelectTrigger><SelectContent position="popper" side="bottom" align="start" collisionBoundary={menuBody} collisionPadding={4}>{workspace.state.characters.map((c:any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
           <Button variant="outline" onClick={() => {setMobileMenu(false);setHistoryOpen(true);}}><HistoryIcon/>会话历史</Button>
           <Button variant="outline" onClick={() => {setMobileMenu(false);onGo('角色详情');}}>角色档案</Button>
           <Button variant="outline" onClick={() => {setMobileMenu(false);onGo('此刻');}}>走进生活</Button>

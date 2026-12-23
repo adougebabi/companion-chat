@@ -210,9 +210,6 @@ func (c habitDecideCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invocat
 	if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(coreRaw), []CompiledWorkingPersona{compiled}, c.service.app.now()); err != nil {
 		return failedCapabilityResult(invocation, "habit_overlay_changed", true), err
 	}
-	if err := verifyCompiledBudgetTx(ctx, tx, []CompiledWorkingPersona{compiled}); err != nil {
-		return failedCapabilityResult(invocation, "habit_budget_changed", true), err
-	}
 	next := arrayValue(plan["new_habits"])
 	if next == nil {
 		next = []any{}

@@ -16,10 +16,7 @@ import (
 // retelling it. Segments consolidated by the retired daily Memory remain
 // experiences. Communication never proves physical co-presence.
 
-const (
-	sharedExperienceChatLimit  = 6
-	sharedExperienceChatBudget = 1800
-)
+// Shared experiences for chat are not truncated by segment count or rune budget.
 
 type sharedExperienceSegment struct {
 	ID, ConversationID, Summary, EndingState, Timezone, LocalDate, Digest string
@@ -215,8 +212,8 @@ func (a *App) sharedExperiencesForChat(ctx context.Context, projection ContextPr
 			recentFrom = sequence
 		}
 	}
-	rows, err := a.DB.Pool().Query(ctx, sharedExperienceSelectSQL+` AND NOT (s.conversation_id=$3 AND $4>0 AND s.to_sequence>=$4) ORDER BY s.ended_at DESC,s.id DESC LIMIT $5`,
-		projection.FluctlightID, projection.OwnerActorID, projection.ConversationID, recentFrom, sharedExperienceChatLimit*2)
+	rows, err := a.DB.Pool().Query(ctx, sharedExperienceSelectSQL+` AND NOT (s.conversation_id=$3 AND $4>0 AND s.to_sequence>=$4) ORDER BY s.ended_at DESC,s.id DESC`,
+		projection.FluctlightID, projection.OwnerActorID, projection.ConversationID, recentFrom)
 	if err != nil {
 		return nil, err
 	}
@@ -224,17 +221,9 @@ func (a *App) sharedExperiencesForChat(ctx context.Context, projection ContextPr
 	if err != nil {
 		return nil, err
 	}
-	selected := make([]map[string]any, 0, sharedExperienceChatLimit)
-	used := 0
+	selected := make([]map[string]any, 0, len(candidates))
 	for index := range candidates {
-		if len(selected) == sharedExperienceChatLimit {
-			break
-		}
 		item := candidates[index]
-		cost := len([]rune(item.Summary)) + len([]rune(item.EndingState))
-		if used+cost > sharedExperienceChatBudget {
-			continue
-		}
 		ok, err := loadSharedExperienceSource(ctx, a.DB.Pool(), projection.FluctlightID, &item)
 		if err != nil {
 			return nil, err
@@ -242,7 +231,6 @@ func (a *App) sharedExperiencesForChat(ctx context.Context, projection ContextPr
 		if !ok {
 			continue
 		}
-		used += cost
 		entry := map[string]any{"when": sharedExperienceWhen(item), "summary": item.Summary}
 		if item.EndingState != "" {
 			entry["ending_state"] = item.EndingState

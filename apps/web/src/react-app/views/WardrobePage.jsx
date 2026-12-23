@@ -49,12 +49,14 @@ import { mediaClient } from "@/v3/proto/services.js";
 import WearingSummary from "../shared/WearingSummary";
 import ConfirmationFrame from "../shared/ConfirmationFrame";
 
+import useOperationIssue from '../shared/useOperationIssue';
 import LoadingState from "../shared/LoadingState";
 import { EmptyState, Feedback, InlineFeedback } from "../shared/Presentation";
 import { currentReadError } from "@/approved-ui/read-feedback.mjs";
 import { serviceUnavailableNotice, settingsHref } from "@/approved-ui/service-unavailable.mjs";
 // Keep the page shell (header, tabs, filters) and explain a failed read inside the content area.
 function WardrobeReadNotice({ w, error, cause, ready }) {
+  useOperationIssue({needed:!ready&&!!error,title:'衣柜读取失败',data:{failure:cause||error}});
   const notice = serviceUnavailableNotice(cause, error),
     retry = (
       <Button

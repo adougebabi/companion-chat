@@ -1276,6 +1276,12 @@ func enqueueQuietPeriodReflectionIntentTx(ctx context.Context, tx pgx.Tx, fluctl
 		sourceFactID = lastID
 		nextReflectionAt = lastAt.UTC().Add(reflectionQuietPeriod)
 	}
+	trigger := "user_quiet_period"
+	if due, byTurns, err := reflectionTurnCountDueTx(ctx, tx, fluctlightID, nextReflectionAt); err != nil {
+		return err
+	} else if byTurns {
+		nextReflectionAt, trigger, reasonCode = due, "conversation_turn_count", "conversation_turn_count"
+	}
 	epochID := stableDigest(fluctlightID + "\x1f" + sourceFactID)
 	intentID := "reflection_intent:" + epochID
 	var exists bool
@@ -1289,10 +1295,41 @@ func enqueueQuietPeriodReflectionIntentTx(ctx context.Context, tx pgx.Tx, fluctl
 		WHERE intent_type='reflection.run' AND payload->>'fluctlight_id'=$1 AND status IN ('pending','retry')`, fluctlightID); err != nil {
 		return err
 	}
-	payload := map[string]any{"fluctlight_id": fluctlightID, "source_fact_id": sourceFactID, "reason_code": reasonCode, "trigger": "user_quiet_period"}
+	payload := map[string]any{"fluctlight_id": fluctlightID, "source_fact_id": sourceFactID, "reason_code": reasonCode, "trigger": trigger}
 	_, err = tx.Exec(ctx, `INSERT INTO public.platform_workflow_intents(intent_id,workflow_id,task_queue,intent_type,payload,next_attempt_at)
 		VALUES($1,$2,'lifecycle','reflection.run',$3,$4) ON CONFLICT(intent_id) DO NOTHING`, intentID, "reflection:"+epochID, jsonBytes(payload), nextReflectionAt.UTC())
 	return err
+}
+
+// reflectionTurnThreshold is how many unreflected conversation turns make
+// Reflection due without waiting for a quiet period. Continuous chat would
+// otherwise keep pushing the quiet boundary forward and never learn anything.
+const reflectionTurnThreshold = 12
+
+// reflectionTurnCountDueTx returns "now" when enough conversation turns have
+// accumulated past the reflection watermark and no Reflection is already
+// running (that run will advance the watermark; the next window waits for it).
+func reflectionTurnCountDueTx(ctx context.Context, tx pgx.Tx, fluctlightID string, quietDue time.Time) (time.Time, bool, error) {
+	var turns int
+	var running bool
+	if err := tx.QueryRow(ctx, `
+		SELECT
+		  (SELECT count(*) FROM public.cognition_inbox i
+		    WHERE i.fluctlight_id=$1 AND i.event_type='conversation.turn'
+		      AND i.sequence>COALESCE((SELECT w.watermark FROM public.cognition_reflection_windows w WHERE w.fluctlight_id=$1),0)),
+		  EXISTS(SELECT 1 FROM public.platform_workflow_intents r
+		    WHERE r.intent_type='reflection.run' AND r.payload->>'fluctlight_id'=$1
+		      AND r.status IN ('started','running','cancel_requested'))`, fluctlightID).Scan(&turns, &running); err != nil {
+		return quietDue, false, err
+	}
+	if running || turns < reflectionTurnThreshold {
+		return quietDue, false, nil
+	}
+	now := time.Now().UTC()
+	if quietDue.Before(now) {
+		return quietDue, false, nil
+	}
+	return now, true, nil
 }
 
 func (a *App) FailTurnCognition(ctx context.Context, inboxID, frozenID, code string) error {

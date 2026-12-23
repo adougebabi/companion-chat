@@ -8,7 +8,7 @@
 export const callFieldLabels={
  // shared record fields
  text:'正文',content:'内容',message:'说明',summary:'摘要',result:'结果',status:'状态',role:'消息角色',name:'名称',description:'描述',type:'类型',source:'来源',value:'记录值',reason:'原因',error:'错误',code:'错误代码',detail:'详细说明',details:'详情',model:'模型',model_id:'模型',created_at:'记录时间',started_at:'开始时间',completed_at:'完成时间',revision:'版本',kind:'类型',ref:'记录引用',context:'请求上下文',
- structured:'结构化结果',normalized_fields:'已规范化字段',structured_diagnostic:'结构化解析诊断',normalization:'规范化方式',streamed:'流式返回',tool_calls:'工具请求',executed_tool_calls:'已执行工具',arguments:'参数',finish_reason:'结束原因',usage:'用量',prompt_tokens:'输入词元',completion_tokens:'输出词元',total_tokens:'总词元',
+ structured:'结构化结果',normalized_fields:'已规范化字段',structured_diagnostic:'结构化解析诊断',normalization:'规范化方式',streamed:'流式返回',tools:'可用工具',function:'工具定义',parameters:'参数结构',properties:'字段定义',required:'必填字段',additionalProperties:'允许额外字段',strict:'严格模式',tool_choice:'工具选择策略',response_format:'输出格式',temperature:'随机度',max_tokens:'输出上限',tool_calls:'工具请求',executed_tool_calls:'已执行工具',arguments:'参数',finish_reason:'结束原因',usage:'用量',prompt_tokens:'输入词元',completion_tokens:'输出词元',total_tokens:'总词元',
  // persona and life context
  persona:'人物资料',identity:'身份',age:'年龄',gender:'性别',height_cm:'身高（厘米）',occupation:'职业',personality:'性格',general_preferences:'通用偏好',character_constraints:'角色约束',preferences:'偏好',style_preferences:'穿搭风格偏好',daily_outfit_preferences:'日常穿搭偏好',legacy_preferences:'旧版穿搭偏好',
  current_life:'当前生活',timezone:'时区',authority_status:'状态依据',scene:'场景',activity:'活动',location:'地点',behavior_state:'行为状态',sleeping:'睡眠中',current_time:'当前时间',presence:'在场情况',current_task:'当前事项',user_presence:'用户在场',world_effects:'世界事件影响',start_at:'开始时间',end_at:'结束时间',effects:'影响',scope:'范围',
@@ -29,7 +29,10 @@ const enumLabels={
  seasons:option([['spring','春'],['summer','夏'],['autumn','秋'],['winter','冬']]),
  status:option([['completed','已完成'],['failed','失败'],['pending','等待中'],['running','进行中'],['ready','已就绪'],['cancelled','已取消']]),
  role:option([['system','运行规则'],['developer','任务规则'],['user','用户输入'],['assistant','模型'],['tool','工具回执']]),
+ type:option([['function','函数工具'],['object','对象'],['string','文本'],['number','数字'],['integer','整数'],['boolean','布尔值'],['array','列表']]),
 };
+const toolNames=option([['capability_catalog','能力目录查询'],['schedule_read','日程查询'],['memory_search','记忆检索'],['world_read','世界状态查询'],['wardrobe_read','衣柜查询']]);
+export function toolDisplayName(name){const key=String(name||'').trim();return toolNames[key]||'';}
 
 /** Known field label, or the stored key itself when the field is unknown. */
 export function callFieldLabel(key,overrides={}){

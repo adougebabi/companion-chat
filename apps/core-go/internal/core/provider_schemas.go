@@ -19,7 +19,12 @@ func conversationSegmentProviderSchema() map[string]any {
 		"ending_state":   map[string]any{"type": "string", "minLength": 1, "maxLength": 1000},
 		"open_threads":   arraySchema(map[string]any{"type": "string", "minLength": 1, "maxLength": 500}),
 		"core_events":    arraySchema(map[string]any{"type": "string", "minLength": 1, "maxLength": 500}),
-	}, []string{"schema_version", "summary", "ending_state", "open_threads", "core_events"}, false)
+		"memories": map[string]any{"type": "array", "maxItems": conversationSegmentMaxMemories, "items": objectSchema(map[string]any{
+			"type":       enumStringSchema("episodic", "semantic", "relationship", "autobiographical"),
+			"content":    map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
+			"importance": unitNumberSchema(),
+		}, []string{"type", "content", "importance"}, false)},
+	}, []string{"schema_version", "summary", "ending_state", "open_threads", "core_events", "memories"}, false)
 }
 
 func conversationDailyEpisodeProviderSchema() map[string]any {
@@ -274,7 +279,18 @@ func wakeUpResponseSchema() map[string]any {
 		"evidence_refs":              arraySchema(stringSchema()),
 		"output_preference_decision": outputPreferenceDecisionSchema(),
 		"influences":                 decisionInfluencesSchema(),
+		"next_wake":                  wakeUpNextWakeSchema(),
 	}, []string{"action_type", "response_intent", "evidence_refs", "influences"}, false)
+}
+
+// wakeUpNextWakeSchema lets one WakeUp declare its short-term need. Core
+// bounds a requested time and otherwise runs the 30-minute routine check.
+func wakeUpNextWakeSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"need":   map[string]any{"type": "string", "enum": []any{wakeUpNextNeedNone, wakeUpNextNeedInterval, wakeUpNextNeedAt}, "description": "none: no short-term wake needed (routine check in 30 minutes); every_10_minutes: check again every 10 minutes while something is imminent; at: wake at the given time."},
+		"at":     map[string]any{"type": "string", "description": "Only for need=at: RFC3339 time with offset, between 5 minutes and 24 hours from now."},
+		"reason": map[string]any{"type": "string", "maxLength": 200, "description": "Short private reason, kept in diagnostics."},
+	}, []string{"need"}, false)
 }
 
 func mediaQualityAcceptanceResponseSchema() map[string]any {
@@ -657,7 +673,11 @@ func personalityOutputPreferencesSchema() map[string]any {
 }
 
 func personalitySwitchingSchema() map[string]any {
-	rule := objectSchema(map[string]any{"id": stringSchema(), "condition": stringSchema(), "priority": numberSchema(), "target_profile_id": stringSchema(), "cooldown_seconds": numberSchema(), "evidence_refs": arraySchema(stringSchema()), "extensions": openObjectSchema()}, []string{"id", "condition", "target_profile_id"}, false)
+	// kind=persistent_deterministic rules carry a clock window that Core
+	// evaluates; persistent_semantic rules (entering a place, a mood of the
+	// chat) are judged by System One.
+	schedule := objectSchema(map[string]any{"start": stringSchema(), "end": stringSchema()}, []string{"start", "end"}, false)
+	rule := objectSchema(map[string]any{"id": stringSchema(), "kind": enumStringSchema(string(switchRulePersistentDeterministic), string(switchRulePersistentSemantic)), "condition": stringSchema(), "schedule": schedule, "priority": numberSchema(), "source_profile_id": stringSchema(), "target_profile_id": stringSchema(), "cooldown_seconds": numberSchema(), "enabled": booleanSchema(), "evidence_refs": arraySchema(stringSchema()), "extensions": openObjectSchema()}, []string{"id", "condition", "target_profile_id"}, false)
 	return objectSchema(map[string]any{"rules": arraySchema(rule), "cooldown_seconds": numberSchema(), "default_profile_id": stringSchema(), "extensions": openObjectSchema()}, nil, false)
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatBeijingInstant,formatInstantInZone} from '../src/lib/instant.ts';
+import {formatBeijingInstant} from '../src/lib/instant.ts';
 import {userInstant,readingInstant} from '../src/v3/presentation-time.mjs';
 import {formatZonedRange} from '../src/lib/fluctlight-display.ts';
 import {zonedInput,zonedInputInstant} from '../src/v3/zoned-input.mjs';
@@ -21,5 +21,4 @@ test('Beijing editing preserves original precision and offset until the minute c
  assert.equal(zonedInput(original,'Asia/Shanghai'),'2026-10-20T15:00');
  assert.equal(zonedInputInstant('2026-10-20T15:00','Asia/Shanghai',original),original);
  assert.equal(zonedInputInstant('2026-10-20T15:01','Asia/Shanghai',original),'2026-10-20T15:01:00+08:00');
- assert.equal(formatInstantInZone(original,'Asia/Shanghai'),'2026-10-20T15:00:45.123+08:00');
 });

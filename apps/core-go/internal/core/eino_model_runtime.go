@@ -120,7 +120,7 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 	var err error
 	originalInput := input
 	originalOpts := opts
-	m, opts, err = m.kevModelOptions(ctx, opts)
+	m, opts, err = m.systemOneModelOptions(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 	}
 	budgetModel := *m
 	budgetModel.responseFormat = effectiveResponseFormat
-	if err := budgetModel.enforcePhysicalInputBudget(ctx, input); err != nil {
+	if err := budgetModel.recordPhysicalInputDiagnostics(ctx, input); err != nil {
 		return nil, err
 	}
 	sequence := uint64(1)
@@ -170,11 +170,11 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 		attempt := 0
 		generate := func() (*schema.Message, error) {
 			attemptCtx := runCtx
-			if gate := kevPersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
+			if gate := systemOnePersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
 				// The inner component's raw proposal must not be published as an
 				// Agent event. The outer node will emit only the admitted response;
 				// physical input/output diagnostics remain owned by this adapter.
-				attemptCtx = callbacks.InitCallbacks(attemptCtx, &callbacks.RunInfo{Name: "kev-proposal"})
+				attemptCtx = callbacks.InitCallbacks(attemptCtx, &callbacks.RunInfo{Name: "system-one-proposal"})
 			}
 			if err := m.provider.guardVisionInput(attemptCtx, m.assignment, input); err != nil {
 				return nil, err
@@ -207,10 +207,13 @@ func (m *queuedToolCallingChatModel) Generate(ctx context.Context, input []*sche
 		m.provider.runtimeSupport().UpdateModelRunPromptMetrics(callCtx, callDiagnosticID, einoUsage(result), time.Since(started))
 	}
 	if err == nil && result != nil {
+		if recovered, ok := recoverConversationReplyMessage(ctx, m.provider.runtimeSupport(), result); ok {
+			result = recovered
+		}
 		if correctionErr := validateConversationPublicationCorrection(ctx, result); correctionErr != nil {
 			return nil, correctionErr
 		}
-		if gate := kevPersona(ctx); gate != nil {
+		if gate := systemOnePersona(ctx); gate != nil {
 			candidate, regenerate, gateErr := gate.inspect(ctx, result)
 			if gateErr != nil {
 				return nil, gateErr
@@ -258,7 +261,7 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 	var err error
 	originalInput := input
 	originalOpts := opts
-	m, opts, err = m.kevModelOptions(ctx, opts)
+	m, opts, err = m.systemOneModelOptions(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +279,7 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 	}
 	budgetModel := *m
 	budgetModel.responseFormat = effectiveResponseFormat
-	if err := budgetModel.enforcePhysicalInputBudget(ctx, input); err != nil {
+	if err := budgetModel.recordPhysicalInputDiagnostics(ctx, input); err != nil {
 		return nil, err
 	}
 	sequence := uint64(1)
@@ -316,8 +319,8 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 		attempt := 0
 		open := func() (*schema.StreamReader[*schema.Message], error) {
 			attemptCtx := runCtx
-			if gate := kevPersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
-				attemptCtx = callbacks.InitCallbacks(attemptCtx, &callbacks.RunInfo{Name: "kev-proposal"})
+			if gate := systemOnePersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
+				attemptCtx = callbacks.InitCallbacks(attemptCtx, &callbacks.RunInfo{Name: "system-one-proposal"})
 			}
 			if err := m.provider.guardVisionInput(attemptCtx, m.assignment, input); err != nil {
 				return nil, err
@@ -343,7 +346,7 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 	if m.toolCallFallback != nil {
 		// Buffer this final response so no unsolicited ToolCall reaches ADK
 		// before the task can enforce its terminal, tool-free decision.
-		full, err := consumeKevCandidateStream(ctx, stream)
+		full, err := consumeSystemOneCandidateStream(ctx, stream)
 		if err != nil {
 			return nil, err
 		}
@@ -359,10 +362,13 @@ func (m *queuedToolCallingChatModel) Stream(ctx context.Context, input []*schema
 		writer.Close()
 		return reader, nil
 	}
-	if gate := kevPersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
-		full, err := consumeKevCandidateStream(ctx, stream)
+	if gate := systemOnePersona(ctx); conversationPublicationProposal(ctx) || (gate != nil && gate.needsCheck(ctx)) {
+		full, err := consumeSystemOneCandidateStream(ctx, stream)
 		if err != nil {
 			return nil, err
+		}
+		if recovered, ok := recoverConversationReplyMessage(ctx, m.provider.runtimeSupport(), full); ok {
+			full = recovered
 		}
 		if err := validateConversationPublicationCorrection(ctx, full); err != nil {
 			return nil, err
@@ -435,12 +441,12 @@ func recordEinoNativeToolCalls(ctx context.Context, requestID string, sequence u
 
 func (m *queuedToolCallingChatModel) preparePhysicalInput(ctx context.Context, input []*schema.Message) ([]*schema.Message, error) {
 	if adkContext, ok := adkCapabilityContext(ctx); ok && adkContext.Refresh != nil {
-		if bridge, ok := adkContext.Invoker.(*appADKCapabilityInvoker); ok && adkContext.Refresh.base.KevContextSelected {
-			_, version, _, err := bridge.app.kevService().Settings.Read(ctx)
+		if bridge, ok := adkContext.Invoker.(*appADKCapabilityInvoker); ok && adkContext.Refresh.base.SystemOneContextSelected {
+			_, version, _, err := bridge.app.systemOneService().Settings.Read(ctx)
 			adkContext.Refresh.mu.Lock()
-			if err == nil && version != adkContext.Refresh.kevVersion {
+			if err == nil && version != adkContext.Refresh.systemOneVersion {
 				adkContext.Refresh.dirty = true
-				adkContext.Refresh.kevVersion = version
+				adkContext.Refresh.systemOneVersion = version
 			}
 			adkContext.Refresh.mu.Unlock()
 		}
@@ -461,7 +467,7 @@ func (m *queuedToolCallingChatModel) finishPhysicalInput(ctx context.Context, in
 	return input, nil
 }
 
-func (m *queuedToolCallingChatModel) enforcePhysicalInputBudget(ctx context.Context, input []*schema.Message) error {
+func (m *queuedToolCallingChatModel) recordPhysicalInputDiagnostics(ctx context.Context, input []*schema.Message) error {
 	messages := make([]map[string]any, 0, len(input))
 	for _, message := range input {
 		if message != nil {
@@ -1177,7 +1183,7 @@ func (p *ProviderClient) generateWithEino(ctx context.Context, call EinoModelCal
 	if call.JSONMode {
 		budgetFormat = providerResponseFormatForSchema(call.Role, call.SchemaName, call.ResponseSchema)
 	}
-	if err := (&queuedToolCallingChatModel{assignment: call.Assignment, definitions: call.Definitions, responseFormat: budgetFormat}).enforcePhysicalInputBudget(ctx, input); err != nil {
+	if err := (&queuedToolCallingChatModel{assignment: call.Assignment, definitions: call.Definitions, responseFormat: budgetFormat}).recordPhysicalInputDiagnostics(ctx, input); err != nil {
 		return einoModelResponse{}, err
 	}
 	extra := providerSamplingFields(call.Assignment)
@@ -1234,7 +1240,7 @@ func (p *ProviderClient) generateWithADK(ctx context.Context, call EinoModelCall
 		// Record every ADK termination, including setup/binding failures that happen
 		// before RunADKLoop can issue a physical model request. Event persistence
 		// detaches from caller cancellation in RecordDiagnosticEvent.
-		recordADKTerminationDiagnostic(ctx, p, call, loopResult, runErr)
+		recordADKTerminationDiagnostic(ctx, p, call, loopResult, adkContext.Trace, runErr)
 	}()
 	if strings.TrimSpace(call.Agent.Name) == "" {
 		id, ok := formalAgentForSchema(call.SchemaName)
@@ -1501,6 +1507,7 @@ func validateADKFinalContractForSchema(message *schema.Message, role, schemaName
 	if prepared, ok := prepareModelValue(parsed, outputSchema).(map[string]any); ok {
 		parsed = prepared
 	}
+	parsed, _ = dropInvalidCandidateItems(parsed, outputSchema, refs, role, schemaName)
 	if refs != nil {
 		decoded, decodeErr := refs.decode(parsed)
 		if decodeErr != nil {
@@ -1529,7 +1536,7 @@ func validateADKFinalContractForSchema(message *schema.Message, role, schemaName
 	return nil
 }
 
-func recordADKTerminationDiagnostic(ctx context.Context, provider *ProviderClient, call EinoModelCall, result ADKLoopResult, runErr error) {
+func recordADKTerminationDiagnostic(ctx context.Context, provider *ProviderClient, call EinoModelCall, result ADKLoopResult, trace *ADKCapabilityTrace, runErr error) {
 	if provider == nil || provider.DB == nil || provider.DB.Pool() == nil {
 		return
 	}
@@ -1547,6 +1554,13 @@ func recordADKTerminationDiagnostic(ctx context.Context, provider *ProviderClien
 	payload := map[string]any{
 		"run_id": runID, "stage": "termination", "status": status, "reason": reason,
 		"iterations": result.Iterations, "tool_call_count": len(result.ToolCalls), "tool_result_count": len(result.ToolResults),
+	}
+	if runErr != nil {
+		// Name the step, attempt and recorded cause of the Tool results that
+		// did not complete; a no-progress stop otherwise shows only its code.
+		if failed := adkFailedToolAttempts(trace); len(failed) > 0 {
+			payload["failed_tool_results"] = failed
+		}
 	}
 	var empty *aiagent.EmptyFinalMessageError
 	if errors.As(runErr, &empty) {
@@ -1612,7 +1626,7 @@ func adkTerminationReason(err error) string {
 }
 
 func wrapPhysicalProviderRequestError(err error) error {
-	if err == nil || errors.Is(err, ErrPromptRequiredBudgetExceeded) || errors.Is(err, errProviderRequestFailed) || errors.Is(err, errProviderPaused) || errors.Is(err, errProviderInactive) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || errors.Is(err, errProviderRequestFailed) || errors.Is(err, errProviderPaused) || errors.Is(err, errProviderInactive) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	return fmt.Errorf("%w: %w", errProviderRequestFailed, err)
@@ -1680,7 +1694,7 @@ func (p *ProviderClient) streamWithEino(ctx context.Context, assignment provider
 	if err := p.guardVisionInput(ctx, assignment, input); err != nil {
 		return "", err
 	}
-	if err := (&queuedToolCallingChatModel{assignment: assignment}).enforcePhysicalInputBudget(ctx, input); err != nil {
+	if err := (&queuedToolCallingChatModel{assignment: assignment}).recordPhysicalInputDiagnostics(ctx, input); err != nil {
 		return "", err
 	}
 	factory := NewEinoModelFactory(p.HTTP)

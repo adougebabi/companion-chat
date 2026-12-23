@@ -139,6 +139,35 @@ class ReleaseTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "immutable tag"):
                 release.validate_image({**recovery["images"][0], "tag": mixed["images"][0]["tag"]})
 
+    def test_promote_retries_stale_registry_inspect_digest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = self.records(folder)
+            web_calls = {"inspect": 0}
+            sleeps = []
+
+            def run(args):
+                if "inspect" in args:
+                    if "core-go" in args[4]:
+                        return json.dumps({"digest": "sha256:" + "a" * 64})
+                    web_calls["inspect"] += 1
+                    char = "0" if web_calls["inspect"] < 3 else "b"
+                    return json.dumps({"digest": "sha256:" + char * 64})
+                return ""
+
+            result = release.promote(manifest, Path(folder) / "result.json", lambda: "c" * 40, run, sleep=sleeps.append)
+            self.assertEqual(result["status"], "published")
+            self.assertEqual(web_calls["inspect"], 3)
+            self.assertEqual(sleeps, [1, 2])
+
+            output = Path(folder) / "failed.json"
+            def always_stale(args):
+                if "inspect" in args:
+                    return json.dumps({"digest": "sha256:" + ("a" if "core-go" in args[4] else "0") * 64})
+                return ""
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                release.promote(self.records(folder), output, lambda: "c" * 40, always_stale, sleep=lambda _: None)
+            self.assertEqual(json.loads(output.read_text())["status"], "promotion_failed")
+
 
 if __name__ == "__main__":
     unittest.main()

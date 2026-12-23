@@ -24,3 +24,13 @@ test('saved reply summary identifies the actual mode',()=>{
  assert.match(SavedReplySummary(catalog('fact_only')),/独立回复模型/);
  assert.match(SavedReplySummary(catalog('legacy')),/兼容回复路径/);
 });
+
+test('retired reply failure policy reads as explicit failure and cannot be selected',()=>{
+ const saved={mode:'legacy',failure_policy:'legacy_fallback'};
+ assert.deepEqual(conversationReplyDisplayValue(saved),{mode:'legacy',failure_policy:'error'});
+ assert.equal(saved.failure_policy,'legacy_fallback');
+ const options=configurationFields['conversation.reply'].find(field=>field.key==='failure_policy').options;
+ assert.deepEqual(options,[{value:'error',label:'明确返回失败'}]);
+ const html=SavedReplySummary({effective_values:{'conversation.reply':saved}});
+ assert.match(html,/明确返回失败/);assert.doesNotMatch(html,/认知模型独立表达回退/);
+});

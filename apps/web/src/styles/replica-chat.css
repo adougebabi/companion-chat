@@ -83,6 +83,7 @@
   max-width: 115px;
 }
 .companion-message-list {
+  overflow-anchor: none;
   height: clamp(260px, calc(100dvh - 500px), 470px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -384,6 +385,11 @@
   opacity: 1;
 }
 .replica-chat .companion-message-image[data-state="processing"] .companion-message-image-preview { min-height: 150px; }
+.replica-chat .companion-message-image[data-pending-media] { width: min(220px, 100%); max-width: 100%; border-radius: 12px; margin-top: 8px; background: transparent; }
+.replica-chat .companion-message-image-placeholder { position: relative; width: 100%; aspect-ratio: 4 / 3; min-height: 0; border-radius: 12px; overflow: hidden; background: #eef1e6; }
+.replica-chat .companion-message-image-skeleton { width: 100%; height: 100%; border-radius: 12px; background: #e4e9da; }
+.replica-chat .companion-message-image-skeleton-icon { position: absolute; inset: 0; margin: auto; color: #8f9b83; opacity: 0.55; pointer-events: none; }
+.replica-chat .companion-message-image-failed { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 10px 14px; border-radius: 12px; background: #faf0ed; border: 1px solid #ead3cd; color: #8c4f49; font-size: 13px; line-height: 1.5; max-width: 100%; }
 .replica-chat .companion-message-image[data-state="error"] img { visibility: hidden; }
 .replica-chat .companion-image-status {
   position: absolute;
@@ -660,8 +666,9 @@
 .replica-section-heading h2{font-size:13px;font-weight:600;margin:0}
 .replica-caption{font-size:11px;color:#8b977e;line-height:1.85}
 .react-workspace.replica-workspace .replica-chat-main{overflow-y:auto;display:block}
+.replica-chat .replica-page-heading{margin-bottom:16px}
 .replica-chat .companion-chat-panel{display:flex;flex-direction:column;gap:0;border:1px solid #e2e7de;border-radius:12px;background:white;box-shadow:none}
-.replica-chat .replica-chat-scroller{height:clamp(260px,calc(100dvh - 500px),470px);width:100%;flex:none;background:transparent}
+.replica-chat .replica-chat-scroller{height:clamp(320px,calc(100dvh - 460px),680px);width:100%;flex:none;background:transparent}
 .replica-chat .companion-message-list{height:100%;mask-image:none;scrollbar-gutter:auto}
 .replica-chat .replica-chat-messages{gap:0;padding:0}
 .replica-chat .companion-date-divider{margin:2px 0 29px}
@@ -700,7 +707,7 @@
 .replica-history-search{display:flex;gap:9px;margin-bottom:20px}
 .replica-history-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0;font-size:11px;color:#8a987c}
 .companion-history-list>button,.companion-history-list [data-ui-record-list] button{display:block;width:100%;height:auto;white-space:normal}
-@media(min-width:1600px){.replica-chat .companion-chat-layout{grid-template-columns:minmax(0,1fr) 320px}.replica-chat .replica-chat-scroller{height:clamp(280px,calc(100dvh - 490px),510px)}.replica-chat .companion-bubble{font-size:13px}}
+@media(min-width:1600px){.replica-chat .companion-chat-layout{grid-template-columns:minmax(0,1fr) 320px}.replica-chat .replica-chat-scroller{height:clamp(360px,calc(100dvh - 460px),720px)}.replica-chat .companion-bubble{font-size:13px}}
 @media(max-width:1200px){.replica-chat .companion-chat-layout{grid-template-columns:minmax(0,1fr) 250px;gap:16px}.replica-chat .companion-private{display:none}.replica-chat .replica-moment-card{padding:16px}}
 @media(max-width:1050px){.replica-chat .companion-chat-layout{grid-template-columns:minmax(0,1fr)}.replica-chat .replica-moment-card{display:grid;grid-template-columns:1fr 1fr;gap:10px 20px}.replica-chat .replica-section-heading{grid-column:1/-1}.replica-chat .companion-mini-section{margin:0}.replica-chat .companion-soft-note{display:none}}
 @media(max-width:700px){.replica-page-heading{gap:12px;flex-wrap:wrap;margin-bottom:23px}.react-workspace .replica-page-heading h1{font-size:24px}.replica-page-heading p{font-size:11px}.replica-page-actions{justify-content:flex-start}.replica-chat.companion-page{gap:18px}.replica-chat .companion-chat-heading{padding:15px}.replica-chat .replica-chat-scroller{height:clamp(240px,calc(100dvh - 450px),380px)}.replica-chat .companion-message-list{padding:18px 13px}.replica-chat .companion-message-body{max-width:84%}.replica-chat .companion-bubble{font-size:12px;padding:11px 13px}.replica-chat .companion-composer{padding:13px;padding-bottom:calc(13px + env(safe-area-inset-bottom))}.replica-chat .companion-composer-bottom>span{font-size:8px;gap:6px}.replica-chat .companion-typing{gap:7px}.replica-chat .replica-moment-card{display:block}.replica-chat .companion-mini-section{padding-top:17px;margin-top:17px}.replica-dialog{max-height:92dvh;padding:22px}.companion-history-layout{grid-template-columns:1fr;gap:17px}.companion-history-list{border:0;padding:0}.replica-history-footer{flex-wrap:wrap}.replica-page-actions [data-slot="button"]{min-height:36px;position:relative}.replica-chat .companion-composer-bottom button{min-height:33px;position:relative}.replica-page-actions [data-slot="button"]::before,.replica-chat .companion-composer-bottom button::before{content:"";position:absolute;inset:-6px 0}}
@@ -770,7 +777,7 @@
   .replica-chat .companion-composer {display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;flex:none;padding:10px 12px;background:var(--mobile-surface);}
   .replica-chat .companion-composer textarea {flex:1;width:auto;min-width:0;height:44px;min-height:44px;max-height:112px;padding:10px 12px;border:1px solid var(--input);border-radius:14px;background:var(--card);font-size:16px;line-height:22px;}
   .replica-chat .companion-composer textarea::placeholder {font-size:14px;}
-  .replica-chat .companion-composer-bottom {flex:none;margin:0;display:block;}
+  .replica-chat .companion-composer-bottom {flex:none;margin:0;display:flex;align-items:center;gap:4px;}
   .replica-chat .companion-composer-bottom > span,.replica-chat .companion-composer-bottom button > span {display:none;}
   .replica-chat .companion-composer-bottom button {height:44px;width:44px;min-height:44px;padding:0;border-radius:14px;}
   .replica-chat .companion-composer > :is([data-feedback-kind],.companion-prefill-note) {flex:1 0 100%;}
@@ -778,4 +785,39 @@
 }
 @media (width < 640px) {
   .companion-history-layout {min-height:0;}
+}
+/* Character reply: action lines, one bubble per spoken part, folded inner voice. */
+.companion-reply{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;max-width:100%}
+.companion-reply-action{margin:0;padding-left:10px;border-left:2px solid var(--primary);font-size:12px;line-height:1.7;color:var(--muted-foreground);overflow-wrap:anywhere;white-space:pre-wrap}
+.companion-reply-inline-action{color:var(--muted-foreground);margin:0 2px}
+.companion-reply-thought{width:100%;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--secondary);overflow:hidden}
+/* Size the disclosure from the visible reply, independently of its hidden prose. */
+.companion-reply:has(> .companion-reply-thought){width:fit-content}
+/* An open inner voice keeps a readable measure however short the spoken reply is; wider replies are unaffected. */
+.companion-message-body:has(> .companion-reply > .companion-reply-thought[data-state="open"]){min-width:min(17rem,100%)}
+.companion-reply:has(> .companion-reply-thought[data-state="open"]){min-width:min(17rem,100%)}
+.companion-reply-thought{container-type:inline-size}
+.companion-reply:has(> .companion-reply-thought):has(> [data-slot="bubble"]) > .companion-reply-action{contain:inline-size;width:100%}
+.companion-reply:has(> .companion-reply-thought):not(:has(> [data-slot="bubble"])){min-width:min(12rem,100%)}
+.companion-reply-thought-header{display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%}
+.companion-reply-thought-trigger{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:var(--touch-target);padding:0 14px;background:transparent;border:0;font-size:12px;color:var(--foreground);cursor:pointer;text-align:left}
+.companion-reply-thought-trigger>span{flex:1;white-space:nowrap}
+.companion-reply-thought-trigger:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+.companion-reply-thought-chevron{transition:transform .15s ease}
+.companion-reply-thought[data-state="open"] .companion-reply-thought-chevron{transform:rotate(-90deg)}
+.companion-reply-thought-content{margin:0 14px 12px;padding-left:12px;border-left:2px solid var(--primary)}
+.companion-reply-thought-content p{margin:0;font-size:12px;line-height:1.9;color:var(--foreground);overflow-wrap:anywhere;white-space:pre-wrap}
+.companion-reply-thought-content p+p{margin-top:6px}
+.companion-reply-thought-overflow-hint{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin-right:10px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--background);color:var(--primary);font-size:11px;line-height:1.4;cursor:pointer;white-space:nowrap}
+/* "回到最新消息" lives in the composer action row: never over message text, never an empty row. */
+.companion-composer-bottom .companion-scroll-bottom-button[data-slot="message-scroller-button"]{position:static;inset:auto;translate:none;flex:none;margin-left:auto;width:33px;height:33px;padding:0;border-radius:9999px}
+.companion-composer-bottom .companion-scroll-bottom-button[data-slot="message-scroller-button"][data-active="false"]{display:none}
+@media (width < 640px){.replica-chat .companion-composer-bottom .companion-scroll-bottom-button[data-slot="message-scroller-button"]{width:44px;height:44px;margin-left:0}}
+.replica-chat .companion-reply .replica-message-bubble{max-width:100%}
+
+@container (width < 96px) {
+  .companion-reply-thought-trigger {padding-inline:4px;justify-content:center;gap:0;}
+  .companion-reply-thought-trigger > svg {display:none;}
+  .companion-reply-thought-trigger > span {flex:none;}
+  .companion-reply-thought-content {margin-inline:4px;padding-left:4px;}
 }

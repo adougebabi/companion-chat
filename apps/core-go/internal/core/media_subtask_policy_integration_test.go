@@ -59,7 +59,7 @@ func TestPersonaCompilationSubtaskDoesNotInheritParentForcedToolPolicy(t *testin
 	parent := withPhysicalModelRequestPolicy(f.ctx, physicalModelRequestPolicyFunc(func(context.Context) (physicalModelRequestDecision, error) {
 		return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced, OmitResponseFormat: true}, nil
 	}))
-	input := PersonaCompilationInput{CorePersona: map[string]any{"identity": map[string]any{"name": "摇光"}}, ProfileID: "default", TargetBudgetRunes: 1024}
+	input := PersonaCompilationInput{CorePersona: map[string]any{"identity": map[string]any{"name": "摇光"}}, ProfileID: "default"}
 	result, err := f.app.CompileWorkingPersona(parent, input)
 	if err != nil || result.PortraitText == "" || calls != 1 {
 		t.Fatal("independent compiler inherited parent policy", result, calls, err)

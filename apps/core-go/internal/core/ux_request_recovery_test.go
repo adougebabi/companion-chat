@@ -83,7 +83,7 @@ func TestADKFinalContractEmptyEvidencePreservesInvalidNonemptyValues(t *testing.
 }
 
 func TestOwnerRequestFailureReasonAndNotificationDoNotExposeRawErrors(t *testing.T) {
-	for _, err := range []error{context.DeadlineExceeded, context.Canceled, ErrConflict, errors.New("prompt_required_budget_exceeded estimate=53091 max=49152 secret-token"), errors.New("adk_final_output_invalid: influences must be an array secret-token"), errors.New("sql secret-token")} {
+	for _, err := range []error{context.DeadlineExceeded, context.Canceled, ErrConflict, errors.New("provider_request_failed estimate=53091 secret-token"), errors.New("adk_final_output_invalid: influences must be an array secret-token"), errors.New("sql secret-token")} {
 		reason := ownerRequestFailureReason(err)
 		if reason == "" || strings.Contains(reason, "secret-token") {
 			t.Fatal(reason)

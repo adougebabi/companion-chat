@@ -21,20 +21,20 @@ import (
 // field after conversion into Eino's typed JSON Schema.
 func TestNoArgToolPropertiesOnNativeProviderWire(t *testing.T) {
 	registry := (&App{}).capabilityRegistry()
-	for _, mode := range []string{"all_builtin", "kev_disabled_fallback", "kev_version_fallback", "kev_settings_fallback", "after_discovery"} {
+	for _, mode := range []string{"all_builtin", "system_one_disabled_fallback", "system_one_version_fallback", "system_one_settings_fallback", "after_discovery"} {
 		for _, streaming := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/stream=%t", mode, streaming), func(t *testing.T) {
 				ctx := context.Background()
 				definitions := registry.Definitions()
 				config := decision.DefaultConfig()
-				var state *kevRunSelection
-				if strings.HasPrefix(mode, "kev_") {
-					config.Enabled = mode != "kev_disabled_fallback"
-					state = &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: capabilityCatalog(registry, CapabilitySurfaceConversation), loaded: map[string]bool{}, version: 1}
-					if mode == "kev_version_fallback" {
+				var state *systemOneRunSelection
+				if strings.HasPrefix(mode, "system_one_") {
+					config.Enabled = mode != "system_one_disabled_fallback"
+					state = &systemOneRunSelection{service: &decision.Service{Settings: &systemOneFixedSettings{config: config}}, original: capabilityCatalog(registry, CapabilitySurfaceConversation), loaded: map[string]bool{}, version: 1}
+					if mode == "system_one_version_fallback" {
 						state.version = 2
-					} else if mode == "kev_settings_fallback" {
-						state.service.Settings = &kevReadSequenceSettings{config: config, reads: 1}
+					} else if mode == "system_one_settings_fallback" {
+						state.service.Settings = &systemOneReadSequenceSettings{config: config, reads: 1}
 					}
 				} else if mode == "after_discovery" {
 					config.Enabled = true
@@ -42,10 +42,10 @@ func TestNoArgToolPropertiesOnNativeProviderWire(t *testing.T) {
 					if !ok {
 						t.Fatal("habit.inspect missing")
 					}
-					state = &kevRunSelection{service: controlledKevToolService(t, "yes"), original: []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), habit}, loaded: map[string]bool{}, version: 1}
+					state = &systemOneRunSelection{service: controlledSystemOneToolService(t, "yes"), original: []CapabilityDefinition{(capabilityCatalogCapability{}).Definition(), habit}, loaded: map[string]bool{}, version: 1}
 				}
 				if state != nil {
-					ctx = context.WithValue(ctx, kevRunSelectionKey{}, state)
+					ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, state)
 					definitions = appendCapabilityUtilities(registry, CapabilitySurfaceConversation, state.original)
 					state.original = definitions
 				}
@@ -62,10 +62,10 @@ func TestNoArgToolPropertiesOnNativeProviderWire(t *testing.T) {
 					}
 					tools := arrayValue(payload["tools"])
 					want := len(definitions)
-					if mode == "after_discovery" && requests <= 2 {
+					if mode == "after_discovery" && requests == 1 {
 						want = 1
 					}
-					if strings.HasPrefix(mode, "kev_") {
+					if strings.HasPrefix(mode, "system_one_") {
 						want = 3
 					}
 					if len(tools) != want {
@@ -96,12 +96,9 @@ func TestNoArgToolPropertiesOnNativeProviderWire(t *testing.T) {
 					}
 					message := map[string]any{"role": "assistant", "content": "done"}
 					finish := "stop"
-					if mode == "after_discovery" && requests < 4 {
+					if mode == "after_discovery" && requests < 3 {
 						name, args := capabilityCatalogName, `{"names":[]}`
 						if requests == 2 {
-							args = `{"names":["habit.inspect"]}`
-						}
-						if requests == 3 {
 							name, args = "habit.inspect", "{}"
 						}
 						message = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprint("no-arg-", requests), "type": "function", "function": map[string]any{"name": name, "arguments": args}}}}
@@ -110,7 +107,7 @@ func TestNoArgToolPropertiesOnNativeProviderWire(t *testing.T) {
 					if mode == "after_discovery" && requests == 2 && !strings.Contains(jsonString(payload["messages"]), "habit.inspect") {
 						t.Error("directory result did not reach the next native model request")
 					}
-					if mode == "after_discovery" && requests == 4 && !strings.Contains(jsonString(payload["messages"]), "hidden-service-result") {
+					if mode == "after_discovery" && requests == 3 && !strings.Contains(jsonString(payload["messages"]), "hidden-service-result") {
 						t.Error("executed tool result did not reach the continuation")
 					}
 					part := "message"
@@ -129,7 +126,7 @@ func TestNoArgToolPropertiesOnNativeProviderWire(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				invoker := &kevDiscoveryInvoker{state: state}
+				invoker := &systemOneDiscoveryInvoker{state: state}
 				tools, err := NewADKCapabilityTools(definitions, invoker)
 				if err != nil {
 					t.Fatal(err)
@@ -141,8 +138,8 @@ func TestNoArgToolPropertiesOnNativeProviderWire(t *testing.T) {
 				}
 				wantRequests := 1
 				if mode == "after_discovery" {
-					wantRequests = 4
-					if invoker.executions != 1 || len(result.ToolResults) != 3 {
+					wantRequests = 3
+					if invoker.executions != 1 || len(result.ToolResults) != 2 {
 						t.Fatalf("discovery feedback/execution missing: executions=%d results=%d", invoker.executions, len(result.ToolResults))
 					}
 				}
@@ -176,7 +173,7 @@ func TestNoArgCatalogSchemaValidationAndCatalogParity(t *testing.T) {
 	if err := invocation.Validate(definition); err == nil {
 		t.Fatal("no-argument catalog accepted an extra argument")
 	}
-	// The directory omits schemas; explicit named disclosure returns the exact
+	// The directory includes schemas; legacy named discovery also returns the exact
 	// installed schema, including the no-argument catalog contract.
 	invocation.Arguments = json.RawMessage(`{"names":["capability.catalog"]}`)
 	catalog := capabilityCatalogCapability{catalog: registry.Catalog}

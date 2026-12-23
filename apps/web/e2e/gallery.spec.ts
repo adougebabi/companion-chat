@@ -185,7 +185,8 @@ test.describe('interactions', { tag: ['@patterns', '@overlay'] }, () => {
     const failed = rows.nth(2);
     await expect(failed.locator('.replica-task-round-trigger')).toHaveAttribute('aria-expanded', 'true');
     await expect(failed.getByRole('region', { name: '失败原因' })).toContainText('HTTP 503');
-    await expect(failed.getByRole('region', { name: '调用错误' })).toContainText('provider_unavailable');
+    await expect(failed.getByRole('region', { name: '调用错误' })).toContainText('模型服务');
+    await expect(failed.getByRole('region', { name: '调用错误' })).not.toContainText('provider_unavailable');
     // Agent runs: readable names and the failure, ids stay in 技术信息.
     await expect(sheet.getByRole('region', { name: 'Agent 运行' })).toContainText('对话思考');
     await expect(sheet.getByRole('region', { name: 'Agent 运行' })).not.toContainText('conversation_cognition');

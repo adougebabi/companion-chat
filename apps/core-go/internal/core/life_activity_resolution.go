@@ -268,12 +268,14 @@ func grantVirtualPurchaseMemberWithSourceTx(ctx context.Context, tx pgx.Tx, fluc
 	var sourceRevision any
 	if len(source) > 0 {
 		revision, ok := parseRevision(source["world_item_revision"])
-		if !ok || revision < 1 || stringValue(source["source_resource_id"]) == "" || stringValue(source["source_version"]) == "" || stringValue(source["world_item_id"]) == "" {
+		// A Studio source is a complete pair or absent: SQL-seeded world
+		// catalogue rows have none (T-416).
+		if !ok || revision < 1 || (stringValue(source["source_resource_id"]) == "") != (stringValue(source["source_version"]) == "") || stringValue(source["world_item_id"]) == "" {
 			return "", 0, errors.New("purchase_catalogue_source_invalid")
 		}
 		sourceRevision = revision
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_wardrobe_items(id,fluctlight_id,item_kind,category,slot,description,ownership,availability,source_kind,source_ref,source_item_key,acquired_at,source_resource_id,source_version,source_world_item_id,source_world_item_revision) SELECT $1::text,$2::text,$3::text,$4::text,$5::text,$6::text,'owned','available','purchase_result',$7::text,$8::text,end_at,$9::varchar,$10::varchar,$11::varchar,$12::integer FROM public.life_events WHERE id=$7::text`, itemID, fluctlightID, normalized["item_kind"], normalized["category"], normalized["slot"], normalized["description"], eventID, key, source["source_resource_id"], source["source_version"], source["world_item_id"], sourceRevision); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO public.fluctlight_wardrobe_items(id,fluctlight_id,item_kind,category,slot,description,ownership,availability,source_kind,source_ref,source_item_key,acquired_at,source_resource_id,source_version,source_world_item_id,source_world_item_revision) SELECT $1::text,$2::text,$3::text,$4::text,$5::text,$6::text,'owned','available','purchase_result',$7::text,$8::text,end_at,$9::varchar,$10::varchar,$11::varchar,$12::integer FROM public.life_events WHERE id=$7::text`, itemID, fluctlightID, normalized["item_kind"], normalized["category"], normalized["slot"], normalized["description"], eventID, key, nullableString(stringValue(source["source_resource_id"])), nullableString(stringValue(source["source_version"])), source["world_item_id"], sourceRevision); err != nil {
 		return "", 0, err
 	}
 	var revision int

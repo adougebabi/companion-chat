@@ -73,6 +73,27 @@ func (trace *ADKCapabilityTrace) recordModelToolCalls(providerRequestID string, 
 	}
 }
 
+// RecordCoreToolCall binds a call that Core runs on the character's behalf
+// after reading its reply (for example, the picture the reply says was sent)
+// to the model request whose reply asked for it. toolIndex must not collide
+// with the model's own calls in that request; callers use a high offset.
+func (trace *ADKCapabilityTrace) RecordCoreToolCall(callID, providerRequestID string, sequence uint64, toolIndex int) bool {
+	callID = strings.TrimSpace(callID)
+	if trace == nil || callID == "" {
+		return false
+	}
+	trace.mu.Lock()
+	defer trace.mu.Unlock()
+	if trace.ModelCalls == nil {
+		trace.ModelCalls = make(map[string]ADKToolCallModelIdentity)
+	}
+	if _, exists := trace.ModelCalls[callID]; exists {
+		return false
+	}
+	trace.ModelCalls[callID] = ADKToolCallModelIdentity{ProviderRequestID: strings.TrimSpace(providerRequestID), ModelCallSequence: sequence, ToolIndex: toolIndex}
+	return true
+}
+
 func (trace *ADKCapabilityTrace) ModelIdentity(callID string) (ADKToolCallModelIdentity, bool) {
 	if trace == nil {
 		return ADKToolCallModelIdentity{}, false
@@ -146,6 +167,35 @@ func (trace *ADKCapabilityTrace) FindResult(callID string) (capability.Capabilit
 		}
 	}
 	return capability.CapabilityResult{}, false
+}
+
+// AnnotateResult adds one Core-owned key to a recorded result's output (for
+// example what System One read from a published reply), so the settlement that
+// consumes the trace sees it. It never changes status or existing keys.
+func (trace *ADKCapabilityTrace) AnnotateResult(callID, key string, value any) bool {
+	if trace == nil {
+		return false
+	}
+	trace.mu.Lock()
+	defer trace.mu.Unlock()
+	for index := range trace.Results {
+		if trace.Results[index].CallID != callID {
+			continue
+		}
+		output := map[string]any{}
+		if existing, ok := trace.Results[index].Output.(map[string]any); ok {
+			for k, v := range existing {
+				output[k] = v
+			}
+		}
+		if _, exists := output[key]; exists {
+			return false
+		}
+		output[key] = value
+		trace.Results[index].Output = output
+		return true
+	}
+	return false
 }
 
 // ResultFailure keeps run-terminating execution errors alongside their

@@ -31,9 +31,9 @@ func TestCapabilityDiscoveryDistinguishesInstalledButUnauthorized(t *testing.T) 
 		t.Run(test.name, func(t *testing.T) {
 			config := decision.DefaultConfig()
 			config.Enabled = false
-			selection := &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: authorized, loaded: map[string]bool{}, version: 1}
+			selection := &systemOneRunSelection{service: &decision.Service{Settings: &systemOneFixedSettings{config: config}}, original: authorized, loaded: map[string]bool{}, version: 1}
 			ctx := withCapabilityRunRegistry(pluginTestContext(false, true), registry)
-			ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
+			ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
 			invocation := CapabilityInvocation{CallID: "catalog-authority", CapabilityName: capabilityCatalogName,
 				Arguments: json.RawMessage(`{"names":["goal_planner.query","wardrobe.wear","media.image.generate","memory.recall","not.installed"]}`),
 				Metadata:  InvocationMetadata{Surface: CapabilitySurfaceConversation}}
@@ -60,12 +60,12 @@ func TestCapabilityDiscoveryDistinguishesInstalledButUnauthorized(t *testing.T) 
 					t.Errorf("%s classified as %q, want %q", name, codes[name], want)
 				}
 			}
-			if !selection.loaded["memory.recall"] || selection.loaded["goal_planner.query"] || selection.loaded["wardrobe.wear"] || selection.loaded["media.image.generate"] {
+			if !selection.catalogTools["memory.recall"] || selection.catalogTools["goal_planner.query"] || selection.catalogTools["wardrobe.wear"] || selection.catalogTools["media.image.generate"] {
 				t.Fatalf("discovery widened the tool window: %#v", selection.loaded)
 			}
 			for _, raw := range arrayValue(output["items"]) {
 				item := mapValue(raw)
-				if name := stringValue(item["name"]); name == "goal_planner.query" || name == "wardrobe.wear" || name == "media.image.generate" {
+				if name := stringValue(item["name"]); name == "goal_planner.query" || name == "wardrobe.wear" || (name == "media.image.generate" && mapValue(raw)["parameters"] != nil) {
 					t.Errorf("unauthorized or disabled schema disclosed: %s", name)
 				}
 			}
@@ -118,9 +118,9 @@ func TestCapabilityCatalogUsesCompleteRegistryWhenRunRegistryIsNarrow(t *testing
 	}
 	config := decision.DefaultConfig()
 	config.Enabled = false
-	selection := &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: narrow.Catalog(CapabilitySurfaceNativeCognition), loaded: map[string]bool{}, version: 1}
+	selection := &systemOneRunSelection{service: &decision.Service{Settings: &systemOneFixedSettings{config: config}}, original: narrow.Catalog(CapabilitySurfaceNativeCognition), loaded: map[string]bool{}, version: 1}
 	ctx := withCapabilityRunRegistry(pluginTestContext(true, true), narrow)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
 	inv := CapabilityInvocation{CallID: "narrow-catalog", CapabilityName: capabilityCatalogName,
 		Arguments: json.RawMessage(`{"names":["wardrobe.wear","not.installed"]}`), Metadata: InvocationMetadata{Surface: CapabilitySurfaceNativeCognition}}
 	result, err := implementation.Execute(ctx, inv, CapabilityContext{})
@@ -132,20 +132,20 @@ func TestCapabilityCatalogUsesCompleteRegistryWhenRunRegistryIsNarrow(t *testing
 	for _, item := range items {
 		codes[item.Name] = item.ErrorCode
 	}
-	if codes["wardrobe.wear"] != "capability_not_authorized" || codes["not.installed"] != "capability_not_installed" || selection.loaded["wardrobe.wear"] {
+	if codes["wardrobe.wear"] != "capability_not_authorized" || codes["not.installed"] != "capability_not_installed" || selection.catalogTools["wardrobe.wear"] {
 		t.Fatalf("narrow run misclassified or loaded a tool: %#v / %#v", codes, selection.loaded)
 	}
 }
 
-func TestKevNativeRejectionDistinguishesUnauthorizedFromMissing(t *testing.T) {
+func TestSystemOneNativeRejectionDistinguishesUnauthorizedFromMissing(t *testing.T) {
 	registry := (&App{}).capabilityRegistry()
-	selection := &kevRunSelection{original: []CapabilityDefinition{{Name: capabilityCatalogName}}, loaded: map[string]bool{}}
+	selection := &systemOneRunSelection{original: []CapabilityDefinition{{Name: capabilityCatalogName}}, loaded: map[string]bool{}}
 	ctx := withCapabilityRunRegistry(context.Background(), registry)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
-	if got := kevRejectNativeTool(ctx, "persona.switch", nil); got != "capability_not_authorized" {
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
+	if got := systemOneRejectNativeTool(ctx, "persona.switch", nil); got != "capability_not_authorized" {
 		t.Fatalf("installed but unauthorized native Tool = %q", got)
 	}
-	if got := kevRejectNativeTool(ctx, "not.installed", nil); got != "capability_installation_unknown" {
+	if got := systemOneRejectNativeTool(ctx, "not.installed", nil); got != "capability_installation_unknown" {
 		t.Fatalf("unverified missing Tool = %q", got)
 	}
 }
@@ -154,9 +154,9 @@ func TestNativeInvokerRejectsInstalledToolOutsideRunScope(t *testing.T) {
 	app := &App{}
 	registry := app.capabilityRegistry()
 	app.Capabilities = registry
-	selection := &kevRunSelection{original: []CapabilityDefinition{{Name: capabilityCatalogName}}, loaded: map[string]bool{}}
+	selection := &systemOneRunSelection{original: []CapabilityDefinition{{Name: capabilityCatalogName}}, loaded: map[string]bool{}}
 	ctx := withCapabilityRunRegistry(context.Background(), registry)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
 	trace := &ADKCapabilityTrace{}
 	trace.RecordModelToolCalls("provider-test", 1, []schema.ToolCall{{ID: "unauthorized-call", Function: schema.FunctionCall{Name: "moment.publish"}}})
 	invoker := newAppADKCapabilityInvokerForContext(ctx, app, ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "self", OperationID: "run", Surface: CapabilitySurfaceConversation}, trace).(*appADKCapabilityInvoker)
@@ -178,9 +178,9 @@ func TestNativeInvokerReportsCrossSurfaceDenialWithoutSchemaDetails(t *testing.T
 	if !ok {
 		t.Fatal("planner query is not installed")
 	}
-	selection := &kevRunSelection{original: []CapabilityDefinition{planner}, loaded: map[string]bool{}}
+	selection := &systemOneRunSelection{original: []CapabilityDefinition{planner}, loaded: map[string]bool{}}
 	ctx := withCapabilityRunRegistry(context.Background(), registry)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
 	trace := &ADKCapabilityTrace{}
 	trace.RecordModelToolCalls("provider-test", 1, []schema.ToolCall{{ID: "wrong-surface", Function: schema.FunctionCall{Name: goalPlannerQuery}}})
 	invoker := newAppADKCapabilityInvokerForContext(ctx, app, ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "self", OperationID: "run", Surface: CapabilitySurfaceConversation}, trace).(*appADKCapabilityInvoker)
@@ -202,9 +202,9 @@ func TestNativeInvokerReportsDisabledBeforeInvalidArguments(t *testing.T) {
 	if !ok {
 		t.Fatal("image capability is not installed")
 	}
-	selection := &kevRunSelection{original: []CapabilityDefinition{image}, loaded: map[string]bool{}}
+	selection := &systemOneRunSelection{original: []CapabilityDefinition{image}, loaded: map[string]bool{}}
 	ctx := withCapabilityRunRegistry(pluginTestContext(false, true), registry)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
 	trace := &ADKCapabilityTrace{}
 	trace.RecordModelToolCalls("provider-test", 1, []schema.ToolCall{{ID: "disabled-image", Function: schema.FunctionCall{Name: "media.image.generate"}}})
 	invoker := newAppADKCapabilityInvokerForContext(ctx, app, ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "self", OperationID: "run", Surface: CapabilitySurfaceConversation}, trace).(*appADKCapabilityInvoker)
@@ -268,7 +268,7 @@ func TestPostgresStandaloneCapabilityCatalogKeepsAuthorizationBoundaries(t *test
 	}
 	for _, raw := range arrayValue(output["items"]) {
 		name := stringValue(mapValue(raw)["name"])
-		if name == "goal_planner.query" || name == "media.image.generate" {
+		if name == "goal_planner.query" || (name == "media.image.generate" && mapValue(raw)["parameters"] != nil) {
 			t.Errorf("unauthorized or disabled schema disclosed: %s", name)
 		}
 	}
@@ -290,9 +290,9 @@ func TestNativeInvokerUsesCompleteRegistryForNarrowRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selection := &kevRunSelection{original: narrow.Catalog(CapabilitySurfaceNativeCognition), loaded: map[string]bool{}}
+	selection := &systemOneRunSelection{original: narrow.Catalog(CapabilitySurfaceNativeCognition), loaded: map[string]bool{}}
 	ctx := withCapabilityRunRegistry(context.Background(), narrow)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
 	trace := &ADKCapabilityTrace{}
 	trace.RecordModelToolCalls("provider-test", 1, []schema.ToolCall{{ID: "narrow-call", Function: schema.FunctionCall{Name: wardrobeWearCapabilityName}}})
 	invoker := newAppADKCapabilityInvokerForContext(ctx, app, ADKCapabilityRequest{AuthorizationActorID: "owner", FluctlightID: "self", OperationID: "run", Surface: CapabilitySurfaceNativeCognition}, trace).(*appADKCapabilityInvoker)
@@ -309,7 +309,7 @@ func TestNativeInvokerUsesCompleteRegistryForNarrowRun(t *testing.T) {
 	}
 }
 
-func TestFormalAgentWithoutKevRejectsToolOutsideStage(t *testing.T) {
+func TestFormalAgentWithoutSystemOneRejectsToolOutsideStage(t *testing.T) {
 	requests := 0
 	router := newFakeProviderRouter().otherwise(func(payload map[string]any) fakeProviderResult {
 		requests++
@@ -351,7 +351,7 @@ func TestFormalAgentReplaysCommittedToolAfterPluginDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstCtx = context.WithValue(firstCtx, kevRunSelectionKey{}, &kevRunSelection{original: definitions, loaded: map[string]bool{}})
+	firstCtx = context.WithValue(firstCtx, systemOneRunSelectionKey{}, &systemOneRunSelection{original: definitions, loaded: map[string]bool{}})
 	firstTrace := &ADKCapabilityTrace{}
 	firstTrace.RecordModelToolCalls("first-provider", 1, []schema.ToolCall{{ID: "first-call", Function: schema.FunctionCall{Name: "moment.publish"}}})
 	request := ADKCapabilityRequest{AuthorizationActorID: owner, SubjectActorID: owner, FluctlightID: self, OperationID: root,
@@ -400,9 +400,9 @@ func TestCapabilityCatalogListsCurrentLoadedWindow(t *testing.T) {
 	registry := (&App{}).capabilityRegistry()
 	config := decision.DefaultConfig()
 	config.Enabled = false
-	selection := &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: registry.Catalog(CapabilitySurfaceConversation), loaded: map[string]bool{}, version: 1}
+	selection := &systemOneRunSelection{service: &decision.Service{Settings: &systemOneFixedSettings{config: config}}, original: registry.Catalog(CapabilitySurfaceConversation), loaded: map[string]bool{}, version: 1}
 	ctx := withCapabilityRunRegistry(pluginTestContext(false, true), registry)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
 	if loaded, unavailable, err := selection.load(ctx, []string{"memory.recall"}); err != nil || len(loaded) != 1 || len(unavailable) != 0 {
 		t.Fatalf("load selected Tool: %v %v %v", loaded, unavailable, err)
 	}
@@ -418,20 +418,14 @@ func TestCapabilityCatalogListsCurrentLoadedWindow(t *testing.T) {
 		t.Fatalf("catalog lost current visible Tool window: %#v", loaded)
 	}
 	for _, raw := range arrayValue(output["items"]) {
-		if _, exists := mapValue(raw)["parameters"]; exists {
-			t.Fatal("listing loaded state leaked unrequested schemas")
+		item := mapValue(raw)
+		if (item["parameters"] != nil) != (item["status"] != "disabled") {
+			t.Fatalf("schema does not match availability: %v", item["name"])
 		}
 	}
-	selection.service.Settings.(*kevFixedSettings).config.Enabled = true
-	result, err = catalog.Execute(ctx, CapabilityInvocation{CallID: "catalog-after-settings-change", CapabilityName: capabilityCatalogName,
-		Arguments: json.RawMessage(`{"names":[]}`), Metadata: InvocationMetadata{Surface: CapabilitySurfaceConversation}}, CapabilityContext{})
-	if err != nil || containsStringValue(arrayValue(mapValue(result.Output)["loaded"]), "memory.recall") {
-		t.Fatalf("catalog kept a revoked Tool window: %#v %v", result.Output, err)
-	}
 	selection.service = nil
-	result, err = catalog.Execute(ctx, CapabilityInvocation{CallID: "catalog-unavailable-settings", CapabilityName: capabilityCatalogName,
-		Arguments: json.RawMessage(`{"names":[]}`), Metadata: InvocationMetadata{Surface: CapabilitySurfaceConversation}}, CapabilityContext{})
-	if err != nil || mapValue(result.Output)["loaded_state"] != "unknown" {
-		t.Fatalf("catalog claimed a known Tool window without settings: %#v %v", result.Output, err)
+	next, err := selection.definitions(ctx)
+	if err != nil || len(next) != len(loaded) {
+		t.Fatalf("queried catalog depends on recommendation service: %d %v", len(next), err)
 	}
 }

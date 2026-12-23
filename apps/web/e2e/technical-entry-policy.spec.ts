@@ -1,3 +1,4 @@
+import {diagnosticDownload} from './support/diagnostic-download';
 import {readFile} from 'node:fs/promises';
 import {test,expect,fid,press} from './support/journey';
 import {expectNoLayoutDefects} from './support/layout';
@@ -14,6 +15,9 @@ test.describe('technical entry cleanup',{tag:['@technical-entry-policy','@task-d
   const api='/api/diagnostic-records/model-runs/journey-model-0',source='/diag?view=calls';
   await app.open('/diag/record/model-runs/journey-model-0?returnTo='+encodeURIComponent('#'+source));
   const expected=await(await page.request.get(app.origin+api)).json();
+  await expect(page.locator('[data-diagnostic-summary]')).toContainText('模型调用');
+  const reading=page.getByRole('tabpanel',{name:'记录内容'});
+  await expect(reading).not.toContainText(/model-runs|correlation_id|turn_id/);
   const download=page.getByRole('link',{name:'下载当前记录',exact:true});await expect(download).toHaveCount(1);
   await expect(page.getByRole('tab',{name:'记录内容',exact:true})).toHaveAttribute('data-state','active');
   await expectNoLayoutDefects(page,page.locator('.workspace-page'),{minTarget:page.viewportSize()!.width<640?40:0});
@@ -25,20 +29,33 @@ test.describe('technical entry cleanup',{tag:['@technical-entry-policy','@task-d
 });
 
 test('business lookup reads the explicit role and returns to its central lookup form',{tag:'@technical-entry-policy'},async({page,app})=>{
- await app.open('/diag/lookup');await page.getByLabel('所属角色标识',{exact:true}).fill(fid);
- await press(page,page.getByRole('button',{name:'读取完整记录',exact:true}));
+ const target='fluctlight-fixture-two',path='/api/fluctlights/'+target+'/detail';
+ await app.open('/diag/lookup');
+ await page.getByLabel('所属角色标识',{exact:true}).fill(target);
+ const [read]=await Promise.all([
+  page.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname===path),
+  press(page,page.getByRole('button',{name:'读取完整记录',exact:true})),
+ ]);
+ expect(read.ok()).toBe(true);
  await expect(page).toHaveURL(/#\/diag\/record\/business-character\/current/);
- await expect(page.getByRole('link',{name:'下载当前记录',exact:true})).toHaveCount(1);
+ expect(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('fid')).toBe(target);
+ const file=await diagnosticDownload(page,page.getByRole('link',{name:'下载当前记录',exact:true}));
+ expect(JSON.parse(await readFile((await file.path())!,'utf8'))).toEqual(await read.json());
  await expect(page.getByRole('link',{name:'返回来源页面',exact:true})).toHaveAttribute('href','#/diag/lookup');
- expect((await app.traffic()).some(row=>row.method==='GET'&&row.path==='/api/fluctlights/'+fid+'/detail')).toBe(true);
 });
 
 test('request diagnostic keeps the full original response envelope and safe reading summary',{tag:'@technical-entry-policy'},async({page,app})=>{
- const record={id:'selected-request-policy',kind:'memory_suggestion',status:'failed',created_at:'2026-12-01T00:00:00Z',payload:{reason:'保留本次输入'},result:{error_code:'owner_life_assessment_failed'},tasks:[],future_extension:{constructor:'保留未知键',values:[false,0,null]}};
+ const record={id:'selected-request-policy',fluctlight_id:'fluctlight-fixture-two',kind:'memory_suggestion',status:'failed',created_at:'2026-12-01T00:00:00Z',payload:{reason:'保留本次输入'},result:{error_code:'owner_life_assessment_failed'},tasks:[],future_extension:{constructor:'保留未知键',values:[false,0,null]}};
  await page.route('**/api/owner-requests/selected-request-policy',route=>route.fulfill({json:record}));
  await app.open('/diag/request/selected-request-policy?returnTo='+encodeURIComponent('#/inbox'));
  await expect(page.locator('[data-diagnostic-summary]')).toContainText('本次请求未能完成判断');
- const downloading=page.waitForEvent('download');await press(page,page.getByRole('link',{name:'下载当前记录',exact:true}));
- const file=await downloading;expect(JSON.parse(await readFile((await file.path())!,'utf8'))).toEqual(record);
+ if(page.viewportSize()!.width<640)await expect(page.locator('.mobile-app-identity')).toContainText('季川');
+ const file=await diagnosticDownload(page,page.getByRole('link',{name:'下载当前记录',exact:true}));
+ expect(JSON.parse(await readFile((await file.path())!,'utf8'))).toEqual(record);
  await press(page,page.getByRole('link',{name:'返回来源页面',exact:true}));await expect(page).toHaveURL(app.origin+'/#/inbox');
+});
+
+test('invalid diagnostic return targets describe the fallback',{tag:'@technical-entry-policy'},async({page,app})=>{
+ await app.open('/diag/record/model-runs/journey-model-0?returnTo='+encodeURIComponent('https://elsewhere.invalid/'));
+ await expect(page.getByRole('link',{name:'返回分区',exact:true})).toHaveAttribute('href','#/diag/model-runs');
 });

@@ -42,6 +42,7 @@ const (
 	PersonaSwitchDiagnosticFieldMissing       = "takeover_rule_field_missing"
 	PersonaSwitchDiagnosticTargetExplicit     = "takeover_target_explicit_required"
 	PersonaSwitchDiagnosticEnabledInvalid     = "takeover_rule_enabled_invalid"
+	PersonaSwitchDiagnosticScheduleInvalid    = "switch_schedule_invalid"
 )
 
 type PersonaSwitchRule struct {

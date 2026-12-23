@@ -61,7 +61,7 @@ func TestConversationSegmentToDailyMemoryAndRawCorrection(t *testing.T) {
 	}
 	providerHTTP := &http.Client{Transport: projectHealthRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(request.Body)
-		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "summary": "这段讨论了一个尚未完成的计划。", "ending_state": "约定稍后再谈", "open_threads": []any{"计划待确认"}, "core_events": []any{"用户提出计划"}}
+		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "memories": []any{}, "summary": "这段讨论了一个尚未完成的计划。", "ending_state": "约定稍后再谈", "open_threads": []any{"计划待确认"}, "core_events": []any{"用户提出计划"}}
 		if strings.Contains(string(body), "conversation_daily_memory_v1") {
 			if !strings.Contains(string(body), "计划待确认") || !strings.Contains(string(body), "用户提出计划") {
 				return nil, errors.New("daily model lost segment open threads or core events")
@@ -538,7 +538,7 @@ func TestLongIdleConversationDrainsAllSegmentsIntoOneDayMemory(t *testing.T) {
 	}
 	providerHTTP := &http.Client{Transport: projectHealthRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(request.Body)
-		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "summary": "本阶段继续讨论同一主题。", "ending_state": "暂告一段落", "open_threads": []any{}, "core_events": []any{}}
+		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "memories": []any{}, "summary": "本阶段继续讨论同一主题。", "ending_state": "暂告一段落", "open_threads": []any{}, "core_events": []any{}}
 		if strings.Contains(string(body), "conversation_daily_memory_v1") {
 			value = map[string]any{"schema_version": conversationDailyMemorySchemaVersion, "episode": "当天长谈同一主题，结束时暂告一段落。"}
 		}

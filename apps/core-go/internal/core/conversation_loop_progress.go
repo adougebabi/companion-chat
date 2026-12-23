@@ -136,16 +136,23 @@ func conversationLoadedQueryPhase(ctx context.Context) []string {
 			continue
 		}
 		out := mapValue(result.Output)
-		if result.Status != "completed" || len(arrayValue(out["loaded"])) == 0 || len(arrayValue(out["unavailable"])) > 0 {
+		requested, explicit := out["requested"]
+		if !explicit {
+			requested = out["loaded"]
+		} // Receipts written before query-all.
+		if explicit && len(arrayValue(requested)) == 0 {
+			return nil
+		}
+		if result.Status != "completed" || len(arrayValue(requested)) == 0 || len(arrayValue(out["unavailable"])) > 0 {
 			continue
 		}
-		key := jsonString(out["loaded"])
+		key := jsonString(requested)
 		seen[key]++
 		if seen[key] < 2 {
 			continue
 		}
 		var names []string
-		for _, raw := range arrayValue(out["loaded"]) {
+		for _, raw := range arrayValue(requested) {
 			name := stringValue(raw)
 			definition, found := invoker.scopeRegistry.Definition(name)
 			if found && definition.Type == CapabilityTypeQuery && definition.SideEffectClass == "read_only" && name != capabilityCatalogName {

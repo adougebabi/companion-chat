@@ -1,6 +1,8 @@
 const modes=new Set(['all','unread','pending']);
 
-/** Only explicit URL fields override the Owner's optional display preferences. */
+/** Only explicit URL fields override the Owner's optional display preferences.
+ * @returns {{mode?: string, fid?: string}}
+ */
 export function inboxViewFromHash(hash){
  const [path,search='']=String(hash||'').replace(/^#/,'').split('?');
  if(!['/inbox','/diag/pending'].includes(path))return {};

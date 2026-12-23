@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -34,14 +33,8 @@ func TestPhysicalEinoContinuationBudgetCountsToolResultAndMultimodalImage(t *tes
 		{Role: schema.Assistant, ToolCalls: []schema.ToolCall{{ID: "call-1", Type: "function", Function: schema.FunctionCall{Name: "wardrobe.inspect", Arguments: `{}`}}}},
 		{Role: schema.Tool, ToolCallID: "call-1", Content: strings.Repeat("真实衣柜查询结果", 1500)},
 	}
-	if err := model.enforcePhysicalInputBudget(context.Background(), input); err != nil {
+	if err := model.recordPhysicalInputDiagnostics(context.Background(), input); err != nil {
 		t.Fatalf("oversize real Tool result was sent to Provider or misclassified: %v", err)
-	}
-	if got := providerRunErrorCode(ErrPromptRequiredBudgetExceeded); got != "prompt_required_budget_exceeded" {
-		t.Fatalf("physical budget classified as %q", got)
-	}
-	if got := wrapPhysicalProviderRequestError(ErrPromptRequiredBudgetExceeded); !errors.Is(got, ErrPromptRequiredBudgetExceeded) {
-		t.Fatalf("physical budget error was hidden: %v", got)
 	}
 	parts, err := providerMessagesToEino([]map[string]any{{"role": "user", "content": []any{
 		map[string]any{"type": "text", "text": "看这张图"},

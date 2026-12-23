@@ -19,9 +19,9 @@ func TestChatRepeatedFailedActionReturnsResultAndForcesReply(t *testing.T) {
 	if !ok {
 		t.Fatal("moment.publish is not installed")
 	}
-	selection := &kevRunSelection{original: []CapabilityDefinition{publish}, loaded: map[string]bool{"moment.publish": true}}
+	selection := &systemOneRunSelection{original: []CapabilityDefinition{publish}, loaded: map[string]bool{"moment.publish": true}}
 	ctx := withCapabilityRunRegistry(context.Background(), registry)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, selection)
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, selection)
 	trace := &ADKCapabilityTrace{}
 	args := `{"text":"同一条动态"}`
 	trace.Append(CapabilityInvocation{CallID: "first", CapabilityName: "moment.publish", Arguments: []byte(args)},

@@ -8,6 +8,7 @@ import {ArrowUpRightIcon as ExternalLinkIcon,MoreHorizontalIcon as MoreActionsIc
 import ConfirmationFrame from "@/react-app/shared/ConfirmationFrame";
 import StarRating from '@/react-app/shared/StarRating';
 import {DiaryCalendar} from '@/react-app/shared/DateField';
+import TimeField from '@/react-app/shared/TimeField';
 import { readValue } from "@/state/view-model";
 import { cn } from "@/lib/utils";
 import {
@@ -69,8 +70,7 @@ export function LifePageView({ view: view }) {
                       className="schedule-editor"
                       onSubmit={eventModifiers(view.saveSchedule, ["prevent"])}
                     >
-                      <FieldInput
-                        type="time"
+                      <TimeField
                         aria-label="时间"
                         value={view.time.value}
                         onChange={(event) => {

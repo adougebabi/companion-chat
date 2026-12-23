@@ -5,12 +5,14 @@ import {Textarea} from '../controls';
 import DateTimeField from './DateTimeField';
 
 import {userInstant} from '@/v3/presentation-time.mjs';
+import {formatChineseDate,formatChineseInstant} from '@/lib/instant.ts';
 import {promiseLabel,promiseWindow,promisePlace,promiseActivity,promiseHistoryLabel,intentionText,intentionLabel,promiseSourceHref,promisePlaceMatched,readableReason} from '@/approved-ui/promise-presentation.mjs';
 import {requestDecisionText} from '@/v3/proto/components/request-failure.js';
 
-const failure=source=><>{source.error}{source.failure&&null}</>;
+
 function State({source,label,children,emptyTitle,emptyDescription,emptyAction}){
- return <DataState label={label} loading={source.busy||(!source.ready&&!source.error)} error={source.error?failure(source):undefined} hasData={source.items.length>0} empty={source.ready&&!source.items.length} emptyTitle={emptyTitle} emptyDescription={emptyDescription} emptyAction={emptyAction} onRetry={source.retry}>{children}</DataState>;
+ useOperationIssue({needed:!!source.error&&!source.items.length,title:label+'读取失败',data:{failure:source.failure||source.error}});
+ return <DataState label={label} loading={source.busy||(!source.ready&&!source.error)} error={source.error||undefined} hasData={source.items.length>0} empty={source.ready&&!source.items.length} emptyTitle={emptyTitle} emptyDescription={emptyDescription} emptyAction={emptyAction} onRetry={source.retry}>{children}</DataState>;
 }
 function More({source,label}){return source.cursor?<Button variant="outline" disabled={source.busy} onClick={source.more}>加载更多{label}</Button>:null;}
 export function PromiseRecords({promises,intentions,fid,readonly=false,writeDisabled=readonly,onPropose,onOpen,returnTo}){
@@ -43,10 +45,10 @@ export function PromiseRecordContent({promise:p,history,fid,returnTo}){
 
   </div>
   {p.intention&&<PageSection title="关联意向"><p>{intentionText(p.intention)}</p><p className="text-sm text-muted-foreground">{intentionLabel(p.intention.status)}</p></PageSection>}
-  {!!p.scheduled_items?.length&&<PageSection title="关联日程"><RecordList label="约定的关联日程">{p.scheduled_items.map((item,index)=><RecordListItem key={item.schedule_item_id||index} title={item.local_date||'日期尚未读到'} meta={[item.start_at&&userInstant(item.start_at),item.end_at&&userInstant(item.end_at)].filter(Boolean).join(' — ')} status={item.valid?'当前关联有效':'保留的历史安排'} actions={item.local_date?<Button asChild variant="link"><a href={promiseSourceHref('/c/'+encodeURIComponent(fid)+'/life/schedule?tab=timeline&date='+encodeURIComponent(item.local_date),returnTo)}>查看已关联日程</a></Button>:undefined}><p className="text-sm text-muted-foreground">{item.valid?'排入日程不代表执行或履约。':'这项约定已结束或改变时段，此处保留原安排记录。'}</p></RecordListItem>)}</RecordList></PageSection>}
+  {!!p.scheduled_items?.length&&<PageSection title="关联日程"><RecordList label="约定的关联日程">{p.scheduled_items.map((item,index)=><RecordListItem key={item.schedule_item_id||index} title={item.local_date?formatChineseDate(item.local_date):'日期尚未读到'} meta={[item.start_at&&formatChineseInstant(item.start_at),item.end_at&&formatChineseInstant(item.end_at)].filter(Boolean).join(' — ')} status={item.valid?'当前关联有效':'保留的历史安排'} actions={item.local_date?<Button asChild variant="link"><a href={promiseSourceHref('/c/'+encodeURIComponent(fid)+'/life/schedule?tab=timeline&date='+encodeURIComponent(item.local_date),returnTo)}>查看已关联日程</a></Button>:undefined}><p className="text-sm text-muted-foreground">{item.valid?'排入日程不代表执行或履约。':'这项约定已结束或改变时段，此处保留原安排记录。'}</p></RecordListItem>)}</RecordList></PageSection>}
   <PageSection title="修订历史">
    <State source={history} label="约定历史" emptyTitle="尚无可读取的修订历史" emptyDescription={p.legacy_unlinked?'历史提议保留原请求结果，没有补造修订历史。':undefined}>
-    <RecordList label="约定修订历史">{history.items.map((row,index)=><RecordListItem key={row.id||index} title={promiseHistoryLabel(row.operation)} meta={row.occurred_at?userInstant(row.occurred_at):undefined}>{readableReason(row.reason)&&<p>{readableReason(row.reason)}</p>}</RecordListItem>)}</RecordList><More source={history} label="约定历史"/>
+    <RecordList label="约定修订历史">{history.items.map((row,index)=><RecordListItem key={row.id||index} title={promiseHistoryLabel(row.operation)} meta={row.occurred_at?formatChineseInstant(row.occurred_at):undefined}>{readableReason(row.reason)&&<p>{readableReason(row.reason)}</p>}</RecordListItem>)}</RecordList><More source={history} label="约定历史"/>
    </State>
   </PageSection>
 
@@ -58,8 +60,8 @@ export function PromiseFormFields({mode,draft,onChange}){
  return <>
   {mode==='propose'?<FormSection title="约定内容"><FormField label="约定内容" required>{attrs=><Textarea {...attrs} name="title" value={draft.title} onChange={event=>onChange({title:event.target.value})}/>}</FormField></FormSection>:draft.title&&<p>{draft.title}</p>}
   {time&&<FormSection title="履行时间窗" description="按北京时间填写；最早开始可留空，最迟履行期限需要在未来。">
-   <FormField label="最早开始（可选）">{attrs=><DateTimeField {...attrs} aria-label="最早开始（可选）" value={draft.startsLocal} onChange={event=>onChange({startsLocal:event.target.value})}/>}</FormField>
-   <FormField label="最迟履行期限" required>{attrs=><DateTimeField {...attrs} aria-label="最迟履行期限" value={draft.dueLocal} onChange={event=>onChange({dueLocal:event.target.value})}/>}</FormField>
+   <FormField label="最早开始（可选）">{attrs=><DateTimeField {...attrs} displayFormat="chinese" aria-label="最早开始（可选）" value={draft.startsLocal} onChange={event=>onChange({startsLocal:event.target.value})}/>}</FormField>
+   <FormField label="最迟履行期限" required>{attrs=><DateTimeField {...attrs} displayFormat="chinese" aria-label="最迟履行期限" value={draft.dueLocal} onChange={event=>onChange({dueLocal:event.target.value})}/>}</FormField>
   </FormSection>}
   <FormSection title={mode==='propose'?'提出原因':'想对她说的话'}><FormField label={mode==='propose'?'提出原因':'理由'} required>{attrs=><Textarea {...attrs} name="reason" value={draft.reason} onChange={event=>onChange({reason:event.target.value})}/>}</FormField></FormSection>
  </>;

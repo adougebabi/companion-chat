@@ -26,6 +26,11 @@ func DecryptSecret(key []byte, purpose string, nonce, ciphertext []byte) (string
 		return "", err
 	}
 	plain, err := gcm.Open(nil, nonce, ciphertext, []byte(purpose))
+	// The naming migration moves the row without the deployment encryption key.
+	// Only this credential can authenticate against its previous exact purpose.
+	if err != nil && purpose == "system_one:systemone" {
+		plain, err = gcm.Open(nil, nonce, ciphertext, []byte("kev:systemone"))
+	}
 	if err != nil {
 		return "", errors.New("settings secret authentication failed")
 	}

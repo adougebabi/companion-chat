@@ -172,7 +172,7 @@ func TestPhysicalBudgetCompactionPreservesCurrentStateAndToolProtocol(t *testing
 	result := &schema.Message{Role: schema.Tool, ToolCallID: "wear", Content: `{"status":"completed","items":["borrowed-shirt"]}`}
 	input := []*schema.Message{{Role: schema.System, Content: "trusted"}, {Role: schema.User, Content: "[RUNTIME CONTEXT]\nactual wearing\n[/RUNTIME CONTEXT]"}, {Role: schema.User, Content: "拍借来的衣服"}, call, result}
 	compact, err := model.preparePhysicalInput(context.Background(), input)
-	if err != nil || model.enforcePhysicalInputBudget(context.Background(), compact) != nil {
+	if err != nil || model.recordPhysicalInputDiagnostics(context.Background(), compact) != nil {
 		t.Fatalf("safe reasoning compaction failed: %v", err)
 	}
 	if len(compact) != len(input) || compact[1].Content != input[1].Content || compact[2].Content != input[2].Content || compact[3].ToolCalls[0].ID != compact[4].ToolCallID || compact[4].Content != result.Content || call.ReasoningContent == "" {
@@ -194,7 +194,7 @@ func TestPhysicalBudgetDropsOnlyCompleteHistoricalTurnsAndKeepsOversizeLatestRes
 	}
 	compact = append(compact, &schema.Message{Role: schema.Assistant, ToolCalls: []schema.ToolCall{{ID: "latest", Function: schema.FunctionCall{Name: "wardrobe.inspect", Arguments: `{}`}}}}, &schema.Message{Role: schema.Tool, ToolCallID: "latest", Content: strings.Repeat("必需结果", 2000)})
 	protected, err := model.preparePhysicalInput(context.Background(), compact)
-	if err != nil || len(protected) != len(compact) || model.enforcePhysicalInputBudget(context.Background(), protected) != nil {
+	if err != nil || len(protected) != len(compact) || model.recordPhysicalInputDiagnostics(context.Background(), protected) != nil {
 		t.Fatalf("oversize required result silently discarded: %#v err=%v", protected, err)
 	}
 }
@@ -231,7 +231,7 @@ func TestStaleReplyIsRecoverableFeedbackAndCancellationRemainsCancellation(t *te
 	}
 }
 
-func TestADKFinalRepairIsolatesKevToolsAndPersona(t *testing.T) {
+func TestADKFinalRepairIsolatesSystemOneToolsAndPersona(t *testing.T) {
 	for _, streaming := range []bool{false, true} {
 		t.Run(fmt.Sprint(streaming), func(t *testing.T) {
 			var requests atomic.Int32
@@ -269,11 +269,11 @@ func TestADKFinalRepairIsolatesKevToolsAndPersona(t *testing.T) {
 			defer server.Close()
 			config := decision.DefaultConfig()
 			config.Enabled = true
-			state := &kevRunSelection{service: &decision.Service{Settings: &kevFixedSettings{config: config}}, original: defs, loaded: map[string]bool{"hidden": true}, version: 1}
-			invoker := &kevDiscoveryInvoker{state: state}
+			state := &systemOneRunSelection{service: &decision.Service{Settings: &systemOneFixedSettings{config: config}}, original: defs, loaded: map[string]bool{"hidden": true}, version: 1}
+			invoker := &systemOneDiscoveryInvoker{state: state}
 			ctx := withADKCapabilityContext(context.Background(), invoker, &ADKCapabilityTrace{}, nil)
-			ctx = context.WithValue(ctx, kevRunSelectionKey{}, state)
-			ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{evaluated: true, app: &App{Kev: &decision.Service{Settings: &kevFixedSettings{config: config}}}})
+			ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, state)
+			ctx = context.WithValue(ctx, systemOnePersonaKey{}, &systemOnePersonaAdmission{evaluated: true, app: &App{SystemOne: &decision.Service{Settings: &systemOneFixedSettings{config: config}}}})
 			ctx = withPhysicalModelRequestPolicy(ctx, physicalModelRequestPolicyFunc(func(context.Context) (physicalModelRequestDecision, error) {
 				return physicalModelRequestDecision{ToolChoice: schema.ToolChoiceForced}, nil
 			}))

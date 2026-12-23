@@ -15,6 +15,7 @@ import (
 
 	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/core"
 	browserboundary "github.com/fluctlight/local-ai-companion/apps/core-go/internal/httpapi/browser"
+	"github.com/fluctlight/local-ai-companion/apps/core-go/internal/migrations"
 )
 
 const serviceKeyHeader = "X-Fluctlight-Service-Key"
@@ -234,8 +235,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/conversations/{conversationID}/history", s.history)
 	mux.HandleFunc("POST /internal/conversations/{conversationID}/turn", s.turn)
 	mux.HandleFunc("GET /internal/media/{assetID}", s.media)
-	mux.HandleFunc("GET /internal/diagnostics/kev-decisions", s.kevDecisions)
-	mux.HandleFunc("POST /internal/settings/kev/test-connection", s.kevConnection)
+	mux.HandleFunc("GET /internal/diagnostics/system-one-decisions", s.systemOneDecisions)
+	mux.HandleFunc("GET /internal/diagnostics/kev-decisions", s.systemOneDecisions)
+	mux.HandleFunc("POST /internal/settings/system-one/test-connection", s.systemOneConnection)
+	mux.HandleFunc("POST /internal/settings/kev/test-connection", s.systemOneConnection)
 	mux.HandleFunc("POST /internal/settings/vision/test", s.visionConnection)
 	mux.HandleFunc("GET /internal/diagnostics", s.diagnostics)
 	mux.HandleFunc("GET /internal/diagnostic-export", s.streamOwnerDiagnosticExport)
@@ -293,11 +296,37 @@ func (s *Server) live(response http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) ready(response http.ResponseWriter, request *http.Request) {
-	if err := s.repository.Ping(request.Context()); err != nil {
+	if err := s.readiness(request.Context()); err != nil {
+		var head *migrations.HeadError
+		if errors.As(err, &head) {
+			writeErrorDetails(response, http.StatusServiceUnavailable, "core_go_not_ready", map[string]any{"reason": string(head.Reason)})
+			return
+		}
 		writeError(response, http.StatusServiceUnavailable, "core_go_not_ready")
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]string{"status": "ready", "role": "api"})
+}
+
+// readiness pings PostgreSQL and, for the real repository, requires the
+// database migration ledger to equal this build's head. It never migrates.
+func (s *Server) readiness(ctx context.Context) error {
+	if s == nil || s.repository == nil {
+		return errors.New("API repository is unavailable")
+	}
+	if err := s.repository.Ping(ctx); err != nil {
+		return err
+	}
+	schema, ok := s.repository.(interface{ VerifySchemaHead(context.Context) error })
+	if !ok {
+		return nil
+	}
+	err := schema.VerifySchemaHead(ctx)
+	var head *migrations.HeadError
+	if errors.As(err, &head) && s.logger != nil {
+		s.logger.Error("Core schema head does not match this build", "reason", head.Reason, "database_head", head.Current, "expected_head", head.Expected)
+	}
+	return err
 }
 
 func (s *Server) ping(response http.ResponseWriter, request *http.Request) {

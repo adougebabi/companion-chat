@@ -154,8 +154,8 @@ type ConversationReplyTaskInput struct {
 func isolatedReplyModelContext(ctx context.Context) context.Context {
 	ctx = withoutPhysicalModelRequestPolicy(ctx)
 	ctx = withoutAgentModelRoute(ctx)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, (*kevRunSelection)(nil))
-	ctx = context.WithValue(ctx, kevPersonaKey{}, (*kevPersonaAdmission)(nil))
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, (*systemOneRunSelection)(nil))
+	ctx = context.WithValue(ctx, systemOnePersonaKey{}, (*systemOnePersonaAdmission)(nil))
 	ctx = context.WithValue(ctx, adkConversationContextKey{}, adkConversationContext{})
 	ctx = context.WithValue(ctx, runtimeContextRefreshPlanKey{}, (func(context.Context) (modelContextRefreshContent, error))(nil))
 	ctx = context.WithValue(ctx, finalRepairContextKey{}, false)

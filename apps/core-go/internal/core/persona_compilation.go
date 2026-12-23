@@ -9,7 +9,11 @@ import (
 )
 
 const personaCompilationRulesVersion = "working-persona.compile.v2"
-const defaultWorkingPersonaMaxRunes = 3600
+
+// legacyWorkingPersonaBudgetColumn fills the retired NOT NULL budget_runes
+// column of fluctlight_working_personas. It is never read back, compared or
+// used to limit a portrait: Working Persona length is not capped by Core.
+const legacyWorkingPersonaBudgetColumn = 3600
 
 type PersonaCompilationInput struct {
 	CorePersona         map[string]any
@@ -17,7 +21,6 @@ type PersonaCompilationInput struct {
 	EffectivePersona    map[string]any
 	SourceRevision      int
 	OverlayRevision     int
-	TargetBudgetRunes   int
 	EffectiveLifeHabits *[]any
 }
 
@@ -41,12 +44,11 @@ type CompiledWorkingPersona struct {
 	SourceHash      string                    `json:"source_hash"`
 	OverlayRevision int                       `json:"overlay_revision"`
 	RulesVersion    string                    `json:"rules_version"`
-	BudgetRunes     int                       `json:"budget_runes"`
 }
 
 func personaCompilationResponseSchema() map[string]any {
 	return objectSchema(map[string]any{
-		"portrait_text": map[string]any{"type": "string", "minLength": 1, "maxLength": 12000},
+		"portrait_text": map[string]any{"type": "string", "minLength": 1},
 	}, []string{"portrait_text"}, false)
 }
 
@@ -223,16 +225,6 @@ func safePersonaFactMap(value map[string]any) map[string]any {
 }
 
 func (a *App) CompileWorkingPersona(ctx context.Context, input PersonaCompilationInput) (CompiledWorkingPersona, error) {
-	if input.TargetBudgetRunes == 0 {
-		if a == nil || a.DB == nil {
-			return CompiledWorkingPersona{}, errors.New("persona_compilation_budget_unavailable")
-		}
-		budget, err := readWorkingPersonaBudget(ctx, a.DB.Pool())
-		if err != nil {
-			return CompiledWorkingPersona{}, err
-		}
-		input.TargetBudgetRunes = budget
-	}
 	source, err := personaCompilationSource(input)
 	if err != nil {
 		return CompiledWorkingPersona{}, err
@@ -289,7 +281,7 @@ func (a *App) CompileWorkingPersona(ctx context.Context, input PersonaCompilatio
 		if attempt == 1 {
 			return CompiledWorkingPersona{}, validationErr
 		}
-		messages = append(messages, map[string]any{"role": "assistant", "content": jsonString(run.Completion.Structured)}, map[string]any{"role": "user", "content": renderProviderJSON(map[string]any{"validation_feedback": validationErr.Error(), "instruction": "Return only a JSON object with one non-empty portrait_text string for the same supplied source and profile. Keep it within the stated rune budget; do not include fact arrays or source paths."})})
+		messages = append(messages, map[string]any{"role": "assistant", "content": jsonString(run.Completion.Structured)}, map[string]any{"role": "user", "content": renderProviderJSON(map[string]any{"validation_feedback": validationErr.Error(), "instruction": "Return only a JSON object with one non-empty portrait_text string for the same supplied source and profile. Do not include fact arrays or source paths."})})
 	}
 	return CompiledWorkingPersona{}, errors.New("persona_compilation_retry_exhausted")
 }
@@ -300,7 +292,7 @@ func personaCompilationModelPayload(input PersonaCompilationInput, source map[st
 	delete(profile, "id")
 	delete(visible, "personality")
 	delete(visible, "behavioral_policy")
-	return map[string]any{"target_max_runes": input.TargetBudgetRunes, "source": visible}
+	return map[string]any{"source": visible}
 }
 
 func decodeCompiledWorkingPersona(output, source map[string]any, input PersonaCompilationInput) (CompiledWorkingPersona, error) {
@@ -313,10 +305,7 @@ func decodeCompiledWorkingPersona(output, source map[string]any, input PersonaCo
 	result := CompiledWorkingPersona{
 		ProfileID: input.ProfileID, SourceRevision: input.SourceRevision,
 		SourceHash: stableDigest(jsonString(source)), OverlayRevision: input.OverlayRevision,
-		RulesVersion: personaCompilationRulesVersion, BudgetRunes: input.TargetBudgetRunes,
-	}
-	if result.BudgetRunes == 0 {
-		result.BudgetRunes = defaultWorkingPersonaMaxRunes
+		RulesVersion: personaCompilationRulesVersion,
 	}
 	result.PortraitText = strings.TrimSpace(firstString(output["portrait_text"], stringValue(output["text"])))
 	if result.PortraitText == "" {
@@ -355,9 +344,6 @@ func decodeCompiledWorkingPersona(output, source map[string]any, input PersonaCo
 	}
 	if result.PortraitText == "" {
 		return CompiledWorkingPersona{}, errors.New("persona_compilation_empty")
-	}
-	if len([]rune(jsonString(renderCompiledWorkingPersona(result)))) > result.BudgetRunes {
-		return CompiledWorkingPersona{}, errors.New("persona_compilation_over_budget")
 	}
 	return result, nil
 }

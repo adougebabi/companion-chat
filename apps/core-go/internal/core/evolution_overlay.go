@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const evolutionOverlayPolicyVersion = "persona-evolution.policy.v1"
+const evolutionOverlayPolicyVersion = "persona-evolution.policy.v2"
 
 type EvolutionOverlayKind string
 
@@ -88,10 +88,13 @@ type EvolutionOverlay struct {
 type EvolutionOverlayPolicy struct {
 	NumericMinConfidence     float64
 	CategoricalMinConfidence float64
-	NumericMinWindows        int
-	CategoricalMinWindows    int
-	MaxNumericDelta          float64
-	Cooldown                 time.Duration
+	// Slow persona change needs enough distinct evidence, gathered from this
+	// candidate and earlier reflections that pushed the same field the same
+	// way. Wording of the proposed value never has to repeat.
+	NumericMinEvidence     int
+	CategoricalMinEvidence int
+	MaxNumericDelta        float64
+	Cooldown               time.Duration
 }
 
 func defaultEvolutionOverlayPolicy(policy EvolutionOverlayPolicy) EvolutionOverlayPolicy {
@@ -101,11 +104,11 @@ func defaultEvolutionOverlayPolicy(policy EvolutionOverlayPolicy) EvolutionOverl
 	if policy.CategoricalMinConfidence <= 0 {
 		policy.CategoricalMinConfidence = 0.9
 	}
-	if policy.NumericMinWindows <= 0 {
-		policy.NumericMinWindows = 2
+	if policy.NumericMinEvidence <= 0 {
+		policy.NumericMinEvidence = 3
 	}
-	if policy.CategoricalMinWindows <= 0 {
-		policy.CategoricalMinWindows = 3
+	if policy.CategoricalMinEvidence <= 0 {
+		policy.CategoricalMinEvidence = 4
 	}
 	if policy.MaxNumericDelta <= 0 {
 		policy.MaxNumericDelta = 0.1
@@ -120,7 +123,10 @@ type EvolutionOverlayRequest struct {
 	ExpectedRevision int
 	Candidate        ReflectionOverlayCandidateV2
 	EvidenceWindows  []string
-	OccurredAt       time.Time
+	// CorroboratingEvidence is the live evidence of earlier reflections that
+	// proposed the same field and direction; the candidate's own refs count too.
+	CorroboratingEvidence []string
+	OccurredAt            time.Time
 }
 
 type EvolutionOverlayDecision struct {
@@ -153,15 +159,15 @@ func CompileEvolutionOverlay(state PersonaEvolutionState, request EvolutionOverl
 	if !allowed {
 		return EvolutionOverlayDecision{Disposition: EvolutionRejected, ReasonCode: "field_not_allowlisted"}, nil
 	}
-	threshold, minWindows := policy.NumericMinConfidence, policy.NumericMinWindows
+	threshold, minEvidence := policy.NumericMinConfidence, policy.NumericMinEvidence
 	if valueKind == OverlayCategorical {
-		threshold, minWindows = policy.CategoricalMinConfidence, policy.CategoricalMinWindows
+		threshold, minEvidence = policy.CategoricalMinConfidence, policy.CategoricalMinEvidence
 	}
 	if candidate.Confidence < threshold {
 		return EvolutionOverlayDecision{Disposition: EvolutionDeferred, ReasonCode: "confidence_below_threshold"}, nil
 	}
-	if len(windows) < minWindows {
-		return EvolutionOverlayDecision{Disposition: EvolutionDeferred, ReasonCode: "cross_window_evidence_required"}, nil
+	if len(mergeStableRefs(candidate.EvidenceRefs, request.CorroboratingEvidence)) < minEvidence {
+		return EvolutionOverlayDecision{Disposition: EvolutionDeferred, ReasonCode: "insufficient_evidence"}, nil
 	}
 	for _, overlay := range state.Overlays {
 		if overlay.Status == OverlayActive && overlay.Kind == kind && overlay.FieldPath == path && request.OccurredAt.Before(overlay.CooldownUntil) {

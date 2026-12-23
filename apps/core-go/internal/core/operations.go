@@ -321,6 +321,11 @@ func (a *App) ProposeFoundation(ctx context.Context, actorID, fluctlightID strin
 		if err := validateFoundationProfileContinuity(f.CorePersona, corePersona); err != nil {
 			return nil, err
 		}
+		if _, switching := mapValue(system)["switching"]; switching {
+			if err := validateDeclaredSwitchRules(corePersona); err != nil {
+				return nil, err
+			}
+		}
 	}
 	candidate["core_persona"] = corePersona
 	key := strings.TrimSpace(stringValue(payload["idempotency_key"]))
@@ -521,9 +526,6 @@ func (a *App) setFoundationDecisionExpected(ctx context.Context, actorID, fluctl
 				if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(corePersona), compiledWorkingPersonas, a.now()); err != nil {
 					return err
 				}
-				if err := verifyCompiledBudgetTx(ctx, tx, compiledWorkingPersonas); err != nil {
-					return err
-				}
 				if err := insertCompiledWorkingPersonasTx(ctx, tx, fluctlightID, compiledWorkingPersonas); err != nil {
 					return err
 				}
@@ -663,9 +665,6 @@ func (a *App) RollbackFoundation(ctx context.Context, actorID, fluctlightID stri
 			return err
 		}
 		if err := verifyCompiledOverlayVersionsTx(ctx, tx, fluctlightID, decodeObject(corePersona), compiledWorkingPersonas, a.now()); err != nil {
-			return err
-		}
-		if err := verifyCompiledBudgetTx(ctx, tx, compiledWorkingPersonas); err != nil {
 			return err
 		}
 		if err := insertCompiledWorkingPersonasTx(ctx, tx, fluctlightID, compiledWorkingPersonas); err != nil {

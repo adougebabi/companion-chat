@@ -1,4 +1,4 @@
-import {OperationIssueNotice} from '@/react-app/shared/OperationIssueEntry';
+import OperationIssueEntry from '@/react-app/shared/OperationIssueEntry';
 // UI Lab gallery: every shared pattern in each applicable state, with fixed
 // fixture data. Dev/test only. Playwright iterates GALLERY × states × viewports.
 import { useState, type ReactNode } from 'react';
@@ -26,6 +26,7 @@ import {userInstant} from '@/v3/presentation-time.mjs';
 import {diagnosticProjection} from '@/approved-ui/presentation.mjs';
 import WorkspaceDialog from '@/react-app/shared/WorkspaceDialog';
 import ChatAttachment from '@/react-app/shared/ChatAttachment';
+import ChatReplyExpression from '@/react-app/shared/ChatReplyExpression';
 import { events } from './events';
 import { GALLERY_CATALOG, type GalleryId } from './gallery-catalog';
 import PromisesFixture from './promises';
@@ -282,7 +283,7 @@ function turnRecords(state: string): { modelRuns: TurnRecord[]; agentRuns: TurnR
     modelRuns: [
       modelRun(4, { role: 'fact_only_reply', seconds: 3.1 }),
       modelRun(3, { role: 'fact_only_reply', status: 'failed', stage: 'failed', seconds: 30, response: undefined, error_code: 'provider_unavailable', error: 'provider HTTP 503: upstream overloaded' }),
-      modelRun(2, { scenario: 'tools.select', role: 'kev_decision', seconds: 0.9, response: { tools: ['wardrobe.read'] } }),
+      modelRun(2, { scenario: 'tools.select', role: 'system_one_decision', seconds: 0.9, response: { tools: ['wardrobe.read'] } }),
       modelRun(1, { role: 'conversation_cognition', seconds: 2.1 }),
     ],
     agentRuns: [agentRun('ar-1', 'conversation_cognition', { status: 'failed', failure_code: 'agent_run_failed', failure_stage: 'reply' }), agentRun('ar-2', 'reflection')],
@@ -337,6 +338,21 @@ function WorkspaceDialogDemo({state}: {state: string}) {
     <div className="ui-stack"><p>{state==='long'?LONG.repeat(10):'这里是同一业务记录的详情。'}</p><Input aria-label="补充说明" disabled={busy}/></div>
   </WorkspaceDialog></>;
 }
+const CHAT_REPLY_TEXT: Record<string,string> = {
+  normal: '（把杯子放回桌上，停了一会儿。）没有。\n只是觉得，你可以早点告诉我。（心声：其实在意的，是他有没有把我的话放在心上。）',
+  open: '（抬眼看了看你，神色缓和下来。）嗯，说到做到。（心声：其实在意的，是他有没有把我的话放在心上。）',
+  interleaved: '（低头搅了搅咖啡）嗯……其实我也没生气。（抬眼看了你一下）就是有点在意，我（顿了顿）只是不想吵。（心里想：有点委屈）算了，下次记得说。',
+  'speech-only': '好呀，明天见。',
+};
+function ChatReplyDemo({state}:{state:string}){
+  const text=CHAT_REPLY_TEXT[state]??`（${LONG}）${LONG}\n${LONG_WORD}（心声：${LONG}）`;
+  return <div className="replica-chat"><Message className="companion-message">
+    <CharacterAvatar className="replica-message-avatar" name="摇光" initial="摇" color="var(--secondary)"/>
+    <MessageContent className="companion-message-body"><MessageHeader className="companion-message-meta">摇光</MessageHeader>
+      <ChatReplyExpression text={text} defaultThoughtOpen={state==='open'}/>
+    </MessageContent>
+  </Message></div>;
+}
 function ChatAttachmentDemo({state}:{state:string}){
   return <div className="replica-chat"><Message className="companion-message">
     <CharacterAvatar className="replica-message-avatar" name="林岚" initial="岚" color="var(--secondary)"/>
@@ -349,6 +365,7 @@ function ChatAttachmentDemo({state}:{state:string}){
   </Message></div>;
 }
 const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
+  'chat-reply': s => <ChatReplyDemo state={s}/>,
   'chat-attachment': s => <ChatAttachmentDemo state={s}/>,
   'diagnostic-loops': s => <DiagnosticLoopsDemo state={s}/>,
   'turn-details': s => <TurnDetailsDemo state={s} />,
@@ -361,7 +378,7 @@ const RENDER: Record<GalleryId, (state: string) => ReactNode> = {
   page: s => <PageDemo state={s} />,
   'date-field': s => <DateFieldDemo state={s}/>,
   'time-field': s => <TimeFieldDemo state={s}/>,
-  'operation-issue-entry': s => <OperationIssueNotice count={s==='empty'?0:s==='long'?1234:1} onOpen={()=>record('operation-inspect')}/>,
+  'operation-issue-entry': () => <OperationIssueEntry/>,
   'diagnostic-record': s => <DiagnosticRecordView record={['normal','long'].includes(s)?{kind:'model-runs',ref:'fixture-record',data:{status:'completed',prompt:[{role:'user',content:s==='long'?LONG.repeat(30):'保留真实记录的输入。'}],response:{content:'已记录的输出',tool_calls:[{name:'record_note',arguments:{text:'原始工具参数保留'}}]},metrics:{elapsed_ms:1200},unknown_field:{empty:null,enabled:false,count:0}}}:undefined} loading={s==='loading'} error={s==='error'?'该记录暂未读到，原查询保持。':''} onRetry={()=>record('diagnostic-retry')}/>,
   'detail-sheet': s => <SheetDemo kind="detail" state={s} />,
   'reading-footer': s => <ReadingFooterDemo state={s}/>,

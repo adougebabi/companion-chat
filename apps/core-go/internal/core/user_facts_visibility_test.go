@@ -3,14 +3,14 @@ package core
 import "testing"
 
 func TestConversationCognitionShowsActorFactRecordFromFirstRound(t *testing.T) {
-	selection := &kevRunSelection{mandatory: formalAgentMandatoryTools(FormalAgentConversationCognition)}
+	selection := &systemOneRunSelection{mandatory: formalAgentMandatoryTools(FormalAgentConversationCognition)}
 	if !selection.baselineTool(actorFactCapabilityName) {
 		t.Fatal("actor.fact.record still requires catalog discovery in chat")
 	}
 	if !selection.baselineTool(conversationReplyCapabilityName) || selection.baselineTool("wardrobe.discard") {
 		t.Fatal("baseline membership changed unexpectedly")
 	}
-	var none *kevRunSelection
+	var none *systemOneRunSelection
 	if none.baselineTool(actorFactCapabilityName) || !none.baselineTool(capabilityCatalogName) {
 		t.Fatal("nil selection must fall back to the public baseline")
 	}

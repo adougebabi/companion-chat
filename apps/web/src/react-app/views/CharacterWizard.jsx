@@ -49,12 +49,13 @@ import WorkspacePageHeader from "../shared/WorkspacePageHeader";
 import WorkspaceDialog from "../shared/WorkspaceDialog";
 import WorkspaceInfo from "../shared/WorkspaceInfo";
 import { InlineFeedback } from "../shared/Presentation";
+import { finalizeSwitchRules, switchProfilesOf, switchRulesOf, validateSwitchRules, withSwitchRules } from "@/approved-ui/persona-switch-rules.mjs";
 import LoadingState from "../shared/LoadingState";
 import ProfileField from "../shared/ProfileField";
 import PreparationSteps from "../shared/PreparationSteps";
 import SemanticTree from "../shared/SemanticTree";
 
-import CreationPreviewValue, {creationPreviewLabel, hasCreationPreviewValue} from "../shared/CreationPreviewValue";
+import CreationPreviewValue, {creationPreviewLabeler, hasCreationPreviewValue} from "../shared/CreationPreviewValue";
 import CreationStructureEditor from "../shared/CreationStructureEditor";
 import CreationScaleHint, { CreationScaleEnds } from "../shared/CreationScaleHint";
 import InitializationRecoveryNotice from "../shared/InitializationRecoveryNotice";
@@ -344,7 +345,8 @@ export default function CharacterWizardView({ model: m }) {
         </Button>}
       </div>
       {editing ? <>
-        <CreationStructureEditor value={structured.value} field={path.at(-1)} disabled={busy || locked}
+        <CreationStructureEditor value={structured.value} field={path.at(-1)} label={label} disabled={busy || locked}
+          omitFields={path.join(".") === "core_persona.personality_system" ? new Set(["mode"]) : undefined}
           onChange={(next) => {
             const draft = { ...structured, value: next };
             d.structureDraft = draft;
@@ -362,7 +364,13 @@ export default function CharacterWizardView({ model: m }) {
                 closeStructure();
                 return;
               }
-              if (applyDefinition(setPath(copy(definition), structured.path, structured.value),
+              let value = structured.value;
+              if (structured.path.join(".") === "core_persona.personality_system" && value && typeof value === "object" && !Array.isArray(value) && value.switching != null) {
+                const rules = switchRulesOf(value), problems = validateSwitchRules(rules, switchProfilesOf(value));
+                if (problems.length) throw Error(problems[0].message);
+                value = { ...value, switching: withSwitchRules(value.switching, finalizeSwitchRules(rules)) };
+              }
+              if (applyDefinition(setPath(copy(definition), structured.path, value),
                 { relationshipInput: structured.path[0] === "initial_relationships" })) closeStructure();
             } catch (cause) { setStructuredError(cause.message); }
           }}>应用修改</Button>
@@ -431,7 +439,7 @@ export default function CharacterWizardView({ model: m }) {
                     {definitionError}
                   </InlineFeedback>
                 )}
-                <InitializationRecoveryNotice extensions={definition?.extensions ?? d.analysis?.extensions}/>
+                {!mobile && <InitializationRecoveryNotice extensions={definition?.extensions ?? d.analysis?.extensions}/>}
                 {reviewTab === "identity" && (
                   <>
                     <div className="creation-section-intro">
@@ -610,16 +618,18 @@ export default function CharacterWizardView({ model: m }) {
                       const value = appearanceWardrobe ? life?.appearance?.[key] : life?.[key];
                       return renderStructure(label, path, value);
                     })}
-                    {definition?.core_persona?.life_profile &&
-                      Object.keys(definition.core_persona.life_profile)
+                    {definition?.core_persona?.life_profile && (() => {
+                      const labelFor = creationPreviewLabeler();
+                      return Object.keys(definition.core_persona.life_profile)
                         .filter((k) => !Object.hasOwn(lifeFields, k))
-                        .map((k, index) =>
+                        .map((k) =>
                           renderStructure(
-                            creationPreviewLabel(k, index),
+                            labelFor(k),
                             ["core_persona", "life_profile", k],
                             definition.core_persona.life_profile[k],
                           ),
-                        )}
+                        );
+                    })()}
                   </div>
                 )}
                 {reviewTab === "relationships" && (
@@ -1512,8 +1522,8 @@ export default function CharacterWizardView({ model: m }) {
                 </WorkspaceInfo>
               </Surface>
             ) : (
-              mobile ? <div className="creation-mobile-review"><Surface className="creation-mobile-person"><UserRound/><h2>{name}</h2><p>按主题确认这位新朋友的资料。</p></Surface><div className="creation-mobile-groups">{sections.map(([key,label]) => <Button key={key} variant="outline" onClick={() => {setReviewTab(key);setReviewOpen(true);}}><span>{label}</span><ChevronRight/></Button>)}</div>
-                <DetailSheet open={reviewOpen} onOpenChange={setReviewOpen} title={sections.find(([key]) => key===reviewTab)?.[1] || '资料'} busy={busy} footer={<Button onClick={() => setReviewOpen(false)} disabled={busy || !!structured}>完成，返回资料</Button>}>{reviewContent}</DetailSheet>
+              mobile ? <div className="creation-mobile-review"><Surface className="creation-mobile-person"><UserRound/><h2>{name}</h2><p>按主题确认这位新朋友的资料。</p></Surface><InitializationRecoveryNotice extensions={definition?.extensions ?? d.analysis?.extensions}/><div className="creation-mobile-groups">{sections.map(([key,label]) => <Button key={key} variant="outline" onClick={() => {setReviewTab(key);setReviewOpen(true);}}><span>{label}</span><ChevronRight/></Button>)}</div>
+                <DetailSheet open={reviewOpen} onOpenChange={setReviewOpen} bodyClassName="creation-review-sheet" title={sections.find(([key]) => key===reviewTab)?.[1] || '资料'} busy={busy} footer={<Button onClick={() => setReviewOpen(false)} disabled={busy || !!structured}>完成，返回资料</Button>}>{reviewContent}</DetailSheet>
               </div> : reviewContent
             ))}
           {index === 3 && (
@@ -1599,7 +1609,7 @@ export default function CharacterWizardView({ model: m }) {
                 {Object.keys(d.preparationDeferrals || {}).length > 0 && <WorkspaceInfo>
                   已跳过本次等待。原任务、未完成状态和恢复入口均已保留，可以随时回来继续准备。
                 </WorkspaceInfo>}
-                {d.worldSource && !worldBindingConfirmed && (
+                {d.activatedId && d.worldSource && !worldBindingConfirmed && (
                   <WorkspaceInfo>
                     <p>
                       角色已建立。世界配置复用仍需核对，原角色与原请求保留。

@@ -6,6 +6,7 @@ import {
   type BrowserConversation,
   type BrowserParticipant,
   type BrowserMessage,
+  type BrowserPendingMedia,
   type BrowserTurnEvent,
 } from "@fluctlight/browser-client";
 import { apiOrigin } from "../runtime-config";
@@ -484,6 +485,7 @@ export const conversationDefinition = defineDomain({
     fluctlightId: null as string | null,
     fluctlights: [] as FluctlightListItem[],
     messages: [] as BrowserMessage[],
+    pendingMedia: [] as BrowserPendingMedia[],
     candidatePreview: null as {candidateId: string; text: string; turnId: string; conversationId: string; fluctlightId: string} | null,
     nextBeforeSequence: null as number | null,
     authenticated: null as boolean | null,
@@ -558,6 +560,8 @@ export const conversationDefinition = defineDomain({
           (message.turnStatus === "pending" ||
             message.turnStatus === "running"),
       ),
+    hasGeneratingMedia: (state) =>
+      state.pendingMedia.some((item) => item.status === "generating"),
     hasSettlingTurn: (state) => {
       const latest = state.messages.findLast(
         (message) => message.kind === "user" && !isTransientMessage(message),
@@ -659,6 +663,7 @@ export const conversationDefinition = defineDomain({
         this.authenticatedActorId = null;
         this.conversation = null;
         this.messages = [];
+        this.pendingMedia = [];
         this.fluctlightId = null;
         this.retryTurn = null;
         persistRetry(null);
@@ -682,6 +687,7 @@ export const conversationDefinition = defineDomain({
         this.fluctlightId = null;
         this.fluctlights = [];
         this.messages = [];
+        this.pendingMedia = [];
         this.nextBeforeSequence = null;
         this.retryTurn = null;
         persistRetry(null);
@@ -749,6 +755,7 @@ export const conversationDefinition = defineDomain({
         this.conversation = page.conversation;
         this.conversationParticipants = page.participants;
         this.messages = page.messages;
+        this.pendingMedia = Array.isArray(page.pendingMedia) ? page.pendingMedia : [];
         this.senderActorId = null;
         this.nextBeforeSequence = page.nextBeforeSequence ?? null;
         this.fluctlightId = fluctlightId;
@@ -790,6 +797,7 @@ export const conversationDefinition = defineDomain({
       this.conversationParticipants = [];
       this.fluctlightId = null;
       this.messages = [];
+      this.pendingMedia = [];
       this.senderActorId = null;
       this.nextBeforeSequence = null;
       this.dismissedTurnId = null;
@@ -880,7 +888,7 @@ export const conversationDefinition = defineDomain({
       if (
         !conversationId ||
         (!explicit &&
-          ((!this.hasPendingTurn && !this.hasSettlingTurn) || this.sending))
+          ((!this.hasPendingTurn && !this.hasSettlingTurn && !this.hasGeneratingMedia) || this.sending))
       )
         return;
       try {
@@ -923,6 +931,7 @@ export const conversationDefinition = defineDomain({
             page.messages,
             this.messages,
           );
+        this.pendingMedia = Array.isArray(page.pendingMedia) ? page.pendingMedia : [];
         this.syncServerTurnState();
         const status = page.messages.findLast(
           (message) => message.kind === "user",
@@ -1296,6 +1305,7 @@ export const conversationDefinition = defineDomain({
           this.messages,
           true,
         );
+        this.pendingMedia = Array.isArray(page.pendingMedia) ? page.pendingMedia : [];
         this.syncServerTurnState();
         // A newest-page read must not move the boundary of already loaded history.
         this.attachmentRef = "";
@@ -1542,6 +1552,7 @@ export const conversationDefinition = defineDomain({
         const page = await client.messages(conversationId);
         if (!stillCurrent()) return;
         this.messages = mergeConversationMessages(page.messages, this.messages);
+        this.pendingMedia = Array.isArray(page.pendingMedia) ? page.pendingMedia : [];
         this.syncServerTurnState();
       } catch {
         if (stillCurrent())

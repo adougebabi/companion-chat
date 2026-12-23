@@ -12,7 +12,9 @@ import (
 // Head identifies the Go-owned schema bundle. Released identifiers are never
 // rewritten; explicit forward data/configuration upgrades preserve unrelated
 // settings, domain records and audit history.
-const Head = "0120_memory_recall_repair"
+const Head = "0122_drop_prompt_budget"
+const DropModelRolesPromptBudgetPreviousHead = "0121_system_one"
+const SystemOneNamingPreviousHead = "0120_memory_recall_repair"
 const MemoryRecallPreviousHead = "0119_media_publication_time"
 const MediaPublicationTimePreviousHead = "0118_claim_evidence_versions"
 const ClaimEvidencePreviousHead = "0117_media_submission_guard"
@@ -29,11 +31,11 @@ const WardrobeModelSnapshotPreviousHead = "0107_expression_learning"
 const ExpressionLearningPreviousHead = "0106_summary_correction_guard"
 const SummaryCorrectionPreviousHead = "0105_agent_model_sampling"
 const AgentModelSamplingPreviousHead = "0104_kev_one_minute"
-const KevOneMinutePreviousHead = "0103_world_event_starters"
+const SystemOneOneMinutePreviousHead = "0103_world_event_starters"
 const WorldEventStartersPreviousHead = "0102_shared_worlds"
 const SharedWorldsPreviousHead = "0101_serial_llm_queue"
 const SerialLLMQueuePreviousHead = "0100_kev_timeout"
-const KevTimeoutPreviousHead = "0099_durable_turn_diagnostics"
+const SystemOneTimeoutPreviousHead = "0099_durable_turn_diagnostics"
 const DurableTurnDiagnosticsPreviousHead = "0098_generic_model_budget"
 const GenericModelBudgetPreviousHead = "0097_owner_schedules"
 const OwnerSchedulesPreviousHead = "0096_wardrobe_world_structure"
@@ -162,8 +164,8 @@ func (r *Runner) Apply(ctx context.Context) error {
 	applyEvolutionAuthority := applyLifeContextRevision || current == LifeContextRevisionHead
 	applyPromptContextMemory := applyEvolutionAuthority || current == EvolutionAuthorityHead
 	applyInitializationSource := applyPromptContextMemory || current == PromptContextMemoryHead
-	if len(revisions) == 1 && current != Head && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != KevOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead {
-		if current != KevTimeoutPreviousHead && current != DurableTurnDiagnosticsPreviousHead && current != GenericModelBudgetPreviousHead && current != OwnerSchedulesPreviousHead && current != WardrobeWorldStructurePreviousHead && current != PlaceDefaultsPreviousHead && current != BusinessBackupsPreviousHead && current != WorkflowControlsPreviousHead && current != DiagnosticOperationsPreviousHead && current != ConfigurationCommandsPreviousHead && current != MomentNPCInteractionsPreviousHead && current != MomentFeedPreviousHead && current != MediaLifecyclePreviousHead && current != RoleMediaReferencesPreviousHead && current != OwnerMediaRequestsPreviousHead && current != MediaReferenceGrantsPreviousHead && current != OwnerMediaPreviousHead && current != StudioOutfitsPreviousHead && current != WorldItemsPreviousHead && current != StudioFoundationPreviousHead && current != StudioVisualStylePreviousHead && current != StudioMediaPreviousHead && current != StudioJobsPreviousHead && current != WorldEventsPreviousHead && current != WorldEncounterRuntimePreviousHead && current != PromiseLifecyclePreviousHead && current != OutfitHistoryPreviousHead && current != InventoryManagementPreviousHead && current != VisualBriefPreviousHead && current != PersonaGovernancePreviousHead && current != SelfGovernancePreviousHead && current != DiaryPreviousHead && current != RoleAutonomyPreviousHead && current != NotificationCenterPreviousHead && current != LifePlacePreviousHead && current != WorldCatalogPreviousHead && current != WorldRuntimePreviousHead && current != GoalAgentCadencePreviousHead && current != ReplyMediaPreviousHead && current != FactOnlyReplyPreviousHead && current != MediaKevPreviousHead && current != FactGenerationProvenancePreviousHead && current != SemanticFactGenerationPreviousHead && current != LogicalAgentLeasesPreviousHead && current != KevDecisionsPreviousHead && current != ReleasedHead && current != CapabilityRuntimePreviousHead && current != CapabilityRuntimeHead && current != ProjectHealthHead && current != AffectCanonicalHead && current != MemoryLifecycleHead && current != LifeContextRevisionHead && current != EvolutionAuthorityHead && current != PromptContextMemoryHead && current != InitializationSourceHead && current != ToolExecutionSourceHead && current != WorkingPersonaHead && current != EffectiveLifeHead && current != MemoryProvenanceHead && current != MessageTimePreviousHead && current != ActivityAuthorityPreviousHead && current != AgentRunDiagnosticsPreviousHead && current != ConversationDailyMemoryPreviousHead && current != ActorFactsPreviousHead && current != InventoryUsagePreviousHead && current != RuntimeSummaryPreviousHead && current != DiagnosticPaginationPreviousHead && current != HistoryRepairPreviousHead && current != ProactiveTopicsPreviousHead && current != ActorUserBackgroundPreviousHead && current != GoalExecutionPreviousHead && current != GoalClosurePreviousHead && current != GoalGovernancePreviousHead && current != GoalReconciliationPreviousHead && current != GoalPlannerPreviousHead && current != GoalPlannerCadencePreviousHead {
+	if len(revisions) == 1 && current != Head && current != DropModelRolesPromptBudgetPreviousHead && current != SystemOneNamingPreviousHead && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != SystemOneOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead {
+		if current != SystemOneTimeoutPreviousHead && current != DurableTurnDiagnosticsPreviousHead && current != GenericModelBudgetPreviousHead && current != OwnerSchedulesPreviousHead && current != WardrobeWorldStructurePreviousHead && current != PlaceDefaultsPreviousHead && current != BusinessBackupsPreviousHead && current != WorkflowControlsPreviousHead && current != DiagnosticOperationsPreviousHead && current != ConfigurationCommandsPreviousHead && current != MomentNPCInteractionsPreviousHead && current != MomentFeedPreviousHead && current != MediaLifecyclePreviousHead && current != RoleMediaReferencesPreviousHead && current != OwnerMediaRequestsPreviousHead && current != MediaReferenceGrantsPreviousHead && current != OwnerMediaPreviousHead && current != StudioOutfitsPreviousHead && current != WorldItemsPreviousHead && current != StudioFoundationPreviousHead && current != StudioVisualStylePreviousHead && current != StudioMediaPreviousHead && current != StudioJobsPreviousHead && current != WorldEventsPreviousHead && current != WorldEncounterRuntimePreviousHead && current != PromiseLifecyclePreviousHead && current != OutfitHistoryPreviousHead && current != InventoryManagementPreviousHead && current != VisualBriefPreviousHead && current != PersonaGovernancePreviousHead && current != SelfGovernancePreviousHead && current != DiaryPreviousHead && current != RoleAutonomyPreviousHead && current != NotificationCenterPreviousHead && current != LifePlacePreviousHead && current != WorldCatalogPreviousHead && current != WorldRuntimePreviousHead && current != GoalAgentCadencePreviousHead && current != ReplyMediaPreviousHead && current != FactOnlyReplyPreviousHead && current != MediaSystemOnePreviousHead && current != FactGenerationProvenancePreviousHead && current != SemanticFactGenerationPreviousHead && current != LogicalAgentLeasesPreviousHead && current != SystemOneDecisionsPreviousHead && current != ReleasedHead && current != CapabilityRuntimePreviousHead && current != CapabilityRuntimeHead && current != ProjectHealthHead && current != AffectCanonicalHead && current != MemoryLifecycleHead && current != LifeContextRevisionHead && current != EvolutionAuthorityHead && current != PromptContextMemoryHead && current != InitializationSourceHead && current != ToolExecutionSourceHead && current != WorkingPersonaHead && current != EffectiveLifeHead && current != MemoryProvenanceHead && current != MessageTimePreviousHead && current != ActivityAuthorityPreviousHead && current != AgentRunDiagnosticsPreviousHead && current != ConversationDailyMemoryPreviousHead && current != ActorFactsPreviousHead && current != InventoryUsagePreviousHead && current != RuntimeSummaryPreviousHead && current != DiagnosticPaginationPreviousHead && current != HistoryRepairPreviousHead && current != ProactiveTopicsPreviousHead && current != ActorUserBackgroundPreviousHead && current != GoalExecutionPreviousHead && current != GoalClosurePreviousHead && current != GoalGovernancePreviousHead && current != GoalReconciliationPreviousHead && current != GoalPlannerPreviousHead && current != GoalPlannerCadencePreviousHead {
 			return fmt.Errorf("unsupported migration head %q; expected a released migration through %s", revisions[0], Head)
 		}
 	}
@@ -206,7 +208,7 @@ func (r *Runner) Apply(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, initializationSourceSchemaSQL); err != nil {
 			return fmt.Errorf("apply initialization source migration: %w", err)
 		}
-	} else if current == Head || current == MemoryRecallPreviousHead || current == MediaPublicationTimePreviousHead || current == ClaimEvidencePreviousHead || current == MediaSubmissionGuardPreviousHead || current == RuntimeSummarySnapshotPreviousHead || current == EmbeddingModelSnapshotPreviousHead || current == SegmentModelSnapshotPreviousHead || current == DailyModelSnapshotPreviousHead || current == GoalModelSnapshotPreviousHead || current == PersonaModelSnapshotPreviousHead || current == VisualModelSnapshotPreviousHead || current == MediaModelSnapshotPreviousHead || current == WardrobeModelSnapshotPreviousHead || current == ExpressionLearningPreviousHead || current == SummaryCorrectionPreviousHead || current == AgentModelSamplingPreviousHead || current == KevOneMinutePreviousHead || current == WorldEventStartersPreviousHead {
+	} else if current == Head || current == DropModelRolesPromptBudgetPreviousHead || current == SystemOneNamingPreviousHead || current == MemoryRecallPreviousHead || current == MediaPublicationTimePreviousHead || current == ClaimEvidencePreviousHead || current == MediaSubmissionGuardPreviousHead || current == RuntimeSummarySnapshotPreviousHead || current == EmbeddingModelSnapshotPreviousHead || current == SegmentModelSnapshotPreviousHead || current == DailyModelSnapshotPreviousHead || current == GoalModelSnapshotPreviousHead || current == PersonaModelSnapshotPreviousHead || current == VisualModelSnapshotPreviousHead || current == MediaModelSnapshotPreviousHead || current == WardrobeModelSnapshotPreviousHead || current == ExpressionLearningPreviousHead || current == SummaryCorrectionPreviousHead || current == AgentModelSamplingPreviousHead || current == SystemOneOneMinutePreviousHead || current == WorldEventStartersPreviousHead {
 		// The current head stays self-repairing for additive schema drift without
 		// replaying historical migrations or rewriting facts.
 		if _, err := tx.Exec(ctx, promptContextMemorySchemaSQL+initializationSourceSchemaSQL); err != nil {
@@ -290,11 +292,11 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, goalPlannerCadenceSchemaSQL); err != nil {
 		return fmt.Errorf("apply Goal planner cadence schema: %w", err)
 	}
-	if _, err := tx.Exec(ctx, kevDecisionsSchemaSQL); err != nil {
-		return fmt.Errorf("apply Kev decision schema: %w", err)
+	if _, err := tx.Exec(ctx, systemOneDecisionsSchemaSQL); err != nil {
+		return fmt.Errorf("apply System One decision schema: %w", err)
 	}
-	if _, err := tx.Exec(ctx, mediaKevSchemaSQL); err != nil {
-		return fmt.Errorf("apply media Kev decision points: %w", err)
+	if _, err := tx.Exec(ctx, mediaSystemOneSchemaSQL); err != nil {
+		return fmt.Errorf("apply media System One decision points: %w", err)
 	}
 	if _, err := tx.Exec(ctx, logicalAgentLeasesSchemaSQL); err != nil {
 		return fmt.Errorf("apply logical Agent lease schema: %w", err)
@@ -419,7 +421,7 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, placeDefaultsSchemaSQL); err != nil {
 		return fmt.Errorf("apply provenance-backed place defaults: %w", err)
 	}
-	if current != Head && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != KevOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead && current != KevTimeoutPreviousHead {
+	if current != Head && current != DropModelRolesPromptBudgetPreviousHead && current != SystemOneNamingPreviousHead && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != SystemOneOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead && current != SystemOneTimeoutPreviousHead {
 		if _, err := tx.Exec(ctx, inventoryManagementDataRepairSQL); err != nil {
 			return fmt.Errorf("repair legacy inventory eligibility: %w", err)
 		}
@@ -433,22 +435,22 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, ownerSchedulesSQL); err != nil {
 		return fmt.Errorf("apply Owner schedule requests: %w", err)
 	}
-	if current != Head && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != KevOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead && current != KevTimeoutPreviousHead {
+	if current != Head && current != DropModelRolesPromptBudgetPreviousHead && current != SystemOneNamingPreviousHead && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != SystemOneOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead && current != SystemOneTimeoutPreviousHead {
 		if _, err := tx.Exec(ctx, genericModelBudgetRepairSQL); err != nil {
 			return fmt.Errorf("restore consolidated model budget: %w", err)
 		}
 	}
-	if current != Head && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != KevOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead && current != KevTimeoutPreviousHead {
+	if current != Head && current != DropModelRolesPromptBudgetPreviousHead && current != SystemOneNamingPreviousHead && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != SystemOneOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead && current != SystemOneTimeoutPreviousHead {
 		if _, err := tx.Exec(ctx, durableTurnDiagnosticsSQL); err != nil {
 			return fmt.Errorf("backfill durable turn diagnostics: %w", err)
 		}
 	}
-	if current != Head && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != KevOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead {
-		if _, err := tx.Exec(ctx, kevTimeoutSQL); err != nil {
-			return fmt.Errorf("apply requested Kev timeout: %w", err)
+	if current != Head && current != SystemOneNamingPreviousHead && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != SystemOneOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead && current != SerialLLMQueuePreviousHead {
+		if _, err := tx.Exec(ctx, systemOneTimeoutSQL); err != nil {
+			return fmt.Errorf("apply requested System One timeout: %w", err)
 		}
 	}
-	if current != Head && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != KevOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead {
+	if current != Head && current != SystemOneNamingPreviousHead && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != SystemOneOneMinutePreviousHead && current != WorldEventStartersPreviousHead && current != SharedWorldsPreviousHead {
 		if _, err := tx.Exec(ctx, serialLLMQueueSQL); err != nil {
 			return fmt.Errorf("apply requested LLM concurrency: %w", err)
 		}
@@ -463,14 +465,14 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, npcSchedulesSQL); err != nil {
 		return fmt.Errorf("apply NPC schedules: %w", err)
 	}
-	if current != Head && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != KevOneMinutePreviousHead {
+	if current != Head && current != SystemOneNamingPreviousHead && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead && current != SystemOneOneMinutePreviousHead {
 		if _, err := tx.Exec(ctx, `SELECT public.seed_world_event_starters(id) FROM public.life_worlds`); err != nil {
 			return fmt.Errorf("seed existing world event templates: %w", err)
 		}
 	}
-	if current != Head && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead {
-		if _, err := tx.Exec(ctx, kevOneMinuteSQL); err != nil {
-			return fmt.Errorf("apply one-minute Kev timeout: %w", err)
+	if current != Head && current != SystemOneNamingPreviousHead && current != MemoryRecallPreviousHead && current != MediaPublicationTimePreviousHead && current != ClaimEvidencePreviousHead && current != MediaSubmissionGuardPreviousHead && current != RuntimeSummarySnapshotPreviousHead && current != EmbeddingModelSnapshotPreviousHead && current != SegmentModelSnapshotPreviousHead && current != DailyModelSnapshotPreviousHead && current != GoalModelSnapshotPreviousHead && current != PersonaModelSnapshotPreviousHead && current != VisualModelSnapshotPreviousHead && current != MediaModelSnapshotPreviousHead && current != WardrobeModelSnapshotPreviousHead && current != ExpressionLearningPreviousHead && current != SummaryCorrectionPreviousHead && current != AgentModelSamplingPreviousHead {
+		if _, err := tx.Exec(ctx, systemOneOneMinuteSQL); err != nil {
+			return fmt.Errorf("apply one-minute System One timeout: %w", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, agentModelSamplingSQL); err != nil {
@@ -532,10 +534,36 @@ func (r *Runner) Apply(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, correctedMessages); err != nil {
 		return fmt.Errorf("apply corrected summary source messages: %w", err)
 	}
-	if current != Head {
+	if current != Head && current != DropModelRolesPromptBudgetPreviousHead && current != SystemOneNamingPreviousHead {
 		if _, err := tx.Exec(ctx, memoryCJKSearchBackfillSQL); err != nil {
 			return fmt.Errorf("backfill CJK memory search documents: %w", err)
 		}
+	}
+	if current != Head && current != DropModelRolesPromptBudgetPreviousHead {
+		if _, err := tx.Exec(ctx, systemOneNamingSQL); err != nil {
+			return fmt.Errorf("migrate System One storage: %w", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, dropModelRolesPromptBudgetSQL); err != nil {
+		return fmt.Errorf("drop model_roles prompt budget constraint: %w", err)
+	}
+	if _, err := tx.Exec(ctx, systemOneReplyMediaClaimPointSQL); err != nil {
+		return fmt.Errorf("widen System One decision points: %w", err)
+	}
+	if _, err := tx.Exec(ctx, ownerPromiseOpenWindowSQL); err != nil {
+		return fmt.Errorf("allow promises without a time window: %w", err)
+	}
+	if _, err := tx.Exec(ctx, relationshipMetricsBaselineSQL); err != nil {
+		return fmt.Errorf("fill empty relationship metrics: %w", err)
+	}
+	if _, err := tx.Exec(ctx, actBeforeSpeechSchemaSQL); err != nil {
+		return fmt.Errorf("outfit sets and routine actions: %w", err)
+	}
+	if _, err := tx.Exec(ctx, worldCatalogueSeedSchemaSQL); err != nil {
+		return fmt.Errorf("world catalogue rows without a Studio source: %w", err)
+	}
+	if _, err := tx.Exec(ctx, intentionFollowThroughSchemaSQL); err != nil {
+		return fmt.Errorf("intention follow-through: %w", err)
 	}
 	if len(revisions) == 1 && strings.TrimSpace(revisions[0]) != Head {
 		if _, err := tx.Exec(ctx, `DELETE FROM public.alembic_version`); err != nil {
@@ -606,7 +634,7 @@ CREATE TABLE IF NOT EXISTS public.auth_sessions (id varchar(128) PRIMARY KEY, to
 CREATE TABLE IF NOT EXISTS public.owner_setup_tokens (id varchar(128) PRIMARY KEY, token_hash varchar(64) NOT NULL UNIQUE, expires_at timestamptz NOT NULL, consumed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.auth_audit_log (id varchar(128) PRIMARY KEY, action varchar(64) NOT NULL, actor_id varchar(128), result varchar(16) NOT NULL, details text NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.provider_endpoints (id varchar(128) PRIMARY KEY, kind varchar(64) NOT NULL, base_url text NOT NULL, secret_purpose varchar(128) NOT NULL, capability_status varchar(32) NOT NULL DEFAULT 'unknown', checked_at timestamptz);
-CREATE TABLE IF NOT EXISTS public.model_roles (role varchar(64) PRIMARY KEY, provider_endpoint_id varchar(128) NOT NULL, model_id varchar(256) NOT NULL, required_capabilities text NOT NULL DEFAULT '', token_budget integer NOT NULL DEFAULT 4096, timeout_seconds integer NOT NULL DEFAULT 120, retry_policy text NOT NULL DEFAULT '{}', context_window_tokens integer NOT NULL DEFAULT 65536, max_input_tokens integer NOT NULL DEFAULT 49152, prompt_budget_policy_version varchar(64) NOT NULL DEFAULT 'prompt-budget.v1', CONSTRAINT ck_model_roles_prompt_budget CHECK (context_window_tokens > 0 AND max_input_tokens > 0 AND token_budget > 0 AND prompt_budget_policy_version IN ('prompt-budget.v1','prompt-budget.v2') AND max_input_tokens + token_budget + CASE WHEN prompt_budget_policy_version='prompt-budget.v2' THEN 512 ELSE 4096 END <= context_window_tokens));
+CREATE TABLE IF NOT EXISTS public.model_roles (role varchar(64) PRIMARY KEY, provider_endpoint_id varchar(128) NOT NULL, model_id varchar(256) NOT NULL, required_capabilities text NOT NULL DEFAULT '', token_budget integer NOT NULL DEFAULT 4096, timeout_seconds integer NOT NULL DEFAULT 120, retry_policy text NOT NULL DEFAULT '{}', context_window_tokens integer NOT NULL DEFAULT 65536, max_input_tokens integer NOT NULL DEFAULT 49152, prompt_budget_policy_version varchar(64) NOT NULL DEFAULT 'prompt-budget.v1');
 CREATE TABLE IF NOT EXISTS public.provider_preflights (id varchar(128) PRIMARY KEY, role varchar(64) NOT NULL, result varchar(32) NOT NULL, capability_version varchar(128), checked_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.provider_provenance (id varchar(128) PRIMARY KEY, role varchar(64) NOT NULL, endpoint_id varchar(128) NOT NULL, model_id varchar(256) NOT NULL, prompt_version varchar(128) NOT NULL, schema_version varchar(128) NOT NULL, correlation_id varchar(128) NOT NULL, token_budget integer NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.runtime_settings (key varchar(128) PRIMARY KEY, value_json text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
@@ -2451,40 +2479,6 @@ ON public.diagnostic_model_runs(fluctlight_id,created_at DESC)
 WHERE fluctlight_id IS NOT NULL;
 
 DO $$
-DECLARE malformed bigint;
-BEGIN
-  SELECT count(*) INTO malformed
-  FROM public.model_roles
-  WHERE context_window_tokens <= 0
-     OR max_input_tokens <= 0
-     OR token_budget <= 0
-     OR prompt_budget_policy_version NOT IN ('prompt-budget.v1','prompt-budget.v2')
-     OR max_input_tokens + token_budget + CASE WHEN prompt_budget_policy_version='prompt-budget.v2' THEN 512 ELSE 4096 END > context_window_tokens;
-  IF malformed > 0 THEN
-    RAISE EXCEPTION 'Prompt Context migration found % invalid model role budget(s)', malformed;
-  END IF;
-  IF EXISTS (
-    SELECT 1 FROM pg_constraint
-    WHERE conname='ck_model_roles_prompt_budget'
-      AND conrelid='public.model_roles'::regclass
-      AND position('prompt-budget.v2' in pg_get_constraintdef(oid))=0
-  ) THEN
-    ALTER TABLE public.model_roles DROP CONSTRAINT ck_model_roles_prompt_budget;
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-    WHERE conname='ck_model_roles_prompt_budget'
-      AND conrelid='public.model_roles'::regclass
-  ) THEN
-    ALTER TABLE public.model_roles ADD CONSTRAINT ck_model_roles_prompt_budget CHECK (
-      context_window_tokens > 0 AND max_input_tokens > 0 AND token_budget > 0
-      AND prompt_budget_policy_version IN ('prompt-budget.v1','prompt-budget.v2')
-      AND max_input_tokens + token_budget + CASE WHEN prompt_budget_policy_version='prompt-budget.v2' THEN 512 ELSE 4096 END <= context_window_tokens
-    );
-  END IF;
-END $$;
-
-DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
@@ -2752,4 +2746,74 @@ BEGIN
     CREATE TRIGGER trg_initialization_source_link_immutable BEFORE UPDATE OR DELETE ON public.fluctlight_initialization_source_links FOR EACH ROW EXECUTE FUNCTION public.reject_initialization_source_mutation();
   END IF;
 END $$;
+`
+
+// Idempotent on every start: the decision-point check must accept every
+// point the decision package can record. Points added after the last
+// migration head (reply.media_claim for T-351, reply.outfit_claim for T-384)
+// are listed here; the check is rebuilt only when one of them is missing.
+var systemOneDecisionPointNames = []string{"runtime.wakeup", "runtime.reflection", "goal.completion_check",
+	"goal.replenish_plan", "tools.select", "persona.switch", "context.select",
+	"media.subject_route", "media.capture_plan", "media.view_plan", "world.event.admit",
+	"reply.media_claim", "reply.outfit_claim", "reply.promise_claim", "reply.plan_claim",
+	"reply.affect", "reply.relationship", "reply.goal_relevance"}
+
+var systemOneReplyMediaClaimPointSQL = func() string {
+	missing := make([]string, 0, len(systemOneDecisionPointNames))
+	quoted := make([]string, 0, len(systemOneDecisionPointNames))
+	for _, point := range systemOneDecisionPointNames {
+		missing = append(missing, "pg_get_constraintdef(oid) NOT LIKE '%"+point+"%'")
+		quoted = append(quoted, "'"+point+"'")
+	}
+	return `
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint
+    WHERE conrelid='public.kev_decisions'::regclass
+      AND conname='kev_decisions_decision_point_check'
+      AND (` + strings.Join(missing, " OR ") + `)) THEN
+  ALTER TABLE public.kev_decisions DROP CONSTRAINT kev_decisions_decision_point_check;
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint
+    WHERE conrelid='public.kev_decisions'::regclass
+      AND conname='kev_decisions_decision_point_check') THEN
+  ALTER TABLE public.kev_decisions ADD CONSTRAINT kev_decisions_decision_point_check
+   CHECK(decision_point IN (` + strings.Join(quoted, ",") + `));
+ END IF;
+END $$;
+`
+}()
+
+// Idempotent on every start (T-385): a chat promise may have no time ("下次给你
+// 做饭"). Its window is then both NULL; a timed window keeps end > start.
+const ownerPromiseOpenWindowSQL = `
+ALTER TABLE public.owner_promise_links ALTER COLUMN window_start DROP NOT NULL;
+ALTER TABLE public.owner_promise_links ALTER COLUMN window_end DROP NOT NULL;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.owner_promise_links'::regclass AND conname='ck_owner_promise_links_open_window') THEN
+  ALTER TABLE public.owner_promise_links ADD CONSTRAINT ck_owner_promise_links_open_window CHECK((window_start IS NULL)=(window_end IS NULL));
+ END IF;
+END $$;
+`
+
+// Idempotent on every start (T-386): a relationship stored without numbers
+// (NPC rows from world encounters, cards without metrics) gets the baseline
+// Core uses for new rows (core.relationshipBaselineMetrics), as an audited
+// revision. Rows that already carry metrics are never touched.
+const relationshipMetricsBaselineSQL = `
+WITH filled AS (
+ UPDATE public.relationships r
+ SET metrics = CASE WHEN a.actor_type='npc' THEN '{"familiarity":0.1,"trust":0.4,"affection":0.4}'::jsonb
+                    ELSE '{"familiarity":0.3,"trust":0.5,"affection":0.5}'::jsonb END,
+     revision = r.revision+1, updated_at = now()
+ FROM public.actors a
+ WHERE a.id=r.target_actor_id AND (r.metrics IS NULL OR r.metrics='{}'::jsonb)
+ RETURNING r.id,r.owner_fluctlight_id,r.revision,r.role,r.metrics,r.trend,r.summary,r.emotional_association
+)
+INSERT INTO public.relationship_revisions(id,relationship_id,revision,base_revision,role,metrics,trend,summary,emotional_association,evidence_refs,actor_id,idempotency_key)
+SELECT 'relationship_revision_baseline_'||md5(id||':'||revision::text),id,revision,revision-1,role,metrics,trend,summary,emotional_association,'[]'::jsonb,owner_fluctlight_id,'relationship-baseline:'||id||':'||revision::text FROM filled
+ON CONFLICT DO NOTHING;
+`
+
+const dropModelRolesPromptBudgetSQL = `
+ALTER TABLE public.model_roles DROP CONSTRAINT IF EXISTS ck_model_roles_prompt_budget;
 `

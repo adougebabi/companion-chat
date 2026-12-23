@@ -1,7 +1,7 @@
 import {errorMessage} from '../v3/domain-presentation.mjs';
 import {isInternalId} from '../v3/internal-id.mjs';
 
-import {userInstant} from '../v3/presentation-time.mjs';
+import {formatChineseInstant as userInstant} from '../lib/instant.ts';
 import {sourceHref} from '../v3/proto/components/source-navigation.js';
 import {openOwnerMediaDrawer} from '../v3/proto/components/media-generation-drawer.js';
 import {mountWorldEventRuntime} from '../v3/proto/components/world-event-runtime.js';

@@ -133,7 +133,7 @@ func isBranchedMedia(concept map[string]any) bool {
 
 // A structural Tool declaration is authority for this request. Natural text is
 // data, never classified with word matching. The original model handles fields
-// which Kev cannot reliably decide, through the same media task foundation.
+// which System One cannot reliably decide, through the same media task foundation.
 func explicitMediaPlan(args map[string]any) map[string]any {
 	result := cloneMap(mapValue(args["media_plan"]))
 	if result == nil {
@@ -243,7 +243,7 @@ func mediaQuestion(key string) decision.Question {
 	return decision.Question{Type: "choice", Instructions: descriptions[key], Criteria: criteria}
 }
 
-// ResolveMediaCapturePlan is shared by the real Tool and the independent Kev
+// ResolveMediaCapturePlan is shared by the real Tool and the independent SystemOne
 // probe. It reads no persona, appearance, history, life facts or image assets.
 func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, scope decision.Scope, intent string, explicit map[string]any, original func(context.Context, map[string]any) (map[string]any, error)) (map[string]any, map[string]any, error) {
 	if err := ctx.Err(); err != nil {
@@ -323,7 +323,7 @@ func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, sco
 			}
 			plan[key] = value
 			adopted = append(adopted, r)
-			sources[key] = "kev"
+			sources[key] = "system_one"
 			_ = r.Finish(ctx, "applied", "", scope.RunID)
 		}
 		return nil
@@ -400,7 +400,7 @@ func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, sco
 				}
 				plan[r.Record.CandidateID] = string(out)
 				adopted = append(adopted, r)
-				sources[r.Record.CandidateID] = "kev"
+				sources[r.Record.CandidateID] = "system_one"
 				_ = r.Finish(ctx, "applied", "", scope.RunID)
 			}
 		}
@@ -418,7 +418,7 @@ func ResolveMediaCapturePlan(ctx context.Context, service *decision.Service, sco
 	}
 	if revoked {
 		for key, source := range sources {
-			if source == "kev" {
+			if source == "system_one" {
 				delete(plan, key)
 				delete(sources, key)
 			}
@@ -582,11 +582,9 @@ func projectMediaAppearance(appearance map[string]any, scope string) map[string]
 		}
 	}
 	result["body_fields"] = fields
-	worn := []any{}
+	worn := make([]any, 0, len(arrayValue(appearance["worn_items"])))
 	for _, raw := range arrayValue(appearance["worn_items"]) {
-		item := mapValue(raw)
-		slot := stringValue(item["slot"])
-		if scope == "back" || (scope == "face" || scope == "upper_body") && (slot == "top" || slot == "outerwear" || slot == "head") || scope == "feet" && (slot == "shoes" || slot == "footwear" || slot == "bottom" || slot == "legs") || scope == "hands" && (slot == "hands" || slot == "gloves") {
+		if item := mapValue(raw); len(item) > 0 {
 			worn = append(worn, cloneMap(item))
 		}
 	}
@@ -637,6 +635,9 @@ func validateBranchedMediaConcept(concept map[string]any) error {
 		if key != "appearance" && key != "visual_identity" && key != "current_life" {
 			return errors.New("media_context_source_forbidden")
 		}
+	}
+	if _, exists := concept["current_place"]; exists && !mediaPlanNeedsAppearance(plan) {
+		return errors.New("media_context_place_forbidden")
 	}
 	if !mediaPlanNeedsAppearance(plan) && len(binding) > 0 {
 		return errors.New("media_context_person_forbidden")
@@ -694,7 +695,7 @@ func (a *App) upgradeLegacyMediaConcept(ctx context.Context, intent mediaIntent,
 		return nil, errors.New("media_legacy_intent_missing")
 	}
 	explicit := explicitMediaPlan(map[string]any{"capture": legacy["capture"]})
-	plan, sources, err := ResolveMediaCapturePlan(withMediaCaptureHints(ctx, mapValue(legacy["capture"])), a.kevService(), decision.Scope{ActorSelf: intent.Owner, Agent: "media_prompt", RunID: intent.ID, CorrelationID: "media:" + intent.ID}, text, explicit, a.parseMediaPlan)
+	plan, sources, err := ResolveMediaCapturePlan(withMediaCaptureHints(ctx, mapValue(legacy["capture"])), a.systemOneService(), decision.Scope{ActorSelf: intent.Owner, Agent: "media_prompt", RunID: intent.ID, CorrelationID: "media:" + intent.ID}, text, explicit, a.parseMediaPlan)
 	if err != nil {
 		return nil, err
 	}
@@ -724,11 +725,22 @@ func projectMediaVisualIdentity(visual map[string]any, scope string) map[string]
 	delete(result, "renderer_constraints")
 	snapshot := mapValue(result["identity_snapshot"])
 	identity := mapValue(snapshot["identity"])
-	filtered := compactStateMap(identity, []string{"name", "face_shape", "facial_features", "eye_color", "skin_tone"})
-	if appearance := mapValue(identity["appearance"]); len(appearance) > 0 {
-		filtered["appearance"] = compactStateMap(appearance, []string{"face_shape", "facial_features", "eye_color", "skin_tone"})
+	// The canonical image was rendered from these traits; a face photo needs
+	// the same ones to stay the same person. Names stay only so Core can match
+	// subjects and reject a prompt that names them.
+	faceKeys := []string{"face_shape", "facial_features", "eye_color", "skin_tone"}
+	filtered := compactStateMap(identity, append([]string{"name", "display_name", "gender", "age", "nationality", "ethnicity"}, faceKeys...))
+	if appearance := compactStateMap(identity["appearance"], faceKeys); len(appearance) > 0 {
+		filtered["appearance"] = appearance
 	}
-	result["identity_snapshot"] = map[string]any{"identity": filtered}
+	stable := map[string]any{"identity": filtered}
+	if appearance := compactStateMap(mapValue(snapshot["life_profile"])["appearance"], faceKeys); len(appearance) > 0 {
+		stable["life_profile"] = map[string]any{"appearance": appearance}
+	}
+	if brief := compactStateMap(snapshot["owner_visual_brief"], []string{"appearance"}); len(brief) > 0 {
+		stable["owner_visual_brief"] = brief
+	}
+	result["identity_snapshot"] = stable
 	return result
 }
 

@@ -84,11 +84,9 @@ type MediaPromptTaskInput struct {
 }
 
 type MediaPromptTaskResult struct {
-	Prompt          string
-	Normalized      map[string]any
-	RepairCount     int
-	CapturePlan     map[string]any
-	CaptureFallback map[string]any
+	Prompt      string
+	Normalized  map[string]any
+	RepairCount int
 }
 
 func (a *App) RunMediaPromptTask(ctx context.Context, input MediaPromptTaskInput) (string, error) {
@@ -116,24 +114,9 @@ func (a *App) runMediaPromptTaskResult(ctx context.Context, input MediaPromptTas
 	if _, ok := compactMediaConceptObjectForProvider(input.Intent.Prompt); !ok {
 		return MediaPromptTaskResult{}, errors.New("media_prompt_frozen_concept_invalid")
 	}
-	concept := decodeObject([]byte(input.Intent.Prompt))
-	promptIntent := input.Intent
-	if hasCurrentCapture(concept) {
-		concept = cloneMap(concept)
-		delete(concept, "capture_plan_fallback")
-		delete(concept, "capture_plan")
-		promptIntent.Prompt = jsonString(concept)
-	}
 	instruction := mediaPromptSystemInstruction(input.Intent)
 	prompt := PromptAssemblyResult{}
-	if hasCurrentCapture(concept) {
-		if err := validateCurrentCaptureSnapshot(concept); err != nil {
-			return MediaPromptTaskResult{}, err
-		}
-		instruction = "Normalize the upstream vague photo instruction into an accurate, physically consistent standard photograph description. Choose framing, pose, expression, lighting, style and capture (mode, camera, angle, mirror, device_visibility). The upstream capture/framing are interpretation hints from the main model, not immutable facts or literal enum strings to copy. Preserve the requested photo meaning while resolving ambiguity, e.g. full-body self-capture may use a full-length mirror. Use the supplied schema for your standardized result. Body, current clothing, used objects and reference images are server-owned snapshot facts; they cannot be supplied or overridden in your response. No prose or extra fields. " + currentCaptureEnumInstruction()
-		prompt.ResponseFormat = providerResponseFormatForSchema("media_prompt", "current_capture_plan", currentCapturePlanSchema())
-	}
-	prompt.Messages = formatProviderMessagesForRole([]map[string]any{{"role": "system", "content": instruction}, {"role": "user", "content": mediaPromptInput(promptIntent)}}, "media_prompt")
+	prompt.Messages = formatProviderMessagesForRole([]map[string]any{{"role": "system", "content": instruction}, {"role": "user", "content": mediaPromptInput(input.Intent)}}, "media_prompt")
 	modelCtx, err := a.mediaPromptTextContext(ctx, input.Intent, prompt.Messages)
 	if err != nil {
 		return MediaPromptTaskResult{}, err
@@ -149,32 +132,6 @@ func (a *App) runMediaPromptTaskResult(ctx context.Context, input MediaPromptTas
 	run, err := a.RunFormalAgent(modelCtx, FormalAgentMediaPrompt, FormalAgentRunInput{Prompt: prompt, SchemaName: "media_prompt_text"})
 	if err != nil {
 		return MediaPromptTaskResult{}, err
-	}
-	if hasCurrentCapture(concept) {
-		var plan map[string]any
-		if err := jsonUnmarshal([]byte(run.Completion.Text), &plan); err != nil {
-			if structured, ok := parseStructuredCandidates([]string{run.Completion.Text}); ok {
-				plan = structured
-			} else {
-				return MediaPromptTaskResult{}, errors.New("current_capture_plan_invalid")
-			}
-		}
-		// A new model attempt may recover a previous fallback. Do not inherit its
-		// override unless this new attempt also requires the configured fallback.
-		concept = cloneMap(concept)
-		delete(concept, "capture_plan_fallback")
-		plan, fallback, err := resolveCurrentCapturePlan(concept, plan)
-		if err != nil {
-			return MediaPromptTaskResult{}, err
-		}
-		if len(fallback) > 0 {
-			concept["capture_plan_fallback"] = fallback
-			if a.DB != nil {
-				a.recordDiagnosticEvent(ctx, "media.current_capture.plan_fallback", "info", input.Intent.Owner, input.Intent.ID, providerCorrelation(ctx), fallback)
-			}
-		}
-		rendered, err := renderCurrentCapturePrompt(concept, plan)
-		return MediaPromptTaskResult{Prompt: rendered, CapturePlan: plan, CaptureFallback: fallback}, err
 	}
 	return MediaPromptTaskResult{Prompt: cleanGeneratedMediaPrompt(run.Completion.Text)}, nil
 }
@@ -512,7 +469,7 @@ func (a *App) RunConversationSegmentTask(ctx context.Context, input Conversation
 		}
 	}
 	messages := (&PromptComposer{}).ComposeTaskMessages("reflection", []map[string]any{
-		{"role": "system", "content": conversationSummaryInstruction + " 这是按真实时间界定的聊天阶段。只返回 response_format 规定的一个 JSON 对象：schema_version 必须为 conversation-segment.v1；summary 概括重要事件与变化，ending_state 说明这段实际怎样结束，open_threads 只列未完成线索，core_events 只列已发生的关键事情。无列表项用空数组。不输出 Markdown、围栏、started_at 或 ended_at。participants 标明真正说话人，assistant 是 actor_self 的历史发言，不是摘要模型的身份；历史自称、否认或假设只能作为该说话人当时的表述，不更改参与者身份或证明实际能力。不要逐条复述。"},
+		{"role": "system", "content": conversationSummaryInstruction + " 这是按真实时间界定的聊天阶段。只返回 response_format 规定的一个 JSON 对象：schema_version 必须为 conversation-segment.v2；summary 概括重要事件与变化，ending_state 说明这段实际怎样结束，open_threads 只列未完成线索，core_events 只列已发生的关键事情。memories 列出这段里以后还用得上、值得长期记住的事（最多 6 条）：用户讲到的自己的情况、经历、计划、在意的人和事，actor_self 自己经历或感受上的变化，两人之间发生的有意义的事；每条一句话，写清是谁（用 display_name），type 选 episodic（发生过的事）、semantic（稳定的事实或喜好）、relationship（两人关系的变化）或 autobiographical（actor_self 自己的经历），importance 0 到 1。寒暄闲聊、只是说说的玩笑和假设、两人的约定（约定另有记录）都不写进 memories。无列表项用空数组。不输出 Markdown、围栏、started_at 或 ended_at。participants 标明真正说话人，assistant 是 actor_self 的历史发言，不是摘要模型的身份；历史自称、否认或假设只能作为该说话人当时的表述，不更改参与者身份或证明实际能力。不要逐条复述。"},
 		{"role": "user", "content": jsonString(map[string]any{"participants": []map[string]any{{"actor": "actor_self", "role": "assistant", "display_name": input.SelfName, "type": "fluctlight"}, {"actor": "actor_user", "role": "user", "display_name": "用户", "type": "human"}}, "started_at": from.Format(time.RFC3339Nano), "ended_at": to.Format(time.RFC3339Nano), "source_messages": rows})},
 	})
 	traceSlots := []PromptSlotTrace{

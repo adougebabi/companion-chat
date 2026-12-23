@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -25,31 +26,31 @@ type directMainCatalogCapability struct{ Capability }
 
 func (c directMainCatalogCapability) Definition() CapabilityDefinition {
 	definition := c.Capability.Definition()
-	definition.Description = "Discover and load an action before replying. For an unresolved photo or selfie that you choose to make now, call this tool first with names [\"media.image.generate\"]. A directory call does not start the action. For unknown tools, names [] lists authorized purposes; select a name to load its schema."
+	definition.Description = "Load a tool listed under 其他能力 before using it. Tools you already have, such as media_image_generate, need no loading; call them directly. A directory call does not start the action. One call with {\"names\":[]} returns every authorized schema for the next native request."
 	return definition
 }
 
-const directMainConversationProtocol = `本回合的第一步是选择下一步原生工具。判断对话中用户在期待什么，以及你是否愿意现在采取行动。若用户正在追问尚未发来的照片，而且你会继续拍摄，那么下一步是 capability_catalog，names 填 media.image.generate；接下来获得图片工具并继续。决定不行动时直接 conversation_reply，说明真实选择。
-以生效人格自然表达，长短随情境，括号动作可选。不要假设双方同处，也不要把愿望或过去的承诺当成现状。真正执行后消费回执再回复，受理不表示已送达。终稿用 conversation_reply 的 text 提交，decision 按原生 schema 只提供本轮有依据的信息和有效引用。没有依据的可选字段省略。`
+const directMainConversationProtocol = `本回合的第一步是选择下一步原生工具。判断对话中用户在期待什么，以及你是否愿意现在采取行动。需要查询或执行时调用对应工具；拍照发图、换衣服和现在出发用回复末尾的动作标签，系统会照着执行。决定不行动时直接 conversation_reply，说明真实选择。
+以生效人格自然表达，长短随情境，动作神态和心声可选。不要假设双方同处，也不要把愿望或过去的承诺当成现状。真正执行后消费回执再回复，受理不表示已送达。终稿用 conversation_reply 的 parts 按顺序提交说的话、动作和心声，decision 按原生 schema 只提供本轮有依据的信息和有效引用。没有依据的可选字段省略。`
 
 func (c directMainReplyCapability) Definition() CapabilityDefinition {
 	d := conversationReplyCapabilityDefinition()
 	d.Version = "direct-main.v1"
-	d.Description = "Send your private message to the other person. Do any action (photo, outfit, shopping, schedule) with its own tool first and reply after its result. text is the message; decision only needs a short response_intent."
+	d.Description = "Send your private message to the other person. Shopping and schedule changes use their own tool first; a photo, a change of clothes or setting off now is marked with an action tag in the last part ([拍照: …] / [换装: …] / [出发: …] / [买下: …]) and Core carries it out. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
 	d.Surfaces = []CapabilitySurface{CapabilitySurfaceConversation}
 	d.ModelPreserveOptionalObjectPaths = []string{"decision"}
 	properties := map[string]any{
-		"text":     map[string]any{"type": "string", "minLength": 1, "maxLength": 32000, "description": "Your final private message to the other person."},
+		"parts":    replyPartsSchema(),
 		"decision": directMainDecisionSchema(),
 	}
 	if c.replyOnly {
-		d.Description = "Send your natural reply to the original message. text is the message; decision only needs a short response_intent."
+		d.Description = "Send your natural reply to the original message. parts is the message in order: speech, action and thought; decision only needs a short response_intent."
 		decision := mapValue(properties["decision"])
 		original := mapValue(decision["properties"])
 		mapValue(original["influences"])["description"] = "Use the empty array []. This reply-only request does not need influence citations."
 		properties["decision"] = objectSchema(map[string]any{"action_type": original["action_type"], "response_intent": original["response_intent"], "influences": original["influences"]}, []string{"response_intent"}, false)
 	}
-	d.InputSchema = objectSchema(properties, []string{"text", "decision"}, false)
+	d.InputSchema = objectSchema(properties, []string{"parts", "decision"}, false)
 	return d
 }
 
@@ -143,7 +144,11 @@ func (c directMainReplyCapability) Prepare(ctx context.Context, invocation Capab
 	if !suggestionsFrozen {
 		return invocation, newCapabilityError("direct_expression_context_missing", false, ErrConflict)
 	}
-	args := decodeObject(invocation.Arguments)
+	args, partsErr := adoptReplyParts(decodeObject(invocation.Arguments))
+	if partsErr != nil {
+		return invocation, newCapabilityError("direct_reply_parts_invalid", false, fmt.Errorf("%w: %s", ErrInvalidArguments, partsErr.Error()))
+	}
+	invocation.Arguments = jsonBytes(args)
 	// The reply text is the product. Invalid or missing decision metadata is
 	// dropped and recorded; it never sends the model back for another attempt.
 	decision, droppedFields := sanitizeDirectReplyDecision(mapValue(args["decision"]), projection)
@@ -154,6 +159,12 @@ func (c directMainReplyCapability) Prepare(ctx context.Context, invocation Capab
 	if _, err := freezeDecisionInfluences(decision, projection, false); err != nil {
 		// Only scope/version faults of the Core projection remain here.
 		return invocation, newCapabilityError("direct_reply_decision_invalid", false, err)
+	}
+	// System One's reading of this reply (turn_reading.go) supplies the
+	// appraisal and goal candidates; the model is not asked for numbers.
+	reading, read := run.turnReading(invocation.CallID)
+	if read {
+		applyTurnReadingToDecision(decision, reading)
 	}
 	if len(mapValue(decision["appraisal"])) == 0 {
 		decision["cognitive_state_transition"] = "not_proposed"
@@ -166,9 +177,15 @@ func (c directMainReplyCapability) Prepare(ctx context.Context, invocation Capab
 		}
 	}
 	// Photos are delivered as their own message when generation finishes, so
-	// the reply text is never held back or re-asked because of how it talks
-	// about a photo.
-	return withCapabilityPreparedData(invocation, "direct_main_settlement", map[string]any{"projection": projection, "decision": decision, "response_plan": plan, "expression_suggestions": suggestions})
+	// the reply text is not held back because of how it talks about a photo.
+	// The one exception runs before Prepare: a reply that System One confirms
+	// claims a picture was taken or sent without any media.image.generate call
+	// this turn is sent back once (reply_media_claim.go).
+	prepared := map[string]any{"projection": projection, "decision": decision, "response_plan": plan, "expression_suggestions": suggestions}
+	if read {
+		prepared["turn_reading"] = reading
+	}
+	return withCapabilityPreparedData(invocation, "direct_main_settlement", prepared)
 }
 
 func (c directMainReplyCapability) ExecuteDirectTx(ctx context.Context, tx pgx.Tx, invocation CapabilityInvocation, resolved CapabilityContext, target DirectToolTarget) (CapabilityResult, error) {
@@ -240,5 +257,15 @@ func (c directMainReplyCapability) SettleToolTx(ctx context.Context, tx pgx.Tx, 
 	}
 	outcome := agentCommittedOutcome{Invocations: invocations, Results: results}
 	mediaID := firstString(mediaIntentFromCommittedResults(results), directReplyRetryFromContext(ctx).intentID)
-	return c.app.settleAgentConversationTurnTx(ctx, tx, sourceFactID, turnID, request.FluctlightID, firstString(request.SubjectActorID, request.AuthorizationActorID), projection, decision, plan, map[string]any{"id": messageID}, mediaID, outcome, true)
+	speaker := firstString(request.SubjectActorID, request.AuthorizationActorID)
+	if err := c.app.settleAgentConversationTurnTx(ctx, tx, sourceFactID, turnID, request.FluctlightID, speaker, projection, decision, plan, map[string]any{"id": messageID}, mediaID, outcome, true); err != nil {
+		return err
+	}
+	var reading turnReading
+	if raw, present := value["turn_reading"]; present {
+		if err := json.Unmarshal(jsonBytes(raw), &reading); err != nil {
+			return errors.New("direct_reply_turn_reading_invalid")
+		}
+	}
+	return applyTurnRelationshipTx(ctx, tx, request.FluctlightID, speaker, projection.ReferenceIndex.ActiveProfileID, reading.Relationship, sourceFactID)
 }

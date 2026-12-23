@@ -13,7 +13,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fluctli
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fluctlight-worker-go ./cmd/worker
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fluctlight-migrate-go ./cmd/migrate
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fluctlight-cutover-go ./cmd/cutover
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fluctlight-kev-config-go ./cmd/kev-config
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fluctlight-system-one-config-go ./cmd/system-one-config
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fluctlight-setup-token-go ./cmd/setup-token
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fluctlight-persona-backfill-go ./cmd/persona-backfill
 
@@ -31,7 +31,8 @@ COPY --from=build /out/fluctlight-core-go /usr/local/bin/fluctlight-core-go
 COPY --from=build /out/fluctlight-worker-go /usr/local/bin/fluctlight-worker-go
 COPY --from=build /out/fluctlight-migrate-go /usr/local/bin/fluctlight-migrate-go
 COPY --from=build /out/fluctlight-cutover-go /usr/local/bin/fluctlight-cutover-go
-COPY --from=build /out/fluctlight-kev-config-go /usr/local/bin/fluctlight-kev-config-go
+COPY --from=build /out/fluctlight-system-one-config-go /usr/local/bin/fluctlight-system-one-config-go
+RUN ln -s /usr/local/bin/fluctlight-system-one-config-go /usr/local/bin/fluctlight-kev-config-go
 COPY --from=build /out/fluctlight-setup-token-go /usr/local/bin/fluctlight-setup-token-go
 COPY --from=build /out/fluctlight-persona-backfill-go /usr/local/bin/fluctlight-persona-backfill-go
 

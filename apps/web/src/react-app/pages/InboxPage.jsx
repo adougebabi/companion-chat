@@ -20,7 +20,7 @@ import {inboxViewFromHash,inboxViewPath,pendingInboxPath,inboxSourcePath} from '
 import {readNotificationPreviews} from '@/approved-ui/notification-previews.mjs';
 import {notificationTitle} from '@/approved-ui/notification-title.mjs';
 import {noticeBodyText,noticeSummaryText} from '@/lib/public-body.mjs';
-import {userInstant} from '@/v3/presentation-time.mjs';
+import {formatChineseInstant as userInstant} from '@/lib/instant';
 import {errorMessage,stateLabel,domainName} from '@/v3/domain-presentation.mjs';
 const kinds={capability:'能力请求',persona_proposal:'人格与身份提议',studio_apply:'待应用定义',failed_task:'服务异常',owner_request:'正在处理的请求'};
 const sourceIcons={'conversation.reply.published':MessageCircle,'moment.published':MessageCircle,'moment.comment.created':MessageCircle,'moment.reaction.created':MessageCircle,'capability.requested':ShieldCheck,'owner.request.settled':CalendarDays,'media.asset.ready':Image,'world.npc.encountered':Users,'diary.generated':BookOpen,'goal.evaluated':Target};
@@ -87,7 +87,7 @@ export default function InboxPage(){
   setPreferences(patch);
   if(Object.keys(routeView).length){const next={mode,fid,...patch};setRouteView(next);w.navigatePath(inboxViewPath(next,new URLSearchParams(location.hash.split('?')[1]||'')));}
  }
- const setMode=mode=>changeView({mode}),setFid=fid=>changeView({fid}),returnTo=mode==='pending'?'#'+pendingInboxPath(fid):'#/inbox';
+ const setMode=mode=>changeView({mode}),setFid=fid=>changeView({fid}),returnTo='#'+inboxViewPath({mode,fid},new URLSearchParams(location.hash.split('?')[1]||''));
  const [taskId,setTaskId]=useState(null),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(null),[previews,setPreviews]=useState({}),[readIds,setReadIds]=useState([]),[pendingVersion,setPendingVersion]=useState(0);
  const [taskQuery,setTaskQuery]=useState(null);
  const trigger=useRef(null),active=useRef(true),scope=useRef(owner);scope.current=owner;

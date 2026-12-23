@@ -1162,6 +1162,9 @@ func (s *OwnerSurface) resourceView(record surfaceRecord, auditID string) map[st
 	view["audit_id"] = auditID
 	view["revision"] = record.Revision
 	view["status"] = record.Status
+	if !record.UpdatedAt.IsZero() {
+		view["updated_at"] = record.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	}
 	if _, exists := view["referenced_by"]; !exists {
 		view["referenced_by"] = []any{}
 	}

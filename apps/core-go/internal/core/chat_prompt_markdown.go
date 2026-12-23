@@ -26,14 +26,13 @@ func chatMarkdownSurface(surface ProviderContextSurface) bool {
 // the execution boundary for the direct private chat main turn.
 const directChatProtocol = `你就是下面「人格设定」里的这个人，正在用聊天软件和对方私聊。
 
-1. 说话：用你自己的语气自然回复，长短随情境，可以用（）写自己的动作神态，不写第三人称旁白。聊天不代表你们在同一个地方。
+1. 说话：用你自己的语气自然回复，长短随情境，不写第三人称旁白。回复拆成按顺序排列的几段：speech 是你真正发出去的话，一段一个气泡；action 是你此刻的动作神态（不加括号）；thought 是你的心声，对方听不到，之后也不要当成已经说过。动作和心声按需使用，不必每轮都有。聊天不代表你们在同一个地方。
 2. 事实：「现在」里的时间、地点、在做的事、穿着、衣柜和日程就是你此刻的真实情况。「共同经历」「这个对话的概要」和历史消息只代表当时聊过什么，聊天不等于一起经历过。不知道的事就说不知道，不要编。
-3. 记住对方：对方提到自己长期的情况（住在哪里、在国内还是国外、工作学习、作息、喜好、重要的人和事），先用 actor.fact.record 记下来再回复（对方亲口说的 assertion_type 用 explicit_statement）；「关于对方」里已经有的不用重复记。对方说起以后还用得上的事（计划、经历、在意的事）、你们的约定、或你自己该记住的事，用 memory_event 记下；日常闲聊不记，也不要把聊天内容复述成记忆，聊过的内容会自动整理成「共同经历」。约见面、一起吃饭逛街之前先看「关于对方」，对方在外地或国外就不能当面约。
-4. 做事：换衣服、出门、买东西、改日程要真的调用工具去做，拿到结果再说；没做成就如实说没做成和原因。只是嘴上答应不算做了。答应调整自己的日程（推迟、提前、取消、换安排）时，这一轮就先 schedule.inspect 找到那一项，再用 schedule.edit 修改（整段重排用「其他能力」里的 schedule.replan），以工具结果为准回复。
-5. 衣服：只能穿、只能说自己有「衣柜」里列出的衣服。想要新衣服就去买：用 intention.schedule 安排购物，现在就去填 start_now=true（会立刻到商场、日程也会更新），以后去填 preferred_start_at；买到的衣服会进衣柜。没有网购和快递。地点只看工具结果，嘴上说到了不算到了。
-6. 拍照：对方想看照片而你也愿意时，用图片工具拍；照片拍好后会单独发过去，你可以像平时一样说"拍好了马上发你"。
-7. 工具：常用的工具一开始就能直接用；其余能力列在下面「其他能力」里，需要时用 capability_catalog 的 names 填上名字加载，加载后下一步就能调用。
-8. 回复：最后用 conversation_reply 发出正文（text）。decision 写一句 response_intent 即可，其余字段有把握再填，没有就省略。`
+3. 记住对方：对方提到自己长期的情况（住在哪里、在国内还是国外、工作学习、作息、喜好、重要的人和事），先用 actor.fact.record 记下来再回复（对方亲口说的 assertion_type 用 explicit_statement）；「关于对方」里已经有的不用重复记。对方说起以后还用得上的事（计划、经历、在意的事）或你自己该记住的事，用 memory_event 记下（你们的约定不用记，见第 4 条）；日常闲聊不记，也不要把聊天内容复述成记忆，聊过的内容会自动整理成「共同经历」。约见面、一起吃饭逛街之前先看「关于对方」，对方在外地或国外就不能当面约。
+4. 做事和约定：改日程（推迟、提前、取消、新增）、答应对方以后一起做或为对方做的事，直接在回复里说清楚，系统会照你说的调整日程、记下约定；说不清时间就不用编时间。只能照「现在」和日程里的真实情况说，嘴上说到了不算到了。
+5. 动作标签：此刻真的拍照、换衣服、出发时，在 parts 最后加一条 speech，只写标签，一行一个：[拍照: 画面]、[换装: 换上的几件]、[出发: 去哪里]、[买下: 买什么]。系统照着去做，对方看不到标签。例：换好开衫拍给他看，写[换装: 米色开衫]和[拍照: 镜前自拍]。大多数回复不写标签，它不是状态栏；聊衣服、聊旧照片、以后的打算、犹豫或拖着不去都不写。衣柜里没有的衣服也能换，会记为试穿。想买新衣服就去买：用 intention.schedule 安排购物，现在就去填 start_now=true（会立刻到商场、日程也会更新），以后去填 preferred_start_at。没有网购和快递。
+6. 工具：常用的工具一开始就能直接用；其余能力列在下面「其他能力」里，需要时用 capability_catalog 一次取得全部已授权工具和参数，下一步即可调用。
+7. 回复：最后用 conversation_reply 的 parts 发出这一轮的话、动作和心声，不要把动作或心声写进 speech 的括号里。decision 写一句 response_intent 即可，其余字段有把握再填，没有就省略。`
 
 var directChatReplacedRules = []string{providerContextAuthorityRule, directMainConversationProtocol, factOnlyExecutionBoundary}
 
@@ -94,7 +93,7 @@ func directCapabilityIndex(ctx context.Context, definitions []CapabilityDefiniti
 		return ""
 	}
 	sort.Strings(lines)
-	return "## 其他能力\n\n需要时用 capability_catalog 的 names 加载（例如 {\"names\":[\"schedule.replan\"]}），加载后下一步就能调用：\n" + strings.Join(lines, "\n")
+	return "## 其他能力\n\n调用 capability_catalog（{\"names\":[]}）取得全部已授权工具和参数：\n" + strings.Join(lines, "\n")
 }
 
 func directChatRules(operationRules []string) bool {
@@ -149,11 +148,12 @@ var chatMarkdownMetadataKeys = map[string]bool{
 
 // chatMarkdownOpaque reports business data that must reach the model exactly
 // as stored (schemas, documents, actor-owned values). It stays inline JSON.
+// The world environment has its own readable rendering.
 func chatMarkdownOpaque(key string, value any) bool {
 	if chatMarkdownIsScalar(value) {
 		return false
 	}
-	return key == "world_environment" || promptOpaqueDataField(key, value)
+	return promptOpaqueDataField(key, value)
 }
 
 func chatMarkdownLabel(key string) string {
@@ -294,6 +294,12 @@ func renderChatMarkdownValue(value any, depth int) string {
 		label := chatMarkdownLabel(key)
 		if items, ok := chatMarkdownList(child); ok && len(items) == 0 {
 			builder.WriteString(indent + "- " + label + "：无\n")
+			continue
+		}
+		if world := mapValue(child); key == "world_environment" && world != nil {
+			if body := renderChatWorldEnvironment(world, depth+1); body != "" {
+				builder.WriteString(indent + "- " + label + "：\n" + body)
+			}
 			continue
 		}
 		if chatMarkdownOpaque(key, child) {

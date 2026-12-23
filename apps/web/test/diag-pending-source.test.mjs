@@ -36,7 +36,7 @@ test('完整待处理显示中文来源、角色和北京时间，诊断下载�
   assert.equal(row.querySelector('[data-slot=badge]').textContent, '执行失败');
   assert.match(row.textContent, /后台服务未完成这项工作/);
   assert.match(row.textContent, /来源：失败任务 · 角色：小禾 <北馆> & 夏棠/);
-  assert.equal(row.querySelector('time').textContent, '2026-11-24 01:06 (北京时间)');
+  assert.equal(row.querySelector('time').textContent, '2026年11月24日 01:06（北京时间）');
   assert.equal(row.querySelector('time').hasAttribute('datetime'), false);
   const navigation = [...row.querySelectorAll('a:not([download])')];
   assert.deepEqual(navigation.map(link => link.textContent), ['人格资料整理', '打开来源']);

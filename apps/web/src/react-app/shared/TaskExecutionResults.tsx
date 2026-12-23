@@ -9,6 +9,7 @@ import RawContent from './RawContent';
 import {CallInputView,CallOutputView} from './CallRecordView';
 import {diagnosticTimeLabel,taskEventText,taskEventReason,taskRoundRecords,taskModelFailureReason} from '@/approved-ui/task-presentation.mjs';
 import {callDurationLabel,callPurpose,modelCallGroups} from '@/approved-ui/task-model-call-presentation.mjs';
+import {callToolProblems} from '@/approved-ui/task-failure-presentation.mjs';
 
 /**
  * Physical model calls of one task. Each call is one request, never the task
@@ -17,15 +18,16 @@ import {callDurationLabel,callPurpose,modelCallGroups} from '@/approved-ui/task-
  * Reflection tasks show readable input/output plus separate diagnostic downloads.
  */
 export default function TaskExecutionResults({task,calls,available,isReflection=false}:{task:any;calls:any;available:boolean;isReflection?:boolean}){
- const rounds=taskRoundRecords(calls.items),failures=rounds.filter((row:any)=>row.status==='failure'),firstFailure=failures[0]?.record.ref;
- const count=calls.ready?`${calls.cursor?'已读取 ':''}${rounds.length} 次${failures.length?` · ${failures.length} 次失败`:''}`:'';
+ const rounds=taskRoundRecords(calls.items),failures=rounds.filter((row:any)=>row.status==='failure'),toolFailures=rounds.filter((row:any)=>row.status==='tool_failure'),firstFailure=(failures[0]||toolFailures[0])?.record.ref;
+ const count=calls.ready?`${calls.cursor?'已读取 ':''}${rounds.length} 次${failures.length?` · ${failures.length} 次失败`:''}${toolFailures.length?` · ${toolFailures.length} 次工具未通过`:''}`:'';
  const groups=modelCallGroups(rounds.map((row:any)=>row.record)),byRecord=new Map(rounds.map((row:any)=>[row.record,row]));
  const hasGroups=groups.some((group:any)=>group.associated);
  const renderRound=({record,call,label,status}:any)=><li key={record.ref} data-call-status={status}>
     <Collapsible className="replica-task-result-row" defaultOpen={record.ref===firstFailure}>
-     <CollapsibleTrigger asChild><Button type="button" variant="ghost" className="replica-task-round-trigger"><span>{label}</span><DiagnosticStatus status={call.status} label={status==='success'?'成功':status==='failure'?'失败':undefined}/><span className="replica-task-round-duration">{callDurationLabel(call,{includeSource:false})}</span><ChevronDown size={14}/></Button></CollapsibleTrigger>
+     <CollapsibleTrigger asChild><Button type="button" variant="ghost" className="replica-task-round-trigger"><span>{label}</span><DiagnosticStatus status={call.status} tone={status==='tool_failure'?'amber':undefined} label={status==='success'?'成功':status==='failure'?'失败':status==='tool_failure'?'已返回 · 工具未通过':undefined}/><span className="replica-task-round-duration">{callDurationLabel(call,{includeSource:false})}</span><ChevronDown size={14}/></Button></CollapsibleTrigger>
      <CollapsibleContent className="replica-task-round-content">
       {call.started_at&&<time dateTime={call.started_at}>开始于 {diagnosticTimeLabel(call.started_at)}</time>}
+      {status==='tool_failure'&&<section className="replica-task-round-error"><h3>工具调用未通过</h3><p>模型请求本身已返回，但它发出的工具调用没有通过，未产生效果。</p><ul>{callToolProblems(call).map((problem:any)=><li key={problem.key}><p>{problem.step} · {problem.reason}{problem.hint?`：${problem.hint}`:''}</p>{problem.detail&&<p className="replica-task-failure-raw"><span>原始错误：</span><code>{problem.detail}</code></p>}</li>)}</ul></section>}
       {(call.error||call.error_code)&&<section className="replica-task-round-error"><h3>错误</h3><p>{taskModelFailureReason(call)}</p>{!isReflection&&call.error_code&&<JsonDetails value={{error_code:call.error_code}} title="错误代码" downloadOnly/>}</section>}
       {isReflection?<>
        <section><h3>输入</h3><RecordView value={call.prompt} emptyText="未记录输入" hideEmpty/></section>
@@ -44,7 +46,7 @@ export default function TaskExecutionResults({task,calls,available,isReflection=
  return <div className="replica-task-results">
   <section className="replica-task-calls" aria-label="模型调用">
    <div className="replica-task-section-head"><h3>模型调用</h3>{count&&<span>{count}</span>}</div>
-   <p className="replica-inbox-caption">每条只代表一次模型请求的结果；任务是否完成以上方任务状态为准。</p>
+   <p className="replica-inbox-caption">每条只代表一次模型请求的结果；“已返回 · 工具未通过”表示模型有回应但工具调用被拒绝。任务是否完成以上方任务状态为准。</p>
    {calls.busy&&!calls.ready&&<ReadState>正在读取模型调用…</ReadState>}
    {calls.error&&<Feedback kind={calls.ready?'warning':'error'} actions={<Button variant="outline" onClick={calls.retry}>重新读取模型调用</Button>}>{calls.error}</Feedback>}
    {!available&&<p className="replica-inbox-caption">此任务没有可关联的模型调用记录。</p>}

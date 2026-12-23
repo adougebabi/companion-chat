@@ -7,8 +7,8 @@ import (
 )
 
 func TestWakeUpSettingsNeedsRearmOnlyWhenEnabledAgain(t *testing.T) {
-	enabled := WakeUpSettings{Enabled: true, IntervalSeconds: 1800}
-	disabled := WakeUpSettings{Enabled: false, IntervalSeconds: 1800}
+	enabled := WakeUpSettings{Enabled: true}
+	disabled := WakeUpSettings{Enabled: false}
 	if !wakeUpSettingsNeedsRearm(disabled, enabled) {
 		t.Fatal("disabled to enabled did not request WakeUp rearm")
 	}
@@ -27,15 +27,18 @@ func TestWakeUpSettingsNeedsRearmOnlyWhenEnabledAgain(t *testing.T) {
 }
 
 func TestMergeWakeUpSettingsPreservesOmittedValuesAndRejectsWrongTypes(t *testing.T) {
-	previous := WakeUpSettings{Enabled: false, IntervalSeconds: 3600}
+	previous := WakeUpSettings{Enabled: false}
 	merged, err := mergeWakeUpSettings(previous, map[string]any{"enabled": true})
-	if err != nil || !merged.Enabled || merged.IntervalSeconds != 600 {
+	if err != nil || !merged.Enabled {
 		t.Fatalf("partial WakeUp settings merge = %#v, %v", merged, err)
+	}
+	// The retired interval is dropped, never stored or applied.
+	if merged, err := mergeWakeUpSettings(previous, map[string]any{"interval_seconds": 1800}); err != nil || merged.Enabled || jsonString(merged) != `{"enabled":false}` {
+		t.Fatalf("retired interval_seconds not dropped: %#v, %v", merged, err)
 	}
 	for _, invalid := range []any{
 		"enabled",
 		map[string]any{"enabled": "true"},
-		map[string]any{"interval_seconds": "1800"},
 		map[string]any{"unknown": true},
 	} {
 		if _, err := mergeWakeUpSettings(previous, invalid); err == nil {

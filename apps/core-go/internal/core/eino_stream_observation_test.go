@@ -193,15 +193,15 @@ func TestFinalRepairContextRetainsRefsAndTraceWithoutAdmissionOrRefresh(t *testi
 	codec := &providerContextRefCodec{}
 	refresh := &runtimeContextRefresh{dirty: true}
 	ctx := withADKCapabilityContextRefs(context.Background(), &adkResultInvoker{}, trace, refresh, codec)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, &kevRunSelection{})
-	ctx = context.WithValue(ctx, kevPersonaKey{}, &kevPersonaAdmission{})
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, &systemOneRunSelection{})
+	ctx = context.WithValue(ctx, systemOnePersonaKey{}, &systemOnePersonaAdmission{})
 	ctx = withPhysicalModelRequestPolicy(ctx, physicalModelRequestPolicyFunc(func(context.Context) (physicalModelRequestDecision, error) {
 		t.Fatal("business policy ran during repair")
 		return physicalModelRequestDecision{}, nil
 	}))
 	repair := finalRepairContext(ctx)
 	bridge, ok := adkCapabilityContext(repair)
-	if !ok || bridge.Refs != codec || bridge.Trace != trace || bridge.Refresh != nil || kevSelection(repair) != nil || kevPersona(repair) != nil {
+	if !ok || bridge.Refs != codec || bridge.Trace != trace || bridge.Refresh != nil || systemOneSelection(repair) != nil || systemOnePersona(repair) != nil {
 		t.Fatal("repair context leaked gates/refresh or lost original refs/audit")
 	}
 	format := map[string]any{"type": "json_schema"}
@@ -210,7 +210,7 @@ func TestFinalRepairContextRetainsRefsAndTraceWithoutAdmissionOrRefresh(t *testi
 	if err != nil || len(effective.definitions) != 0 || jsonString(output) != jsonString(format) {
 		t.Fatalf("repair effective budget/catalog/schema: %+v/%v/%v", effective, output, err)
 	}
-	if kevSelection(ctx) == nil || kevPersona(ctx) == nil {
+	if systemOneSelection(ctx) == nil || systemOnePersona(ctx) == nil {
 		t.Fatal("repair mutated original task context")
 	}
 }

@@ -78,28 +78,34 @@ func supersedeLifecycleForCognitionTx(ctx context.Context, tx pgx.Tx, fluctlight
 		return err
 	}
 	// Only new inbox facts call this helper. Replayed cognition completion
-	// must not erase a more recent idle decision.
+	// must not erase a more recent idle decision. Reflection is not preempted:
+	// it learns from a closed, already-processed sequence window, so a newer
+	// fact belongs to the next window instead of invalidating this one.
+	// A new fact during a routine (30m) wait, or a retired backoff, brings the
+	// next wake within 10 minutes; the planned due moves with it.
 	if _, err := tx.Exec(ctx, `UPDATE public.platform_workflow_intents
-		SET payload=payload-'idle_noop_streak'-'idle_backoff_until',
+		SET payload=(payload-'idle_noop_streak'-'idle_backoff_until'-'idle_slot') ||
+		      jsonb_build_object('wake_next_due', to_char(LEAST(COALESCE(next_attempt_at,now()+interval '10 minutes'),now()+interval '10 minutes') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')),
 		    next_attempt_at=LEAST(COALESCE(next_attempt_at,now()+interval '10 minutes'),now()+interval '10 minutes')
 		WHERE intent_type='wake_up.current' AND payload->>'fluctlight_id'=$1
-		  AND (payload ? 'idle_noop_streak' OR payload ? 'idle_backoff_until')`, fluctlightID); err != nil {
+		  AND (payload ? 'idle_noop_streak' OR payload ? 'idle_backoff_until' OR payload->>'idle_phase'='routine_30m')`, fluctlightID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `
 		UPDATE public.platform_workflow_intents
 		SET status='superseded',completed_at=now(),last_error='superseded_by_cognition'
 		WHERE payload->>'fluctlight_id'=$1
-		  AND intent_type IN ('wake_up.current','reflection.run')
+		  AND intent_type='wake_up.current'
 		  AND status IN ('pending','retry','started','running','cancel_requested')`, fluctlightID)
 	return err
 }
 
-// CancelLifecycleForCognition preempts the lifecycle jobs that can overlap a
-// newly-triggered cognition. Pending lifecycle work is superseded; running
-// work receives both a Provider cancellation marker and a Temporal cancel
-// request when the current process owns a workflow runtime. Cognition remains
-// the durable priority and its completion re-arms the two debounce clocks.
+// CancelLifecycleForCognition preempts the WakeUp that can overlap a
+// newly-triggered cognition. Pending WakeUp work is superseded; running work
+// receives both a Provider cancellation marker and a Temporal cancel request
+// when the current process owns a workflow runtime. Reflection keeps running:
+// its evidence window is a snapshot of processed facts and new turns land in
+// the next window.
 func (a *App) CancelLifecycleForCognition(ctx context.Context, fluctlightID, requestID string) error {
 	if a == nil || a.DB == nil || a.DB.Pool() == nil || strings.TrimSpace(fluctlightID) == "" {
 		return nil
@@ -113,7 +119,7 @@ func (a *App) CancelLifecycleForCognition(ctx context.Context, fluctlightID, req
 		SELECT intent_id,workflow_id,intent_type,status,payload,started_at
 		FROM public.platform_workflow_intents
 		WHERE payload->>'fluctlight_id'=$1
-		  AND intent_type IN ('wake_up.current','reflection.run')
+		  AND intent_type='wake_up.current'
 		  AND (status IN ('pending','retry','started','running','cancel_requested')
 		       OR (status='superseded' AND last_error='superseded_by_cognition'))`, fluctlightID)
 	if err != nil {
@@ -150,7 +156,7 @@ func (a *App) CancelLifecycleForCognition(ctx context.Context, fluctlightID, req
 			SELECT intent_id,workflow_id,intent_type,status,payload,started_at
 			FROM public.platform_workflow_intents
 			WHERE payload->>'fluctlight_id'=$1
-			  AND intent_type IN ('wake_up.current','reflection.run')
+			  AND intent_type='wake_up.current'
 			  AND (status IN ('pending','retry','started','running','cancel_requested')
 			       OR (status='superseded' AND last_error='superseded_by_cognition'))
 			FOR UPDATE`, fluctlightID)

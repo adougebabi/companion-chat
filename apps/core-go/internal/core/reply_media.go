@@ -164,7 +164,7 @@ func replyExecutionScope(run *privateReplyRun, inv CapabilityInvocation) map[str
 	return map[string]any{"scope": scope, "current_input": run.CurrentInput, "topic_key": args["topic_key"], "purpose": factOnlyReplyPublicationPurpose}
 }
 
-// The wrapper delegates capture/Kev/planner to the real image capability. It
+// The wrapper delegates capture/System One/planner to the real image capability. It
 // only fixes the requested intent, operation identity and completion owner.
 type replyImageCapability struct {
 	imageGenerateCapability
@@ -310,7 +310,7 @@ func (s *factOnlyReplyService) resumeMedia(ctx context.Context, inv CapabilityIn
 	// A named catalog request can truthfully reject the generator before there
 	// is any image Tool receipt. Only that actual decision terminalizes actions;
 	// an unqueried hidden schema is not evidence of unavailability.
-	if selection := kevSelection(ctx); selection != nil {
+	if selection := systemOneSelection(ctx); selection != nil {
 		if availability, queried := selection.availabilityFor(ctx, "media.image.generate"); queried && availability.Status != "available" {
 			if _, err := s.app.DB.Pool().Exec(ctx, `UPDATE public.conversation_reply_actions SET status='unavailable',error_code=$2 WHERE draft_id=$1 AND kind='image' AND status='requested'`, ref, availability.ErrorCode); err != nil {
 				return stored, err
@@ -386,8 +386,7 @@ func (s *factOnlyReplyService) resumeMedia(ctx context.Context, inv CapabilityIn
 	}
 	adjusted.Candidates = append(append([]ReplyStyleTrace(nil), stored.Candidates...), adjusted.Candidates...)
 	adjusted.Style.RepairCount += stored.Style.RepairCount
-	bindingPatch := effectiveReplyBindingPatch(run)
-	tag, err := s.app.DB.Pool().Exec(ctx, `UPDATE public.conversation_reply_drafts SET payload=$3,binding_snapshot=binding_snapshot||$4::jsonb,status='ready',resume_attempts=resume_attempts+1,generation_owner=NULL,generation_until=NULL,updated_at=now() WHERE id=$1 AND generation_owner=$2 AND generation_until>now()`, ref, owner, jsonBytes(adjusted), jsonBytes(bindingPatch))
+	tag, err := s.app.DB.Pool().Exec(ctx, `UPDATE public.conversation_reply_drafts SET payload=$3,status='ready',resume_attempts=resume_attempts+1,generation_owner=NULL,generation_until=NULL,updated_at=now() WHERE id=$1 AND generation_owner=$2 AND generation_until>now()`, ref, owner, jsonBytes(adjusted))
 	if err == nil && tag.RowsAffected() != 1 {
 		err = errors.New("reply_adjustment_lease_lost")
 	}

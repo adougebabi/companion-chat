@@ -184,8 +184,8 @@ type finalRepairContextKey struct{}
 
 func finalRepairContext(ctx context.Context) context.Context {
 	ctx = withoutPhysicalModelRequestPolicy(ctx)
-	ctx = context.WithValue(ctx, kevRunSelectionKey{}, (*kevRunSelection)(nil))
-	ctx = context.WithValue(ctx, kevPersonaKey{}, (*kevPersonaAdmission)(nil))
+	ctx = context.WithValue(ctx, systemOneRunSelectionKey{}, (*systemOneRunSelection)(nil))
+	ctx = context.WithValue(ctx, systemOnePersonaKey{}, (*systemOnePersonaAdmission)(nil))
 	if bridge, ok := adkCapabilityContext(ctx); ok {
 		bridge.Refresh = nil
 		ctx = context.WithValue(ctx, adkConversationContextKey{}, bridge)

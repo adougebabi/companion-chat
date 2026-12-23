@@ -182,7 +182,9 @@ General view rules are in prompt composition; task specifics:
 
 - Only `schema.Message.ToolCalls` authorizes execution. Body, reasoning,
   Markdown, prose and a structured sidecar `tool_calls` field never create
-  calls; an ADK completion is never normalized twice.
+  calls; an ADK completion is never normalized twice. Core's reply text
+  recovery ([Structured turn](structured-turn-contract.md)) runs above this
+  adapter and only for `conversation.reply`; it is not a Provider call.
 - Accepted calls keep the model's ID, name and object arguments. Missing,
   conflicting or duplicate IDs fail as `tool_call_invalid` (never derive
   `call_derived_*`); non-object arguments fail as

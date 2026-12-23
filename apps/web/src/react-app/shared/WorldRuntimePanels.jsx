@@ -27,7 +27,7 @@ import SemanticTree from "./SemanticTree";
 import WorkspaceGarmentArt from "./WorkspaceGarmentArt";
 import { EmptyState, InlineFeedback } from "./Presentation";
 import { WorldItemSuggestion } from "@/v3/proto/components/world-items.js";
-import { userInstant } from "@/v3/presentation-time.mjs";
+import { formatChineseInstant as userInstant } from "@/lib/instant";
 import { stateLabel, errorMessage } from "@/v3/domain-presentation.mjs";
 import {wardrobeCategoryLabel,wardrobeSlotLabel} from '@/lib/wardrobe-form';
 import { worldEventInScope } from '@/approved-ui/world-event-scope.mjs';

@@ -345,7 +345,7 @@ func TestProviderPreflightFailuresAreDiagnosedBeforeQueue(t *testing.T) {
 			t.Fatalf("Provider preflight stage %s is not diagnosed", stage)
 		}
 	}
-	if strings.Contains(body, `"wire_budget"`) || strings.Contains(body, "ErrPromptRequiredBudgetExceeded") {
+	if strings.Contains(body, `"wire_budget"`) || strings.Contains(body, "BudgetExceeded") {
 		t.Fatal("Provider request path still intercepts an estimated token budget")
 	}
 	queuedMarker := "RecordQueuedModelRun"
@@ -877,7 +877,6 @@ func TestProviderPreflightErrorsHaveStableCategoryAndRetryability(t *testing.T) 
 		{name: "unassigned", stage: "assignment", err: pgx.ErrNoRows, category: "configuration", code: "provider_role_unassigned"},
 		{name: "invalid role", stage: "assignment", err: errors.New("provider role bad invalid"), category: "configuration", code: "provider_role_invalid"},
 		{name: "role preflight", stage: "assignment", err: errors.New("provider role generic_llm preflight failed"), category: "configuration", code: "provider_role_preflight_failed"},
-		{name: "wire budget", stage: "wire_budget", err: ErrPromptRequiredBudgetExceeded, category: "budget", code: "prompt_required_budget_exceeded"},
 		{name: "store", stage: "assignment", err: errors.New("database unavailable"), category: "infrastructure", code: "provider_store_unavailable", retryable: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

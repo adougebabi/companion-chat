@@ -71,7 +71,7 @@ function assertSummary(row, heading) {
   assert.equal(row.querySelector('[data-domain-ui="badge"]').textContent, '可提出取得请求');
   assert.match(row.textContent, /服饰 · 上装/);
   assert.match(row.textContent, /所属世界：小满的世界 · 取得地点：旧街市集/);
-  assert.match(row.textContent, /更新时间：2026-11-23 03:25 \(北京时间\)/);
+  assert.match(row.textContent, /更新时间：2026年11月23日 03:25（北京时间）/);
   assert.equal(row.querySelector('time').dateTime, item.updated_at);
 }
 

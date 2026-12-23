@@ -60,7 +60,7 @@ func TestPersonalityGrowthSchemaIncludesTypedSlotsAndCapabilityRequests(t *testi
 		}
 	}
 	assertCurrentAdditiveChain(t)
-	if LifePlacePreviousHead != "0065_world_catalog" || WorldCatalogPreviousHead != "0064_world_runtime" || WorldRuntimePreviousHead != "0063_goal_agent_cadence" || GoalAgentCadencePreviousHead != "0062_reply_media" || ReplyMediaPreviousHead != "0061_fact_only_reply" || FactOnlyReplyPreviousHead != "0060_media_kev" || MediaKevPreviousHead != "0059_fact_generation_provenance" || FactGenerationProvenancePreviousHead != "0058_semantic_fact_generation" || SemanticFactGenerationPreviousHead != "0057_logical_agent_leases" || LogicalAgentLeasesPreviousHead != "0056_kev_decisions" || KevDecisionsPreviousHead != "0055_goal_planner_cadence" || GoalPlannerCadencePreviousHead != "0054_goal_planner" || GoalPlannerPreviousHead != "0053_goal_reconciliation" || GoalReconciliationPreviousHead != "0052_goal_governance" || GoalGovernancePreviousHead != "0051_goal_closure" || GoalClosurePreviousHead != "0050_goal_execution" || GoalExecutionPreviousHead != "0049_actor_user_background" || ActorUserBackgroundPreviousHead != "0048_proactive_topics" || ProactiveTopicsPreviousHead != "0047_history_repair" || HistoryRepairPreviousHead != "0046_diagnostic_pagination" || DiagnosticPaginationPreviousHead != "0045_runtime_summary" || RuntimeSummaryPreviousHead != "0044_inventory_usage" || InventoryUsagePreviousHead != "0043_actor_facts" || ActorFactsPreviousHead != "0042_conversation_daily_memory" || ConversationDailyMemoryPreviousHead != "0041_agent_run_diagnostics" || AgentRunDiagnosticsPreviousHead != "0040_activity_authority" || ActivityAuthorityPreviousHead != "0039_message_time" || MessageTimePreviousHead != "0038_scheduled_actions" || ScheduledActionPreviousHead != MemoryProvenanceHead || PreviousHead != EffectiveLifeHead || EffectiveLifeHead != "0036_effective_life" || WorkingPersonaHead != "0035_working_persona" {
+	if LifePlacePreviousHead != "0065_world_catalog" || WorldCatalogPreviousHead != "0064_world_runtime" || WorldRuntimePreviousHead != "0063_goal_agent_cadence" || GoalAgentCadencePreviousHead != "0062_reply_media" || ReplyMediaPreviousHead != "0061_fact_only_reply" || FactOnlyReplyPreviousHead != "0060_media_kev" || MediaSystemOnePreviousHead != "0059_fact_generation_provenance" || FactGenerationProvenancePreviousHead != "0058_semantic_fact_generation" || SemanticFactGenerationPreviousHead != "0057_logical_agent_leases" || LogicalAgentLeasesPreviousHead != "0056_kev_decisions" || SystemOneDecisionsPreviousHead != "0055_goal_planner_cadence" || GoalPlannerCadencePreviousHead != "0054_goal_planner" || GoalPlannerPreviousHead != "0053_goal_reconciliation" || GoalReconciliationPreviousHead != "0052_goal_governance" || GoalGovernancePreviousHead != "0051_goal_closure" || GoalClosurePreviousHead != "0050_goal_execution" || GoalExecutionPreviousHead != "0049_actor_user_background" || ActorUserBackgroundPreviousHead != "0048_proactive_topics" || ProactiveTopicsPreviousHead != "0047_history_repair" || HistoryRepairPreviousHead != "0046_diagnostic_pagination" || DiagnosticPaginationPreviousHead != "0045_runtime_summary" || RuntimeSummaryPreviousHead != "0044_inventory_usage" || InventoryUsagePreviousHead != "0043_actor_facts" || ActorFactsPreviousHead != "0042_conversation_daily_memory" || ConversationDailyMemoryPreviousHead != "0041_agent_run_diagnostics" || AgentRunDiagnosticsPreviousHead != "0040_activity_authority" || ActivityAuthorityPreviousHead != "0039_message_time" || MessageTimePreviousHead != "0038_scheduled_actions" || ScheduledActionPreviousHead != MemoryProvenanceHead || PreviousHead != EffectiveLifeHead || EffectiveLifeHead != "0036_effective_life" || WorkingPersonaHead != "0035_working_persona" {
 		t.Fatalf("Head = %q", Head)
 	}
 }
@@ -386,10 +386,6 @@ func TestPromptContextMemoryMigrationAddsValidatedModelPromptBudgets(t *testing.
 		"context_window_tokens integer NOT NULL DEFAULT 65536",
 		"max_input_tokens integer NOT NULL DEFAULT 49152",
 		"prompt_budget_policy_version varchar(64) NOT NULL DEFAULT 'prompt-budget.v1'",
-		"ck_model_roles_prompt_budget",
-		"prompt_budget_policy_version IN ('prompt-budget.v1','prompt-budget.v2')",
-		"max_input_tokens + token_budget + CASE WHEN prompt_budget_policy_version='prompt-budget.v2' THEN 512 ELSE 4096 END <= context_window_tokens",
-		"invalid model role budget(s)",
 	} {
 		if !strings.Contains(schemaSQL, fragment) && !strings.Contains(promptContextMemorySchemaSQL, fragment) {
 			t.Fatalf("model prompt budget migration missing %q", fragment)
@@ -398,8 +394,11 @@ func TestPromptContextMemoryMigrationAddsValidatedModelPromptBudgets(t *testing.
 	if !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles ADD COLUMN IF NOT EXISTS context_window_tokens") || !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles ADD COLUMN IF NOT EXISTS max_input_tokens") || !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles ADD COLUMN IF NOT EXISTS prompt_budget_policy_version") {
 		t.Fatalf("0032 model prompt budget ALTER contract is incomplete: %s", promptContextMemorySchemaSQL)
 	}
-	if !strings.Contains(promptContextMemorySchemaSQL, "ALTER TABLE public.model_roles DROP CONSTRAINT ck_model_roles_prompt_budget") {
-		t.Fatal("existing v1-only constraint is not upgraded for the 16K policy")
+	if strings.Contains(schemaSQL, "ck_model_roles_prompt_budget") || strings.Contains(promptContextMemorySchemaSQL, "ck_model_roles_prompt_budget") {
+		t.Fatal("self-repair schemaSQL / promptContextMemorySchemaSQL must not recreate ck_model_roles_prompt_budget")
+	}
+	if !strings.Contains(dropModelRolesPromptBudgetSQL, "ALTER TABLE public.model_roles DROP CONSTRAINT IF EXISTS ck_model_roles_prompt_budget") {
+		t.Fatal("0122 migration does not drop ck_model_roles_prompt_budget")
 	}
 }
 
@@ -704,6 +703,46 @@ func TestReplyMediaMigrationIsAdditiveAndIsolatedFromLegacyDispatcher(t *testing
 	for _, unsafe := range []string{"DROP TABLE", "DELETE FROM", "platform_workflow_intents", "ALTER COLUMN status"} {
 		if strings.Contains(replyMediaSchemaSQL, unsafe) {
 			t.Fatalf("unsafe/shared protocol migration %s", unsafe)
+		}
+	}
+}
+
+func TestMigrationHeadsFitAlembicVersionLimit(t *testing.T) {
+	heads := []string{
+		Head, DropModelRolesPromptBudgetPreviousHead, SystemOneNamingPreviousHead, MemoryRecallPreviousHead,
+		MediaPublicationTimePreviousHead, ClaimEvidencePreviousHead, MediaSubmissionGuardPreviousHead,
+		RuntimeSummarySnapshotPreviousHead, EmbeddingModelSnapshotPreviousHead, SegmentModelSnapshotPreviousHead,
+		DailyModelSnapshotPreviousHead, GoalModelSnapshotPreviousHead, PersonaModelSnapshotPreviousHead,
+		VisualModelSnapshotPreviousHead, MediaModelSnapshotPreviousHead, WardrobeModelSnapshotPreviousHead,
+		ExpressionLearningPreviousHead, SummaryCorrectionPreviousHead, AgentModelSamplingPreviousHead,
+		SystemOneOneMinutePreviousHead, WorldEventStartersPreviousHead, SharedWorldsPreviousHead,
+		SerialLLMQueuePreviousHead, SystemOneTimeoutPreviousHead, DurableTurnDiagnosticsPreviousHead,
+		GenericModelBudgetPreviousHead, OwnerSchedulesPreviousHead, WardrobeWorldStructurePreviousHead,
+		PlaceDefaultsPreviousHead, BusinessBackupsPreviousHead, WorkflowControlsPreviousHead,
+		DiagnosticOperationsPreviousHead, ConfigurationCommandsPreviousHead, MomentNPCInteractionsPreviousHead,
+		MomentFeedPreviousHead, MediaLifecyclePreviousHead, RoleMediaReferencesPreviousHead,
+		OwnerMediaRequestsPreviousHead, MediaReferenceGrantsPreviousHead, OwnerMediaPreviousHead,
+		StudioOutfitsPreviousHead, WorldItemsPreviousHead, StudioFoundationPreviousHead,
+		StudioVisualStylePreviousHead, StudioMediaPreviousHead, StudioJobsPreviousHead,
+		WorldEventsPreviousHead, WorldEncounterRuntimePreviousHead, PromiseLifecyclePreviousHead,
+		OutfitHistoryPreviousHead, InventoryManagementPreviousHead, VisualBriefPreviousHead,
+		PersonaGovernancePreviousHead, SelfGovernancePreviousHead, DiaryPreviousHead,
+		RoleAutonomyPreviousHead, NotificationCenterPreviousHead, LifePlacePreviousHead,
+		WorldCatalogPreviousHead, WorldRuntimePreviousHead, GoalAgentCadencePreviousHead,
+		GoalPlannerCadencePreviousHead, GoalPlannerPreviousHead, GoalReconciliationPreviousHead,
+		GoalGovernancePreviousHead, GoalClosurePreviousHead, GoalExecutionPreviousHead,
+		ActorUserBackgroundPreviousHead, ProactiveTopicsPreviousHead, HistoryRepairPreviousHead,
+		DiagnosticPaginationPreviousHead, RuntimeSummaryPreviousHead, InventoryUsagePreviousHead,
+		ActorFactsPreviousHead, ConversationDailyMemoryPreviousHead, AgentRunDiagnosticsPreviousHead,
+		ActivityAuthorityPreviousHead, MessageTimePreviousHead, PreviousHead, MemoryProvenanceHead,
+		EffectiveLifeHead, WorkingPersonaHead, ToolExecutionSourceHead, InitializationSourceHead,
+		PromptContextMemoryHead, EvolutionAuthorityHead, LifeContextRevisionHead, MemoryLifecycleHead,
+		AffectCanonicalHead, ProjectHealthHead, CapabilityRuntimeHead, CapabilityRuntimePreviousHead,
+		ReleasedHead,
+	}
+	for _, head := range heads {
+		if len(head) == 0 || len(head) > 32 {
+			t.Fatalf("migration version %q has length %d (must be 1..32 for alembic_version.version_num)", head, len(head))
 		}
 	}
 }

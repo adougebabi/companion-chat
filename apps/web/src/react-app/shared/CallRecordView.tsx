@@ -1,7 +1,7 @@
 import {createContext,useContext,useMemo,type ReactNode} from 'react';
 import {Disclosure} from '../controls';
 import {ReadableText} from './RecordView';
-import {callEnumLabel,callFieldLabel,callInputView,callOutputLabels,callOutputView,isEmptyValue,isIdField,isPlainObject,isRefField,itemTitle,orderedResultEntries,referenceIndex,textSizeLabel} from '@/approved-ui/call-record-presentation.mjs';
+import {callEnumLabel,callFieldLabel,callInputView,callOutputLabels,callOutputView,isEmptyValue,isIdField,isPlainObject,isRefField,itemTitle,orderedResultEntries,referenceIndex,textSizeLabel,toolDisplayName} from '@/approved-ui/call-record-presentation.mjs';
 
 /**
  * Readable view of one stored model call. Input: rule texts split into
@@ -49,7 +49,23 @@ function ItemRow({item,depth}:{item:Record<string,any>;depth:number}){
  </li>;
 }
 
+function ToolDefinitions({tools}:{tools:any[]}){
+ return <ol className="call-record-items">{tools.map((entry,index)=>{
+  const fn=isPlainObject(entry?.function)?entry.function:entry;
+  const rawName=String(fn?.name||entry?.name||'').trim();
+  const displayName=toolDisplayName(rawName)||'函数工具';
+  const desc=typeof fn?.description==='string'?fn.description.trim():'';
+  const params=fn?.parameters;
+  return <li key={rawName||index} className="call-record-item">
+   <div className="call-record-item-head"><span className="call-record-item-title">{displayName}</span>{rawName&&<code className="call-record-id" title="工具内部名">{rawName}</code>}</div>
+   {desc&&<p className="text-sm text-muted-foreground">{desc}</p>}
+   {!isEmptyValue(params)&&<Disclosure className="call-record-rule" title={<span>参数结构</span>}><DataValue field="parameters" value={params} depth={1}/></Disclosure>}
+  </li>;
+ })}</ol>;
+}
+
 function DataValue({field,value,depth}:{field:string;value:any;depth:number}){
+ if(field==='tools'&&Array.isArray(value)&&value.every(isPlainObject))return <ToolDefinitions tools={value}/>;
  if(Array.isArray(value)){
   if(value.every(item=>item===null||typeof item!=='object'))return <ScalarList field={field} values={value}/>;
   if(value.every(isPlainObject))return <ol className="call-record-items">{value.map((item,index)=><ItemRow key={index} item={item} depth={depth}/>)}</ol>;

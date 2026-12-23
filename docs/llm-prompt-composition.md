@@ -13,7 +13,7 @@ direct 主协议与执行边界）+ `# 人格设定`（逐项文本）；运行�
 direct 回复工具只公布 decision 的 response_intent、influences、appraisal、state_expression、
 goal_event_candidates、claims、thought、personality_decision，必填仅 response_intent。
 渲染器见 `chat_prompt_markdown.go`，约束测试见 `chat_prompt_markdown_test.go`。
-正式 Agent 的 `MandatoryTools` 首轮即公布（不经 capability_catalog，与 Kev 是否开启无关）。
+正式 Agent 的 `MandatoryTools` 首轮即公布（不经 capability_catalog，与 System One 是否开启无关）。
 聊天工具分三层：
 1. 首轮常驻：conversation_reply、capability_catalog、moment.publish、actor.fact.record、memory_event、
    media.image.generate、intention.schedule、schedule.inspect、schedule.edit、wardrobe.inspect、wardrobe.wear。
@@ -22,8 +22,7 @@ goal_event_candidates、claims、thought、personality_decision，必填仅 resp
    媒体管线补齐；回复只保留 text。`TestChatToolTiersStayWithinTheFirstRoundBudget` 约束首轮总量
    不超过分层前（6782 字节）。
 2. 其他能力清单：其余已授权工具以「名称：用途」一行一个写进直接私聊提示词的「其他能力」段
-   （`directCapabilityIndex`，约 2KB，远小于完整定义约 23KB），模型用 capability_catalog 的 names
-   按名加载，下一步即可调用。
+   （`directCapabilityIndex`，约 2KB，远小于完整定义约 23KB），模型以 `capability_catalog({"names":[]})` 一次获取全部已授权工具及参数，下一步即可原生调用。
 3. 不再有回合前的「是否需要图片工具」预判调用（原 direct_image_discovery）和强制首步查目录；
    是否拍照由角色在主回合自行决定。图片受理后的回复规则（directImageAcceptedReplyRule）保留。
 4. 聊天版 media.image.generate 必填 `capture.in_frame`（me / me_with_others / others / nobody），
@@ -185,7 +184,7 @@ Studio 普通助手、文字预览及角色定义准备同样在各自模型阶�
 服务端绑定，自动重试保留该绑定，显式新 attempt 对未完成阶段可重新选配置；
 已保存的有效输出继续复用。升级前 running 且无快照/输出的任务明确失败并
 保留草稿，供显式重试。Studio 图片预览在确实需要 `media_subject_parse` 模型
-回退时也保存该阶段绑定；KEV 已能完成规划时不额外要求模型。后续独立媒体
+回退时也保存该阶段绑定；SYSTEM_ONE 已能完成规划时不额外要求模型。后续独立媒体
 工作流的跨进程绑定仍需分别验证。四种阶段的受控请求及部分隔离数据库恢复
 用例已通过，真实 Provider 尚未验收。
 经 `ProviderClient.assignment` 解析的绑定、连接和凭据版本在同一数据库读取中
@@ -236,7 +235,7 @@ Studio 普通助手、文字预览及角色定义准备同样在各自模型阶�
 
 | Agent ID | 当前提示词组成 | 通用原始聊天 | 入口/构造位置 |
 | --- | --- | --- | --- |
-| world_event_generation | 世界规则/时区/真实地点与 NPC/实际在场角色/近期已发生事件；只提议或 no_event，独立 Kev 审批后才可入可执行库 | 0 | world_event_generation.go |
+| world_event_generation | 世界规则/时区/真实地点与 NPC/实际在场角色/近期已发生事件；只提议或 no_event，独立 System One 审批后才可入可执行库 | 0 | world_event_generation.go |
 | conversation_cognition | 私聊认知协议 + Working Persona + 私聊 D/M/S + H + 当前输入；legacy 与 fact-only 投影不同 | H | cognition_agent.go；conversation_runtime.go |
 | conversation_reply | 用户提供的 v8 私聊运行协议 + Working Persona + 独立事实视图/能力边界/实际 Tool facts + M/S + H + 当前输入 | H | reply_context.go；reply_provider.go |
 | reply_action_check | 换装未生效时核验未发送正文并至多改写一次；核验失败或改写后仍冲突时照常发布并记录 `reply.action_consistency.unresolved`；实际动作回执 + 当前状态 + 候选正文，无人格扮演，无工具 | 0 | reply_action_consistency.go |
@@ -340,6 +339,36 @@ Direct 私聊有授权的近期对话、且图片能力启用时，`direct_image
 `influences`。模型以角色口吻回应原消息，可自然说照片稍后发来，不提系统或回执。
 附件交付沿用现有流程。
 Direct 任务指引、纠正请求与工具定义使用模型名称 `conversation_reply`。
+Direct `conversation_reply` 的正文字段是有序的 `parts`（2026-12-02）：`speech` 是实际发出的话，
+一项一个气泡；`action` 是动作神态（不带括号）；`thought` 是心声，对方听不到。Core 在 Prepare
+中把 `parts` 规范化（speech 里的（…）拆为 action，（心声：…）拆为 thought），并生成规范
+正文 `text`：speech 原样、相邻 speech 以换行分隔，action 写作（…），thought 写作（心声：…）。
+消息表、历史、记忆与摘要继续只读这一份 `text`；浏览器按同一规则解析为动作行、气泡和
+折叠的心声（`apps/web/src/lib/reply-parts.mjs`）。模型误发纯 `text` 时按同一规则拆分后
+继续发布，不回退重试。part 把正文写在类型同名键（`{"type":"action","action":"…"}`）、`content` 或只给类型键
+（`{"action":"…"}`）时，在 schema 校验前改写为 `{type,text}`；`parts` 被二次编码成字符串时
+先解码；正文里残留的 HTML 标签（如 `</span>`）会被去掉；键名里转义残留的引号、反斜杠、逗号
+（如 `"\"action"`）会被清掉；`decision` 中被包成对象的字符串字段取回内层值，仍不符合 schema 的
+可选字段在校验前丢弃，`response_intent` 缺失时补 `reply`（T-351）。
+聊天场景发给模型的 `conversation_reply` 工具定义（`chatToolDefinition`）在 direct 模式下提供 `parts`
+与只含 `response_intent` 的精简 `decision`，与提示词和 Core 校验一致；此前它统一换成 `{text}`，
+模型看到的工具定义与提示词要求不一致（T-351）。
+direct 回复说此刻拍了照/发了图或换了衣服、本轮却没有对应调用时，不再退回模型：System One 回复效果
+（决策点 `reply.media_claim`、`reply.outfit_claim`，T-384）在回复进入回合轨迹前读取 speech 与 action，
+确认后由 Core 经同一调用路径先执行 `wardrobe.wear`（每个部位从自有可穿的衣物中选择），再执行
+`media.image.generate`；回复按原样发布，执行回执照常进入结算。direct 协议第 5 条改为“换衣服、拍照发图
+直接在回复里做出来，系统会照着执行”，不再要求模型自己调用这两个工具。T-351 暂停的 action 段已恢复：
+动作里写的发图或换装同样会被执行。同一请求里 System One 还判断回复是否答应了约定（`reply.promise_claim`）、是否改了自己的安排或现在出门
+（`reply.plan_claim`，T-385）：改安排由 Core 以回复原话为 `intent` 调用 `schedule.replan`（世界里没有的地点由
+日程规划按 `new_places` 提议）；约定由一次结构化提取（`reply_effect_promise_v1`）得到标题与可选时间后调用
+`promise.propose`，没说定时间就记为无时间约定。direct 协议第 3 条不再把约定交给 `memory_event`，第 4 条改为
+“改日程、现在出门、答应对方的事直接在回复里说清楚，系统会照着调整日程、记下约定”；购物仍用 `intention.schedule`。
+同一请求还读这一轮（T-386，`reply.affect`、`reply.relationship`、`reply.goal_relevance`）：情绪往哪个方向变、
+变多少，关系是更近、更远还是没变，和哪个活跃目标有关。Core 按固定表换算成 appraisal 写入决策（替换模型自填的数值，
+“没变化”不写），关系变化在回复事务里给对当前说话人的关系记一次修订，相关目标作为 `goal_event_candidates` 入队评估；
+模型不再需要在 decision 里填九个数值。direct 模式的 `capability_catalog` 描述改为“已有的工具（如
+`media_image_generate`）直接调用，只有「其他能力」里的才需加载”，去掉了“拍照前先查目录”的多余一步。
+主动消息与 fact-only Writer 仍提交纯文本，展示时同样解析括号。
 注册表和原有执行回执使用能力标识 `conversation.reply`。
 场景回归还核对普通对话、无副作用的续接及同一回合的幂等重放。
 
@@ -483,15 +512,14 @@ R7 换装回归明确阶段职责：fact-only `conversation_cognition` 自主决
 本人生活动作；接受且可执行时先发现、查询和执行，再交 `conversation.reply`。
 未知能力名先以 `{"names":[]}` 查询 catalog，不能猜名字；模型侧 strict schema
 要求提供 `names`，直接调用仍兼容 `{}`。目录加载和库存查询不算执行。
-Image/Moment 的 Owner 停用状态独立于 Kev 推荐：目录可报告已安装但停用，
+Image/Moment 的 Owner 停用状态独立于 System One 推荐：目录可报告已安装但停用，
 不能加载其新工作 schema；当前进程内已准入运行沿用其快照，持久回执先回放。
 点名查询时，目录以完整安装注册表和当前运行范围区分未安装、已安装但无权、
 已停用；没有完整安装信息时报告未知。正式 Agent 冻结本次允许的工具集合，
 未授权或跨场景调用先返回无副作用的拒绝回执，不暴露被拒工具的参数要求。
-不使用 Kev 的阶段 Agent 也遵守该集合；有效的已提交回执仍按现有幂等路径重放。
+不使用 System One 的阶段 Agent 也遵守该集合；有效的已提交回执仍按现有幂等路径重放。
 独立目录调用可以查询目录工具本身及同类工具，但不会创建 Agent 工具窗口。
-运行中的空目录查询另报告当前已加载的披露窗口；该窗口位于物理请求策略之前，
-不替代后续业务权限或状态校验；设置不可读取时按实际回退状态或未知状态报告。
+一次目录查询披露本次运行已授权、已启用的全部工具和参数；下一轮直接使用原生工具。查询本身没有业务副作用。
 Image 停用时 Writer 的 capability facts 标记不可用且物理请求不含私有图片工具；
 目录与 Writer 的受控请求回归见 `domain_plugins_test.go`，不代表真实模型已验证。
 Writer 的当前事实视图增加 `action_execution_boundary`：当前为表达阶段、
@@ -520,9 +548,9 @@ R8 增加专用 `moment.inspect`：只读本人已发布动态，真实结果以
 | media_prompt 的主体解析/分支规范化/最终 prompt | 主体解析与分支规范化是同一 Agent ID 下显式选择的结构化输出变体，实际请求携带对应的严格 JSON Schema；最终 renderer prompt 与头像构思继续使用文本输出。本阶段冻结意图、拍摄关系、可见主体及必要视觉字段；校验失败反馈 | 不加载无关 persona/history；真实图像继续用 image content part |
 | conversation_summary 的累计/片段/每日模式 | 旧摘要与未覆盖消息 / 精确片段源 / 本地日与 segments | 不将通用聊天窗口额外叠加到待总结来源 |
 | npc_response 的相遇/动态模式 | NPC 定义、世界规则、真实历史相遇、公开来意或动态正文 | 原始 target/CAS 在 Core，不冒充 Human 或 Fluctlight |
-| Kev context.select/tools.select | 当前任务输入与本批可选上下文/工具候选 | 保留 `{state,questions}` 外部协议；state 为 JSON；context.select 异步执行，整阶段最多等待 60 秒，较早的请求或父级截止时间仍有效；超时保留原上下文 |
-| Kev persona.switch | profile/rule 条件、提议、实际 Tool arguments、当前输入与语义状态 | event identity 在 Core；实际授权切换仍走工具 |
-| Kev 自动流程/媒体 gate | 当前候选流程/意图/约束/拍摄方案 | 不增加无关私聊；不改远端 API。启用的自动 WakeUp 须经 Kev 允许，拒绝、未明或服务不可用会延期并在到期后再判断；手动触发及其他 gate 保留原有语义 |
+| System One context.select/tools.select | 当前任务输入与本批可选上下文/工具候选 | 保留 `{state,questions}` 外部协议；state 为 JSON；context.select 异步执行，整阶段最多等待 60 秒，较早的请求或父级截止时间仍有效；超时保留原上下文 |
+| System One persona.switch | profile/rule 条件、提议、实际 Tool arguments、当前输入与语义状态 | event identity 在 Core；实际授权切换仍走工具 |
+| System One 自动流程/媒体 gate | 当前候选流程/意图/约束/拍摄方案 | 不增加无关私聊；不改远端 API。启用的自动 WakeUp 须经 System One 允许，拒绝、未明或服务不可用会延期并在到期后再判断；手动触发及其他 gate 保留原有语义 |
 | native_cognition 的 NPC 相遇机会判断 | Working Persona + native 生活事实/记忆 + 公开角色/已认识状态/地点/真实机会与有效时间 | `world_opportunity_cognition.go`；仅安装 world.npc.encounter，保留 exact opportunity id/revision，其余来源身份由 Core 绑定 |
 | Owner life request | 本次请求所需字段、原始意图、冻结目标与真实状态；缺少执行回执时追加 `owner_life_execution_feedback` 业务续跑反馈 | `_request_id`/CAS 留服务端；必要 item/intention/asset target 保留；续跑沿用作用域内工具与原生回执，不重复已提交动作 |
 | ADK/Writer/persona/media correction | 原任务上下文、必要真实结果和校验/质量反馈 | 保留工具隔离、原生 transcript、旧草稿 contract；不重做已提交效果 |
@@ -617,7 +645,7 @@ DTO 校验修复，拿到明确接受后才进入执行。已明确拒绝或推�
 测试检查实际图片和更新后的系统文本，不代表真实模型看图质量已验证。
 
 `media_prompt` 的普通、质量重试和分支规范化指令明确要求最终图片无文字、
-伪文字、字母、数字、标题、标签、字幕、签名、徽标和水印。Visual Identity
+伪文字、字母、数字、标题、标签、字幕、签名、徽标和水印，并要求表情与姿态使用具体的面部与肢体肌肉动作描述（如嘴角上扬、眉头微皱、肩膀放松），不使用「开心」「悲伤」等抽象情绪标签。Visual Identity
 使用无文字角色卡模板，只投影外观与穿着，不额外拼接姓名、年龄元数据；
 原始外观正文保持原样。模板和媒体补充指令不要求资料、简介、性格关键词或
 签名分区，不预设领结、校徽。保留三视图、六种表情、服装/实际配饰、细节和
@@ -743,7 +771,7 @@ handled 回执，不猜工具、不伪造成功。此处未改人格和 Writer �
 前端初始化仍使用一次分析请求。选择复用已有生活世界时，人物描述只补充所选
 世界的已保存配置（背景、规则等），不把原角色身份、人物、运行位置、事件或
 生活历史加入初始化输入。激活后由持久命令复制世界和地点配置，再显式选用；
-该过程不调用模型，也不复制运行事实。没有修改 Agent、Writer、Kev 或模型
+该过程不调用模型，也不复制运行事实。没有修改 Agent、Writer、System One 或模型
 修复提示词，没有恢复输入输出 Token 上限。本轮验证为 UI、命令恢复和独立
 PostgreSQL 配置复制，没有运行模型效果回归。
 
@@ -759,7 +787,7 @@ PostgreSQL 配置复制，没有运行模型效果回归。
 
 世界提议不加载任一角色的 Working Persona 或私聊。实际在场角色使用本次冻结的
 aN 引用，Core 保留绑定；人物 ID、世界运行和调度元数据不进入提议提示词。
-Kev 使用 world.event.admit 的独立 JSON state，只携带候选涉及的地点/NPC/在场
+System One 使用 world.event.admit 的独立 JSON state，只携带候选涉及的地点/NPC/在场
 角色及必要世界规则、时间和近期事实。No/unclear/disabled/异常不等于允许入库。
 
 NPC 独立回应仍保留该 NPC 的共享已发生互动，新增 participant_name 和
@@ -773,7 +801,7 @@ is_current_character，防止把与甲的经历当作与乙的关系。scene_eve
   with the same original target and a freshly frozen execution CAS; original
   Owner text and payload remain unchanged. Physical controlled HTTP regression:
   `TestOwnerImageAssessmentTimeoutRetriesThenCreatesExactlyOneImageIntent`.
-- World event input is unchanged. Incomplete worlds stop before model/Kev I/O;
+- World event input is unchanged. Incomplete worlds stop before model/System One I/O;
   each world/hour owns one staged result and a 10-minute execution deadline.
   New-world baseline configuration is materialized transactionally, without an
   additional model entry or fabricated Life facts. No token limits were added.
@@ -834,14 +862,14 @@ Goal 自动评估保留真实新活动后的 30 分钟静默；日程接受、�
 ## 聊天工具每轮预选（2026-11-29）
 
 - 首轮核心工具固定（formal_agents.go 中 conversation_cognition 的 MandatoryTools），体积上限由 TestChatToolTiersStayWithinTheFirstRoundBudget 约束；新功能进入二层，并在 tool_preselect.go 的 chatToolPurposesZH 写一行中文用途。
-- 每轮开始（prepareKevTools，仅 conversation_cognition）：
+- 每轮开始（prepareSystemOneTools，仅 conversation_cognition）：
   1. 向量匹配：最近几条消息 + 当前输入 与二层工具中文用途比相似度，取前 8 个作候选（工具用途向量进程内缓存）。
-  2. Kev 开启 `tools.select` 时：一道选择题（候选工具 + none），一次请求；最高选项未过置信门槛时读取概率分布，保留 ≥0.25 的工具（至多 3 个），none 最可能则不带工具。实测远端 Kev 约 7–10 秒，预算 20 秒。
-  3. Kev 关闭、超时或无可用回答：聊天文本模型回答同一道题（reply_action_check / chat_tool_preselect_v1，预算 15 秒）。
+  2. System One 开启 `tools.select` 时：一道选择题（候选工具 + none），一次请求；最高选项未过置信门槛时读取概率分布，保留 ≥0.25 的工具（至多 3 个），none 最可能则不带工具。实测远端 System One 约 7–10 秒，预算 20 秒。
+  3. System One 关闭、超时或无可用回答：聊天文本模型回答同一道题（reply_action_check / chat_tool_preselect_v1，预算 15 秒）。
   4. 都不可用：向量前 3 个；向量也不可用：不预选，只剩 capability_catalog。
   - 以上各步共用每轮 10 秒总预算（chatToolPreselectTotalBudget）：每步等待 min(本步预算, 剩余总预算)；总预算用尽时跳过剩余模型步骤，直接走第 4 步，首个聊天模型请求前最多等待约 10 秒。
-- 被选工具从首轮直接提供；模型通过 capability_catalog 点名的工具直接加载，Kev 不再事后否决。
-- 诊断事件 `chat.tools.preselected` 记录候选、Kev/LLM 的回答与耗时、最终带上的工具。
+- 被选工具从首轮直接提供；调用 capability_catalog 后，全部已授权工具直接加入下一轮；System One 只参与首轮预选。
+- 诊断事件 `chat.tools.preselected` 记录候选、System One/LLM 的回答与耗时、最终带上的工具。
 
 ## 聊天约定闭环（2026-11-30）
 

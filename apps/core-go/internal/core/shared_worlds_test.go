@@ -122,7 +122,7 @@ func TestSharedWorldSchedulePlacesCommitAndReplay(t *testing.T) {
 	}
 }
 
-func TestWorldEventGenerationRequiresKevAndRunsOncePerWorldHour(t *testing.T) {
+func TestWorldEventGenerationRequiresSystemOneAndRunsOncePerWorldHour(t *testing.T) {
 	for _, choice := range []string{"yes", "no", "unclear", "disabled", "no_event"} {
 		t.Run(choice, func(t *testing.T) {
 			f, _, _, now := seedNPCEncounterRuntime(t, false)
@@ -135,7 +135,7 @@ func TestWorldEventGenerationRequiresKevAndRunsOncePerWorldHour(t *testing.T) {
 				t.Fatal(err)
 			}
 			seedCognitiveProviderRole(t, f.ctx, f.repository, "world-event-test")
-			models, kevCalls := 0, 0
+			models, systemOneCalls := 0, 0
 			f.app.Provider.HTTP = &http.Client{Transport: newFakeProviderRouter().on("world_event_generation_v1", func(payload map[string]any) fakeProviderResult {
 				models++
 				text := jsonString(payload["messages"])
@@ -148,7 +148,7 @@ func TestWorldEventGenerationRequiresKevAndRunsOncePerWorldHour(t *testing.T) {
 				return fakeProviderResult{Structured: map[string]any{"decision": "propose", "name": "小雨", "reason": "符合世界情境", "event": worldEventTestDefinition(map[string]any{"kind": "weather", "scope": "world", "value": "温和的小雨"})}}
 			})}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				kevCalls++
+				systemOneCalls++
 				var req decision.Request
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)
@@ -170,10 +170,10 @@ func TestWorldEventGenerationRequiresKevAndRunsOncePerWorldHour(t *testing.T) {
 			config := decision.DefaultConfig()
 			config.Enabled = choice != "disabled"
 			config.Endpoint = server.URL
-			if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.runtime_settings(key,value_json,revision) VALUES('kev',$1,1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=1`, jsonString(config)); err != nil {
+			if _, err := f.repository.Pool().Exec(f.ctx, `INSERT INTO public.runtime_settings(key,value_json,revision) VALUES('system_one',$1,1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=1`, jsonString(config)); err != nil {
 				t.Fatal(err)
 			}
-			f.app.Kev = &decision.Service{Settings: &kevFixedSettings{config: config}, Store: &kevStore{app: f.app, directory: t.TempDir()}, HTTP: server.Client(), ID: func() string { return randomID("world_kev_") }}
+			f.app.SystemOne = &decision.Service{Settings: &systemOneFixedSettings{config: config}, Store: &systemOneStore{app: f.app, directory: t.TempDir()}, HTTP: server.Client(), ID: func() string { return randomID("world_system_one_") }}
 			result, err := f.app.GenerateWorldEventCycle(f.ctx, world)
 			if err != nil {
 				t.Fatal(result, err)
@@ -191,7 +191,7 @@ func TestWorldEventGenerationRequiresKevAndRunsOncePerWorldHour(t *testing.T) {
 			}
 			if choice == "yes" {
 				if templates != 1 || runs != 1 || result["status"] != "approved" {
-					t.Fatal("explicit Kev approval not adopted", result, templates, runs)
+					t.Fatal("explicit System One approval not adopted", result, templates, runs)
 				}
 				if _, err := f.app.RepairWorldEvents(f.ctx, 20); err != nil {
 					t.Fatal(err)
@@ -234,10 +234,10 @@ func TestWorldEventGenerationRequiresKevAndRunsOncePerWorldHour(t *testing.T) {
 					t.Fatal("world-only detail manufactured character attribution", detail, err)
 				}
 			} else if templates != 0 || runs != 0 {
-				t.Fatal("event entered executable store without explicit Kev Yes", choice, result, templates, runs)
+				t.Fatal("event entered executable store without explicit System One Yes", choice, result, templates, runs)
 			}
-			if (choice == "disabled" || choice == "no_event") && kevCalls != 0 {
-				t.Fatal("disabled/no-event made a Kev HTTP call", kevCalls)
+			if (choice == "disabled" || choice == "no_event") && systemOneCalls != 0 {
+				t.Fatal("disabled/no-event made a System One HTTP call", systemOneCalls)
 			}
 		})
 	}

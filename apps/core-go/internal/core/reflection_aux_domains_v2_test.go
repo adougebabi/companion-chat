@@ -44,8 +44,12 @@ func TestReflectionIntentionRejectsForeignNestedRefsBeforeApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	proposal := ReflectionProposalV2{SchemaVersion: reflectionProposalV2SchemaVersion, Summary: "invalid nested ref", IntentionCandidates: []ReflectionIntentionCandidateV2{{Operation: "create", GoalRef: goalRef, ActionIntent: "act", ExpectedOutcome: "done", TypedTrigger: &TypedIntentionTrigger{Type: IntentionTriggerEvent, EventType: "event", EventRef: "scene:ctx_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, Expiration: ptrTime(now.Add(time.Hour)), Confidence: 0.9, EvidenceRefs: []string{"sequence:1"}, SemanticReason: "test"}}}
-	if _, err := CompileReflectionPlan(proposal, context, ReflectionPolicyV2{}, now); err == nil {
-		t.Fatal("foreign nested event_ref was accepted")
+	plan, err := CompileReflectionPlan(proposal, context, ReflectionPolicyV2{}, now)
+	if err != nil {
+		t.Fatalf("one bad candidate must not fail the plan: %v", err)
+	}
+	if len(plan.Candidates) != 1 || plan.Candidates[0].Disposition != EvolutionRejected || plan.Candidates[0].ReasonCode != "foreign_event" {
+		t.Fatalf("foreign nested event_ref was accepted: %#v", plan.Candidates)
 	}
 }
 

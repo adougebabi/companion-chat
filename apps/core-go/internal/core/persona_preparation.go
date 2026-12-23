@@ -185,9 +185,6 @@ func (a *App) ProcessPersonaPreparationIntent(ctx context.Context, id string) (m
 		if err := verifyCompiledOverlayVersionsTx(ctx, tx, fid, resource.CorePersona, compiled, a.now()); err != nil {
 			return err
 		}
-		if err := verifyCompiledBudgetTx(ctx, tx, compiled); err != nil {
-			return err
-		}
 		if err := insertCompiledWorkingPersonasTx(ctx, tx, fid, compiled); err != nil {
 			return err
 		}

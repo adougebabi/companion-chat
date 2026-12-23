@@ -255,7 +255,7 @@ test("unconfigured optional form values do not turn a sibling save into empty co
   input.settings.push({
     fields: [{
       label: "模型版本",
-      _settingKey: "kev",
+      _settingKey: "system_one",
       _key: "model_revision",
       type: "text",
       value: "",

@@ -231,13 +231,21 @@ export function createCreationController({
         feedback.value = null;
         error.value = original.rejection
           ? "原创建因分析版本变化被拒绝，请保留输入并重新整理。"
-          : "创建请求结果尚未确认，原身份与输入已保留。";
+          : `创建请求结果尚未确认：${unconfirmedCause(cause)}。原身份与输入已保留，可以查询或重试原激活。`;
         return;
       }
       feedback.value = creationFeedback(cause, {mode:draft.mode});
       error.value = feedback.value.message;
       pending.value = activation.pending();
     }
+  }
+  // The Owner must see why the original command is still unconfirmed; a fixed
+  // message makes every retry look like nothing happened.
+  function unconfirmedCause(cause) {
+    const detail = cause?.details?.cause, code = cause?.code;
+    const text = errorMessage(cause, "服务暂未返回结果");
+    const extra = [code, detail].filter((value) => typeof value === "string" && value && !text.includes(value));
+    return extra.length ? `${text}（${extra.join("：")}）` : text;
   }
   function invalidate() {
     if (draft.activatedId || pending.value) return;
@@ -1092,6 +1100,31 @@ export function createCreationController({
   }
   async function reviewWorldSource() {
     if (!live() || busy.value) return;
+    if (!draft.activatedId) {
+      // Before creation there is no world binding to review; the original
+      // create request is the only thing to confirm.
+      error.value = pending.value
+        ? "角色尚未建立，请先查询或重试原激活；世界选择会随原创建一起绑定。"
+        : "角色尚未建立，请先完成创建；世界选择会随创建一起绑定。";
+      return;
+    }
+    if (!hasRejectedWorldReuse()) {
+      // Nothing was rejected: re-run the idempotent join/readback instead of
+      // demanding a review that has no subject.
+      busy.value = true;
+      try {
+        await finishWorld();
+        if (live() && !draft.worldStepError) error.value = "";
+      } catch (e) {
+        fail(e);
+      } finally {
+        if (live()) {
+          busy.value = false;
+          await refreshProgress();
+        }
+      }
+      return;
+    }
     busy.value = true;
     try {
       worldSourceReview.value = await reviewWorldReuse({
@@ -1107,6 +1140,18 @@ export function createCreationController({
     } finally {
       if (live()) busy.value = false;
     }
+  }
+  function hasRejectedWorldReuse() {
+    for (const name of ["shared-world-command", "reused-world-command"]) {
+      const raw = storage.getItem(`fluctlight-creation:${owner}:${draft.activatedId}:${name}`);
+      if (!raw) continue;
+      try {
+        if (JSON.parse(raw)?.rejection) return true;
+      } catch {
+        return true; // A damaged record goes through review, which reports it.
+      }
+    }
+    return false;
   }
   async function confirmWorldSourceReview() {
     if (!live() || busy.value || !worldSourceReview.value) return;

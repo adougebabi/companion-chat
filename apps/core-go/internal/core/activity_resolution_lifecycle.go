@@ -93,7 +93,7 @@ func (a *App) completeActivityWearFollowup(ctx context.Context, id, fid, owner, 
 	}
 	out := map[string]any{"status": "not_acquired", "effect_applied": false}
 	if len(ids) > 0 {
-		receipt, err := a.ExecuteTool(ctx, ToolExecutionRequest{CapabilityName: wardrobeWearCapabilityName, OperationID: "activity-wear:" + id, AuthorizationActorID: owner, FluctlightID: fid, WorkingProfileID: profile, EvidenceID: "activity:" + id, Surface: CapabilitySurfaceNativeCognition, Arguments: jsonBytes(map[string]any{"mode": "partial", "item_ids": ids})})
+		receipt, err := a.ExecuteTool(ctx, ToolExecutionRequest{CapabilityName: wardrobeWearCapabilityName, OperationID: "activity-wear:" + id, AuthorizationActorID: owner, FluctlightID: fid, WorkingProfileID: profile, EvidenceID: "activity:" + id, Surface: CapabilitySurfaceNativeCognition, Arguments: jsonBytes(map[string]any{"mode": "outfit", "item_ids": ids})})
 		if err != nil {
 			return nil, err
 		}

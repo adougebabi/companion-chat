@@ -41,7 +41,7 @@ func (transport *defaultDeadlineTransport) RoundTrip(request *http.Request) (*ht
 	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"answers":{"q_0001":{"type":"choice","choice":"yes","confidence":0.8,"probabilities":{"yes":0.8,"no":0.1,"unclear":0.1}}}}`)), Request: request}, nil
 }
 
-func TestKevDefaultRequestReceivesOneMinuteDeadline(t *testing.T) {
+func TestSystemOneDefaultRequestReceivesOneMinuteDeadline(t *testing.T) {
 	config := DefaultConfig()
 	config.Enabled = true
 	if err := config.Validate(); err != nil {
@@ -69,7 +69,7 @@ func (unavailableSettings) Read(context.Context) (Config, int64, string, error) 
 	return Config{}, 0, "", errors.New("settings unavailable")
 }
 
-func TestKevEnabledWithErrorDistinguishesUnavailableAndManualOverride(t *testing.T) {
+func TestSystemOneEnabledWithErrorDistinguishesUnavailableAndManualOverride(t *testing.T) {
 	service := &Service{Settings: unavailableSettings{}}
 	if enabled, err := service.EnabledWithError(context.Background(), "runtime.wakeup"); enabled || err == nil {
 		t.Fatalf("unreadable settings looked disabled: enabled=%v err=%v", enabled, err)
@@ -83,7 +83,7 @@ func (s cancellingSettings) Read(context.Context) (Config, int64, string, error)
 	s.cancel()
 	return s.config, 1, "", context.Canceled
 }
-func TestKevCancellationDuringSettingsReadIsNotFallback(t *testing.T) {
+func TestSystemOneCancellationDuringSettingsReadIsNotFallback(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := DefaultConfig()
 	c.Enabled = true
@@ -149,7 +149,7 @@ func answerHandler(choice string, calls *atomic.Int32) http.HandlerFunc {
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "model": "test", "metadata": map[string]any{"unknown": true}})
 	}
 }
-func TestKevSevenPointsChoicesAndDisabled(t *testing.T) {
+func TestSystemOneSevenPointsChoicesAndDisabled(t *testing.T) {
 	for _, point := range Points {
 		for _, choice := range []string{"yes", "no", "unclear"} {
 			t.Run(point+"/"+choice, func(t *testing.T) {
@@ -180,7 +180,7 @@ func TestKevSevenPointsChoicesAndDisabled(t *testing.T) {
 		})
 	}
 }
-func TestKevGlobalDisableAndParentCancellationNeverCall(t *testing.T) {
+func TestSystemOneGlobalDisableAndParentCancellationNeverCall(t *testing.T) {
 	var calls atomic.Int32
 	s, cfg, _ := testService(t, answerHandler("yes", &calls))
 	cfg.config.Enabled = false
@@ -196,7 +196,7 @@ func TestKevGlobalDisableAndParentCancellationNeverCall(t *testing.T) {
 		t.Fatal("parent cancellation started a call")
 	}
 }
-func TestKevRawChoiceSurvivesDisableBeforeApplication(t *testing.T) {
+func TestSystemOneRawChoiceSurvivesDisableBeforeApplication(t *testing.T) {
 	var calls atomic.Int32
 	s, cfg, store := testService(t, answerHandler("yes", &calls))
 	rs, err := s.Decide(context.Background(), "tools.select", Scope{}, "", []Candidate{{ID: "item", Question: Choice("question")}})
@@ -214,7 +214,7 @@ func TestKevRawChoiceSurvivesDisableBeforeApplication(t *testing.T) {
 		t.Fatalf("raw/model outcome lost: %+v", last)
 	}
 }
-func TestKevPersistenceFailureCannotAdopt(t *testing.T) {
+func TestSystemOnePersistenceFailureCannotAdopt(t *testing.T) {
 	var calls atomic.Int32
 	s, _, store := testService(t, answerHandler("yes", &calls))
 	store.fail = true
@@ -227,7 +227,7 @@ func TestKevPersistenceFailureCannotAdopt(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
-func TestKevPartialQuestionAndMalformedResponses(t *testing.T) {
+func TestSystemOnePartialQuestionAndMalformedResponses(t *testing.T) {
 	for _, body := range []string{`{}`, `null`, `{"answers":[]}`, `{"answers":{"q_0001":{"type":"choice","choice":"maybe"}}}`, `{"answers":{"q_0001":{"type":"choice","choice":"yes","confidence":0.7,"probabilities":{"yes":-1,"no":1,"unclear":1}}}}`} {
 		t.Run(body, func(t *testing.T) {
 			s, _, _ := testService(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) })
@@ -245,7 +245,7 @@ func TestKevPartialQuestionAndMalformedResponses(t *testing.T) {
 		t.Fatal(rs, err)
 	}
 }
-func TestKevChoiceArgmaxAndGuardedAreDistinct(t *testing.T) {
+func TestSystemOneChoiceArgmaxAndGuardedAreDistinct(t *testing.T) {
 	raw := json.RawMessage(`{"type":"choice","choice":"yes","confidence":0.1,"probabilities":{"yes":0.4,"no":0.35,"unclear":0.25}}`)
 	c := DefaultConfig()
 	c.Strategy = "choice_argmax"
@@ -260,7 +260,7 @@ func TestKevChoiceArgmaxAndGuardedAreDistinct(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
-func TestKevTimeoutReasonsDistinguishRequestStageBudgetAndParentCancellation(t *testing.T) {
+func TestSystemOneTimeoutReasonsDistinguishRequestStageBudgetAndParentCancellation(t *testing.T) {
 	t.Run("request", func(t *testing.T) {
 		s, cfg, _ := testService(t, func(w http.ResponseWriter, r *http.Request) {
 			select {
@@ -342,7 +342,7 @@ func TestKevTimeoutReasonsDistinguishRequestStageBudgetAndParentCancellation(t *
 	})
 }
 
-func TestKevResponseBodyTimeoutKeepsDeadlineCause(t *testing.T) {
+func TestSystemOneResponseBodyTimeoutKeepsDeadlineCause(t *testing.T) {
 	for _, stage := range []bool{false, true} {
 		t.Run(fmt.Sprint(stage), func(t *testing.T) {
 			s, cfg, _ := testService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -370,7 +370,7 @@ func TestKevResponseBodyTimeoutKeepsDeadlineCause(t *testing.T) {
 	}
 }
 
-func TestKevBatchStateProjectionAndGenericStateCompatibility(t *testing.T) {
+func TestSystemOneBatchStateProjectionAndGenericStateCompatibility(t *testing.T) {
 	var mu sync.Mutex
 	captured := []Request{}
 	s, cfg, _ := testService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -445,7 +445,7 @@ func mustJSON(t *testing.T, value any) []byte {
 	}
 	return encoded
 }
-func TestKevRequestAndResponseLimits(t *testing.T) {
+func TestSystemOneRequestAndResponseLimits(t *testing.T) {
 	s, cfg, _ := testService(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, strings.Repeat("x", 2000)) })
 	cfg.config.ResponseBytes = 1024
 	rs, err := s.Decide(context.Background(), "tools.select", Scope{}, "", []Candidate{{ID: "a", Question: Choice("question")}})
@@ -482,7 +482,7 @@ func TestMixedMediaBatchFiltersDisabledQuestionsAndRetainsOrder(t *testing.T) {
 	}
 }
 
-func TestR22KevDefaultsUseConfidenceGateAndDisableMedia(t *testing.T) {
+func TestR22SystemOneDefaultsUseConfidenceGateAndDisableMedia(t *testing.T) {
 	config := DefaultConfig()
 	if config.Enabled || config.MediaEnabled || config.Strategy != "choice_guarded" || config.MinProbability != 0.65 || config.MinMargin != 0.15 {
 		t.Fatalf("unexpected defaults: %+v", config)
@@ -492,7 +492,7 @@ func TestR22KevDefaultsUseConfidenceGateAndDisableMedia(t *testing.T) {
 	}
 	config.Enabled = true
 	if config.Allows("media.capture_plan") || !config.Allows("tools.select") {
-		t.Fatal("media must be opt-in independently of KEV")
+		t.Fatal("media must be opt-in independently of SYSTEM_ONE")
 	}
 	for _, raw := range []string{
 		`{"type":"choice","choice":"yes","confidence":0.64,"probabilities":{"yes":0.64,"no":0.2,"unclear":0.16}}`,

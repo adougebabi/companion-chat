@@ -142,12 +142,23 @@ func TestReflectionV2StageS08(t *testing.T) {
 		}
 	})
 
-	t.Run("foreign evidence invalidates the whole proposal", func(t *testing.T) {
+	t.Run("foreign evidence rejects only its own candidate", func(t *testing.T) {
 		bad := proposal
 		bad.GoalCandidates = append([]ReflectionGoalCandidateV2(nil), proposal.GoalCandidates...)
 		bad.GoalCandidates[0].EvidenceRefs = []string{"fact:foreign"}
-		if _, err := CompileReflectionPlan(bad, context, ReflectionPolicyV2{}, now); err == nil {
-			t.Fatal("foreign evidence was silently dropped")
+		plan, err := CompileReflectionPlan(bad, context, ReflectionPolicyV2{}, now)
+		if err != nil {
+			t.Fatalf("foreign evidence failed the whole plan: %v", err)
+		}
+		byDomain := map[EvolutionDomain]EvolutionCandidatePlan{}
+		for _, candidate := range plan.Candidates {
+			byDomain[candidate.Domain] = candidate
+		}
+		if goal := byDomain[EvolutionGoal]; goal.Disposition != EvolutionRejected || goal.ReasonCode != "foreign_evidence" || goal.TargetRef != "" {
+			t.Fatalf("foreign evidence was silently accepted: %#v", goal)
+		}
+		if byDomain[EvolutionMemory].Disposition != EvolutionAccepted {
+			t.Fatalf("a sibling candidate was dragged down: %#v", byDomain[EvolutionMemory])
 		}
 	})
 

@@ -1,3 +1,5 @@
+import {notificationPath} from '@/approved-ui/presentation.mjs';
+import {inboxViewFromHash} from '@/approved-ui/inbox-location.mjs';
 import {requireWritableCharacter} from '@/state/domain-guards.mjs';
 import {useState} from 'react';
 import {Button} from '@/components/ui/button';
@@ -22,7 +24,9 @@ export default function GovernancePage({route}:any){if(route.feature.params.gove
 export function GovernanceNavigation({fid,current}:any){const w=useWorkspace();return <nav aria-label="身份与认识" className="flex flex-wrap gap-2">{[['capabilities','能力申请'],['foundation','身份核心与提议'],['developing','发展中的自我']].map(([key,label])=><Button key={key} type="button" variant={current===key?'secondary':'ghost'} aria-current={current===key?'page':undefined} onClick={()=>w.navigatePath('/c/'+encodeURIComponent(fid)+'/governance?tab='+key)}>{label}</Button>)}</nav>;}
 function GovernanceBody({route}:any){
  const w=useWorkspace(),fid=route.fid,owner=w.state.session.actorId,service=w.services.governanceClient,id=route.feature.params.governanceId,kind=id?route.feature.params.governanceKind:route.query.get('tab')==='foundation'?'foundation':'capability';
- const requestedBack=route.query.get('returnTo'),sourceBack=requestedBack==='#/inbox'||/^#\/diag\/pending(?:\?charId=[^&#]+)?$/.test(requestedBack||'')?requestedBack:null;
+ const requestedBack=notificationPath(route.query.get('returnTo'));
+ const sourceBack=requestedBack&&['/inbox','/diag/pending'].includes(requestedBack.split('?')[0])?requestedBack:null;
+ const pendingSource=sourceBack&&inboxViewFromHash(sourceBack).mode==='pending';
  const retired=['retired','archived','已退休','已归档'].includes(w.state.characters.find((row:any)=>row.id===fid)?.status);
  const read=useDomainRead(async()=>{if(!['foundation','capability'].includes(kind))throw Error('治理对象类型无效');const current=await service.current(fid),record=id?await service[kind](fid,id):null;return {current,record};},JSON.stringify([owner,fid,kind,id]));
  const [q,setQ]=useState(route.query.get('q')||''),[status,setStatus]=useState(route.query.get('status')||'all'),[applied,setApplied]=useState({q,status}),[action,setAction]=useState<any>(null),[version,setVersion]=useState('');
@@ -61,7 +65,7 @@ function GovernanceBody({route}:any){
      description={kind === 'foundation' ? '查看当前身份，审阅修订提议与生效历史。' : '查看真实运行中的能力需求，分别核对审核与交付进度。'}
      title={kind === 'foundation' ? '身份核心与提议' : '能力申请与审核'}
      back={sourceBack||'/c/' + encodeURIComponent(fid) + '/profile'}
-     backLabel={sourceBack==='#/inbox'?'返回收件箱':sourceBack?'返回待处理事项':'返回角色详情'}
+     backLabel={pendingSource?'返回待处理事项':sourceBack?'返回收件箱':'返回角色详情'}
      read={{...read,reload}}
    >
      <GovernanceNavigation fid={fid} current={kind === 'foundation' ? 'foundation' : 'capabilities'} />

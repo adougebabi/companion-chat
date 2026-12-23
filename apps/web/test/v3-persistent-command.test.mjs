@@ -55,7 +55,7 @@ test('logout cleanup and a replacement command survive late responses from the o
 
 test('known validation rejection unlocks a new save while unknown outcomes require a server fence',async()=>{
  const storage=memoryStorage();let calls=0;
- const rejected=persistentCommand({key:'invalid',storage:()=>storage,execute:async()=>{calls++;throw Object.assign(new Error('budget rejected'),{status:422,code:'provider_prompt_budget_invalid'});}});
+ const rejected=persistentCommand({key:'invalid',storage:()=>storage,execute:async()=>{calls++;throw Object.assign(new Error('binding rejected'),{status:422,code:'provider_role_invalid'});}});
  await assert.rejects(rejected.submit({window:1}));assert.equal(rejected.pending(),null);
  await assert.rejects(rejected.submit({window:2}));assert.equal(calls,2);
  let cancelled=false;

@@ -1,10 +1,10 @@
 import {domainName,errorMessage,stateLabel} from '../v3/domain-presentation.mjs';
 import {isInternalId} from '../v3/internal-id.mjs';
-import {userInstant} from '../v3/presentation-time.mjs';
+import {formatChineseInstant} from '../lib/instant.ts';
 import {requestDecisionText} from '../v3/proto/components/request-failure.js';
 const technical=/\b(?:\w*(?:Error|Exception)|[a-z\d]+(?:_[a-z\d]+)+|idempotency|correlation|metrics|revision|v\d+(?:\.\d+)*|[\w.-]+\.(?:internal|local)|localhost|\d{1,3}(?:\.\d{1,3}){3})\b|\b(?:stack|traceback)\s*[:：]|\b[a-z][a-z\d+.-]*:\/\/|\b[\w.-]+:\d{2,5}\b|(?:^|\n)\s*at\s+/i;
 const text=value=>typeof value==='string'&&!isInternalId(value.trim())&&!technical.test(value)?value.trim():'';
-const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?userInstant(value):'';
+const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?formatChineseInstant(value):'';
 const names=items=>Array.isArray(items)?items.map(item=>text(item?.description)).filter(Boolean).join('、'):'';
 export function requestRecordFacts(request,item){
  const payload=request.payload||{},result=request.result||{},facts=[],add=(label,value)=>{if(value)facts.push({label,value});};

@@ -65,6 +65,7 @@ type sceneEventCapability struct{ service sceneCapabilityService }
 type presenceEventCapability struct{ service presenceCapabilityService }
 type scheduleReplanCapability struct {
 	planner SchedulePlanner
+	now     func() time.Time
 	apply   func(context.Context, CapabilityInvocation) (CapabilityResult, error)
 	applyTx func(context.Context, pgx.Tx, CapabilityInvocation, CapabilityContext) (CapabilityResult, error)
 }
@@ -84,6 +85,7 @@ func builtinCapabilities(app *App) []Capability {
 	if app != nil {
 		affect = app
 		schedule.planner = app.SchedulePlanner
+		schedule.now = app.now
 		if app.Schedule != nil {
 			schedule.apply = app.Schedule.ApplyScheduleReplanCapability
 			schedule.applyTx = app.Schedule.ApplyScheduleReplanCapabilityTx
@@ -141,7 +143,7 @@ func builtinCapabilities(app *App) []Capability {
 		actorInspectCapability{service: facts}, actorFactCapability{service: facts},
 		personaDetailCapability{service: newPersonaDetailService(app)},
 		wardrobeInspectCapability{service: wardrobe}, wardrobeWearCapability{service: wardrobe},
-		wardrobeBorrowCapability{service: wardrobe}, wardrobeBorrowCapability{service: wardrobe, returning: true}, itemUseCapability{service: wardrobe}, wardrobeOutfitSaveCapability{service: wardrobe},
+		wardrobeBorrowCapability{service: wardrobe}, wardrobeBorrowCapability{service: wardrobe, returning: true}, wardrobeBuyCapability{service: wardrobe}, itemUseCapability{service: wardrobe}, wardrobeOutfitSaveCapability{service: wardrobe},
 		habitInspectCapability{service: habits}, habitDecideCapability{service: habits},
 		intentionInspectCapability{service: intentions}, intentionDecideCapability{service: intentions}, scheduleInspectCapability{service: app}, scheduleEditCapability{service: app, planner: schedule.planner, intents: intentions},
 		scheduleActivityCapability{service: app, planner: schedule.planner, intents: intentions},
@@ -175,6 +177,7 @@ var (
 	_ Capability                   = wardrobeInspectCapability{}
 	_ Capability                   = wardrobeWearCapability{}
 	_ Capability                   = wardrobeBorrowCapability{}
+	_ Capability                   = wardrobeBuyCapability{}
 	_ Capability                   = wardrobeOutfitSaveCapability{}
 	_ Capability                   = habitInspectCapability{}
 	_ Capability                   = habitDecideCapability{}
@@ -188,6 +191,7 @@ var (
 	_ Capability                   = appearanceStyleCapability{}
 	_ TransactionalCapability      = wardrobeWearCapability{}
 	_ TransactionalCapability      = wardrobeBorrowCapability{}
+	_ TransactionalCapability      = wardrobeBuyCapability{}
 	_ TransactionalCapability      = wardrobeOutfitSaveCapability{}
 	_ TransactionalCapability      = habitDecideCapability{}
 	_ TransactionalCapability      = intentionDecideCapability{}
@@ -196,6 +200,7 @@ var (
 	_ TransactionalCapability      = appearanceStyleCapability{}
 	_ CapabilityPreparer           = wardrobeWearCapability{}
 	_ CapabilityPreparer           = wardrobeBorrowCapability{}
+	_ CapabilityPreparer           = wardrobeBuyCapability{}
 	_ CapabilityPreparer           = wardrobeOutfitSaveCapability{}
 	_ CapabilityPreparer           = habitDecideCapability{}
 	_ CapabilityPreparer           = lifeActivityAdvanceCapability{}
@@ -387,7 +392,7 @@ func (c imageGenerateCapability) Prepare(ctx context.Context, invocation Capabil
 	var service *decision.Service
 	var original func(context.Context, map[string]any) (map[string]any, error)
 	if app != nil {
-		service = app.kevService()
+		service = app.systemOneService()
 		original = app.parseMediaPlan
 	}
 	bindings := cloneMap(mapValue(args["referent_bindings"]))
@@ -455,6 +460,17 @@ func (c imageGenerateCapability) Prepare(ctx context.Context, invocation Capabil
 	}
 	if capture := mapValue(args["capture"]); len(capture) > 0 {
 		concept["capture"] = cloneMap(capture)
+	}
+	if mediaPlanNeedsAppearance(plan) && app != nil && app.DB != nil {
+		if life := mapValue(mapValue(concept["context_binding"])["current_life"]); stringValue(life["place_id"]) != "" {
+			place, err := readMediaCurrentPlace(ctx, app.DB.Pool(), invocation.Metadata.FluctlightID, stringValue(life["place_id"]))
+			if err != nil {
+				return invocation, err
+			}
+			if len(place) > 0 {
+				concept["current_place"] = place
+			}
+		}
 	}
 	if mediaPlanNeedsAppearance(plan) && resolved.Outfit != nil {
 		concept["appearance_snapshot_digest"] = stableDigest(appearanceSnapshotIdentity(resolved.Outfit.Data))
@@ -705,7 +721,7 @@ func (c presenceEventCapability) ExecuteTx(ctx context.Context, tx pgx.Tx, invoc
 
 func (c scheduleReplanCapability) Definition() CapabilityDefinition {
 	d := scheduleReplanCapabilityDefinition()
-	d.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "required": []any{"intent"}, "properties": map[string]any{"intent": map[string]any{"type": "string", "minLength": 1, "maxLength": 4000}}}
+	d.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "required": []any{"intent"}, "properties": map[string]any{"intent": map[string]any{"type": "string", "minLength": 1, "maxLength": 4000}, "go_now": scheduleGoNowSchema()}}
 	d.RequiredContext = []ContextSlot{SlotSchedule, SlotCurrentLife, SlotAgency}
 	return d
 }
@@ -729,6 +745,9 @@ func (c scheduleReplanCapability) Prepare(ctx context.Context, invocation Capabi
 			return invocation, newCapabilityError("schedule_replan_planner_failed", true, err)
 		}
 		return invocation, nil
+	}
+	if goNow := mapValue(args["go_now"]); len(goNow) > 0 {
+		return c.prepareGoNow(invocation, resolved, args, goNow)
 	}
 	planner := c.planner
 	if planner == nil {
@@ -755,6 +774,49 @@ func (c scheduleReplanCapability) Prepare(ctx context.Context, invocation Capabi
 	planned["idempotency_key"] = "tool:" + capabilityOperationID(invocation)
 	if err := validatePreparedSchedulePlan(planned, args, resolved); err != nil {
 		code := "schedule_replan_planner_failed"
+		if errors.Is(err, ErrConflict) {
+			code = "schedule_replan_revision_conflict"
+		}
+		return invocation, newCapabilityError(code, true, err)
+	}
+	return withCapabilityPreparedData(invocation, "schedule_plan", planned)
+}
+
+// prepareGoNow lays out "going now" without the planner (T-408).
+func (c scheduleReplanCapability) prepareGoNow(invocation CapabilityInvocation, resolved CapabilityContext, args, goNow map[string]any) (CapabilityInvocation, error) {
+	now := time.Now
+	if c.now != nil {
+		now = c.now
+	}
+	if strings.TrimSpace(stringValue(goNow["place_id"])) == "" && strings.TrimSpace(stringValue(mapValue(goNow["new_place"])["name"])) == "" {
+		// Starting something without going anywhere happens where she is:
+		// the new item keeps the current place, so a shop's shelf (T-415)
+		// and the place's photo prompt stay with her.
+		if here := stringValue(resolved.Life.Data["place_id"]); here != "" {
+			goNow = cloneMap(goNow)
+			goNow["place_id"] = here
+			if strings.TrimSpace(stringValue(goNow["location"])) == "" {
+				goNow["location"] = truncateRunes(stringValue(resolved.Life.Data["location"]), 80)
+			}
+		}
+	}
+	planned, err := buildGoNowSchedulePlan(resolved.Schedule.Data, goNow, now())
+	if err != nil {
+		return invocation, newCapabilityError("schedule_go_now_invalid", false, err)
+	}
+	if err := preserveScheduledActionPlans(planned, resolved.Schedule.Data); err != nil {
+		return invocation, newCapabilityError("schedule_action_invalid", false, err)
+	}
+	planned["local_date"] = resolved.Schedule.Data["local_date"]
+	planned["timezone"] = resolved.Schedule.Data["timezone"]
+	planned["expected_revision"] = intValue(resolved.Schedule.Data["revision"])
+	planned["expected_life_context_revision"] = stringValue(resolved.Life.Data["context_revision"])
+	planned["intent"] = stringValue(args["intent"])
+	planned["go_now"] = true
+	planned["evidence_refs"] = []any{invocation.SourceFactID}
+	planned["idempotency_key"] = "tool:" + capabilityOperationID(invocation)
+	if err := validatePreparedSchedulePlan(planned, args, resolved); err != nil {
+		code := "schedule_go_now_invalid"
 		if errors.Is(err, ErrConflict) {
 			code = "schedule_replan_revision_conflict"
 		}

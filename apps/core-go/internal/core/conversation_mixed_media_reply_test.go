@@ -27,8 +27,6 @@ func TestStreamTurnFailureCodeDistinguishesMissingReplyToolAndCapabilityFailure(
 		{name: "legacy provider transport wrapper", err: errors.New("provider request failed: upstream unavailable"), want: "provider_request_failed"},
 		{name: "provider suppression", err: fmt.Errorf("%w: %w", errProviderRequestFailed, errProviderPaused), want: "fluctlight_paused"},
 		{name: "agent failure", err: errors.New("agent_run_failed: adk loop failed"), want: "agent_run_failed"},
-		{name: "wrapped required input budget", err: fmt.Errorf("assembly failed: %w", ErrPromptRequiredBudgetExceeded), want: "prompt_required_budget_exceeded"},
-		{name: "wrapped current input budget", err: fmt.Errorf("assembly failed: %w: %w", ErrPromptRequiredBudgetExceeded, ErrPromptCurrentInputBudgetExceeded), want: "prompt_current_input_budget_exceeded"},
 		{name: "business final contract failure", err: fmt.Errorf("%w: invalid influence", errAgentFinalContractInvalid), want: "agent_final_contract_invalid"},
 		{name: "final contract failure", err: errors.New("adk_final_output_invalid: schema mismatch"), want: "adk_final_output_invalid"},
 		{name: "tool execution failure", err: errors.New("tool execution tool_execution_failed: dependency unavailable"), want: "tool_execution_failed"},

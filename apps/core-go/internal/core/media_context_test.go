@@ -79,7 +79,7 @@ func TestImageIntentAndCanonicalContextReachMediaPromptInput(t *testing.T) {
 		t.Fatalf("media prompt input is not JSON: %v: %s", err, promptInput)
 	}
 	data := mapValue(providerConcept["allowed_subject_data"])
-	binding := map[string]any{"current_life": data["self_current_environment"], "appearance": data["self_appearance"], "visual_identity": data["self_visual_identity"]}
+	binding := map[string]any{"current_life": data["self_current_environment"], "appearance": data["self_appearance"], "visual_identity": data["self_stable_look"]}
 	if stringValue(providerConcept["intent"]) != "在窗边读书" ||
 		stringValue(mapValue(binding["current_life"])["scene"]) != "窗边" ||
 		strings.Contains(promptInput, "平静") ||

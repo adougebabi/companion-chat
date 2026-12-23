@@ -65,8 +65,8 @@ function ArrangeSheet({fid,life,promise:p,readonly,live,onClose,onSubmitted,retu
  return <EditSheet open title="为约定安排时间" description="只安排已经接受的约定；排进日程不代表已经赴约。" onOpenChange={open=>{if(!open&&!busy)onClose();}} onCloseAutoFocus={event=>restoreFocus(event,returnFocus)} busy={busy} error={error} submitLabel="请求安排" busyLabel="正在提交…" submitDisabled={readonly||!!pending} onSubmit={()=>void submit()}>
   {pending&&<Feedback kind="action-required" title="继续原提交"><p>这一天上次的安排请求还没有确认回执。先查询原提交，不会重复安排。</p><Button type="button" variant="outline" disabled={busy} onClick={()=>void retryOriginal()}>查询或重试原提交</Button></Feedback>}
   <FormSection title="时间（北京时间）" description="选择约定希望时段内的未来时间。">
-   <FormField label="开始时间" required>{attrs=><DateTimeField {...attrs} aria-label="开始时间" value={startAt} disabled={busy||!!pending} onChange={event=>setStartAt(event.target.value)}/>}</FormField>
-   <FormField label="结束时间" required>{attrs=><DateTimeField {...attrs} aria-label="结束时间" value={endAt} disabled={busy||!!pending} onChange={event=>setEndAt(event.target.value)}/>}</FormField>
+   <FormField label="开始时间" required>{attrs=><DateTimeField displayFormat="chinese" {...attrs} aria-label="开始时间" value={startAt} disabled={busy||!!pending} onChange={event=>setStartAt(event.target.value)}/>}</FormField>
+   <FormField label="结束时间" required>{attrs=><DateTimeField displayFormat="chinese" {...attrs} aria-label="结束时间" value={endAt} disabled={busy||!!pending} onChange={event=>setEndAt(event.target.value)}/>}</FormField>
   </FormSection>
   <FormField label="安排说明" required>{attrs=><Textarea {...attrs} maxLength={500} value={reason} disabled={busy||!!pending} onChange={event=>setReason(event.target.value)}/>}</FormField>
  </EditSheet>;

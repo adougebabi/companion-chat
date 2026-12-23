@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCharacterTemplateSourceRejectsArchiveAndRetainsOriginalDefinition(t *testing.T) {
@@ -67,6 +68,13 @@ func TestStudioCatalogueFiltersBeforePagesAndReadsExactPublication(t *testing.T)
 	page, err := f.app.OwnerStudioResources(f.ctx, f.ownerID, url.Values{"kind": {"character_template"}, "q": {"%_"}, "published": {"true"}, "limit": {"1"}})
 	if err != nil || len(arrayValue(page["items"])) != 1 || mapValue(arrayValue(page["items"])[0])["id"] != id || page["next_cursor"] != nil {
 		t.Fatal("filter ran after page or treated wildcard as SQL", page, err)
+	}
+	var updatedAt time.Time
+	if err := f.app.DB.Pool().QueryRow(f.ctx, "SELECT updated_at FROM public.owner_surface_records WHERE owner_actor_id=$1 AND id=$2", f.ownerID, id).Scan(&updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if got := mapValue(arrayValue(page["items"])[0])["updated_at"]; got != updatedAt.UTC().Format(time.RFC3339Nano) {
+		t.Fatalf("catalogue timestamp %v, want %v", got, updatedAt)
 	}
 	// Editing the working draft cannot change a selected publication.
 	updated, err := f.app.DispatchOwnerSurface(f.ctx, "PUT", "/internal/studio/resources/"+id, nil, f.ownerID, map[string]any{"name": "New draft", "kind": "character_template", "expected_version": r["draft_version"], "body": map[string]any{"schema": "character-template.v1", "description": "New unpublished description"}, "reason": "Keep publication immutable", "idempotency_key": randomID("update_")})

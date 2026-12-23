@@ -77,7 +77,7 @@ func TestR3ConversationSegmentConcurrentReplayUsesOneModel(t *testing.T) {
 			default:
 			}
 		}
-		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "summary": "真实对话片段", "ending_state": "计划尚待确认", "open_threads": []any{"计划"}, "core_events": []any{"讨论计划"}}
+		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "memories": []any{}, "summary": "真实对话片段", "ending_state": "计划尚待确认", "open_threads": []any{"计划"}, "core_events": []any{"讨论计划"}}
 		return embeddingHTTPResponse(request, http.StatusOK, jsonString(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": jsonString(value)}}}})), nil
 	})}
 	app := &App{DB: repo, Provider: &ProviderClient{DB: repo, HTTP: httpClient}}

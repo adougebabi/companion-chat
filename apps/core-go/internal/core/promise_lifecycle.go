@@ -11,6 +11,23 @@ import (
 )
 
 type ownerPromiseContextKey struct{}
+type openPromiseWindowKey struct{}
+
+// openPromiseWindowDays is how long an accepted promise without a time stays
+// an open intention before it expires unless it is done or rescheduled.
+const openPromiseWindowDays = 30
+
+// withOpenPromiseWindow lets the chat promise Tool record a promise without a
+// time. The Owner API never sets it, so Owner proposals still need a window.
+func withOpenPromiseWindow(ctx context.Context) context.Context {
+	return context.WithValue(ctx, openPromiseWindowKey{}, true)
+}
+
+func openPromiseWindow(ctx context.Context) bool {
+	open, _ := ctx.Value(openPromiseWindowKey{}).(bool)
+	return open
+}
+
 type ownerPromiseScope struct{ ID, Owner, FluctlightID string }
 
 func promiseScope(ctx context.Context) (ownerPromiseScope, bool) {
@@ -25,6 +42,24 @@ func (a *App) createPromiseLinkTx(ctx context.Context, tx pgx.Tx, owner, fid, id
 		}
 	}
 	title := strings.TrimSpace(stringValue(body["title"]))
+	if openPromiseWindow(ctx) && stringValue(body["due_at"]) == "" && stringValue(body["starts_at"]) == "" {
+		// A chat promise without a time ("下次给你做饭") keeps an open window.
+		if title == "" || len([]rune(title)) > 2000 {
+			return invalid("promise title required")
+		}
+		zone, err := readLifeContextTimezoneWith(ctx, tx, fid)
+		if err != nil {
+			return err
+		}
+		profile, err := (&intentionService{}).resolveProfile(ctx, tx, fid, "")
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO public.owner_promise_links(request_id,owner_actor_id,fluctlight_id,profile_id,title,window_start,window_end,timezone) VALUES($1,$2,$3,$4,$5,NULL,NULL,$6)`, id, owner, fid, profile, title, zone); err != nil {
+			return err
+		}
+		return appendPromiseHistoryTx(ctx, tx, id, "proposed", id, stringValue(body["reason"]), nil, a.now())
+	}
 	end, e := time.Parse(time.RFC3339Nano, stringValue(body["due_at"]))
 	start := a.now().UTC()
 	if raw := stringValue(body["starts_at"]); raw != "" {
@@ -123,16 +158,24 @@ func createPromiseCommitmentTx(ctx context.Context, tx pgx.Tx, scope ownerPromis
 	if err != nil {
 		return "", nil, err
 	}
-	start, e1 := time.Parse(time.RFC3339Nano, stringValue(p["window_start"]))
-	end, e2 := time.Parse(time.RFC3339Nano, stringValue(p["window_end"]))
-	if e1 != nil || e2 != nil || !end.After(at) || p["cancelled_at"] != nil || parent.Status != GoalActive || (parent.ProfileID != "" && parent.ProfileID != p["profile_id"]) {
+	var windowStart, windowEnd *time.Time
+	open := p["window_start"] == nil && p["window_end"] == nil
+	if !open {
+		start, e1 := time.Parse(time.RFC3339Nano, stringValue(p["window_start"]))
+		end, e2 := time.Parse(time.RFC3339Nano, stringValue(p["window_end"]))
+		if e1 != nil || e2 != nil || !end.After(at) {
+			return "", nil, newCapabilityError("promise_goal_or_window_unavailable", false, ErrConflict)
+		}
+		windowStart, windowEnd = &start, &end
+	}
+	if p["cancelled_at"] != nil || parent.Status != GoalActive || (parent.ProfileID != "" && parent.ProfileID != p["profile_id"]) {
 		return "", nil, newCapabilityError("promise_goal_or_window_unavailable", false, ErrConflict)
 	}
 	if action != p["title"] || expected == "" || stringValue(p["intention_id"]) != "" {
 		return "", nil, newCapabilityError("promise_target_mismatch", false, ErrConflict)
 	}
 	key := "owner-promise:" + scope.ID
-	plan := GoalCommitmentPlan{OwnerPromiseID: scope.ID, Operation: "create", ExpectedResult: expected, Criteria: []string{expected}, WindowStart: &start, WindowEnd: &end, OpportunityCondition: "Owner promise " + scope.ID, Reason: "Character accepted the exact Owner proposal"}
+	plan := GoalCommitmentPlan{OwnerPromiseID: scope.ID, Operation: "create", ExpectedResult: expected, Criteria: []string{expected}, WindowStart: windowStart, WindowEnd: windowEnd, OpportunityCondition: "Owner promise " + scope.ID, Reason: "Character accepted the exact Owner proposal"}
 	if err := applyGoalCommitmentPlanTx(ctx, tx, parent, plan, key, at); err != nil {
 		return "", nil, err
 	}
@@ -199,10 +242,15 @@ func acceptPromiseTx(ctx context.Context, tx pgx.Tx, scope ownerPromiseScope, pa
 	if err != nil {
 		return nil, err
 	}
-	start, _ := time.Parse(time.RFC3339Nano, stringValue(before["window_start"]))
-	end, _ := time.Parse(time.RFC3339Nano, stringValue(before["window_end"]))
+	var preferred *time.Time
+	end := at.AddDate(0, 0, openPromiseWindowDays)
+	if before["window_end"] != nil {
+		start, _ := time.Parse(time.RFC3339Nano, stringValue(before["window_start"]))
+		end, _ = time.Parse(time.RFC3339Nano, stringValue(before["window_end"]))
+		preferred = &start
+	}
 	id := "intention_promise_" + stableDigest(scope.ID)
-	intention := IntentionAuthority{EntityID: id, SchemaVersion: intentionAuthoritySchemaVersion, Ref: "intention:ctx_" + stableDigest(id), FluctlightID: scope.FluctlightID, ProfileID: parent.ProfileID, GoalEntityID: parent.EntityID, GoalRef: parent.Ref, CommitmentID: commitment, ActionIntent: action, ExpectedOutcome: expected, Expiration: end, PreferredTime: &start, Trigger: TypedIntentionTrigger{Type: IntentionTriggerSemantic}, Status: IntentionCandidate, Confidence: 0.8, Revision: 1, EvidenceRefs: []string{scope.ID, source}}
+	intention := IntentionAuthority{EntityID: id, SchemaVersion: intentionAuthoritySchemaVersion, Ref: "intention:ctx_" + stableDigest(id), FluctlightID: scope.FluctlightID, ProfileID: parent.ProfileID, GoalEntityID: parent.EntityID, GoalRef: parent.Ref, CommitmentID: commitment, ActionIntent: action, ExpectedOutcome: expected, Expiration: end, PreferredTime: preferred, Trigger: TypedIntentionTrigger{Type: IntentionTriggerSemantic}, Status: IntentionCandidate, Confidence: 0.8, Revision: 1, EvidenceRefs: []string{scope.ID, source}}
 	created, record, err := CreateIntentionAuthority(intention, intention.EvidenceRefs, at)
 	if err != nil {
 		return nil, err
@@ -247,8 +295,8 @@ func projectPromiseLifecycle(p map[string]any, at time.Time) map[string]any {
 	case p["cancelled_at"] != nil || commitment["status"] == "cancelled":
 		status = "cancelled"
 	case stringValue(p["commitment_id"]) != "":
-		end, _ := time.Parse(time.RFC3339Nano, stringValue(p["window_end"]))
-		if !end.After(at) {
+		end, timed := time.Parse(time.RFC3339Nano, stringValue(p["window_end"]))
+		if timed == nil && !end.After(at) {
 			status = "missed"
 		} else if commitment["status"] == "paused" || commitment["status"] == "blocked" {
 			status = stringValue(commitment["status"])

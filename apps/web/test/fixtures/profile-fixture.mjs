@@ -87,6 +87,9 @@ export function profileFixture({
           behavioral_policy: clone(policy),
           life_profile: clone(life),
           personality_system: {
+            ...(scenario === "multi-persona" || scenario === "accept"
+              ? { mode: "multiple" }
+              : {}),
             profiles: [
               {
                 id: "sunny",
@@ -344,6 +347,14 @@ export function profileFixture({
       return reply(d.persona_preparation);
     }
     if (end === "persona-switch") {
+      if (scenario === "switch-422")
+        return reply(
+          {
+            code: "persona_switch_invalid",
+            message: "当前切换规则校验未通过：目标人格与场景条件不匹配",
+          },
+          422,
+        );
       const stored = s.proposals.get("switch:" + body.idempotencyKey);
       if (stored) {
         if (JSON.stringify(stored.body) !== JSON.stringify(body))

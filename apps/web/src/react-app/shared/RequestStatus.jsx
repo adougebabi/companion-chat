@@ -9,6 +9,7 @@ import { jsonValueSnapshot } from "@/state/view-model";
 import { useWorkspace } from "../page";
 import { errorRecord, readErrorMessage, stateLabel } from "@/v3/domain-presentation.mjs";
 import { requestDecisionText } from "@/v3/proto/components/request-failure.js";
+import { formatChineseDate } from "@/lib/instant.ts";
 const ownerLabels = {
   pending: "等待回应",
   processing: "正在考虑",
@@ -177,7 +178,7 @@ export default function RequestStatus({
                 {labels[record.status] || "状态尚未确认"}
               </Badge>
               {record.local_date && (
-                <p className="lp-small">日程日期：{record.local_date}</p>
+                <p className="lp-small">日程日期：{formatChineseDate(record.local_date)}</p>
               )}
               {outcome && <p className="lp-small">{outcome}</p>}
               {kind === "schedule" &&

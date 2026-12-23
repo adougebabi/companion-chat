@@ -15,7 +15,7 @@ func TestFactOnlyProactiveSuppressionAcrossPurposeVersions(t *testing.T) {
 	}{
 		{"old_to_new", "care", factOnlyReplyPublicationPurpose, "fact_only", true, true},
 		{"new_to_old_draft", factOnlyReplyPublicationPurpose, "care", "fact_only", true, true},
-		{"fallback_to_new", "care", factOnlyReplyPublicationPurpose, "legacy_fallback", true, true},
+		{"retired_fallback_not_bridged", "care", factOnlyReplyPublicationPurpose, "legacy_fallback", true, false},
 		{"legacy_caller_unchanged", "care", factOnlyReplyPublicationPurpose, "fact_only", false, false},
 		{"unrelated_legacy_delivery", "care", factOnlyReplyPublicationPurpose, "legacy", true, false},
 	} {

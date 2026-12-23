@@ -69,7 +69,7 @@ func (a *App) queueStudioMedia(ctx context.Context, owner, id, aid string, job, 
 				}
 				return a.parseMediaPlan(withFrozenProviderAssignment(parseCtx, "media_prompt", assignment), packet)
 			}
-			plan, sources, err := ResolveMediaCapturePlan(planCtx, a.kevService(), decision.Scope{Agent: "media_prompt", RunID: mediaID, CorrelationID: "media:" + mediaID}, text, map[string]any{"self_in_frame": "no"}, parse)
+			plan, sources, err := ResolveMediaCapturePlan(planCtx, a.systemOneService(), decision.Scope{Agent: "media_prompt", RunID: mediaID, CorrelationID: "media:" + mediaID}, text, map[string]any{"self_in_frame": "no"}, parse)
 			if err != nil {
 				return nil, err
 			}

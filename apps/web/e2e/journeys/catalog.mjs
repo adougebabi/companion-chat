@@ -55,7 +55,7 @@ export const JOURNEYS=[
   ...['world','character_template','place','item','outfit','npc','event_template','persona_fragment','visual_style'].map(kind=>row('studio-'+kind,'创作资源','/studio',['新建'+kind+'/编辑/保存','发布/历史/副本/归档恢复/导出','差异/明确应用/目标结果回读'])),
   ...['assistant','text','image'].map(mode=>row('studio-job-'+mode,'创作沙盒','/studio/preview',['开始'+mode+'/原任务','完成/失败重试/未知恢复','采用建议或保存素材/丢弃'])),
   row('studio-material','创作素材','/studio',['素材详情/原任务','取消保留/恢复保留','返回编辑器']),
-  ...['models','overrides','chat-vision','images','plugins','autonomy','notifications','background','kev'].map(section=>row('settings-'+section,'设置','/settings',['进入'+section+'分类','修改/校验/取消或恢复','保存/重读/失败原提交恢复'])),
+  ...['models','overrides','chat-vision','images','plugins','autonomy','notifications','background','system-one'].map(section=>row('settings-'+section,'设置','/settings',['进入'+section+'分类','修改/校验/取消或恢复','保存/重读/失败原提交恢复'])),
   row('diagnostic-tasks','任务诊断','/diag',['搜索/筛选/任务详情','阶段/调用/任务信息','允许的重启暂停恢复取消重置/原提交核对']),
   row('diagnostic-calls','调用诊断','/diag?view=calls',['运行组/逐轮详情','请求返回/技术信息/前后条','只读回放/原记录/返回']),
   row('diagnostic-events','系统诊断','/diag/events',['高级筛选/查询/分页/跟进','完整导出','按快照清理/二次确认/回读']),

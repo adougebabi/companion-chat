@@ -45,7 +45,7 @@ func TestConversationSegmentRetryRestoresFrozenModelAndNewGeneration(t *testing.
 			}
 			return embeddingHTTPResponse(request, http.StatusBadRequest, `{"error":"controlled failure"}`), nil
 		}
-		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "summary": "一段对话", "ending_state": "稍后继续", "open_threads": []any{}, "core_events": []any{}}
+		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "memories": []any{}, "summary": "一段对话", "ending_state": "稍后继续", "open_threads": []any{}, "core_events": []any{}}
 		response := map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": jsonString(value)}}}}
 		return embeddingHTTPResponse(request, http.StatusOK, string(jsonBytes(response))), nil
 	})
@@ -211,7 +211,7 @@ func TestLegacyConversationSegmentStillRejectsChangedModel(t *testing.T) {
 		if _, err := repo.Pool().Exec(ctx, `UPDATE public.model_roles SET model_id='next-model' WHERE role='reflection'`); err != nil {
 			t.Fatal(err)
 		}
-		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "summary": "一段对话", "ending_state": "稍后继续", "open_threads": []any{}, "core_events": []any{}}
+		value := map[string]any{"schema_version": conversationSegmentSchemaVersion, "memories": []any{}, "summary": "一段对话", "ending_state": "稍后继续", "open_threads": []any{}, "core_events": []any{}}
 		response := map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": jsonString(value)}}}}
 		return embeddingHTTPResponse(request, http.StatusOK, string(jsonBytes(response))), nil
 	})}}

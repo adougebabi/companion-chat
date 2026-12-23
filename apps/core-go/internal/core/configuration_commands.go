@@ -39,6 +39,7 @@ func (a *App) configurationSnapshot(ctx context.Context, read func(context.Conte
 // Existing domain tables remain the writers. These counters also survive a
 // secret clear / endpoint rebinding so deletion cannot reset a CAS identity.
 func configurationVersionTx(ctx context.Context, q lifeContextQuerier, key string) (int, error) {
+	key = systemOneStorageKey(key)
 	var revision int
 	sql := `SELECT revision FROM public.runtime_settings WHERE key=$1`
 	if strings.HasPrefix(key, "secret:") || strings.HasPrefix(key, "endpoint:") || strings.HasPrefix(key, "binding:") {

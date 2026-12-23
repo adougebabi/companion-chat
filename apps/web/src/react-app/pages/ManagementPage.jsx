@@ -31,6 +31,7 @@ import {
 } from "@/approved-ui/configuration-draft.mjs";
 import { errorMessage, domainName, stateLabel, feedbackDiagnostic, errorRecord, readErrorMessage } from "@/v3/domain-presentation.mjs";
 import { randomId } from "@/random-id.mjs";
+import { formatChineseInstant } from "@/lib/instant";
 import { userInstant } from "@/v3/presentation-time.mjs";
 import {diagnosticInstant,diagnosticDateLabel} from "@/approved-ui/task-presentation.mjs";
 import {callPurposeSearchQuery} from '@/approved-ui/task-model-call-presentation.mjs';
@@ -54,7 +55,7 @@ const groupSpecs = [
   ],
   ["资源与预算", ["llm.queue"]],
   ["通知", ["product.notifications"]],
-  ["高级", ["kev"]],
+  ["高级", ["system_one"]],
 ];
 const roleNames = {
   generic_llm: "思考与通用分析",
@@ -174,7 +175,7 @@ function createManagementPageController(props, context, lifecycle) {
     reference = lifecycle.cell(""),
     testResult = lifecycle.cell(""),testRaw=lifecycle.cell(null),testKind=lifecycle.cell('information'),pluginHealthReset=lifecycle.cell(0),
     currentSection=lifecycle.cell("服务地址"),selectedAgentRoute=lifecycle.cell(''),agentModelRoutes=lifecycle.cell([]),domainPlugins=lifecycle.cell([]);
-  const catalogLoading=lifecycle.cell(true),catalogReady=lifecycle.cell(false);
+  const catalogLoading=lifecycle.cell(true),catalogReady=lifecycle.cell(false),catalogFailure=lifecycle.cell(null);
   const settings = lifecycle.cell([]),
     endpoints = lifecycle.cell([]),
     bindings = lifecycle.cell([]),
@@ -267,7 +268,7 @@ function createManagementPageController(props, context, lifecycle) {
         body: operation.body,
       });
     } catch (cause) {
-      try{const record=channel.pending();policyRecovery.value=record?{channel,fid:operation.fid,record}:null;}
+      try{const record=channel.pending();policyRecovery.value=record?{channel,fid:operation.fid,record,status:cause.status,failure:rememberConfigurationFailure(record.idempotencyKey,cause)}:null;}
       catch(storageCause){recordConfigurationStorageProblem(storageCause);}
       throw cause;
     }
@@ -296,6 +297,7 @@ function createManagementPageController(props, context, lifecycle) {
         },
         receipt,
       );
+      sessionStorage.removeItem(failureKey(pending.idempotencyKey));
       policyRecovery.value = null;
       error.value = '';
       saveKind.value='success';saveStatus.value="原角色设置已确认，当前输入保留。";
@@ -310,7 +312,7 @@ function createManagementPageController(props, context, lifecycle) {
       ["后台任务", "workflow-intents"],
       ["生命周期", "lifecycle"],
       ["回合诊断", "turns"],
-      ["决策模型（System 1）", "kev"],
+      ["决策模型（System One）", "system_one"],
       ["世界事件生成与审核","world-event-generations"],
       ["系统事件与主动触达", "events"],
       ["重试耗尽的后台任务", "workflow-intents"],
@@ -488,7 +490,7 @@ function createManagementPageController(props, context, lifecycle) {
       }
     }else if(restored)sessionStorage.removeItem(connectionDraftKey(scope));
     inspectConfigurationRecords();
-    loaded = true;catalogReady.value=true;catalogLoading.value=false;
+    loaded = true;catalogFailure.value=null;catalogReady.value=true;catalogLoading.value=false;
     const hours =
       snapshot.effective_values["product.autonomy"]?.quiet_hours || {};
     quiet.value = {
@@ -560,6 +562,27 @@ function createManagementPageController(props, context, lifecycle) {
   lifecycle.onDispose(()=>window.removeEventListener('hashchange',diagnosticRouteChanged));
   let referenceDetailEpoch=0;
   async function openReference(record,section){const token=++referenceDetailEpoch;referenceRecord.value={record,section,loading:true,error:'',detail:null};try{const detail=await diagnostics.record(section.kind,record.ref);if(live()&&token===referenceDetailEpoch&&referenceRecord.value)referenceRecord.value={record,section,loading:false,error:'',detail};}catch(cause){if(live()&&token===referenceDetailEpoch&&referenceRecord.value)referenceRecord.value={record,section,loading:false,error:errorMessage(cause),detail:null};}}
+  const failureKey=key=>'fluctlight:config-failure:'+JSON.stringify([scope,key]);
+  function readConfigurationFailure(key){
+    const saved=sessionStorage.getItem(failureKey(key));
+    return saved?JSON.parse(saved):null;
+  }
+  function rememberConfigurationFailure(key,cause){
+    // Configuration bodies may contain secrets. Persist only receipt metadata.
+    const metadata={status:cause.status,code:cause.code,codeSource:cause.codeSource};
+    if(cause.code==='browser_request_timeout'&&cause.codeSource==='browser'){
+      const {method,path,responseStatus}=cause.details;
+      metadata.details={method,path,responseStatus};
+    }
+    if(w.state.session?.actorId===scope){
+      try{sessionStorage.setItem(failureKey(key),JSON.stringify(metadata));}catch{/* The original key still supports recovery. */}
+    }
+    return {...feedbackDiagnostic(cause),...metadata};
+  }
+  function restoredConfiguration(key,keyName,kind){
+    const failure=readConfigurationFailure(key);
+    return {key,keyName,kind,status:failure?.status,failure};
+  }
   function findConfigurationRecovery(){
     const prefixes=['fluctlight:approved-config-command:','fluctlight:approved-policy:'];
     for(let i=0;i<sessionStorage.length;i++){
@@ -567,11 +590,12 @@ function createManagementPageController(props, context, lifecycle) {
       let identity;try{identity=JSON.parse(keyName.slice(prefix.length));}catch{continue;}
       if(!Array.isArray(identity)||identity.length!==2||identity[0]!==scope||typeof identity[1]!=='string')continue;
       const key=sessionStorage.getItem(keyName);if(key===null)continue;
-      if(prefix===prefixes[0]){if(!key)throw Error('原设置提交的身份暂时无法读取，原记录已保留。');if(!recovery.value)recovery.value={key,keyName,kind:identity[1]};}
+      if(prefix===prefixes[0]){if(!key)throw Error('原设置提交的身份暂时无法读取，原记录已保留。');if(!recovery.value)recovery.value=restoredConfiguration(key,keyName,identity[1]);}
       else if(!policyRecovery.value){
         const fid=identity[1],channel=policyChannel(fid),record=channel.pending();
         if(!record||record.value.fid!==fid||!record.value.body||!Number.isSafeInteger(record.value.body.expectedRevision))throw Error('原角色设置记录无法安全恢复，原记录已保留。');
-        policyRecovery.value={channel,fid,record};
+        const failure=record.rejection||readConfigurationFailure(record.idempotencyKey)||{message:"原角色设置提交尚待核对"};
+        policyRecovery.value={channel,fid,record,status:failure.status,failure};
       }
     }
   }
@@ -585,11 +609,7 @@ function createManagementPageController(props, context, lifecycle) {
     if (!value) {
       const restored = sessionStorage.getItem(keyName);
       if (restored) {
-        recovery.value = {
-          key: restored,
-          keyName,
-          kind,
-        };
+        recovery.value = restoredConfiguration(restored,keyName,kind);
         throw Error(
           "有原配置提交等待核对，请先恢复原回执或停止尚未受理的提交；当前草稿已保留。",
         );
@@ -620,6 +640,7 @@ function createManagementPageController(props, context, lifecycle) {
       if (!live()) throw Error("设置范围已经变化");
       pending.delete(kind);
       sessionStorage.removeItem(keyName);
+      sessionStorage.removeItem(failureKey(value.key));
       return receipt;
     } catch (cause) {
       if (!submitted && cause.status === 422 && cause.details?.configuration_admission === 'rejected') {
@@ -632,7 +653,7 @@ function createManagementPageController(props, context, lifecycle) {
         keyName,
         kind,
         status:cause.status,
-        failure:feedbackDiagnostic(cause),
+        failure:rememberConfigurationFailure(value.key,cause),
       };
       throw cause;
     }
@@ -650,6 +671,7 @@ function createManagementPageController(props, context, lifecycle) {
       if (!live()) return;
       pending.delete(original.kind);
       sessionStorage.removeItem(original.keyName);
+      sessionStorage.removeItem(failureKey(original.key));
       recovery.value = null;
       if(!inspectConfigurationRecords())return;
       needsBaselineReview.value=true;
@@ -705,8 +727,13 @@ function createManagementPageController(props, context, lifecycle) {
         quiet.value._policy = policy;
         quiet.value._source = policy.quiet_hours;
       }
-      for (const channel of policyChannels.values())
-        if (channel.pending()?.rejection) channel.releaseRejected();
+      for (const channel of policyChannels.values()){
+        const pendingPolicy=channel.pending();
+        if(pendingPolicy?.rejection){
+          channel.releaseRejected();
+          sessionStorage.removeItem(failureKey(pendingPolicy.idempotencyKey));
+        }
+      }
       policyRecovery.value = null;
       needsBaselineReview.value=false;validationPending.value=false;error.value='';
       saveStatus.value = "已读取最新基线，当前输入保持不变；请核对后保存。";
@@ -871,7 +898,7 @@ function createManagementPageController(props, context, lifecycle) {
       const result = endpoint
         ? await config.models(endpoint._source.id)
         : await config.test(
-            name === "高级" ? "kev" : name === "看图理解" ? "vision" : name === "动态（Moment）" ? "moment" : "media",
+            name === "高级" ? "system_one" : name === "看图理解" ? "vision" : name === "动态（Moment）" ? "moment" : "media",
           );
       if (live()) {
         if(endpoint&&token!==endpoint.modelsEpoch)return;
@@ -1009,7 +1036,7 @@ function createManagementPageController(props, context, lifecycle) {
     },
   );
   lifecycle.onStart(() => {
-    void readCatalog().catch((e) => {if(live()){error.value=errorMessage(e);catalogLoading.value=false;}});
+    void readCatalog().catch((e) => {if(live()){catalogFailure.value=errorRecord(e);error.value=errorMessage(e);catalogLoading.value=false;}});
     void loadDiagnostics().catch((e) => (error.value = errorMessage(e)));
   });
   lifecycle.observe(()=>settings.value.some(group=>group.fields.some(field=>!!field.validationError)),invalid=>{if(!invalid&&validationPending.value){validationPending.value=false;saveStatus.value='';}});
@@ -1029,17 +1056,17 @@ function createManagementPageController(props, context, lifecycle) {
     <ManagementPageView
       view={{
         accountActions:()=>{const returnTo=currentReturnTo();return <div className="flex flex-wrap items-center justify-end gap-3">{ tab.value!=='运行诊断'&&/^#?\/(?!\/)/.test(returnTo) && <ActionButton variant="outline" type="button" onClick={()=>w.navigatePath(returnTo.replace(/^#/,''))}><ArrowLeft size={14}/>{returnTo.replace(/^#/,'').startsWith('/library/create')?'返回初始化流程':/^#?\/c\/[^/]+\/chat/.test(returnTo)?'返回聊天':'返回来源页'}</ActionButton>}<Badge variant="outline">我的工作区</Badge></div>;},
-        catalogLoading,catalogReady,retryCatalog:()=>{void readCatalog().catch(cause=>{if(live()){catalogLoading.value=false;error.value=errorMessage(cause);}});},
+        catalogLoading,catalogReady,catalogFailure,retryCatalog:()=>{void readCatalog().catch(cause=>{if(live()){catalogLoading.value=false;catalogFailure.value=errorRecord(cause);error.value=errorMessage(cause);}});},
         openData:()=>w.navigatePath("/data"),
         openDiagnostics:()=>w.navigatePath('/diag?'+navigationQuery({view:'tasks'})),
         openSettings:section=>w.navigatePath('/settings?'+navigationQuery({section})),
         sectionLabel:value=>({"聊天回复":"回复行为","看图理解":"图片理解设置"})[value]||value,
-        userInstant,diagnosticPages,loadMoreDiagnostics,referenceRecord,openReference,
+        userInstant: formatChineseInstant,diagnosticPages,loadMoreDiagnostics,referenceRecord,openReference,
         selectReference:value=>{reference.value=value;selectedId.value=null;referenceRecord.value=null;},
         loadMoreReference:()=>readReference(reference.value,true),
         retryReference:()=>readReference(reference.value,referenceSections.value.find(section=>section.title===reference.value)?.failedMore||false),
-        referenceTitle:record=>record.kind==='world-event-generations'?(record.data?.world_name?record.data.world_name+' · ':'')+(record.data?.title||'世界事件生成'):domainName(record.data?.event_type||record.data?.intent_type||record.data?.agent_id||record.data?.boundary,({"agent-runs":"逻辑执行记录",events:"系统事件",links:"关联信息",kev:"辅助决策",harm:"安全拦截"})[record.kind]||"后台运行记录"),
-        referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待决策模型审核',awaiting_kev:'待决策模型审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
+        referenceTitle:record=>record.kind==='world-event-generations'?(record.data?.world_name?record.data.world_name+' · ':'')+(record.data?.title||'世界事件生成'):domainName(record.data?.event_type||record.data?.intent_type||record.data?.agent_id||record.data?.boundary,({"agent-runs":"逻辑执行记录",events:"系统事件",links:"关联信息",system_one:"辅助决策",harm:"安全拦截"})[record.kind]||"后台运行记录"),
+        referenceStatus:record=>record.kind==='world-event-generations'?({generating:'生成中',review_pending:'待决策模型审核',awaiting_system_one:'待决策模型审核',awaiting_kev:'待决策模型审核',approved:'已准入',rejected:'未批准',no_event:'本小时无事件',failed:'生成失败',interrupted:'已中断',expired:'已过期'}[record.data?.status]||stateLabel(record.data?.status))+(record.data?.execution?' · '+stateLabel(record.data.execution.status):''):(record.data?.status||record.data?.payload?.status?stateLabel(record.data?.status||record.data?.payload?.status):({events:"系统事件",links:"关联记录",harm:"拦截记录"})[record.kind]||"未记录状态"),
         currentSection,
         packSuggestion,adoptPackSuggestion,canAdoptPackSuggestion:selector(canAdoptPackSuggestion),retryPackSuggestion:()=>void readPackSuggestion(true),
         dirty:selector(()=>loaded&&confirmedEditable()!==editableConfiguration(settings.value,endpoints.value,bindings.value,quiet.value)),

@@ -39,7 +39,7 @@ func capabilityCatalog(registry *CapabilityRegistry, surface CapabilitySurface) 
 	if registry == nil {
 		return nil
 	}
-	return withoutKevDiscovery(registry.Catalog(surface))
+	return withoutSystemOneDiscovery(registry.Catalog(surface))
 }
 
 // candidateValidationContext carries the frozen identity of the candidate being
@@ -359,7 +359,7 @@ func replyTextFromCapabilityInvocations(invocations []CapabilityInvocation, regi
 		if json.Unmarshal(invocation.Arguments, &args) != nil {
 			continue
 		}
-		if text := normalizeVisibleReply(stringValue(args["text"])); text != "" {
+		if text := normalizeVisibleReply(replyArgumentText(args)); text != "" {
 			return text
 		}
 	}

@@ -83,6 +83,11 @@ for (const [name, raw, expected] of [
   });
 }
 
+// A character reply renders one bubble per non-empty line of its body and
+// each （action） as its own line, in order.
+const replyBubbleText = reply => [...reply.querySelectorAll('.companion-bubble, .companion-reply-action')].map(node => node.classList.contains('companion-reply-action') ? `（${node.textContent}）` : node.textContent).join('\n');
+const bubbleLines = text => text.split('\n').map(line => line.trim()).filter(Boolean).join('\n');
+
 test('active chat filters historical assistant output but preserves the user message and stored text', async () => {
   const fixture = await activeChatFixture();
   try {
@@ -94,8 +99,9 @@ test('active chat filters historical assistant output but preserves the user mes
     });
     const bubbles = fixture.view.host.querySelectorAll('.companion-bubble');
     assert.equal(bubbles[0].textContent, '# 认知\n这是我的原文。');
-    assert.equal(bubbles[1].textContent, expectedAuditReply);
-    assert.doesNotMatch(bubbles[1].textContent, /事务记录|发言时间|使用工具/);
+    const replies = fixture.view.host.querySelectorAll('[data-chat-reply]');
+    assert.equal(replyBubbleText(replies[0]), bubbleLines(expectedAuditReply));
+    assert.doesNotMatch(replies[0].textContent, /事务记录|发言时间|使用工具/);
     assert.equal(fixture.store.messages[1].text, auditReply);
   } finally {
     await fixture.dispose();
@@ -109,14 +115,33 @@ test('active chat displays clean fallback bodies from malformed and ambiguous as
     await fixture.update(() => {
       fixture.store.messages = samples.map((sample, index) => ({id: sample.name, kind: 'assistant', text: sample.input, createdAt: `2026-11-02T12:57:4${index}Z`}));
     });
-    const bubbles = fixture.view.host.querySelectorAll('.companion-bubble');
-    assert.equal(bubbles.length, samples.length);
+    const replies = fixture.view.host.querySelectorAll('[data-chat-reply]');
+    assert.equal(replies.length, samples.length);
     samples.forEach((sample, index) => {
-      assert.equal(bubbles[index].textContent, sample.want);
-      assert.notEqual(bubbles[index].textContent, sample.input);
-      assert.doesNotMatch(bubbles[index].textContent, /#|private|"text"|认知|事务记录/);
+      assert.equal(replyBubbleText(replies[index]), bubbleLines(sample.want));
+      assert.notEqual(replyBubbleText(replies[index]), sample.input);
+      assert.doesNotMatch(replies[index].textContent, /#|private|"text"|认知|事务记录/);
       assert.equal(fixture.store.messages[index].text, sample.input);
     });
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test('active chat shows a structured reply as action line, bubbles and a folded inner voice', async () => {
+  const fixture = await activeChatFixture();
+  try {
+    await fixture.update(() => {
+      fixture.store.messages = [{id: 'assistant', kind: 'assistant', text: '（把杯子放回桌上，停了一会儿。）没有。\n只是觉得，你可以早点告诉我。（心声：其实在意的。）', createdAt: '2026-11-02T12:57:48Z'}];
+    });
+    const reply = fixture.view.host.querySelector('[data-chat-reply]');
+    assert.equal(reply.querySelector('.companion-reply-action').textContent, '把杯子放回桌上，停了一会儿。');
+    assert.deepEqual([...reply.querySelectorAll('.companion-bubble')].map(node => node.textContent), ['没有。', '只是觉得，你可以早点告诉我。']);
+    const trigger = reply.querySelector('.companion-reply-thought-trigger');
+    assert.equal(trigger.textContent, '心声');
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.doesNotMatch(reply.textContent, /其实在意的/);
+    assert.doesNotMatch(reply.textContent, /[（）]/);
   } finally {
     await fixture.dispose();
   }

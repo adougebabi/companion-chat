@@ -207,6 +207,12 @@ func TestCurrentCaptureFinalMediaWorkerSubmitsOnlyFrozenFactsAndRejectsOverrides
 					if scenario == "enum-repaired" && (parseCalls != 2 || normalizationCalls != 1 || modelCalls != 3) {
 						t.Fatalf("valid schema correction did not enter normalization once: parse=%d normalization=%d physical=%d", parseCalls, normalizationCalls, modelCalls)
 					}
+				} else if scenario == "model-clothing" {
+					// The extra clothing key is dropped; only the prompt and
+					// frozen facts reach the renderer.
+					if wire := jsonString(final); strings.Contains(wire, "nonexistent boots") || strings.Contains(wire, "短靴") {
+						t.Fatal("override reached renderer", final)
+					}
 				} else if submitted != 0 {
 					t.Fatal("override reached renderer", final)
 				}
@@ -349,18 +355,7 @@ func TestCurrentCaptureFallbackRejectsPhysicalOverridesAndBadSnapshot(t *testing
 	}
 }
 
-func TestCurrentCaptureEnumInstructionMatchesSchemaAndMissingFramingDefault(t *testing.T) {
-	instruction := currentCaptureEnumInstruction()
-	for key, value := range mapValue(currentCapturePlanSchema()["properties"]) {
-		if !strings.Contains(instruction, key) {
-			t.Fatalf("field missing %s", key)
-		}
-		for _, choice := range arrayValue(mapValue(value)["enum"]) {
-			if !strings.Contains(instruction, stringValue(choice)) {
-				t.Fatalf("choice missing %v", choice)
-			}
-		}
-	}
+func TestCurrentCaptureMissingFramingDefaultsToFallback(t *testing.T) {
 	plan, fallback, err := resolveCurrentCapturePlan(map[string]any{}, map[string]any{})
 	if err != nil || plan["framing"] != "full_body" || fallback["mode"] != "first_person" {
 		t.Fatalf("missing framing default %#v %#v %v", plan, fallback, err)

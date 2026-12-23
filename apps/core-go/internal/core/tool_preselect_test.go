@@ -41,7 +41,7 @@ func TestChatToolPreselectionFallsBackToEmbeddingRanking(t *testing.T) {
 	}
 }
 
-func TestChatToolPreselectionWithoutEmbeddingOrKevSelectsNothing(t *testing.T) {
+func TestChatToolPreselectionWithoutEmbeddingOrSystemOneSelectsNothing(t *testing.T) {
 	selected, trace := (&App{}).preselectChatTools(context.Background(), ContextProjection{CurrentUserText: "你好"}, []CapabilityDefinition{{Name: "promise.propose"}}, decision.Scope{})
 	if len(selected) != 0 || trace["method"] != "none" {
 		t.Fatalf("no ranking source must leave the catalog as the only route: %v %v", selected, trace)
@@ -55,22 +55,22 @@ func TestChatPreselectQueryKeepsEarlierTurns(t *testing.T) {
 	}
 }
 
-func TestKevToolsFromDistribution(t *testing.T) {
+func TestSystemOneToolsFromDistribution(t *testing.T) {
 	known := map[string]bool{"memory.recall": true, "moment.inspect": true, "promise.propose": true}
 	close := `{"answers":{"q_0001":{"choice":"memory.recall","probabilities":{"memory.recall":0.48,"moment.inspect":0.44,"none":0.06,"promise.propose":0.01}}}}`
-	if picks, ok := kevToolsFromDistribution(close, known); !ok || len(picks) != 2 || picks[0] != "memory.recall" || picks[1] != "moment.inspect" {
+	if picks, ok := systemOneToolsFromDistribution(close, known); !ok || len(picks) != 2 || picks[0] != "memory.recall" || picks[1] != "moment.inspect" {
 		t.Fatalf("two close tools should both be kept: %v %v", picks, ok)
 	}
 	chat := `{"answers":{"q_0001":{"choice":"none","probabilities":{"none":0.648,"memory.recall":0.07,"moment.inspect":0.06}}}}`
-	if picks, ok := kevToolsFromDistribution(chat, known); !ok || len(picks) != 0 {
+	if picks, ok := systemOneToolsFromDistribution(chat, known); !ok || len(picks) != 0 {
 		t.Fatalf("most likely none means plain chat: %v %v", picks, ok)
 	}
-	if _, ok := kevToolsFromDistribution(`{"answers":{}}`, known); ok {
+	if _, ok := systemOneToolsFromDistribution(`{"answers":{}}`, known); ok {
 		t.Fatal("no distribution must fall back")
 	}
 }
 
-// With Kev off, the chat's text model answers the tool question through the
+// With System One off, the chat's text model answers the tool question through the
 // real provider path, and only offered tools come back.
 func TestChatToolPreselectLLMAnswersThroughTheProvider(t *testing.T) {
 	asked := 0

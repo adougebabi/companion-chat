@@ -51,9 +51,12 @@ func (a *App) ReadSettings(ctx context.Context, actorID string) (map[string]any,
 		return nil, readErr
 	}
 	wake := normalizeWakeUpSettings(mapValue(values["product.wakeup"]))
-	values["product.wakeup"] = map[string]any{"enabled": wake.Enabled, "interval_seconds": wake.IntervalSeconds}
-	if _, exists := values[conversationReplySettingKey]; !exists {
+	values["product.wakeup"] = map[string]any{"enabled": wake.Enabled}
+	if raw, exists := values[conversationReplySettingKey]; !exists {
 		values[conversationReplySettingKey] = defaultConversationReplySettings()
+	} else if config, decodeErr := decodeConversationReplySettings(jsonBytes(raw)); decodeErr == nil {
+		// Show the normalized value so a retired failure_policy is not echoed back on save.
+		values[conversationReplySettingKey] = config
 	}
 	if _, exists := values[visionUnderstandingSettingKey]; !exists {
 		values[visionUnderstandingSettingKey] = defaultVisionUnderstandingSettings()
@@ -101,6 +104,21 @@ func (a *App) ReadSettings(ctx context.Context, actorID string) (map[string]any,
 	return map[string]any{"values": values, "configured_secrets": secrets, "versions": versions}, nil
 }
 
+// Old clients may retry a frozen settings command after the naming migration.
+// Keep its original digest and CAS keys; translate only the storage lookup/write.
+func systemOneStorageKey(key string) string {
+	switch key {
+	case "kev":
+		return "system_one"
+	case "kev:systemone":
+		return "system_one:systemone"
+	case "secret:kev:systemone":
+		return "secret:system_one:systemone"
+	default:
+		return key
+	}
+}
+
 func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[string]any) (map[string]any, error) {
 	current, err := a.ReadSettings(ctx, actorID)
 	if err != nil {
@@ -109,7 +127,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 	originalPayload := cloneMap(payload)
 	values := mapValue(payload["values"])
 	if raw, exists := values[conversationReplySettingKey]; exists {
-		config, decodeErr := decodeConversationReplySettings(jsonBytes(raw))
+		config, decodeErr := decodeConversationReplySettingsUpdate(jsonBytes(raw))
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
@@ -129,12 +147,14 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 		}
 		values[domainPluginsSettingKey] = config
 	}
-	if raw, exists := values["kev"]; exists {
-		config, err := decodeKevConfig(jsonBytes(raw))
-		if err != nil {
-			return nil, err
+	for _, key := range []string{"system_one", "kev"} {
+		if raw, exists := values[key]; exists {
+			config, err := decodeSystemOneConfig(jsonBytes(raw))
+			if err != nil {
+				return nil, err
+			}
+			values[key] = config
 		}
-		values["kev"] = config
 	}
 	if raw, exists := values["product.summary"]; exists {
 		setting := mapValue(raw)
@@ -180,10 +200,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			return nil, mergeErr
 		}
 		nextWakeUp = &normalized
-		values["product.wakeup"] = map[string]any{
-			"enabled":          normalized.Enabled,
-			"interval_seconds": normalized.IntervalSeconds,
-		}
+		values["product.wakeup"] = map[string]any{"enabled": normalized.Enabled}
 	}
 	secrets := mapValue(payload["secrets"])
 	clear := arrayValue(payload["clear_secrets"])
@@ -216,6 +233,14 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 		}
 		resources = append(resources, "secret:"+purpose)
 	}
+	seenResources := map[string]string{}
+	for _, resource := range resources {
+		storageKey := systemOneStorageKey(resource)
+		if previous, exists := seenResources[storageKey]; exists && previous != resource {
+			return nil, invalid("Conflicting configuration resource aliases")
+		}
+		seenResources[storageKey] = resource
+	}
 	sort.Strings(resources)
 	var command map[string]any
 
@@ -227,7 +252,8 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			return err
 		}
 		for key, value := range values {
-			if key != "product.notifications" && key != "kev" && key != "media.comfyui" && key != "product.autonomy" && key != "product.wakeup" && key != "product.goal_retry" && key != "product.summary" && key != "diagnostics.retention" && key != "media.h3" && key != "llm.queue" && key != conversationReplySettingKey && key != visionUnderstandingSettingKey && key != domainPluginsSettingKey {
+			key = systemOneStorageKey(key)
+			if key != "product.notifications" && key != "system_one" && key != "media.comfyui" && key != "product.autonomy" && key != "product.wakeup" && key != "product.goal_retry" && key != "product.summary" && key != "diagnostics.retention" && key != "media.h3" && key != "llm.queue" && key != conversationReplySettingKey && key != visionUnderstandingSettingKey && key != domainPluginsSettingKey {
 				return fmt.Errorf("unknown setting %s", key)
 			}
 			if key == "product.goal_retry" {
@@ -263,6 +289,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			}
 		}
 		for purpose, value := range secrets {
+			purpose = systemOneStorageKey(purpose)
 			plain, ok := value.(string)
 			if !ok || plain == "" || plain == "configured" {
 				continue
@@ -276,7 +303,7 @@ func (a *App) UpdateSettings(ctx context.Context, actorID string, payload map[st
 			}
 		}
 		for _, raw := range clear {
-			purpose := stringValue(raw)
+			purpose := systemOneStorageKey(stringValue(raw))
 			if purpose == "" {
 				continue
 			}
@@ -320,10 +347,7 @@ func mergeWakeUpSettings(previous WakeUpSettings, raw any) (WakeUpSettings, erro
 	if !ok {
 		return WakeUpSettings{}, errors.New("product_wakeup_invalid")
 	}
-	merged := map[string]any{
-		"enabled":          previous.Enabled,
-		"interval_seconds": previous.IntervalSeconds,
-	}
+	merged := map[string]any{"enabled": previous.Enabled}
 	for key, value := range input {
 		switch key {
 		case "enabled":
@@ -331,13 +355,9 @@ func mergeWakeUpSettings(previous WakeUpSettings, raw any) (WakeUpSettings, erro
 				return WakeUpSettings{}, errors.New("product_wakeup_invalid")
 			}
 		case "interval_seconds":
-			if _, isString := value.(string); isString {
-				return WakeUpSettings{}, errors.New("product_wakeup_invalid")
-			}
-			parsed, ok := numberFloat(value)
-			if !ok || parsed != float64(int(parsed)) {
-				return WakeUpSettings{}, errors.New("product_wakeup_invalid")
-			}
+			// Retired: the cadence is fixed (T-289). A stale client may still
+			// send it; it is dropped instead of failing the whole save.
+			continue
 		default:
 			return WakeUpSettings{}, errors.New("product_wakeup_invalid")
 		}
@@ -427,7 +447,7 @@ func (a *App) ProviderBindings(ctx context.Context, actorID string) ([]map[strin
 	if _, err := a.ReadSettings(ctx, actorID); err != nil {
 		return nil, err
 	}
-	rows, err := a.configurationReader(ctx).Query(ctx, `SELECT r.role,r.provider_endpoint_id,r.model_id,r.token_budget,r.timeout_seconds,r.context_window_tokens,r.max_input_tokens,r.prompt_budget_policy_version,COALESCE(e.capability_status,'unavailable'),r.temperature,r.top_p FROM public.model_roles r LEFT JOIN public.provider_endpoints e ON e.id=r.provider_endpoint_id WHERE r.role IN ('generic_llm','embedding','conversation_reply','vision_understanding') OR r.role LIKE 'agent:%' ORDER BY r.role`)
+	rows, err := a.configurationReader(ctx).Query(ctx, `SELECT r.role,r.provider_endpoint_id,r.model_id,r.token_budget,r.timeout_seconds,COALESCE(e.capability_status,'unavailable'),r.temperature,r.top_p FROM public.model_roles r LEFT JOIN public.provider_endpoints e ON e.id=r.provider_endpoint_id WHERE r.role IN ('generic_llm','embedding','conversation_reply','vision_understanding') OR r.role LIKE 'agent:%' ORDER BY r.role`)
 	if err != nil {
 		return nil, err
 	}
@@ -435,25 +455,20 @@ func (a *App) ProviderBindings(ctx context.Context, actorID string) ([]map[strin
 	out := make([]map[string]any, 0)
 	for rows.Next() {
 		var role, endpoint, model string
-		var budget, timeout, contextWindowTokens, maxInputTokens int
-		var promptBudgetPolicyVersion string
+		var budget, timeout int
 		var endpointStatus string
 		var temperature, topP *float64
-		if err := rows.Scan(&role, &endpoint, &model, &budget, &timeout, &contextWindowTokens, &maxInputTokens, &promptBudgetPolicyVersion, &endpointStatus, &temperature, &topP); err != nil {
+		if err := rows.Scan(&role, &endpoint, &model, &budget, &timeout, &endpointStatus, &temperature, &topP); err != nil {
 			return nil, err
 		}
 		if strings.HasPrefix(role, "agent:") && !validAgentModelBindingRole(role) {
 			continue
 		}
-		margin, err := promptSafetyMargin(promptBudgetPolicyVersion)
-		if err != nil {
-			return nil, err
-		}
+		// Legacy context/input budget columns stay stored but are inert and not
+		// exposed: Core does not cap model input.
 		out = append(out, map[string]any{
 			"role": role, "endpoint_id": endpoint, "model_id": model,
 			"token_budget": budget, "output_reserve_tokens": budget, "timeout_seconds": timeout,
-			"context_window_tokens": contextWindowTokens, "max_input_tokens": maxInputTokens,
-			"prompt_budget_policy_version": promptBudgetPolicyVersion, "safety_margin_tokens": margin,
 			"endpoint_status": endpointStatus,
 			"temperature":     temperature, "top_p": topP,
 		})

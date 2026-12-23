@@ -301,9 +301,9 @@ func CompileReflectionPlan(proposal ReflectionProposalV2, context EvolutionConte
 	if proposal.SchemaVersion != reflectionProposalV2SchemaVersion || context.SchemaVersion != evolutionContextSchemaVersion || context.ProviderRole != "reflection" || now.IsZero() {
 		return ReflectionEvolutionPlan{}, errors.New("reflection_plan_input_invalid")
 	}
-	if err := validateReflectionProposalReferences(proposal, context); err != nil {
-		return ReflectionEvolutionPlan{}, err
-	}
+	// A bad candidate is rejected on its own; it never fails the other
+	// candidates of the same reflection.
+	referenceRejections := reflectionProposalReferenceRejections(proposal, context)
 	allowedEvidence := map[string]struct{}{}
 	for _, evidence := range context.Evidence {
 		allowedEvidence[evidence.Ref] = struct{}{}
@@ -332,22 +332,13 @@ func CompileReflectionPlan(proposal ReflectionProposalV2, context EvolutionConte
 	}
 	plans := make([]EvolutionCandidatePlan, 0, len(inputs))
 	for _, input := range inputs {
-		if strings.TrimSpace(input.operation) == "" || !unitFinite(input.confidence) || !unitFinite(input.strength) || len(input.evidenceRefs) == 0 || len(input.evidenceRefs) > 64 {
-			return ReflectionEvolutionPlan{}, fmt.Errorf("reflection_%s_candidate_%d_invalid", input.domain, input.index)
-		}
-		for _, ref := range input.evidenceRefs {
-			if _, ok := allowedEvidence[ref]; !ok {
-				return ReflectionEvolutionPlan{}, fmt.Errorf("reflection_%s_candidate_%d_foreign_evidence", input.domain, input.index)
-			}
-		}
-		if input.targetRef != "" {
-			entry, ok := context.ReferenceIndex.ByRef[input.targetRef]
-			if !ok || (input.requiredKind != "" && entry.Kind != input.requiredKind) {
-				return ReflectionEvolutionPlan{}, fmt.Errorf("reflection_%s_candidate_%d_foreign_target", input.domain, input.index)
-			}
-		}
 		if _, exists := context.BaseRevisions[string(input.domain)]; !exists {
 			return ReflectionEvolutionPlan{}, fmt.Errorf("reflection_%s_base_revision_missing", input.domain)
+		}
+		candidateID := "evolution_candidate_" + stableDigest(context.SourceWindow+"\x1f"+string(input.domain)+"\x1f"+fmt.Sprint(input.index))
+		if reason := reflectionCandidateInputRejection(input, allowedEvidence, context.ReferenceIndex, referenceRejections); reason != "" {
+			plans = append(plans, EvolutionCandidatePlan{CandidateID: candidateID, Domain: input.domain, Index: input.index, Operation: input.operation, TargetRef: "", FieldPath: input.fieldPath, Direction: input.direction, Strength: boundedUnitOrZero(input.strength), Confidence: boundedUnitOrZero(input.confidence), EvidenceRefs: reflectionBoundedEvidenceRefs(input.evidenceRefs), Disposition: EvolutionRejected, ReasonCode: reason})
+			continue
 		}
 		disposition, reason := EvolutionAccepted, "policy_accepted"
 		threshold := policy.MinConfidence
@@ -366,56 +357,149 @@ func CompileReflectionPlan(proposal ReflectionProposalV2, context EvolutionConte
 		} else if input.direction == "maintain" || input.operation == "no_change" {
 			disposition, reason = EvolutionNoChange, "semantic_no_change"
 		}
-		candidateID := "evolution_candidate_" + stableDigest(context.SourceWindow+"\x1f"+string(input.domain)+"\x1f"+fmt.Sprint(input.index))
 		plans = append(plans, EvolutionCandidatePlan{CandidateID: candidateID, Domain: input.domain, Index: input.index, Operation: input.operation, TargetRef: input.targetRef, FieldPath: input.fieldPath, Direction: input.direction, Strength: input.strength, Confidence: input.confidence, EvidenceRefs: append([]string(nil), input.evidenceRefs...), Disposition: disposition, ReasonCode: reason})
 	}
 	proposalID := "reflection_proposal_" + stableDigest(context.SourceWindow+"\x1f"+jsonString(proposal))
 	return ReflectionEvolutionPlan{ProposalID: proposalID, FluctlightID: context.FluctlightID, SourceWindow: context.SourceWindow, BaseWatermark: context.Watermark, ToSequence: context.ToSequence, ExpectedRevisions: cloneRevisionMap(context.BaseRevisions), Candidates: plans, PolicyVersion: reflectionPolicyVersion}, nil
 }
 
-func validateReflectionProposalReferences(proposal ReflectionProposalV2, context EvolutionContext) error {
+// reflectionProposalReferenceRejections checks cross-candidate references
+// (goal outcome refs, intention goal/trigger refs) and returns one bounded
+// reason per offending candidate, keyed by reflectionCandidateKey.
+func reflectionProposalReferenceRejections(proposal ReflectionProposalV2, context EvolutionContext) map[string]string {
+	rejections := map[string]string{}
 	outcomeIDs := make(map[string]struct{}, len(context.Outcomes))
 	for _, outcome := range context.Outcomes {
 		outcomeIDs[outcome.ID] = struct{}{}
 	}
 	for index, candidate := range proposal.GoalCandidates {
+		key := reflectionCandidateKey(EvolutionGoal, index)
 		if err := validateGoalCandidateSeparation(candidate); err != nil {
-			return err
+			rejections[key] = reflectionRejectionReason(err)
+			continue
 		}
 		for _, ref := range candidate.OutcomeRefs {
 			entry, ok := context.ReferenceIndex.ByRef[ref]
 			if !ok || entry.Kind != ContextReferenceOutcome {
-				return fmt.Errorf("reflection_goal_candidate_%d_foreign_outcome", index)
+				rejections[key] = "foreign_outcome"
+				break
 			}
 			if _, ok := outcomeIDs[entry.EntityID]; !ok {
-				return fmt.Errorf("reflection_goal_candidate_%d_outcome_missing", index)
+				rejections[key] = "outcome_missing"
+				break
 			}
 		}
 	}
 	for index, candidate := range proposal.IntentionCandidates {
+		key := reflectionCandidateKey(EvolutionIntention, index)
 		goalEntry, ok := context.ReferenceIndex.ByRef[candidate.GoalRef]
 		if !ok || goalEntry.Kind != ContextReferenceGoal {
-			return fmt.Errorf("reflection_intention_candidate_%d_foreign_goal", index)
+			rejections[key] = "foreign_goal"
+			continue
 		}
 		if candidate.TargetRef != "" {
 			target, ok := context.ReferenceIndex.ByRef[candidate.TargetRef]
 			if !ok || target.Kind != ContextReferenceIntention || strings.TrimSpace(stringValue(decodeObject(target.Snapshot)["goal_ref"])) != candidate.GoalRef || strings.TrimSpace(stringValue(decodeObject(target.Snapshot)["goal_id"])) != goalEntry.EntityID {
-				return fmt.Errorf("reflection_intention_candidate_%d_goal_rebind_forbidden", index)
+				rejections[key] = "goal_rebind_forbidden"
+				continue
 			}
 		}
 		if candidate.TypedTrigger != nil && candidate.TypedTrigger.EventRef != "" {
 			entry, ok := context.ReferenceIndex.ByRef[candidate.TypedTrigger.EventRef]
 			if !ok {
-				return fmt.Errorf("reflection_intention_candidate_%d_foreign_event", index)
+				rejections[key] = "foreign_event"
+				continue
 			}
 			switch entry.Kind {
 			case ContextReferenceScene, ContextReferenceLifeContext, ContextReferenceSchedule, ContextReferenceScheduleItem, ContextReferencePresence, ContextReferenceOutcome:
 			default:
-				return fmt.Errorf("reflection_intention_candidate_%d_event_kind_invalid", index)
+				rejections[key] = "event_kind_invalid"
 			}
 		}
 	}
+	return rejections
+}
+
+// validateReflectionProposalReferences reports the first cross-reference
+// problem; kept for callers that validate a whole proposal up front.
+func validateReflectionProposalReferences(proposal ReflectionProposalV2, context EvolutionContext) error {
+	rejections := reflectionProposalReferenceRejections(proposal, context)
+	keys := make([]string, 0, len(rejections))
+	for key := range rejections {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	if len(keys) > 0 {
+		return fmt.Errorf("reflection_%s_%s", keys[0], rejections[keys[0]])
+	}
 	return nil
+}
+
+func reflectionCandidateInputRejection(input reflectionCandidateInput, allowedEvidence map[string]struct{}, index ContextReferenceIndex, referenceRejections map[string]string) string {
+	if reason := referenceRejections[reflectionCandidateKey(input.domain, input.index)]; reason != "" {
+		return reason
+	}
+	if strings.TrimSpace(input.operation) == "" || !unitFinite(input.confidence) || !unitFinite(input.strength) || len(input.evidenceRefs) == 0 || len(input.evidenceRefs) > 64 {
+		return "candidate_invalid"
+	}
+	for _, ref := range input.evidenceRefs {
+		if _, ok := allowedEvidence[ref]; !ok {
+			return "foreign_evidence"
+		}
+	}
+	if input.targetRef != "" {
+		entry, ok := index.ByRef[input.targetRef]
+		if !ok || (input.requiredKind != "" && entry.Kind != input.requiredKind) {
+			return "foreign_target"
+		}
+	}
+	return ""
+}
+
+func reflectionCandidateKey(domain EvolutionDomain, index int) string {
+	return fmt.Sprintf("%s_candidate_%d", domain, index)
+}
+
+func boundedUnitOrZero(value float64) float64 {
+	if !unitFinite(value) {
+		return 0
+	}
+	return value
+}
+
+// reflectionBoundedEvidenceRefs keeps a rejected candidate's evidence
+// auditable without letting a malformed list overflow the disposition row.
+func reflectionBoundedEvidenceRefs(refs []string) []string {
+	result := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if len(result) == 64 {
+			break
+		}
+		if ref = strings.TrimSpace(ref); ref != "" && len([]rune(ref)) <= 256 {
+			result = append(result, ref)
+		}
+	}
+	return result
+}
+
+// reflectionRejectionReason turns an error into a bounded disposition reason
+// code (the column is varchar(128)).
+func reflectionRejectionReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	reason := strings.TrimSpace(err.Error())
+	if cut := strings.Index(reason, ":"); cut > 0 {
+		reason = reason[:cut]
+	}
+	reason = strings.ReplaceAll(reason, " ", "_")
+	if runes := []rune(reason); len(runes) > 120 {
+		reason = string(runes[:120])
+	}
+	if reason == "" {
+		reason = "candidate_apply_failed"
+	}
+	return reason
 }
 
 func collectReflectionCandidates(proposal ReflectionProposalV2) []reflectionCandidateInput {

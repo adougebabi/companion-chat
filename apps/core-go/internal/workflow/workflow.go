@@ -41,12 +41,9 @@ const (
 	reflectionMaximumAttempts     = 5
 	goalEvaluationMaximumAttempts = 5
 	wakeUpMaximumAttempts         = 5
-	scheduleMaximumAttempts       = 3
+	scheduleMaximumAttempts       = 2
 	cognitionMaximumAttempts      = 3
 	actionMaximumAttempts         = 5
-	defaultWakeUpIntervalSeconds  = 10 * 60
-	minWakeUpIntervalSeconds      = 10 * 60
-	maxWakeUpIntervalSeconds      = 10 * 60
 	dispatcherIntentOrder         = "CASE WHEN intent_type = 'persona.compile' THEN 0 WHEN intent_type LIKE 'cognition.%' THEN 0 WHEN intent_type LIKE 'media.%' THEN 1 WHEN intent_type LIKE 'schedule.%' THEN 2 WHEN intent_type LIKE 'wake_up.%' THEN 3 WHEN intent_type LIKE 'daily_review.%' THEN 4 WHEN intent_type LIKE 'autonomy.%' THEN 5 WHEN intent_type LIKE 'capability.%' THEN 6 WHEN intent_type LIKE 'reflection.%' THEN 7 WHEN intent_type LIKE 'visual_identity.%' THEN 8 ELSE 9 END"
 	reconcileIntentQuery          = `SELECT intent_id,workflow_id,intent_type,payload,COALESCE(status,'pending'),COALESCE(attempt_count,0) FROM public.platform_workflow_intents WHERE intent_id > $2 AND ((status='pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR status IN ('started','cancel_requested') OR (status='retry' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR (status='failed' AND intent_type IN ('wake_up.current','schedule.current_day','wardrobe.initialize','cognition.processing','intention.trigger','autonomy.action','capability.action','reflection.run','goal.evaluate','goal.plan','visual_identity.initialize','persona.compile','conversation.segment','conversation.daily_memory')) OR (status='failed' AND intent_type='memory.embedding' AND (next_attempt_at IS NULL OR next_attempt_at <= now()) AND ` + memoryEmbeddingProviderAvailableSQL + `)) ORDER BY intent_id LIMIT $1`
 )
@@ -283,7 +280,7 @@ func ensureWorkerDeploymentCurrentVersion(ctx context.Context, handle WorkerDepl
 type Input struct {
 	WorldID            string   `json:"world_id,omitempty"`
 	DiaryAttemptID     string   `json:"diary_attempt_id,omitempty"`
-	KevOriginal        bool     `json:"kev_original,omitempty"`
+	SystemOneOriginal  bool     `json:"kev_original,omitempty"`
 	IntentID           string   `json:"intent_id"`
 	CorrelationID      string   `json:"correlation_id"`
 	CausationID        string   `json:"causation_id"`
@@ -378,18 +375,18 @@ func WakeUpWorkflow(ctx workflow.Context, input Input) (map[string]any, error) {
 	}
 	version := workflow.GetVersion(ctx, "kev-wakeup-deferral", workflow.DefaultVersion, 1)
 	if stringValue(result["status"]) == "deferred" && version == workflow.DefaultVersion {
-		input.KevOriginal = true
+		input.SystemOneOriginal = true
 		if err := workflow.ExecuteActivity(ctx, ProcessWakeUpActivity, input).Get(ctx, &result); err != nil {
 			return nil, err
 		}
 	}
 	if version != workflow.DefaultVersion && stringValue(result["status"]) == "deferred" {
-		manual, err := kevWakeUpWait(ctx, kevWorkflowDelay(ctx, result))
+		manual, err := systemOneWakeUpWait(ctx, systemOneWorkflowDelay(ctx, result))
 		if err != nil {
 			return nil, err
 		}
 		if manual {
-			input.KevOriginal = true
+			input.SystemOneOriginal = true
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, WakeUpWorkflow, input)
 	}
@@ -399,35 +396,8 @@ func WakeUpWorkflow(ctx workflow.Context, input Input) (map[string]any, error) {
 	return result, nil
 }
 
-func wakeUpInterval(result map[string]any) time.Duration {
-	seconds := defaultWakeUpIntervalSeconds
-	if raw, ok := result["interval_seconds"]; ok {
-		if parsed, valid := wakeUpNumber(raw); valid {
-			seconds = int(parsed)
-		}
-	}
-	if seconds < minWakeUpIntervalSeconds {
-		seconds = minWakeUpIntervalSeconds
-	}
-	if seconds > maxWakeUpIntervalSeconds {
-		seconds = maxWakeUpIntervalSeconds
-	}
-	return time.Duration(seconds) * time.Second
-}
-
-func wakeUpNumber(value any) (float64, bool) {
-	switch typed := value.(type) {
-	case float64:
-		return typed, true
-	case int:
-		return float64(typed), true
-	case json.Number:
-		parsed, err := typed.Float64()
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
-}
+// WakeUp cadence lives only in Core (core.wakeUpFirstIdleDelay and friends):
+// the Worker releases the cycle PostgreSQL marks due and owns no interval.
 
 func CognitionProcessingWorkflow(ctx workflow.Context, input Input) (map[string]any, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: 10 * time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 3}})
@@ -834,13 +804,13 @@ func ReflectionWorkflow(ctx workflow.Context, input Input) (map[string]any, erro
 	}
 	version := workflow.GetVersion(ctx, "kev-reflection-deferral", workflow.DefaultVersion, 1)
 	if stringValue(result["status"]) == "deferred" && version == workflow.DefaultVersion {
-		input.KevOriginal = true
+		input.SystemOneOriginal = true
 		if err := workflow.ExecuteActivity(ctx, ProcessReflectionActivity, input).Get(ctx, &result); err != nil {
 			return nil, err
 		}
 	}
 	if version != workflow.DefaultVersion && stringValue(result["status"]) == "deferred" {
-		if err := workflow.Sleep(ctx, kevWorkflowDelay(ctx, result)); err != nil {
+		if err := workflow.Sleep(ctx, systemOneWorkflowDelay(ctx, result)); err != nil {
 			return nil, err
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, ReflectionWorkflow, input)
@@ -863,7 +833,7 @@ func GoalEvaluationWorkflow(ctx workflow.Context, input Input) (map[string]any, 
 		return nil, err
 	}
 	if stringValue(result["status"]) == "deferred" {
-		if err := workflow.Sleep(ctx, kevVersionedDelay(ctx, result, "kev-GoalEvaluationWorkflow-timer")); err != nil {
+		if err := workflow.Sleep(ctx, systemOneVersionedDelay(ctx, result, "kev-GoalEvaluationWorkflow-timer")); err != nil {
 			return nil, err
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, GoalEvaluationWorkflow, input)
@@ -893,7 +863,7 @@ func GoalPlanningWorkflow(ctx workflow.Context, input Input) (map[string]any, er
 		return nil, err
 	}
 	if stringValue(result["status"]) == "deferred" {
-		if err := workflow.Sleep(ctx, kevVersionedDelay(ctx, result, "kev-GoalPlanningWorkflow-timer")); err != nil {
+		if err := workflow.Sleep(ctx, systemOneVersionedDelay(ctx, result, "kev-GoalPlanningWorkflow-timer")); err != nil {
 			return nil, err
 		}
 		return nil, workflow.NewContinueAsNewError(ctx, GoalPlanningWorkflow, input)
@@ -1000,8 +970,8 @@ func ProcessWakeUpActivity(ctx context.Context, input Input) (map[string]any, er
 	if application == nil {
 		return nil, fmt.Errorf("Go Core Worker is not configured")
 	}
-	if input.KevOriginal {
-		ctx = core.WithKevOriginal(ctx)
+	if input.SystemOneOriginal {
+		ctx = core.WithSystemOneOriginal(ctx)
 	}
 	ctx, input = prepareActivityLifecycleContext(ctx, input, "wake_up")
 	ctx = core.WithLifecycleIntentID(ctx, input.IntentID)
@@ -1130,8 +1100,8 @@ func ProcessReflectionActivity(ctx context.Context, input Input) (map[string]any
 	if application == nil {
 		return nil, fmt.Errorf("Go Core Worker is not configured")
 	}
-	if input.KevOriginal {
-		ctx = core.WithKevOriginal(ctx)
+	if input.SystemOneOriginal {
+		ctx = core.WithSystemOneOriginal(ctx)
 	}
 	ctx, input = prepareActivityLifecycleContext(ctx, input, "reflection")
 	ctx = core.WithLifecycleIntentID(ctx, input.IntentID)
@@ -3034,7 +3004,7 @@ func shouldRecordWorkflowDiagnostic(key string, now time.Time) bool {
 	return true
 }
 
-func kevWorkflowDelay(ctx workflow.Context, result map[string]any) time.Duration {
+func systemOneWorkflowDelay(ctx workflow.Context, result map[string]any) time.Duration {
 	if at, err := time.Parse(time.RFC3339Nano, stringValue(result["not_before"])); err == nil {
 		delta := at.Sub(workflow.Now(ctx))
 		if delta > 0 && delta <= 24*time.Hour {
@@ -3043,16 +3013,16 @@ func kevWorkflowDelay(ctx workflow.Context, result map[string]any) time.Duration
 	}
 	return 30 * time.Second
 }
-func kevVersionedDelay(ctx workflow.Context, result map[string]any, change string) time.Duration {
+func systemOneVersionedDelay(ctx workflow.Context, result map[string]any, change string) time.Duration {
 	if workflow.GetVersion(ctx, change, workflow.DefaultVersion, 1) == workflow.DefaultVersion {
 		return 30 * time.Second
 	}
-	return kevWorkflowDelay(ctx, result)
+	return systemOneWorkflowDelay(ctx, result)
 }
 
-// Manual execution interrupts only a Kev deferral; normal model cancellation
+// Manual execution interrupts only a System One deferral; normal model cancellation
 // and lifecycle controls retain their original ownership.
-func kevWakeUpWait(ctx workflow.Context, delay time.Duration) (bool, error) {
+func systemOneWakeUpWait(ctx workflow.Context, delay time.Duration) (bool, error) {
 	timerCtx, cancel := workflow.WithCancel(ctx)
 	defer cancel()
 	timer := workflow.NewTimer(timerCtx, delay)

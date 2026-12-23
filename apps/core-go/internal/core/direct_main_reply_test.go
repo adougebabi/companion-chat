@@ -136,7 +136,7 @@ func TestDirectMainOptionalFieldsNormalizeWithoutDiscardingValues(t *testing.T) 
 	for _, name := range []string{"appraisal", "claims", "goal_event_candidates", "personality_decision", "state_expression", "thought"} {
 		allNull[name] = nil
 	}
-	normalizedNull, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"text": "你好", "decision": allNull}), schema)
+	normalizedNull, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"parts": []any{map[string]any{"type": "speech", "text": "你好"}}, "decision": allNull}), schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestDirectMainOptionalFieldsNormalizeWithoutDiscardingValues(t *testing.T) 
 		}
 		decision["claims"] = []any{map[string]any{"kind": "uncertain_hypothesis", "content": "可能有空", "confidence": 0.3, "evidence_refs": []any{}}}
 		decision["thought"] = "保持原样"
-		raw, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"text": "你好", "decision": decision}), schema)
+		raw, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"parts": []any{map[string]any{"type": "speech", "text": "你好"}}, "decision": decision}), schema)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,7 @@ func TestDirectMainOptionalFieldsNormalizeWithoutDiscardingValues(t *testing.T) 
 	}
 	invalid := cloneMap(base)
 	invalid["state_expression"] = []any{}
-	if _, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"text": "你好", "decision": invalid}), schema); err == nil {
+	if _, err := capabilitycontract.NormalizeModelArguments(jsonBytes(map[string]any{"parts": []any{map[string]any{"type": "speech", "text": "你好"}}, "decision": invalid}), schema); err == nil {
 		t.Fatal("an invalid array was silently accepted as an optional object")
 	}
 }
@@ -421,6 +421,21 @@ func TestDirectMainReplyStopsAfterRepeatedInvalidNativeCalls(t *testing.T) {
 			var messages int
 			if err := repo.Pool().QueryRow(ctx, `SELECT count(*) FROM public.conversation_messages WHERE conversation_id=$1 AND kind='assistant'`, conversation).Scan(&messages); err != nil || messages != 0 {
 				t.Fatalf("invalid reply was published: count=%d err=%v", messages, err)
+			}
+			// The termination names each rejected attempt so diagnostics can
+			// show the failing step instead of only the stop code.
+			var raw []byte
+			if err := repo.Pool().QueryRow(ctx, `SELECT payload->'failed_tool_results' FROM public.diagnostic_events WHERE event_type='adk.run.termination' AND payload->>'status'='failed' AND payload->>'reason'='direct_reply_arguments_unresolved' ORDER BY created_at DESC LIMIT 1`).Scan(&raw); err != nil {
+				t.Fatalf("failed termination not recorded: %v", err)
+			}
+			var attempts []map[string]any
+			if err := json.Unmarshal(raw, &attempts); err != nil || len(attempts) != 3 {
+				t.Fatalf("failed_tool_results = %s (%v)", raw, err)
+			}
+			for index, attempt := range attempts {
+				if attempt["capability"] != conversationReplyCapabilityName || intValue(attempt["attempt"]) != index+1 || stringValue(attempt["code"]) == "" {
+					t.Fatalf("attempt %d = %#v", index, attempt)
+				}
 			}
 		})
 	}

@@ -14,8 +14,9 @@ export function ResponsiveTabsList({
   className,
   value,
   actions,
+  contentWidth = Boolean(actions),
   ...props
-}: React.ComponentProps<typeof TabsList> & { value?: string; actions?: React.ReactNode }) {
+}: React.ComponentProps<typeof TabsList> & { value?: string; actions?: React.ReactNode; contentWidth?: boolean }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const hasActions = Boolean(actions);
   React.useLayoutEffect(() => {
@@ -48,6 +49,7 @@ export function ResponsiveTabsList({
     <TabsList
       ref={ref}
       data-responsive-tabs=""
+      data-content-width={contentWidth || undefined}
       className={cn(
         "h-auto max-w-full flex-nowrap justify-start group-data-horizontal/tabs:h-auto",
         className,

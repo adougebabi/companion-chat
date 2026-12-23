@@ -482,3 +482,47 @@ func TestServerProtectsCoreRoutesAndReturnsSnakeCase(t *testing.T) {
 		t.Fatalf("missing service key status = %d, want 401", response.Code)
 	}
 }
+
+type schemaHeadRepository struct {
+	fakeRepository
+	err error
+}
+
+func (r schemaHeadRepository) VerifySchemaHead(context.Context) error { return r.err }
+
+func TestReadinessFailsWhenDatabaseSchemaHeadDoesNotMatchBuild(t *testing.T) {
+	ready := func(repository core.Repository) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		New(repository, "service-key", nil).Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
+		return response
+	}
+	if response := ready(schemaHeadRepository{}); response.Code != http.StatusOK {
+		t.Fatalf("matching head status = %d, want 200", response.Code)
+	}
+	mismatch := &migrations.HeadError{Reason: migrations.HeadMismatch, Current: migrations.SystemOneNamingPreviousHead, Expected: migrations.Head}
+	response := ready(schemaHeadRepository{err: mismatch})
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("mismatched head status = %d, want 503", response.Code)
+	}
+	if !strings.Contains(response.Body.String(), `"unavailable"`) {
+		t.Fatalf("readiness body = %s", response.Body.String())
+	}
+	server := New(schemaHeadRepository{err: mismatch}, "service-key", nil)
+	internal := httptest.NewRecorder()
+	server.ready(internal, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
+	var body struct {
+		Detail struct {
+			Code    string         `json:"code"`
+			Details map[string]any `json:"details"`
+		} `json:"detail"`
+	}
+	if err := json.Unmarshal(internal.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if internal.Code != http.StatusServiceUnavailable || body.Detail.Code != "core_go_not_ready" || body.Detail.Details["reason"] != "schema_head_mismatch" {
+		t.Fatalf("internal readiness = %d %s", internal.Code, internal.Body.String())
+	}
+	if response := ready(schemaHeadRepository{err: errors.New("ledger read failed")}); response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("ledger read failure status = %d, want 503", response.Code)
+	}
+}
