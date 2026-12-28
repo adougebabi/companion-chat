@@ -1,6 +1,6 @@
-# 需要 Node 24.12+ 和 pnpm，依赖须已缓存。已有依赖时直接构建。
+# 需要 Node 24.12+。验收环境用 CADORA_PNPM_BIN 指定预置 pnpm 11.0.7 的绝对路径。
 setup:
-  - test -x apps/web/node_modules/.bin/vite || pnpm --offline install --frozen-lockfile
+  - sh scripts/verify-deps.sh
   - cd apps/web && ./node_modules/.bin/vite build
 
 services:
