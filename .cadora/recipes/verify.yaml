@@ -5,8 +5,8 @@ setup:
 
 services:
   - name: preview
-    # 验收分配端口，手动从仓库根目录执行时默认 4173。
-    start: sh scripts/verify-preview.sh {{port}}
+    # 验收分配端口，手动执行未指定端口时由系统分配。
+    start: cd "$(git rev-parse --show-toplevel)" && exec sh scripts/verify-preview.sh {{port}}
     health: /
     timeout: 30
     site: apps/web/dist
