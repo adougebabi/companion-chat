@@ -21,7 +21,8 @@ import {
 import { runWorldExpansion } from "@/approved-ui/world-expansion.mjs";
 import { randomId } from "@/random-id.mjs";
 import { errorMessage } from "@/v3/domain-presentation.mjs";
-export default function WorldPage({ initialWorldId = "" } = {}) {
+/** @param {{initialWorldId?: string, route?: {feature: {section: string, params: Record<string,string>}, query: URLSearchParams} | null}} [options] */
+export default function WorldPage({ initialWorldId = "", route = null } = {}) {
   const w = useWorkspace();
   useSyncExternalStore(w.subscribe, w.getSnapshot, w.getSnapshot);
   const c = w.current.value,
@@ -106,9 +107,10 @@ export default function WorldPage({ initialWorldId = "" } = {}) {
     read: readCatalog,
   });
   catalogRef.current = catalog;
-  const world = catalog.items.find((row) => row.id === selected),
-    snapshot = catalog.extra.snapshots?.[selected],
-    binding = catalog.extra.active_binding,
+  const binding = catalog.extra.active_binding,
+    worldId = route ? route.feature.params.worldId ?? binding?.world_id : selected,
+    world = catalog.items.find((row) => row.id === worldId),
+    snapshot = catalog.extra.snapshots?.[worldId],
     activeWorld = catalog.items.find((row) => row.id === binding?.world_id);
   useEffect(() => {
     if (!selected || tab !== "places" || action || history) return;
@@ -496,6 +498,7 @@ export default function WorldPage({ initialWorldId = "" } = {}) {
           fid,
           owner,
           catalog,
+          route,
           world,
           snapshot,
           activeWorld,

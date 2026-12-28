@@ -1,4 +1,12 @@
-import { ResponsiveTabsList } from '@/components/patterns';
+import ChunkLoadBoundary from "../shared/ChunkLoadBoundary";
+import useWorkspaceRead from "../shared/useWorkspaceRead";
+import { worldEventInScope } from "@/approved-ui/world-event-scope.mjs";
+import { readablePlaceCollection, readablePlaceText } from "@/approved-ui/place-reading.mjs";
+import { formatChineseInstant } from "@/lib/instant";
+import { stateLabel } from "@/v3/domain-presentation.mjs";
+import { BookOpenIcon, CalendarDaysIcon, SettingsIcon, CompassIcon } from "lucide-react";
+
+import { PageContainer, PageSection, ResponsiveTabsList } from '@/components/patterns';
 import {useIsMobile} from '../hooks/use-mobile';
 import { useEffect, useState } from "react";
 import WorldAutomaticEvents from "../shared/WorldAutomaticEvents";
@@ -37,7 +45,7 @@ import {
   WorldItemsPanel,
   WorldEventsPanel,
 } from "../shared/WorldRuntimePanels";
-import WorldField from "../shared/WorldFields";
+import WorldField, { WorldReader } from "../shared/WorldFields";
 import {residentsByPlace} from "@/approved-ui/world-presence.mjs";
 import useMinuteClock from "../shared/useMinuteClock";
 const Search = ({ value, onChange, label }) => (
@@ -54,6 +62,10 @@ const Search = ({ value, onChange, label }) => (
 );
 const Tiny = ({ children }) => <span className="r-tiny-label">{children}</span>;
 export function WorldPageView({ view: m }) {
+  if (m.route) return <WorldRoute model={m} />;
+  return <WorldDirectory view={m} />;
+}
+function WorldDirectory({view:m}) {
   const mobile=useIsMobile();
   const now = useMinuteClock();
   const [archived, setArchived] = useState(false);
@@ -331,6 +343,7 @@ export function WorldPageView({ view: m }) {
                 >
                   编辑世界
                 </Button>
+                {m.world.id === m.binding?.world_id && <Button variant="outline" onClick={()=>go("/c/"+encodeURIComponent(m.fid)+"/world/scene")}><CompassIcon/>当前场景</Button>}
                 {m.world.id !== m.binding?.world_id && (
                   <Button
                     size="sm"
@@ -440,7 +453,9 @@ export function WorldPageView({ view: m }) {
                           </Tiny>
                         </div>
                         <h3>
-                          {p.alias || p.name}
+                          {m.world.id === m.binding?.world_id
+                            ? <Button variant="link" className="h-auto max-w-full px-0 whitespace-normal wrap-anywhere" onClick={()=>go("/c/"+encodeURIComponent(m.fid)+"/world/place/"+encodeURIComponent(p.id))}>{p.alias || p.name}<ChevronRightIcon/></Button>
+                            : p.alias || p.name}
                           {p.status === "archived" && (
                             <Badge variant="outline">已归档</Badge>
                           )}
@@ -679,4 +694,165 @@ export function WorldPageView({ view: m }) {
       )}
     </div>
   );
+}
+
+function WorldRoute({ model: m }) {
+  const { title, section, params } = m.route.feature;
+  const root = "/c/" + encodeURIComponent(m.fid) + "/world";
+  const go = path => m.w.navigatePath(root + path);
+  const tabs = [
+    ["scene", "场景", CompassIcon],
+    ["items", "物品", BookOpenIcon],
+    ["events", "事件", CalendarDaysIcon],
+    ["settings", "设置", SettingsIcon],
+  ];
+  const active = ({item:"items", event:"events", place:"scene"})[section] || section;
+  return (
+    <PageContainer compact title={title} eyebrow="生活中的世界" className="replica-world"
+      actions={<Button variant="outline" onClick={() => go("")}><ArrowLeftIcon/>世界目录</Button>}>
+      {!params.worldId && <nav aria-label="世界功能" className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
+        {tabs.map(([id,label,Icon]) => <Button key={id} variant={active === id ? "outline" : "ghost"}
+          aria-current={active === id ? "page" : undefined} onClick={() => go("/" + id)}
+          className="min-w-0 gap-1 px-1"><Icon className="hidden size-4 sm:block"/>{label}</Button>)}
+      </nav>}
+      <WorldReader source={m.catalog} label="世界目录"/>
+      {m.notice && <WorkspaceInfo>{m.notice}</WorkspaceInfo>}
+      {m.world && m.snapshot ? <ChunkLoadBoundary inline><WorldContent model={m} go={go}/></ChunkLoadBoundary> :
+        m.catalog.ready && !m.catalog.error && <WorkspaceInfo>未找到对应世界，请返回世界目录查看。</WorkspaceInfo>}
+      <ActionFeedback labels={["世界"]}/>
+    </PageContainer>
+  );
+}
+
+function WorldContent({model:m, go}) {
+  const {section, params} = m.route.feature;
+  const context = m.snapshot.current_context;
+  const now = useMinuteClock();
+  const current = context?.world_id === m.world.id && (!context.expires_at || Date.parse(context.expires_at) > now)
+    ? context.place_id : null;
+  const place = m.snapshot.places.find(p => p.id === (params.placeId || current));
+  const [historyOpen, setHistoryOpen] = useState(section === "history");
+  const edit = section === "edit-world" ? e => m.editWorld(m.world,e)
+    : e => m.editPlace(section === "new-place" ? null : place, place?.venue_category_id, e);
+  const editor = ["edit-place","new-place","edit-world"].includes(section);
+  useEffect(() => {
+    if (editor && !m.readOnly && (!params.placeId || place)) edit();
+  }, []);
+  if (section === "items" || section === "item") return <WorldItemsPanel model={m}/>;
+  if (section === "settings") return <><WorldEventsPanel model={m}/><WorldAutomaticEvents model={m}/></>;
+  if (section === "events" || section === "event") return <WorldTimeline model={m} go={go}/>;
+  if ((params.placeId || section === "scene") && !place)
+    return <WorkspaceInfo>{params.placeId ? "当前世界未找到该地点。" : "当前位置未知，尚未收到有效的地点记录。"}</WorkspaceInfo>;
+  const target = section === "edit-world" || section === "new-place" ? null : place;
+  const residents = residentsByPlace(m.snapshot,m.binding,m.c,now).get(target?.id) || [];
+  const category = m.world.venue_categories?.find(c => c.id === target?.venue_category_id);
+  const path = "s/" + encodeURIComponent(m.world.id) + "/place/" + encodeURIComponent(target?.id);
+  return <>
+    <Surface className="r-world-hero">
+      <span className="r-world-hero-art" aria-hidden="true"><WorldArt kind={decorativeKind(m.world)} seed={m.world.id}/></span>
+      <div className="min-w-0 wrap-anywhere">
+        <Tiny>{target ? m.world.name + " · " + (category?.name || "未分类地点") : m.world.flavor}</Tiny>
+        <h2>{readablePlaceText(target?.alias) || readablePlaceText(target?.name) || m.world.name}</h2>
+        <p>{target ? readablePlaceText(target.desc) : m.world.background}</p>
+        {target && <div className="r-inline-actions">
+          <Badge variant="outline"><MapPinIcon/>{target.id === current ? "当前位置" : target.status ? stateLabel(target.status) : "未知"}</Badge>
+          {target.id === current && <span>{m.c.name} · {context.activity || "未知（未记录活动）"}</span>}
+        </div>}
+      </div>
+    </Surface>
+    {editor && <PageSection title={m.route.feature.title} description={m.readOnly ? "当前角色只可查看资料。" : "保存后，世界目录会同步更新。"}
+      actions={<Button disabled={m.readOnly} onClick={edit}>{m.route.feature.title}</Button>}/>}
+    {section === "history" && <PageSection title="地点版本" actions={<Button onClick={()=>setHistoryOpen(true)}>查看修订历史</Button>}>
+      {historyOpen && <WorldPlaceHistory model={m} selection={{world:m.world,place}} onClose={()=>setHistoryOpen(false)}/>}
+    </PageSection>}
+    {target && <>
+      {target.scene && <img className="w-full rounded-xl" src={target.scene} alt={target.name+"的场景"} onError={e=>e.currentTarget.hidden=true}/>}
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+        <PageSection title="这里的样子" actions={section==="scene" && <Button variant="ghost" onClick={()=>go("/place/"+encodeURIComponent(target.id))}>地点详情<ChevronRightIcon/></Button>}>
+          <dl className="grid gap-3 text-sm">
+            {[["楼层",target.floor],["氛围",target.atmosphere],["陈设",readablePlaceCollection(target.furniture)],["布局",target.layout],["物品",readablePlaceCollection(target.room_items)],["通道",readablePlaceCollection(target.connections)]].map(([label,value])=>readablePlaceText(value) && <div key={label} className="flex gap-5"><dt className="shrink-0 text-muted-foreground">{label}</dt><dd className="wrap-anywhere">{value}</dd></div>)}
+          </dl>
+        </PageSection>
+        <PageSection title="这里的人">
+          {residents.map(person=><Button key={person.id} variant="ghost" className="justify-start" onClick={()=>m.w.navigatePath("/c/"+encodeURIComponent(m.fid)+(person.fluctlight?"/profile":"/people/npc/"+encodeURIComponent(person.id)))}>
+            <UserRoundIcon/>{person.name}<Badge variant="outline">{person.label}</Badge><ChevronRightIcon className="ml-auto"/>
+          </Button>)}
+          {!residents.length && <p>暂无人物位置记录。</p>}
+          {section==="scene" && <Button variant="outline" onClick={()=>m.w.navigatePath("/media?tab=generate&fid="+encodeURIComponent(m.fid))}>生成此刻的画面</Button>}
+          {section==="place" && <div className="r-inline-actions">
+            <Button variant="outline" disabled={m.readOnly} onClick={()=>go(path+"/edit")}>编辑地点</Button>
+            <Button variant="ghost" onClick={()=>go(path+"/history")}><HistoryIcon/>修订历史</Button>
+          </div>}
+        </PageSection>
+      </div>
+      {section==="place" && <PlaceRecords model={m} place={target} go={go}/>}
+      {section==="scene" && context?.world_effects?.length>0 && <PageSection title="当前影响"><SemanticTree value={context.world_effects}/></PageSection>}
+    </>}
+  </>;
+}
+
+function WorldTimeline({model:m,go}) {
+  const {evId} = m.route.feature.params;
+  const source = useWorkspaceRead({
+    identity:["world-timeline",m.world.id,evId],
+    read:async cursor=>{
+      const page = evId ? {items:[await m.w.client.worldLifeEvent(m.fid,evId)],next_cursor:""}
+        : await m.w.client.worldLifeEvents(m.fid,cursor);
+      if ((!evId && page.world_id!==m.world.id) || page.items.some(row=>!worldEventInScope(row,m.fid,m.world.id) || (evId && row.id!==evId)))
+        throw Error("事件归属与当前世界不一致。");
+      return page;
+    },
+  });
+  const time = value => value ? formatChineseInstant(value,m.c.timezone) : "未知";
+  return <PageSection title={evId ? "事件记录" : m.world.name} actions={<Button variant="outline" onClick={()=>go(evId?"/events":"/settings")}>{evId?"返回事件列表":"事件设置"}</Button>}>
+    <WorldReader source={source} label="世界事件"/>
+    {source.items.map(row=><ChunkLoadBoundary inline key={row.id}>
+      <WorldEventRecord row={row} evId={evId} m={m} go={go} time={time}/>
+    </ChunkLoadBoundary>)}
+    {source.ready && !source.error && !source.items.length && <p>尚未记录世界事件。</p>}
+    {source.cursor && <Button variant="outline" disabled={source.busy} onClick={source.more}>加载更多事件</Button>}
+  </PageSection>;
+}
+
+function WorldEventRecord({row,evId,m,go,time}) {
+      const effects = row.result?.runtime_effect?.effects || row.result?.effects;
+      const heading = <><span className="grid min-w-0 gap-1 text-left wrap-anywhere"><strong>{row.title || "未知"}</strong>
+        <small>{time(row.start_at)} · {row.world_id ? row.context_scope==="ambient"?"环境事件":"生活事件":"历史归属未记录"}</small></span>
+        <Badge variant="outline">{row.status ? stateLabel(row.status) : "未知"}</Badge></>;
+      return evId ? <div key={row.id} className="grid gap-4 wrap-anywhere">
+        <div className="flex items-center justify-between gap-2">{heading}</div>
+        <p>结束时间 · {time(row.end_at)}</p>
+        {effects && <SemanticTree value={effects}/>}
+        <h3>直接影响与结果</h3>
+        {!row.impacts?.length && <p>暂无关联记录。</p>}
+        {row.impacts?.map(impact=>{
+          const href = {world_event_execution:"/world/settings?"+new URLSearchParams({template:impact.template_id,run:impact.id}),memory:"/growth/memory/"+encodeURIComponent(impact.id),npc_encounter:"/people/npc/"+encodeURIComponent(impact.npc_id)}[impact.type];
+          const status = impact.status || impact.recovery_status;
+          const label = (impact.title || "关联记录")+" · "+(status?stateLabel(status):"未知");
+          return href ? <Button key={impact.id} variant="outline" onClick={()=>m.w.navigatePath("/c/"+encodeURIComponent(m.fid)+href)}>{label}<ArrowUpRightIcon/></Button> : <p key={impact.id}>{label}</p>;
+        })}
+      </div> : <Button variant="ghost" className="h-auto justify-between gap-2 border-b py-4 whitespace-normal" key={row.id} onClick={()=>go("/event/"+encodeURIComponent(row.id))}>{heading}<ChevronRightIcon/></Button>;
+}
+
+function PlaceRecords({model:m,place,go}) {
+  const events = useWorkspaceRead({
+    identity:["place-events",m.world.id,place.id],
+    read:async cursor=>{
+      const page=await m.w.client.worldLifeEvents(m.fid,cursor);
+      if(page.world_id!==m.world.id) throw Error("事件归属与当前世界不一致。");
+      return {...page,items:page.items.filter(row=>row.place_id===place.id && worldEventInScope(row,m.fid,m.world.id))};
+    },
+  });
+  const plans=(m.c.detail?.schedule?.items || []).filter(row=>row.place_id===place.id);
+  return <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+    <PageSection title="相关安排" actions={<Button variant="ghost" onClick={()=>m.w.navigatePath("/c/"+encodeURIComponent(m.fid)+"/life/schedule")}>查看日程<ChevronRightIcon/></Button>}>
+      {plans.length ? plans.map(plan=><p key={plan.id}>{plan.title || plan.activity || "未知"}</p>) : <p>当前日程中没有关联到这里的安排。</p>}
+    </PageSection>
+    <PageSection title="发生过的事">
+      <WorldReader source={events} label="地点事件"/>
+      {events.items.map(row=><Button key={row.id} variant="ghost" onClick={()=>go("/event/"+encodeURIComponent(row.id))}>{row.title || "未知"}<ChevronRightIcon/></Button>)}
+      {events.ready && !events.error && !events.items.length && <p>已读事件中没有关联到这里的记录。</p>}
+      {events.cursor && <Button variant="outline" disabled={events.busy} onClick={events.more}>加载更多事件</Button>}
+    </PageSection>
+  </div>;
 }

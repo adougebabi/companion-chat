@@ -46,9 +46,10 @@ export function WorldReader({ source, label }) {
       {source.busy && <LoadingState label={"正在读取" + label + "…"} />}{" "}
       {source.error && (
         <InlineFeedback role="alert">
-          {source.error}
+          出错了，未能读取{label}。
+          <details><summary>查看原因</summary>{source.error}</details>
           <Button variant="outline" onClick={source.retry}>
-            重新读取{label}
+            重试
           </Button>
         </InlineFeedback>
       )}

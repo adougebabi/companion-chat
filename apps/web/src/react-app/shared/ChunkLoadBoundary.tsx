@@ -29,6 +29,7 @@ const reloadPage = () => window.location.reload();
 export default class ChunkLoadBoundary extends Component<{
   children: ReactNode;
   reload?: () => void;
+  inline?: boolean;
 }, { error: unknown }> {
   state: { error: unknown } = { error: null };
 
@@ -41,6 +42,10 @@ export default class ChunkLoadBoundary extends Component<{
   render() {
     if (!this.state.error) return this.props.children;
     const staleChunk = isChunkLoadError(this.state.error);
+    if (this.props.inline && !staleChunk) return <div role="alert">
+      出错了，这条记录暂时无法显示。
+      <Button variant="outline" onClick={() => this.setState({error:null})}>重试</Button>
+    </div>;
     return <main className="react-workspace replica-workspace p-6">
       <Feedback kind="error" title={staleChunk ? '页面资源未能加载' : '页面暂时无法显示'}
         actions={<Button onClick={this.props.reload || reloadPage}>重新加载页面</Button>}>

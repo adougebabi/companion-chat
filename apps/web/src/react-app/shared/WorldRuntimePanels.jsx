@@ -1,3 +1,5 @@
+import ChunkLoadBoundary from "./ChunkLoadBoundary";
+import useOperationIssue from "./useOperationIssue";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRightIcon,
@@ -80,11 +82,49 @@ function reasonValid(d) {
   if (!d.reason.trim() || [...d.reason.trim()].length > 1000)
     throw Error("请填写操作说明，最多1000个字符。");
 }
+function ItemCard({item,onOpen}) {
+  return (
+    <Surface className="r-item-card">
+      <div className="r-item-sketch" aria-hidden="true">
+        {item.definition?.item_kind === "wearable" ? (
+          <WorkspaceGarmentArt
+            type={item.definition?.slot || "outer"}
+            color="var(--muted-foreground)"
+          />
+        ) : (
+          <BookOpenIcon size={54} strokeWidth={1} />
+        )}
+      </div>
+      <div className="r-card-body">
+        <span className="r-tiny-label">
+          {!item.definition?.item_kind ? "未知" : item.definition.item_kind === "wearable" ? "服饰" : "普通物品"}{" "}
+          · {wardrobeCategoryLabel(item.definition?.category)}
+          {item.definition?.slot ? " / " + wardrobeSlotLabel(item.definition?.slot) : ""}
+        </span>
+        <h3>{item.name}</h3>
+        <p>{item.definition?.description}</p>
+        <div className="r-card-footer">
+          <Badge variant="outline">
+            {item.available == null ? "未知（未返回取得状态）" : item.available ? "可提出取得请求" : "暂不可取得"}
+          </Badge>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onOpen}
+          >
+            详情
+            <ArrowUpRightIcon size={13} />
+          </Button>
+        </div>
+      </div>
+    </Surface>
+  );
+}
 export function WorldItemsPanel({ model: m }) {
   const { w, fid } = m;
   const [query, setQuery] = useState(""),
     [search, setSearch] = useState(""),
-    [selected, setSelected] = useState(null),
+    [selected, setSelected] = useState(m.route?.feature.params.itemId ?? null),
     [action, setAction] = useState(null),
     [notice, setNotice] = useState("");
   const trigger = useRef(null),
@@ -206,6 +246,7 @@ export function WorldItemsPanel({ model: m }) {
       setNotice("聊天草稿未能保存：" + errorMessage(cause));
     }
   }
+
   return (
     <>
       <form
@@ -255,45 +296,12 @@ export function WorldItemsPanel({ model: m }) {
       {notice && <WorkspaceInfo>{notice}</WorkspaceInfo>}
       <WorldReader source={items} label="物品目录" />
       <div className="r-item-grid">
-        {items.items.map((item) => (
-          <Surface key={item.id} className="r-item-card">
-            <div className="r-item-sketch" aria-hidden="true">
-              {item.definition.item_kind === "wearable" ? (
-                <WorkspaceGarmentArt
-                  type={item.definition.slot || "outer"}
-                  color="#c2bd9f"
-                />
-              ) : (
-                <BookOpenIcon size={54} strokeWidth={1} />
-              )}
-            </div>
-            <div className="r-card-body">
-              <span className="r-tiny-label">
-                {item.definition.item_kind === "wearable" ? "服饰" : "普通物品"}{" "}
-                · {wardrobeCategoryLabel(item.definition.category)}
-                {item.definition.slot ? " / " + wardrobeSlotLabel(item.definition.slot) : ""}
-              </span>
-              <h3>{item.name}</h3>
-              <p>{item.definition.description}</p>
-              <div className="r-card-footer">
-                <Badge variant="outline">
-                  {item.available ? "可提出取得请求" : "暂不可取得"}
-                </Badge>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={(e) => {
-                    trigger.current = e.currentTarget;
-                    setSelected(item.id);
-                  }}
-                >
-                  详情
-                  <ArrowUpRightIcon size={13} />
-                </Button>
-              </div>
-            </div>
-          </Surface>
-        ))}
+        {items.items.map((item) => <ChunkLoadBoundary inline key={item.id}><ItemCard item={item} onOpen={e=>{
+          trigger.current = e.currentTarget;
+          if (m.route) w.navigatePath("/c/"+encodeURIComponent(fid)+"/world/items/"+encodeURIComponent(item.id));
+          else setSelected(item.id);
+        }}/></ChunkLoadBoundary>)}
+
       </div>
       {items.ready && !items.items.length && !items.error && (
         <EmptyState>
@@ -310,11 +318,11 @@ export function WorldItemsPanel({ model: m }) {
         className="replica-world"
         open={!!selected && !action}
         onOpenChange={(v) => {
-          if (!v) setSelected(null);
+          if (!v) m.route ? w.navigatePath("/c/" + encodeURIComponent(fid) + "/world/items") : setSelected(null);
         }}
         title={current?.name || "物品详情"}
         description={
-          current?.definition.description || "读取目录来源与取得范围。"
+          current?.definition?.description || "读取目录来源与取得范围。"
         }
         returnFocus={() => trigger.current}
         footer={
@@ -343,7 +351,7 @@ export function WorldItemsPanel({ model: m }) {
           {current && (
             <>
               <p>
-                来自{" "}
+                {current.source_resource_id ? <>来自{" "}
                 <a
                   href={
                     "#/studio/edit/" +
@@ -352,10 +360,10 @@ export function WorldItemsPanel({ model: m }) {
                 >
                   物品定义
                 </a>{" "}
-                · 精确发布版本 {current.source_version}
+                · 发布版本 {current.source_version ?? "未知"}</> : "来源未知（未提供物品定义）"}
               </p>
               <p className="r-prose">
-                {current.available ? "允许提出取得请求" : "当前不允许取得请求"}{" "}
+                {current.available == null ? "未知（未返回取得状态）" : current.available ? "允许提出取得请求" : "当前不允许取得请求"}{" "}
                 ·{" "}
                 {m.snapshot.places.find((p) => p.id === current.place_id)
                   ?.name || (current.place_id ? "指定地点待读取" : "不限地点")}
@@ -380,7 +388,7 @@ export function WorldItemsPanel({ model: m }) {
 }
 export function WorldEventsPanel({ model: m }) {
   const { w, fid } = m;
-  const [selected, setSelected] = useState(null),
+  const [selected, setSelected] = useState(m.route?.query.get("template") || null),
     [eventId, setEventId] = useState(null),
     [action, setAction] = useState(null),
     [notice, setNotice] = useState("");
@@ -614,6 +622,15 @@ export function WorldEventsPanel({ model: m }) {
       ),
     });
   }
+  const requestedRun = m.route?.query.get("run");
+  const focusRun = runs.items.find(row=>row.id===requestedRun);
+  const failedTemplate = current?.error_code ? current : templates.items.find(row=>row.error_code);
+  const failedRun = focusRun?.error_code ? focusRun : runs.items.find(row=>row.error_code);
+  const failedRecovery = runs.items.find(row=>row.recovery_result?.error_code);
+  const issueKey = "world:"+fid+":"+m.world.id+":";
+  useOperationIssue({needed:!!failedTemplate, identity:issueKey+"template", title:"模板检查未完成", data:failedTemplate, persist:true});
+  useOperationIssue({needed:!!failedRun, identity:issueKey+"run", title:"事件执行未完成", data:failedRun, persist:true});
+  useOperationIssue({needed:!!failedRecovery, identity:issueKey+"recovery", title:"事件恢复尝试失败", data:failedRecovery, persist:true});
   const runLabels = {
     queued: "等待执行",
     applied: "已应用",
@@ -659,22 +676,22 @@ export function WorldEventsPanel({ model: m }) {
             <div>
               <h3>{row.name}</h3>
               <p>
-                {typeof row.definition.description === "string"
-                  ? row.definition.description
+                {typeof row.definition?.description === "string"
+                  ? row.definition?.description
                   : ""}
               </p>
               <small>
                 {row.last_triggered_at
                   ? "最近触发 " + userInstant(row.last_triggered_at)
                   : "尚未读到触发时间"}{" "}
-                · 模板 v{row.revision}
+                · {row.enabled == null ? "未知（未返回启用状态）" : row.enabled ? "已启用" : "已停用"}
               </small>
             </div>
             <FormField inline label={<span className="sr-only">{"启用"+row.name}</span>}>{control=><Switch
               {...control}
               aria-label={"启用" + row.name}
-              disabled={m.readOnly}
-              checked={row.enabled}
+              disabled={m.readOnly || row.enabled == null}
+              checked={row.enabled ?? false}
               onCheckedChange={() =>
                 command(row, "toggle", {
                   currentTarget: document.activeElement,
@@ -711,7 +728,8 @@ export function WorldEventsPanel({ model: m }) {
             key={row.id}
             onClick={(e) => {
               trigger.current = e.currentTarget;
-              setEventId(row.id);
+              if (m.route) w.navigatePath("/c/" + encodeURIComponent(fid) + "/world/event/" + encodeURIComponent(row.id));
+              else setEventId(row.id);
             }}
           >
             <span>
@@ -721,7 +739,7 @@ export function WorldEventsPanel({ model: m }) {
                 {row.record_kind === "world_event_execution" ? "世界环境事件" : row.world_id ? "当前世界" : "历史归属未记录"}
               </small>
             </span>
-            <Badge variant="outline">{stateLabel(row.status)}</Badge>
+            <Badge variant="outline">{row.status ? stateLabel(row.status) : "未知"}</Badge>
           </Button>
         ))}
         {events.ready && !events.items.length && !events.error && (
@@ -759,6 +777,12 @@ export function WorldEventsPanel({ model: m }) {
       >
         <div className="r-form-stack">
           <WorldReader source={detail} label="事件详情" />
+          {(failedTemplate || failedRun || failedRecovery) && <div data-world-failure-summary="" role="alert">
+            {failedTemplate && <p>模板检查未完成。</p>}
+            {failedRun && <p>事件执行未完成。</p>}
+            {failedRecovery && <p>上次恢复尝试失败。</p>}
+            <Button asChild variant="outline"><a href="#/diag/recovery">查看操作排查记录</a></Button>
+          </div>}
           {current && (
             <>
               <dl className="r-event-facts">
@@ -766,12 +790,12 @@ export function WorldEventsPanel({ model: m }) {
                 <div><dt>地点</dt><dd>{eventPlaces(current.definition, m.snapshot?.places)}</dd></div>
                 <div><dt>说明</dt><dd>{typeof current.definition?.description === "string" && current.definition.description.trim() ? current.definition.description : "尚未记录"}</dd></div>
                 <div><dt>运行次数</dt><dd>{runs.error ? "读取未完成" : runs.ready ? `已读取 ${runs.items.length} 次${runs.cursor ? '，可继续加载' : ''}` : "正在读取"}</dd></div>
-                <div><dt>状态</dt><dd><Badge variant="outline" className="r-event-state">{current.enabled ? "已启用" : "已暂停"}</Badge></dd></div>
+                <div><dt>状态</dt><dd><Badge variant="outline" className="r-event-state">{current.enabled == null ? "未知" : current.enabled ? "已启用" : "已暂停"}</Badge></dd></div>
               </dl>
             </>
           )}
-          <Disclosure title="执行记录与来源" open={hasQueued || runs.items.some(row => row.status === "failed") ? true : undefined}>
-          {current && <><p>模板 v{current.revision}{current.source_resource_id && <> · <a href={"#/studio/edit/" + encodeURIComponent(current.source_resource_id)}>事件底稿</a> · {current.source_version}</>}</p></>}
+          <Disclosure title="执行记录与来源" open={requestedRun || hasQueued || runs.items.some(row => row.status === "failed") ? true : undefined}>
+          {current && <><p>模板版本 {current.revision ?? "未知"}{current.source_resource_id && <> · <a href={"#/studio/edit/" + encodeURIComponent(current.source_resource_id)}>事件底稿</a> · {current.source_version}</>}</p></>}
           <div className="r-inline-actions">
             <h3>实际执行记录</h3>
             <Button
@@ -786,13 +810,13 @@ export function WorldEventsPanel({ model: m }) {
           </div>
           <WorldReader source={runs} label="事件执行" />
           <div className="r-timeline">
-            {runs.items.map((row) => (
+            {(focusRun ? [focusRun,...runs.items.filter(row=>row!==focusRun)] : runs.items).map((row) => (
               <div key={row.id}>
                 <i />
                 <span>
-                  <b>{runLabels[row.status] || row.status}</b>
+                  <b>{runLabels[row.status] || row.status || "未知"}</b>
                   <small>
-                    {userInstant(row.due_at)} · 执行 v{row.revision}
+                    {row.due_at ? userInstant(row.due_at) : "未知"} · 执行版本 {row.revision ?? "未知"}
                   </small>
                   {row.status === "queued" && <p>请求已受理，等待实际执行。</p>}
                   {row.status === "filtered" && (
@@ -803,7 +827,8 @@ export function WorldEventsPanel({ model: m }) {
                       variant="link"
                       onClick={() => {
                         setSelected(null);
-                        setEventId(row.life_event_id);
+                        if (m.route) w.navigatePath("/c/"+encodeURIComponent(fid)+"/world/event/"+encodeURIComponent(row.life_event_id));
+                        else setEventId(row.life_event_id);
                       }}
                     >
                       查看实际生活事件

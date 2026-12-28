@@ -93,6 +93,7 @@ async function tab(v, text) {
   await v.flush();
 }
 async function fixture({
+  route,
   scenario = "normal",
   api,
   retainStorage = false,
@@ -127,7 +128,7 @@ async function fixture({
     assert.ok(handled, "Unhandled " + method + " " + url.pathname);
     return result;
   };
-  const v = await mountReact(vite, World, { workspace: w });
+  const v = await mountReact(vite, World, { workspace: w, props: {route} });
   return {
     w,
     v,
@@ -755,7 +756,8 @@ test("applied definition preview and capture stay distinct from current saved fi
     await f.v.click(button(f.v.host, "修订记录"));
     await f.v.click(button(dialog(), "预览已应用定义"));
     assert.match(dialog().textContent, /地点基准/);
-    assert.ok(button(dialog(), "重新读取地点基准"));
+    assert.match(dialog().textContent, /出错了，未能读取地点基准/);
+    assert.ok(button(dialog(), "重试"));
     assert.equal(button(dialog(), "明确保存此恢复基准"), undefined, "missing definition cannot be captured");
     await f.v.click(button(dialog(), "关闭"));
     const shop = f.s.places[1], before = structuredClone(shop);
@@ -914,4 +916,30 @@ test("a legacy place without a recorded baseline uses its verified published def
     assert.equal(shop.desc, "已应用定义中的书店：木窗、长桌与旧书架。");
     assert.equal(shop.revision, 2);
   } finally { await f.dispose(); }
+});
+
+import { approvedRoute } from "../src/approved-ui/routing.mjs";
+import { featureRouteInventory } from "../src/approved-ui/feature-routes.mjs";
+
+test("世界子路由共用页面外壳，直接打开时加载对应内容", async () => {
+  const routes = featureRouteInventory.filter(row => row.page === "世界");
+  assert.equal(routes.length, 11);
+  const ids = {charId:"A",worldId:"A-world-one",placeId:"A-shop",itemId:"A-world-item",evId:"A-world-event-1"};
+  for (const entry of routes) {
+    const path = entry.path.replace(/:(\w+)/g, (_,key)=>ids[key]);
+    const route = approvedRoute("#"+path);
+    assert.equal(route.feature?.native, "world", path);
+    const api = worldFixture({owner:"world-owner", scenario:"rich", projectionReads:true});
+    api.state("A").context = {world_id:ids.worldId,place_id:ids.placeId,source:"event",activity:"阅读"};
+    const f = await fixture({api,route});
+    try {
+      await f.v.flush();
+      assert.equal(f.v.host.querySelector("[data-ui-page] h1")?.textContent, entry.title, path);
+      assert.doesNotMatch(document.body.textContent, /出错了|未找到对应世界/,path);
+      if (["history","edit-place","edit-world","new-place","item"].includes(route.feature.section)) assert.ok(dialog(),path);
+      if (["scene","place"].includes(route.feature.section)) assert.match(f.v.host.textContent,/迟山书店/);
+      if (["event","events"].includes(route.feature.section)) assert.match(f.v.host.textContent,/旧书店午后阵雨/);
+      assert.equal(f.writes().length,0);
+    } finally { await f.dispose(); }
+  }
 });

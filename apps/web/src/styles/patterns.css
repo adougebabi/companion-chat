@@ -253,3 +253,42 @@
      the preview inside the bubble's available content width. */
   [data-chat-attachment] {width:100vw;flex-basis:auto;}
 }
+
+/* Compact object pages keep their action and title on the same line. */
+.ui-page[data-compact] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ui-page[data-compact] > .ui-page__content {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.react-workspace .ui-page[data-compact] > .replica-page-heading {
+  align-items: center;
+  flex-wrap: nowrap;
+  margin-bottom: 0;
+  padding-block: 0;
+  min-height: var(--touch-target);
+  border-bottom: 1px solid var(--border);
+}
+.ui-page[data-compact] .replica-eyebrow,
+.mobile-app-bar[data-compact] .mobile-app-identity > div > span {
+  display: none;
+}
+.react-workspace .ui-page[data-compact] > .replica-page-heading h1,
+.mobile-app-bar[data-compact] .mobile-app-identity strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0;
+  transform: none;
+}
+.ui-page[data-compact] .replica-page-actions {
+  flex: none;
+}
+.react-workspace .mobile-app-bar[data-compact] {
+  min-height: calc(var(--touch-target) + env(safe-area-inset-top, 0px));
+}
+.ui-page[data-compact] :is(button, input:not([type="hidden"]), summary, a[href]) {
+  min-height: var(--touch-target);
+  min-width: var(--touch-target);
+}

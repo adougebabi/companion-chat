@@ -13,6 +13,7 @@ export function PageContainer({
   title,
   description,
   actions,
+  compact = false,
   width = "default",
   className,
   children,
@@ -22,12 +23,13 @@ export function PageContainer({
   description?: ReactNode;
   actions?: ReactNode;
   /** default: reading width (960px); wide: 1360px; full: shell width. */
+  compact?: boolean;
   width?: "default" | "wide" | "full";
   className?: string;
   children?: ReactNode;
 }) {
   return (
-    <section data-ui-page="" data-width={width} className={cn("ui-page", className)}>
+    <section data-ui-page="" data-compact={compact || undefined} data-width={width} className={cn("ui-page", className)}>
       <WorkspacePageHeader eyebrow={eyebrow} title={title} description={description} actions={actions} />
       <div data-ui-page-content="" className="ui-page__content">
         {children}

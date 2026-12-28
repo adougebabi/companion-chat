@@ -263,10 +263,12 @@ export function worldFixture({
         npcs: [],
         runReads: new Map(),
         events:
-          scenario === "accept" || scenario === "rich"
+          (scenario === "normal" && fid === "fluctlight-fixture-one") || scenario === "accept" || scenario === "rich"
             ? [
                 {
                   id: `${fid}-world-event-1`,
+                  place_id: places[1].id,
+                  fluctlight_id: fid,
                   world_id: world?.id || null,
                   title: "旧书店午后阵雨",
                   status: "completed",
@@ -285,6 +287,7 @@ export function worldFixture({
                 },
                 {
                   id: `${fid}-world-event-2`,
+                  fluctlight_id: fid,
                   world_id: world?.id || null,
                   title: "街角面包店新烤出炉",
                   status: "active",
@@ -296,7 +299,7 @@ export function worldFixture({
               ]
             : [],
         context: {
-          location: "原有生活位置",
+          ...((scenario === "normal" || scenario === "accept") && fid === "fluctlight-fixture-one" ? { source: "event", authority_status: "confirmed", world_id: wid, place_id: places[1].id, location: places[1].name } : { location: "原有生活位置" }),
           activity: "阅读",
           context_revision: "unchanged-context",
         },

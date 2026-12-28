@@ -282,8 +282,9 @@
       "src/react-app/views/CharacterDetailPage.jsx",
       "e2e/profile-draft-recovery.spec.ts"
     ],
+    "@world-routes": ["src/approved-ui/place-reading.mjs","src/react-app/pages/WorldPage.jsx","src/react-app/shared/WorldRuntimePanels.jsx","src/react-app/shared/WorldFields.jsx","src/react-app/views/WorldPage.jsx","e2e/world-routes.spec.ts"],
     "@world-event-recovery": [
-      "src/v3/proto/components/world-event-runtime.js",
+      "src/react-app/shared/WorldRuntimePanels.jsx",
       "e2e/world-event-recovery.spec.ts"
     ],
     "@operation-issue-context": [

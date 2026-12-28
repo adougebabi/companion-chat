@@ -1,11 +1,7 @@
 import {errorMessage} from '../v3/domain-presentation.mjs';
-import {isInternalId} from '../v3/internal-id.mjs';
 
 import {formatChineseInstant as userInstant} from '../lib/instant.ts';
 import {sourceHref} from '../v3/proto/components/source-navigation.js';
-import {openOwnerMediaDrawer} from '../v3/proto/components/media-generation-drawer.js';
-import {mountWorldEventRuntime} from '../v3/proto/components/world-event-runtime.js';
-import {ActiveWorldEffects} from '../v3/proto/components/world-events.js';
 import {mountNPCRuntimeRecords} from '../v3/proto/components/npc-runtime-records.js';
 import {PositionSummary} from '../v3/proto/components/routine.js';
 import {encounterDrawer} from './npc-management.js';
@@ -15,73 +11,6 @@ import * as store from '../v3/proto/store.js';
 import {esc,icon,badge,toast,objLink,nameOf,confirm,requireOwner} from '../v3/proto/ui.js';
 import {KeyValueList,Field,Tabs,SearchForm} from '../v3/proto/components/forms.js';
 import {belongsToWorld,mockWorld,mockClient} from '../v3/proto/services.js';
-const here=ctx=>store.get('characters',ctx.charId).locationId;
-const inWorld=(ctx,object)=>object.worldId?object.worldId===store.get('characters',ctx.charId)?.worldId:store.get('places',object.placeId)?.worldId===store.get('characters',ctx.charId)?.worldId;
-const readablePlaceText=value=>isInternalId(value)?'':typeof value==='string'?value.trim():value;
-function placeCollectionText(value){
- if(typeof value!=='string')return '';
- const text=readablePlaceText(value);
- if(/^[\[{]/.test(text)){
-  try{const parsed=JSON.parse(text);if(parsed&&typeof parsed==='object')return '';}catch{/* Ordinary prose can contain brackets. */}
- }
- return text;
-}
-function readablePlaceCollection(value){
- // These DTO fields permit arbitrary collection entries. Only established
- // reading fields have narrative meaning; unknown extensions stay in the
- // original download and must never be recursively promoted into prose.
- if(typeof value==='string'){
-  const text=readablePlaceText(value);
-  if(!/^[\[{]/.test(text))return text;
-  try{value=JSON.parse(text);}catch{return text;}
- }
- if(!Array.isArray(value))return '';
- return value.map(item=>{
-  if(typeof item==='string')return placeCollectionText(item);
-  if(!item||typeof item!=='object'||Array.isArray(item))return '';
-  const name=placeCollectionText(item.name)||placeCollectionText(item.label),description=placeCollectionText(item.description);
-  return name&&description&&name!==description?`${name}（${description}）`:name||description;
- }).filter(Boolean).join('、');
-}
-function renderPlacePage(el, ctx, _alive, view) {
-  const p = store.get('places', ctx.params.placeId), c=store.get('characters',ctx.charId);
-  const worldId = p?.worldId || p?.world_id;
-  if (!p?.id || !worldId || worldId !== c?.worldId) { el.innerHTML = '<div data-domain-ui="empty" class="statebox"><h2>当前范围未找到该地点</h2></div>'; return; }
-  const world=store.get('worlds',worldId), category=world?.venueCategories?.find(v=>v.id===(p.venueCategoryId||p.venue_category_id));
-  const name = readablePlaceText(p.name);
-  const alias = readablePlaceText(p.alias);
-  const placeLabel = alias || name;
-  const title = placeLabel || '地点详情';
-  const currentPlaceName = here(ctx) ? readablePlaceText(nameOf(here(ctx))) : '';
-  const location = here(ctx) === p.id
-    ? `最近确认角色在${placeLabel || '这里'}。`
-    : currentPlaceName ? `角色最近确认的位置是${currentPlaceName}。`
-      : `还不确定${readablePlaceText(c.name) || '角色'}现在在哪里。`;
-  const record=view?.places?.find(place=>place.id===p.id)??p;
-  const collection=key=>record!==p?record[key]:Object.hasOwn(p._rawCollections||{},key)?p._rawCollections[key]:p[key];
-  const placeHref = `#/c/${encodeURIComponent(ctx.charId)}/world/place/${encodeURIComponent(p.id)}`;
-  const description=readablePlaceText(p.desc);
-  const facts=[['楼层',esc(readablePlaceText(p.floor))],['氛围',esc(readablePlaceText(p.atmosphere))],['陈设',esc(readablePlaceCollection(collection('furniture')))],['布局',esc(readablePlaceText(p.layout))],['连通说明',esc(readablePlaceCollection(collection('connections')))]].filter(([,content])=>content);
-  el.innerHTML = `<div class="place-reading stack"><header><p class="small muted"><a href="#/c/${ctx.charId}/world">${esc(world?.name||'当前世界')}</a>${category?' / '+esc(category.name):''} / ${esc(name || title)}</p><div class="row"><h2 class="grow">${esc(title)}</h2><a data-domain-ui="button" data-domain-variant="ghost" data-domain-size="sm" href="#/c/${ctx.charId}/worlds/${esc(worldId)}/place/${esc(p.id)}/edit">编辑地点</a></div>${alias&&name?`<p class="small muted">正式名称：${esc(name)}</p>`:''}<p class="small muted">${esc(location)} 浏览地点不会改变角色的位置。</p></header>
-  ${p.scene?`<img class="place-scene" src="${esc(p.scene)}" alt="${esc(title)}的场景参考" data-place-image>`:''}
-  ${description||facts.length?`<section class="reading-paper"><h3>这里的样子</h3>${description?`<p class="memory-content">${esc(description)}</p>`:''}${facts.length?KeyValueList(facts):''}</section>`:''}
-  <div class="grid g3"><section data-domain-ui="card" class="card"><h3>这里的人</h3>${store.list('npcs', n => belongsToWorld(ctx.charId,n)&&!n.archived&&n.enabled!==false&&n.currentPlaceId===p.id).map(n=>NPCRow(n,objLink)+badge(n.presence==='confirmed'?'已确认在场':'预计位置','plain')).join('')||'<p class="small muted">当前没有已确认或预计在场的人物。</p>'}</section>
-  <section data-domain-ui="card" class="card"><h3>相关安排</h3>${store.list('schedule',v=>v.placeId===p.id&&(!v.charId||v.charId===ctx.charId)).map(v=>`<div data-domain-ui="item" class="lrow small">${esc(v.time)} ${esc(v.title)} ${badge(v.state)}</div>`).join('')||'<p class="small muted">当前读取范围没有相关安排。</p>'}<a href="#/c/${ctx.charId}/life/schedule">查看日程</a></section>
-  <section data-domain-ui="card" class="card"><h3>发生过的事</h3>${store.list('events',v=>v.placeId===p.id&&inWorld(ctx,v)).map(v=>`<div data-domain-ui="item" class="lrow small">${objLink(v.id)} ${badge(v.state)}</div>`).join('')||'<p class="small muted">当前读取范围没有相关事件。</p>'}<a href="#/c/${ctx.charId}/media">查看媒体库</a></section></div>
-  ${p.resourceId || p.source_resource_id ? `<p class="small"><a href="${esc(placeHref)}">${esc(name || alias || '查看这个地点')}</a></p>` : ''}
-  </div>`;
-  const image=el.querySelector('[data-place-image]');image?.addEventListener('error',()=>image.remove(),{once:true});
-}
-function renderScenePage(el, ctx, alive, view) {
-  const c = store.get('characters', ctx.charId); const p = store.get('places', c.locationId);
-  if (!p || p.worldId !== c.worldId) { el.innerHTML = `<div data-domain-ui="empty" class="statebox"><h2>当前世界的位置尚未确认</h2><p class="muted">可以先查看世界中的地点，或在世界管理中完善地点。浏览不会改变角色的位置。</p><div class="row"><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${ctx.charId}/world">查看世界</a><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${ctx.charId}/worlds">世界与地点管理</a></div></div>`; return; }
-  el.innerHTML = `<section class="hero ${p.scene?'':'no-image'}">${p.scene?`<img class="scene" src="${esc(p.scene)}" alt="">`:''}<div class="over">${Avatar({src:c.avatar,name:c.name,size:'lg'})}<div class="grow"><div class="small muted">远程查看 · 你不在场</div><h2 class="[margin:2px_0]">${esc(p.name)}</h2><p class="small">${esc(c.doing)}</p></div></div></section>
-  <div class="grid g2 [margin-top:12px]"><div data-domain-ui="card" class="card"><h3>周围</h3>${store.list('npcs', n => belongsToWorld(ctx.charId, n) && !n.archived && n.enabled !== false && n.currentPlaceId === p.id).map(n => NPCRow(n, objLink) + badge(n.presence === 'confirmed' ? '已确认' : '预计', 'plain')).join('') || '<p class="small muted">当前无已确认或预计在场的 NPC</p>'}<p class="small muted">${esc(p.desc)}</p></div>
-   <div data-domain-ui="card" class="card"><h3>${icon('camera')} 看看角色</h3><p class="small muted">生成一张此刻的画面，${badge('生成图·非事实')}，不改变任何事实。没有“进入场景”。</p><button data-domain-ui="button" data-domain-variant="default" data-domain-size="default" data-photo data-test="scene-photo">${icon('camera')} 拍一张</button></div></div>`;
-  el.insertAdjacentHTML('beforeend',ActiveWorldEffects(view?.current_context?.world_effects,{fid:ctx.charId,zone:c.timezone}));
-  el.querySelector('[data-photo]').disabled = c.status === '已退休';
-  el.querySelector('[data-photo]').onclick = () => openOwnerMediaDrawer({fid:ctx.charId,title:'当前场景图片请求',place:{id:p.id,name:p.name,revision:p.revision},prompt:'请画一张你此刻实际场景中的画面，保留当前有效外貌与合法穿着；图片只是画面，不代表任何移动、换装或新事件。'});
-}
 function renderPeopleListPage(el, ctx) {
   const kw=ctx.query.q||'',scope=['all','known','world'].includes(ctx.query.scope)?ctx.query.scope:'all';
   const relation=n=>store.list('relations',r=>r.charId===ctx.charId&&(r.npcId===n.id||r.targetActorId===n.actor_id))[0];
@@ -167,9 +96,6 @@ async function renderRelEditPage(el,ctx,alive=()=>true) {
 }
 function worldPage(render) {return (el,ctx)=>{let alive=true,epoch=0,dispose;el.innerHTML='<div class="statebox" role="status" data-domain-ui="skeleton">正在读取世界…</div>';const load=async()=>{if(!alive)return;const version=++epoch;dispose?.();dispose=null;try{const view=await mockWorld.refresh(ctx.charId);if(!alive||version!==epoch)return;const host=document.createElement('div');el.replaceChildren(host);const cleanup=await render(host,ctx,()=>alive&&version===epoch&&host.isConnected,view);bindAvatars(host);host.querySelectorAll('img.scene').forEach(image=>{const failed=()=>{image.closest('.hero')?.classList.add('no-image');image.remove();};image.addEventListener('error',failed,{once:true});if(image.complete&&!image.naturalWidth)failed();});if(alive&&version===epoch)dispose=typeof cleanup==='function'?cleanup:null;else if(typeof cleanup==='function')cleanup();}catch(error){if(alive&&version===epoch){el.innerHTML=`<div data-domain-ui="empty" class="statebox"><h2>${esc(errorMessage(error))}</h2><button data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" data-retry>重试</button><a data-domain-ui="button" data-domain-variant="outline" data-domain-size="default" href="#/c/${ctx.charId}/worlds">世界与地点管理</a></div>`;el.querySelector('[data-retry]').onclick=load;}}};void load();return()=>{alive=false;epoch++;dispose?.();};};}
 
-export const renderPlace=worldPage(renderPlacePage);
-export const renderScene=worldPage(renderScenePage);
 export const renderPeopleList=worldPage(renderPeopleListPage);
 export const renderNpc=worldPage(renderNpcPage);
 export const renderRelEdit=worldPage(renderRelEditPage);
-export const renderWorldSettings=worldPage((el,ctx,alive)=>mountWorldEventRuntime(el,ctx,{alive}));
