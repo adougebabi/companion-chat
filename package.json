@@ -7,6 +7,7 @@
     "node": ">=24.12.0"
   },
   "scripts": {
+    "preview": "node apps/web/scripts/mobile-mock-preview.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "check:commit-images": "node scripts/check-no-images-in-commit.mjs",
     "verify:ael": "node scripts/ael-verify.mjs",

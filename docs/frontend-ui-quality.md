@@ -124,9 +124,9 @@ pnpm --filter @fluctlight/web dev:mobile-mock
 # http://127.0.0.1:5197/#/library
 ```
 
-该命令仅在 loopback 启动 Vite（默认5197）与 HTTP fixture（默认5196），不代理到真实
-Core、模型或图片服务，不持久化生产数据。`UI_MOBILE_PORT` 与
-`UI_MOBILE_FIXTURE_PORT` 可指定两个不同端口。原 `dev:mock` 保留 API scenarios
+该命令仅在 loopback 启动 Vite，前端假数据与页面共用端口（默认5197，支持
+`UI_MOBILE_PORT`、`PORT` 或 `--port`）。无需预先构建，不代理到真实 Core、模型或图片服务，
+不持久化生产数据。原 `dev:mock` 保留 API scenarios
 入口，侧重诊断与恢复场景。浏览器回归禁止外部网络请求；未支持的接口不能视为通过。
 
 手机验收除390×844外，关键交互检查360×740、430×932，以及639/640/1023/1024

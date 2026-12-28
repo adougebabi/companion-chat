@@ -172,7 +172,7 @@ if(mediaReplay&&feedReplay&&mediaReplay.assets.has('replica-landscape'))mediaRep
 function json(res,value,status=200){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(value));}
 async function telemetry(){await writeFile(telemetryPath,JSON.stringify({requests,settings,background,goalSet,messages},null,2));}
 function page(id=instance){return {conversation:{id:conversationId,createdByActorId:owner,title:'隔离样本会话',revision:1,createdAt:date,updatedAt:date},participants:[{conversationId,actorId:owner,role:'owner',status:'active',joinedAt:date},{conversationId,actorId:id,role:'member',status:'active',joinedAt:date}],messages:clone(messages),nextBeforeSequence:null};}
-const server=http.createServer(async(req,res)=>{
+export async function handleFixtureRequest(req,res){
  try{
   const url=new URL(req.url,'http://127.0.0.1'),path=url.pathname,method=req.method ?? 'GET';
   if(diagnosticReplay&&!['GET','HEAD'].includes(method)&&diagnosticReplay.handler({path,method,url,json,res}))return;
@@ -335,6 +335,16 @@ const server=http.createServer(async(req,res)=>{
   if(filename==='/index.html')data=Buffer.from(data.toString().replace('<title>Fluctlight</title>','<title>Fluctlight · 隔离验收样本</title>'));
   res.writeHead(200,{'content-type':type,'cache-control':'no-store'});res.end(data);
  }catch(error){json(res,{code:'fixture_error',message:error.message},500);}
-});
-await writeFile(resolve(root,'runtime-config.js'),'window.__FLUCTLIGHT_RUNTIME_CONFIG__={apiOrigin:window.location.origin};\n');
-server.listen(port,'127.0.0.1',()=>process.stdout.write(`Isolated UI fixture: http://127.0.0.1:${server.address().port}\n`));
+}
+
+if (import.meta.main) {
+  http.createServer((req,res)=>{
+    if(req.url === '/runtime-config.js'){
+      res.writeHead(200,{'content-type':'text/javascript','cache-control':'no-store'});
+      return res.end('window.__FLUCTLIGHT_RUNTIME_CONFIG__={apiOrigin:window.location.origin};');
+    }
+    return handleFixtureRequest(req,res);
+  }).listen(port,'127.0.0.1',function(){
+    process.stdout.write(`Isolated UI fixture: http://127.0.0.1:${this.address().port}\n`);
+  });
+}
