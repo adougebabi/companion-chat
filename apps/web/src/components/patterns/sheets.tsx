@@ -5,7 +5,7 @@ import { Feedback } from "@/react-app/shared/Presentation";
 
 /**
  * DetailSheet — read-only record view. Viewing and editing are distinct
- * actions (.impeccable.md); a DetailSheet never submits.
+ * actions (.cadora/design/ui-spec.md §1.1); a DetailSheet never submits.
  */
 export function DetailSheet({
   description = "查看当前记录与相关信息",

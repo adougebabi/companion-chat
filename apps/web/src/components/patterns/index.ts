@@ -1,5 +1,5 @@
 // Fluctlight business UI patterns. Pick from here before writing new layout.
-// Catalogue and rules: .impeccable.md; live states: apps/web/ui-lab (?fixture=gallery).
+// Catalogue and rules: .cadora/design/ui-spec.md (K-02); live states: apps/web/ui-lab (?fixture=gallery).
 export { PageContainer, PageSection } from "./page";
 export { DetailSheet, EditSheet } from "./sheets";
 export { FormSection, FormField, FormActions, InlineForm } from "./form";

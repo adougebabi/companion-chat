@@ -15,7 +15,7 @@ import {
  *
  * Geometry is owned here and in `styles/overlay.css` (selector
  * `[data-responsive-sheet]`). Business CSS must not override width, height,
- * padding or overflow of the sheet or its parts; see `.impeccable.md`.
+ * padding or overflow of the sheet or its parts; see `.cadora/design/ui-spec.md` (K-05).
  *
  * - Phone (< 640px): full viewport width and `100dvh`; close via the 44px close
  *   button or Escape.

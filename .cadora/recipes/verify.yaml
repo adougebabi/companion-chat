@@ -1,0 +1,41 @@
+# companion-chat 的验收配方。验收从目标分支读这份文件，不从任务分支读。
+# 目标分支上本来就失败的检查会记为 baseline_fail，不算任务的问题。
+setup:
+  - pnpm install --frozen-lockfile
+
+services:
+  - name: web
+    start: pnpm --filter @fluctlight/web exec vite --host 127.0.0.1 --port {{port}} --strictPort
+    health: /
+    timeout: 120
+
+checks:
+  - id: web-typecheck
+    run: pnpm --filter @fluctlight/web typecheck
+    timeout: 300
+  - id: web-unit
+    run: pnpm --filter @fluctlight/web test
+    timeout: 600
+  - id: ui-gate
+    # 按相对 origin 默认分支的改动自动挑浏览器用例；只有 pass / not-applicable 退出 0，
+    # unverified（缺覆盖或缺基准）退出 2，按失败处理。
+    run: pnpm --filter @fluctlight/web ui:gate
+    timeout: 1800
+  - id: core-build
+    run: cd apps/core-go && go vet ./... && go build ./...
+    timeout: 600
+  - id: core-test
+    # 需要 PostgreSQL 的用例只有设置 GO_CORE_TEST_DATABASE_URL（一次性测试库）时才跑，
+    # 否则跳过，跳过的部分不算覆盖。
+    run: cd apps/core-go && go test -count=1 ./...
+    timeout: 1800
+  - id: scripts-test
+    run: node --test scripts/verify.test.mjs scripts/check-no-images-in-commit.test.mjs
+    timeout: 120
+  - id: web-loads
+    http: { url: /, status: 200, contains: ['<div id="app">'] }
+
+screenshots:
+  - { name: home, path: /, viewports: [390, 1440] }
+
+pre_merge: [web-typecheck, core-build]
