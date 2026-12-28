@@ -1,0 +1,12 @@
+# 需要 Node 24.12+ 和 pnpm，依赖须已缓存。已有依赖时直接构建。
+setup:
+  - test -x apps/web/node_modules/.bin/vite || pnpm --offline install --frozen-lockfile
+  - cd apps/web && ./node_modules/.bin/vite build
+
+services:
+  - name: preview
+    # 验收分配端口，手动从仓库根目录执行时默认 4173。
+    start: sh scripts/verify-preview.sh {{port}}
+    health: /
+    timeout: 30
+    site: apps/web/dist
